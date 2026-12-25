@@ -95,8 +95,8 @@ export const shots = {
 			const b = bowler();
 			return {
 				pos: v(...pos),
-				look: v(0, 0.75, THREE.MathUtils.lerp(Math.min(-3, (b.z + 12) * 0.5), 1.4, k)),
-				fov: THREE.MathUtils.lerp(11.6, 7.7, k),
+				look: v(0, 0.75, THREE.MathUtils.lerp(Math.min(-3, (b.z + 12) * 0.5), -0.6, k)),
+				fov: THREE.MathUtils.lerp(10.6, 6, k),
 				stiff: 5,
 			};
 		};
@@ -106,7 +106,7 @@ export const shots = {
 		return () => ({ pos: v(1.0 * side, 2.55, 17.2), look: v(0.1 * side, 0.55, -4), fov: 30, stiff: 6 });
 	},
 	/** Follow the ball from a fixed position in the stands. */
-	follow(pos: [number, number, number], ball: At, subject?: () => THREE.Vector3 | undefined): Shot {
+	follow(pos: [number, number, number], ball: At, subject?: () => THREE.Vector3 | undefined, wide = 13.5): Shot {
 		const p = v(...pos);
 		let zoom = 0;
 		return (t, dt) => {
@@ -116,8 +116,8 @@ export const shots = {
 			const look = s ? b.clone().lerp(s.clone().setY(0.8), 0.45) : b.clone();
 			look.y = Math.max(0.6, look.y * 0.86);
 			const d = p.distanceTo(look);
-			// Frame about 15 m around the ball, tightening on the fielder.
-			const span = THREE.MathUtils.lerp(17 + clamp(b.y * 0.55, 0, 13), 10, zoom) * smoothstep(-0.7, 0.4, t);
+			// Frame about 13 m around the ball unless told otherwise, tightening on the fielder.
+			const span = THREE.MathUtils.lerp(wide + clamp(b.y * 0.55, 0, 14), 7.6, zoom) * smoothstep(-0.7, 0.4, t);
 			return { pos: p, look, fov: clamp((2 * Math.atan(span / 2 / d) * 180) / Math.PI, 5, 46), stiff: 7.5 };
 		};
 	},

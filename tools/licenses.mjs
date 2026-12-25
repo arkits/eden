@@ -19,9 +19,11 @@ const parts = [
 	`EDEN\n\nCopyright (c) Kindaworks. The source code is released under the MIT License:\nhttps://github.com/arkits/eden`,
 	`MODELS, TEXTURES AND SOUND\n
 Player bodies and heads start from the MakeHuman base mesh and shape targets, distributed with MPFB 2 by the MakeHuman community, Data Collection AB, Joel Palmius and Jonas Hauquier. Released under CC0.
-Player movement was generated with NVIDIA Kimodo (NVIDIA Open Model License), whose text encoder is Built with Meta Llama 3.
+Running motion was captured by the Carnegie Mellon University Graphics Lab (mocap.cs.cmu.edu), created with funding from NSF EIA-0196217.
+Other player movement was generated with NVIDIA Kimodo (NVIDIA Open Model License), whose text encoder is Built with Meta Llama 3.
 Reference pictures of invented players were generated with GPT Image through ElevenLabs.
 Stadium surfaces use textures from Poly Haven (polyhaven.com), released under CC0.
+The outfield and pitch use textures from ambientCG (ambientcg.com), released under CC0.
 Sound effects and commentary were generated with ElevenLabs (elevenlabs.io).
 Everything else, including the music, stadiums, kits and equipment, was made for Eden.
 Teams, players and sponsors are fictional. Eden is not endorsed by any cricket board, league or player.`,

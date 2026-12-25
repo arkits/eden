@@ -63,6 +63,13 @@ def body(name, c):
         G[:, SI["Spine1"]] = slerp(G[:, SI["Hips"]], G[:, SI["Spine2"]], .45)
     if "level" in c:  # take the sideways tilt out of the head
         i_, k_ = SI["Head"], SI["Neck2"]; H = G[:, i_]; z_ = H[:, :, 2]; flat = np.stack([unit(np.cross([0, 1.0, 0], z_)), np.zeros_like(z_), z_], -1); flat[:, :, 1] = np.cross(z_, flat[:, :, 0]); D = slerp(H, flat, c["level"]); G[:, k_] = slerp(G[:, k_], D @ T(H) @ G[:, k_], .5); G[:, i_] = D
+    if "hang" in c:  # arms at ease: swing them back and in, straighten the elbow, turn the palms to the thighs (degrees)
+        back_, in_, straight, palm_ = c["hang"]; body_ = G[:, SI["Chest"]]; fwd = unit(body_[:, :, 2] * [1, 0, 1]); lat = unit(np.cross([0, 1.0, 0], fwd))
+        for S_, k_ in (("Left", 1), ("Right", -1)):
+            a_, e_, h_ = (SI[S_ + q] for q in ("Arm", "ForeArm", "Hand")); chain = [i for i, q in enumerate(SN) if q.startswith(S_) and not any(w in q for w in ("Leg", "Shin", "Foot", "Toe", "Shoulder"))]
+            M_ = (Q.from_rotvec(lat * np.radians(back_)) * Q.from_rotvec(fwd * -k_ * np.radians(in_))).as_matrix(); o_ = X[:, a_][:, None].copy(); X[:, chain] = o_ + np.einsum("tij,tbj->tbi", M_, X[:, chain] - o_); G[:, chain] = M_[:, None] @ G[:, chain]
+            u_, v_ = unit(X[:, e_] - X[:, a_]), unit(X[:, h_] - X[:, e_]); ax = np.cross(v_, u_); M_ = Q.from_rotvec(ax * straight).as_matrix(); fore = [i for i in chain if i != a_]; o_ = X[:, e_][:, None].copy(); X[:, fore] = o_ + np.einsum("tij,tbj->tbi", M_, X[:, fore] - o_); G[:, fore] = M_[:, None] @ G[:, fore]
+            v_ = unit(X[:, h_] - X[:, e_]); G[:, h_] = Q.from_rotvec(v_ * k_ * np.radians(palm_)).as_matrix() @ G[:, h_]
     g = lambda j: G[:, SI[j]]; x = lambda j: X[:, SI[j]]
     B = Body(n); hip = x("Hips") + [0, -.018 + c.get("lift", 0), 0]
     # Heels and toes: work out what is planted before anything moves.

@@ -227,6 +227,24 @@ export class Director {
 	}
 	private face = (a: Actor) => () => a.headPosition();
 	private heading = (a: Actor) => () => a.heading;
+	/** Close-up of one player, from whichever side has nobody standing in the way. */
+	private closeUp(a: Actor, o: { dist: number; angle: number; height?: number; fov: number; drop?: number }): Shot {
+		const at = a.group.position;
+		const others = this.stage.allActors.filter((b) => b !== a && b.group.visible);
+		const blocked = (angle: number) => {
+			const [x, z] = [Math.sin(a.heading + angle), Math.cos(a.heading + angle)];
+			// People near the lens or on the line to the subject; further back they are only background.
+			return others.reduce((sum, { group: { position: p } }) => {
+				const along = (p.x - at.x) * x + (p.z - at.z) * z;
+				const off = Math.abs((p.x - at.x) * z - (p.z - at.z) * x);
+				const near = along > 0.35 && along < o.dist + 0.6;
+				return sum + (near ? Math.max(0, 0.45 + along * 0.17 - off) : 0);
+			}, 0);
+		};
+		const tries = [o.angle, -o.angle, o.angle * 2.2, -o.angle * 2.2, 0, 1, -1];
+		const angle = tries.reduce((best, k) => (blocked(k) < blocked(best) - 0.05 ? k : best));
+		return shots.close(this.face(a), this.heading(a), { ...o, angle });
+	}
 
 	// ---------------------------------------------------------------- match
 
@@ -1264,7 +1282,7 @@ export class Director {
 			: line && check.wickets === "umpire's call"
 				? rng.chance(0.35)
 				: rng.chance(0.05);
-		stage.camera.cut(shots.close(this.face(ump), this.heading(ump), { dist: 4, angle: 0.2, drop: 0.3, fov: 26 }));
+		stage.camera.cut(this.closeUp(ump, { dist: 4, angle: 0.2, drop: 0.3, fov: 26 }));
 		await clock.wait(0.6);
 		if (given) {
 			ump.play("ump_out", { fade: 0.25 });
@@ -1354,7 +1372,7 @@ export class Director {
 			hud.visible(true);
 			if (upheld === given && technical !== "umpire's call") this.reviews[aggrieved]--;
 			given = upheld;
-			stage.camera.cut(shots.close(this.face(ump), this.heading(ump), { dist: 4, angle: -0.2, drop: 0.3, fov: 26 }));
+			stage.camera.cut(this.closeUp(ump, { dist: 4, angle: -0.2, drop: 0.3, fov: 26 }));
 			ump.play(given ? "ump_out" : "ump_idle", { fade: 0.25 });
 			await clock.wait(1.1);
 		}
@@ -1413,9 +1431,7 @@ export class Director {
 			if (r.extra) {
 				audio.say(r.extra === "wide" ? "wide" : "noball", 2);
 				ump.play(r.extra === "wide" ? "ump_wide" : "ump_noball", { fade: 0.2, next: "ump_idle" });
-				stage.camera.cut(
-					shots.close(this.face(ump), this.heading(ump), { dist: 4.4, angle: 0.25, drop: 0.35, fov: 28 }),
-				);
+				stage.camera.cut(this.closeUp(ump, { dist: 4.4, angle: 0.25, drop: 0.35, fov: 28 }));
 				hud.lower(
 					s.i.batting,
 					r.extra === "wide" ? "Wide" : "No-ball",
@@ -1429,16 +1445,16 @@ export class Director {
 				const six = r.boundary === 6;
 				const bat = s.batActor;
 				s.bowlerActor.play(six ? "hands_on_head" : "disappoint", { fade: 0.35, next: "bowl_follow_idle" });
-				stage.camera.cut(shots.close(this.face(bat), this.heading(bat), { dist: 3.1, angle: 0.5 * s.side, fov: 24 }));
+				stage.camera.cut(
+					this.closeUp(bat, { dist: this.rng.range(2.7, 3.6), angle: this.rng.range(0.25, 0.7) * s.side, fov: 24 }),
+				);
 				hud.batterCard(s.i.batting, strikerCard, 3);
 				await this.beat(2);
 				if (six || this.rng.chance(0.45))
 					await this.replay(this.replayShot(s, x.land), s.i.batting, six ? "contact" : "contact", six ? 2.6 : 1.7);
 				ump.play(six ? "ump_six" : "ump_four", { fade: 0, next: "ump_idle" });
 				if (!this.skipped && (six || this.rng.chance(0.5))) {
-					stage.camera.cut(
-						shots.close(this.face(ump), this.heading(ump), { dist: 4.8, angle: 0.22, drop: 0.2, fov: 32 }),
-					);
+					stage.camera.cut(this.closeUp(ump, { dist: 4.8, angle: 0.22, drop: 0.2, fov: 32 }));
 					await this.beat(1.7);
 				}
 			} else if (x.dropped) {
@@ -1454,9 +1470,7 @@ export class Director {
 				if (r.runs >= 2) audio.sfx("applause", 0.5);
 				if (this.rng.chance(0.3)) {
 					const who = this.rng.chance(0.5) ? s.bowlerActor : s.batActor;
-					stage.camera.cut(
-						shots.close(this.face(who), this.heading(who), { dist: 3.6, angle: this.rng.range(-0.5, 0.5), fov: 24 }),
-					);
+					stage.camera.cut(this.closeUp(who, { dist: 3.6, angle: this.rng.range(-0.5, 0.5), fov: 24 }));
 					await this.beat(1.7);
 				} else await this.beat(0.65);
 			}
@@ -1477,11 +1491,14 @@ export class Director {
 		const { ball } = this.stage;
 		const x = 5.2 * s.side;
 		if (land && land.z < -20)
-			return shots.fixed([1.6 * s.side, 1.5, -3.5], () => s.batActor.group.position.clone().setY(1), 26, true);
+			return shots.fixed([1.6 * s.side, 1.5, -3.5], () => s.batActor.group.position.clone().setY(1.05), 16, true);
 		return this.rng.chance(0.5)
-			? shots.fixed([x, 1.1, 4.4], () => s.batActor.group.position.clone().setY(0.95), 30, true)
-			: shots.follow([-1.8 * s.side, 2.1, 15.5], () =>
-					ball.position.clone().lerp(s.batActor.group.position.clone().setY(1), 0.5),
+			? shots.fixed([x, 1.1, 4.4], () => s.batActor.group.position.clone().setY(1.05), 25, true)
+			: shots.follow(
+					[-1.8 * s.side, 2.1, 15.5],
+					() => ball.position.clone().lerp(s.batActor.group.position.clone().setY(1.1), 0.72),
+					undefined,
+					4.2,
 				);
 	}
 
@@ -1619,7 +1636,7 @@ export class Director {
 			shots.track(lead, [Math.sin(away + 0.45) * 5.2, 1.15, Math.cos(away + 0.45) * 5.2], deep ? 30 : 33),
 		);
 		await this.beat(2.1);
-		stage.camera.cut(shots.close(this.face(hero), this.heading(hero), { dist: 3.9, angle: 0.3, drop: 0.32, fov: 30 }));
+		stage.camera.cut(this.closeUp(hero, { dist: 3.9, angle: 0.3, drop: 0.32, fov: 30 }));
 		await this.beat(2);
 		const [hx, hz] = [at.x, at.z];
 		stage.camera.cut(shots.glide([hx + 6, 1.4, hz + 6], [hx + 4.4, 1.7, hz + 5], [hx, 1.2, hz], [hx, 1.25, hz], 32, 3));
@@ -1627,7 +1644,7 @@ export class Director {
 
 		const shot: Shot =
 			how === "caught" && x.catcher && !x.edgeBehind
-				? shots.close(this.face(stage.fielder(x.catcher.id)), this.heading(stage.fielder(x.catcher.id)), {
+				? this.closeUp(stage.fielder(x.catcher.id), {
 						dist: 7,
 						angle: 0.4,
 						drop: 0.4,
@@ -1709,7 +1726,7 @@ export class Director {
 		audio.say(n === 50 ? "fifty" : "hundred", 3);
 		audio.sfx("applause", 1);
 		this.excite(this.crowdFor(s.i.batting), 6);
-		stage.camera.cut(shots.close(this.face(a), this.heading(a), { dist: 4.8, angle: 0.3, drop: 0.2, fov: 30 }));
+		stage.camera.cut(this.closeUp(a, { dist: 4.8, angle: 0.3, drop: 0.2, fov: 30 }));
 		hud.batterCard(s.i.batting, card, 4.4);
 		await this.beat(4.2);
 		hud.clearLower();

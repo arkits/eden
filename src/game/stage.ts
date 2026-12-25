@@ -188,7 +188,10 @@ export class Stage {
 			}
 			this.wickets.striker.update(gdt, this.time);
 			this.wickets.bowler.update(gdt, this.time);
-			if (this.ballHolder) this.ballHolder.handPosition(this.ball.position);
+			if (this.ballHolder) {
+				this.ballHolder.handPosition(this.ball.position);
+				this.ball.clearTrail();
+			}
 			this.recorder.capture(gdt);
 		}
 		this.guides.update(dt);

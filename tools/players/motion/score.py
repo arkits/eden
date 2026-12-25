@@ -1,7 +1,7 @@
 """What happens after the body moves: bat path, hands, loops, events. Frames are at 30 fps from the start of the clip.
 Batting space: +Z towards the bowler, off side -X. A bat key is (frame, handle-to-toe, face normal)."""
 import numpy as np
-KEEP = dict(walk=1, celebrate_run=1, jog=1, ready=2)
+KEEP = dict(walk=1, celebrate_run=1, jog=1, ready=2, idle=1)
 def yaw(rows, deg):
     a = np.radians(deg); R = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
     return [(f, tuple(R @ np.array(x, float)), tuple(R @ np.array(z, float))) for f, x, z in rows]
@@ -44,21 +44,21 @@ add("bowl_run", loop=(0, 0), gait=1, erect=(0, -7), still=1.6, fingers=[(0, "run
 add("bowl_fast", event=("release", 27), fps=60, still=.8, fingers=[(0, "run", "ball"), (18, "open", "ball"), (26, "relaxed", "ball"), (28, "relaxed", "open"), (40, "relaxed", "relaxed")])
 add("bowl_spin", event=("release", 34), fps=60, still=.8, fingers=[(0, "relaxed", "ball"), (20, "open", "ball"), (33, "relaxed", "ball"), (35, "relaxed", "splay"), (48, "relaxed", "relaxed")])
 add("bowl_follow_idle", loop=(80, 125), fingers=[(0, "cup", "cup")])
-add("idle", loop=(80, 125), erect=(3, 17), fingers=R1); add("idle_2", loop=(100, 150), fingers=[(0, "cup", "cup")]); add("idle_3", loop=(60, 125), fingers=[(0, "flat", "flat")])
-add("ump_idle", loop=(80, 125), fingers=[(0, "cup", "cup")]); add("ready_2", loop=(100, 110), whole=1, erect=(4, 24), fingers=[(0, "cup", "cup")]); add("ready", loop=(60, 120), erect=(0, 20), fingers=[(0, "open", "open")]); add("keep_crouch", loop=(90, 100), whole=1, erect=(6, 26), level=.9, fingers=[(0, "cup", "cup")])
+add("idle", loop=(80, 125), erect=(3, 20), hang=(2.5, -2, .15, 50), fingers=R1); add("idle_2", loop=(100, 150), fingers=[(0, "cup", "cup")]); add("idle_3", loop=(60, 125), fingers=[(0, "flat", "flat")])
+add("ump_idle", loop=(80, 125), erect=(4, 22), fingers=[(0, "cup", "cup")]); add("ready_2", loop=(100, 110), whole=1, erect=(4, 24), fingers=[(0, "cup", "cup")]); add("ready", loop=(60, 120), erect=(0, 20), fingers=[(0, "open", "open")]); add("keep_crouch", loop=(90, 100), whole=1, erect=(6, 26), level=.9, fingers=[(0, "cup", "cup")])
 add("turn_left", cut=(27, 53), unyaw=1, fingers=R1); add("turn_right", src="turn_left", mirror=1, cut=(27, 53), unyaw=1, fingers=R1)
 add("run_stop", cut=(18, 62), still=.9, fingers=[(0, "run", "run"), (30, "relaxed", "relaxed")])
 CU = [(0, "open", "open"), (6, "cup", "cup"), (90, "cup", "cup")]
 for n in ("dive_L", "keep_take_L"): add(n, event=("grab", 15), cup=1, free=1, fingers=CU); add(n[:-1] + "R", src=n, mirror=1, event=("grab", 15), cup=1, free=1, fingers=CU)
-add("keep_take", event=("grab", 16), cup=1, fingers=CU); add("keep_stump", event=("break", 12), cup=1, fingers=CU)
-add("catch_low", event=("grab", 16), cup=1, fingers=CU); add("catch_high", event=("grab", 16), cup=1, fingers=CU); add("catch_run", event=("grab", 16), cup=1, still=1.2, fingers=CU)
+add("keep_take", level=.7, erect=(4, 6), event=("grab", 16), cup=1, fingers=CU); add("keep_stump", event=("break", 12), cup=1, fingers=CU)
+add("catch_low", erect=(2, 14), event=("grab", 16), cup=1, fingers=CU); add("catch_high", event=("grab", 16), cup=1, fingers=CU); add("catch_run", event=("grab", 16), cup=1, still=1.2, fingers=CU)
 PK = [(0, "open", "open"), (14, "open", "cup"), (18, "relaxed", "ball"), (90, "relaxed", "ball")]
 add("pickup_run", event=("grab", 16), still=1.2, fingers=PK); add("pickup_still", event=("grab", 16), fingers=[(0, "open", "open"), (14, "cup", "cup"), (30, "relaxed", "ball")]); add("slide_stop", event=("grab", 20), free=1, fingers=PK)
 add("throw_over", event=("release", 17), fps=60, still=.7, fingers=[(0, "relaxed", "ball"), (8, "open", "ball"), (16, "relaxed", "ball"), (18, "relaxed", "open"), (30, "relaxed", "relaxed")]); add("throw_under", event=("release", 17), fps=60, still=.7, fingers=[(0, "relaxed", "ball"), (16, "relaxed", "ball"), (18, "relaxed", "open"), (30, "relaxed", "relaxed")])
 add("drop", cut=(16, 96), fingers=[(0, "cup", "cup"), (30, "open", "open"), (60, "relaxed", "relaxed")])
-add("ump_out", fingers=[(0, "relaxed", "relaxed"), (12, "relaxed", "point"), (58, "relaxed", "point"), (70, "relaxed", "relaxed")])
-for n in ("ump_six", "ump_wide", "ump_noball", "ump_bye", "ump_four"): add(n, fingers=[(0, "relaxed", "relaxed"), (12, "flat", "flat"), (999, "flat", "flat")])
-add("ump_tv", fingers=[(0, "relaxed", "relaxed"), (12, "point", "point"), (999, "point", "point")])
+add("ump_out", erect=(2, 26), fingers=[(0, "relaxed", "relaxed"), (12, "relaxed", "point"), (58, "relaxed", "point"), (70, "relaxed", "relaxed")])
+for n in ("ump_six", "ump_wide", "ump_noball", "ump_bye", "ump_four"): add(n, erect=(2, 24), fingers=[(0, "relaxed", "relaxed"), (12, "flat", "flat"), (999, "flat", "flat")])
+add("ump_tv", erect=(2, 24), fingers=[(0, "relaxed", "relaxed"), (12, "point", "point"), (999, "point", "point")])
 add("appeal", fingers=[(0, "relaxed", "relaxed"), (10, "open", "point"), (80, "open", "point"), (95, "relaxed", "relaxed")]); add("celebrate_roar", fingers=[(0, "relaxed", "relaxed"), (8, "fist", "fist"), (999, "fist", "fist")]); add("celebrate_fist", cut=(6, 120), fingers=[(0, "relaxed", "relaxed"), (10, "fist", "fist"), (999, "fist", "fist")])
 add("celebrate_jump", cut=(5, 90), fingers=[(0, "fist", "fist")]); add("hands_on_head", cut=(5, 120), fingers=[(0, "relaxed", "relaxed"), (14, "flat", "flat"), (999, "flat", "flat")]); add("disappoint", cut=(32, 120), fingers=R1)
 add("high_five", cut=(34, 96), fingers=[(0, "relaxed", "relaxed"), (6, "relaxed", "open"), (999, "relaxed", "open")]); add("clap", loop=(24, 60), fingers=[(0, "flat", "flat")]); add("huddle", loop=(100, 110), whole=1, fingers=[(0, "open", "open")])
