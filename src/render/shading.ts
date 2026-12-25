@@ -67,6 +67,18 @@ export function cloth(
 				vFold = vec4(0.0);
 				#endif`,
 		);
+		// The sleeves were cut wide. Take them in around the upper arm, in the rest pose.
+		if (shirt)
+			s.vertexShader = s.vertexShader.replace(
+				"#include <begin_vertex>",
+				`#include <begin_vertex>
+				vec3 eDir = vec3(0.661, -0.750, -0.009);
+				vec3 eArm = vec3(abs(position.x), position.yz) - vec3(0.204, 1.438, 0.018);
+				float eAlong = dot(eArm, eDir);
+				vec3 eIn = (eArm - eDir * eAlong) * -0.2 * smoothstep(-0.05, 0.07, eAlong) * smoothstep(0.0, 0.05, abs(position.x) - 0.19) * smoothstep(1.06, 1.14, position.y);
+				eIn.x *= sign(position.x);
+				transformed += eIn;`,
+			);
 		const base = "texture2D(normalMap, vNormalMapUv).xyz";
 		s.fragmentShader = s.fragmentShader
 			.replace(
@@ -133,6 +145,20 @@ export function hair(m: THREE.MeshStandardMaterial) {
 		);
 	};
 	m.customProgramCacheKey = () => "hair";
+}
+
+/** Eyes: clear the whites and calm the brown, which the grade would otherwise push to red. */
+export function eye(m: THREE.MeshStandardMaterial) {
+	m.onBeforeCompile = (s) => {
+		s.fragmentShader = s.fragmentShader.replace(
+			"#include <map_fragment>",
+			`#include <map_fragment>
+			float eWhite = smoothstep(0.205, 0.235, distance(vMapUv, vec2(0.5, 0.48)));
+			float eGrey = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+			diffuseColor.rgb = mix(mix(vec3(eGrey), diffuseColor.rgb, 0.5) * 0.72, mix(vec3(eGrey), diffuseColor.rgb, 0.45) * vec3(1.75, 1.72, 1.72), eWhite);`,
+		);
+	};
+	m.customProgramCacheKey = () => "eye";
 }
 
 /** Drawn into shadow maps only. One light mesh per player stands in for a dozen detailed ones. */

@@ -16,7 +16,7 @@ import {
 	twistAbout,
 } from "./motion.ts";
 import type { Quality } from "./quality.ts";
-import { cloth, type FoldBones, hair, SHADOW_ONLY, skin, teamTint } from "./shading.ts";
+import { cloth, eye, type FoldBones, hair, SHADOW_ONLY, skin, teamTint } from "./shading.ts";
 import { canvas, canvasTexture } from "./textures.ts";
 
 export { type ClipInfo, rootAt };
@@ -193,7 +193,10 @@ export class PlayerKit {
 			skin(m);
 		} else if (n.startsWith("M_Skin_")) skin(m);
 		else if (/Hair|Beard|Crop|Lash/.test(n)) hair(m);
-		else if (n.startsWith("M_Eyes")) m.envMapIntensity = 1.4;
+		else if (n.startsWith("M_Eyes")) {
+			m.envMapIntensity = 1.4;
+			eye(m);
+		}
 		this.materials.set(key, m);
 		return m;
 	}
