@@ -80,6 +80,8 @@ export function detectQuality(gl: WebGL2RenderingContext | WebGLRenderingContext
 	const ext = gl.getExtension("WEBGL_debug_renderer_info");
 	const gpu = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).toLowerCase();
 	if (/swiftshader|llvmpipe|software/.test(gpu)) return "low";
+	// Steam Deck has a touch screen, so check for it before that.
+	if (/vangogh|custom gpu 0405|custom gpu 0932/.test(gpu)) return "medium";
 	if (/android|adreno|mali|powervr/.test(gpu) || matchMedia("(pointer: coarse)").matches) return "low";
 	if (/rtx|radeon rx|apple m\d|arc a|geforce/.test(gpu)) return "high";
 	return "medium";
