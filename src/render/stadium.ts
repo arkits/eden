@@ -29,6 +29,8 @@ export class Stadium {
 		uFlash: { value: 0 },
 		uFlashColor: { value: new THREE.Color("#ffffff") },
 	};
+	/** Off for players who asked for no flashing. */
+	strobe = true;
 	private readonly flags = { uTime: { value: 0 } };
 
 	private constructor(scene: THREE.Object3D, info: StadiumInfo, crowd: Crowd, venue: VenueId, flagMap: THREE.Texture) {
@@ -98,18 +100,19 @@ export class Stadium {
 			}
 			this.addHaze(mesh.material as THREE.Material, haze);
 		});
-		this.group.add(scene, crowd.mesh);
+		this.group.add(scene, crowd.group);
 	}
 
 	static async load(loader: Loader, venue: VenueId, quality: Quality, flagMap: THREE.Texture) {
 		const dir = `/models/stadiums/${venue}/`;
-		const [gltf, info, seats, atlas, mask, atlasInfo] = await Promise.all([
+		const [gltf, info, seats, atlas, mask, atlasInfo, fans] = await Promise.all([
 			loader.model(`${dir}stadium.glb`, 6),
 			loader.json<StadiumInfo>(`${dir}stadium.json`),
 			loader.floats(`${dir}seats.bin`),
 			loader.texture("/models/props/crowd_atlas.webp"),
 			loader.texture("/models/props/crowd_mask.webp", false),
 			loader.json<AtlasInfo>("/models/props/crowd_atlas.json"),
+			quality.fans ? loader.model("/models/crowd/fans.glb") : undefined,
 		]);
 		for (const t of [atlas, mask]) {
 			t.flipY = true;
@@ -117,9 +120,10 @@ export class Stadium {
 		}
 		const night = venue === "marine";
 		const haze = HAZE[venue];
-		const crowd = new Crowd(seats, atlas, mask, atlasInfo, venue, quality, {
+		const crowd = new Crowd(seats, atlas, mask, atlasInfo, fans?.scene, venue, quality, {
 			ambient: night ? new THREE.Color(0.95, 0.98, 1.08) : new THREE.Color(0.6, 0.62, 0.7),
 			sun: night ? undefined : new THREE.Color(0.95, 0.72, 0.46),
+			dir: new THREE.Vector3(...info.sun).normalize(),
 			haze: new THREE.Color(haze.color),
 			hazeAmount: haze.amount,
 		});
@@ -199,6 +203,7 @@ export class Stadium {
 
 	/** Boards strobe in this colour for a moment. */
 	flash(color: string) {
+		if (!this.strobe) return;
 		this.led.uFlashColor.value.set(color);
 		this.led.uFlash.value = 1;
 	}

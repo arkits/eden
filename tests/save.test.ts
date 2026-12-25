@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import { Rng } from "../src/core/math.ts";
+import { VENUES } from "../src/data/venues.ts";
+import type { BallReport, Profile } from "../src/profile.ts";
+import { simulateBall } from "../src/sim/headless.ts";
+import { type Innings, Match } from "../src/sim/rules.ts";
+import { restoreMatch, type SavedMatch, saveMatch } from "../src/sim/savegame.ts";
+
+(globalThis as { window?: unknown }).window ??= {};
+const { ACHIEVEMENTS, Career } = await import("../src/profile.ts");
+
+const context = { venue: "marine", difficulty: "medium", human: "ind", reviews: { ind: 1, pak: 0 } } as const;
+const view = (i: Innings) => ({ ...i, bowlers: [...i.bowlers.entries()] });
+
+describe("saved matches", () => {
+	it("come back exactly as they were, after any ball", () => {
+		for (let seed = 1; seed <= 12; seed++) {
+			const rng = new Rng(seed);
+			const m = new Match(seed % 3 ? 2 : 5, seed % 2 ? "ind" : "pak");
+			while (!m.result) {
+				const out = simulateBall(rng, m, VENUES.marine);
+				if (m.result) break;
+				const text = JSON.stringify(saveMatch(m, context));
+				if (out.inningsComplete) {
+					m.nextInnings();
+					expect(restoreMatch(JSON.parse(text))?.midOver).toBe(false);
+				}
+				const back = restoreMatch(JSON.parse(text) as SavedMatch);
+				expect(back?.match.innings.map(view)).toEqual(m.innings.map(view));
+				if (!out.inningsComplete) expect(back?.midOver).toBe(!out.overComplete);
+			}
+		}
+	});
+
+	it("are refused when finished, damaged or from another version", () => {
+		const rng = new Rng(4);
+		const m = new Match(2, "ind");
+		while (!m.result) {
+			simulateBall(rng, m, VENUES.marine);
+			if (m.current.complete && !m.result) m.nextInnings();
+		}
+		const s = saveMatch(m, context);
+		expect(restoreMatch(s)).toBeUndefined();
+		expect(restoreMatch({ ...s, v: 2 } as unknown as SavedMatch)).toBeUndefined();
+		expect(restoreMatch({ ...s, innings: [[["nobody", { runs: 1 }]]] })).toBeUndefined();
+		expect(restoreMatch({} as SavedMatch)).toBeUndefined();
+	});
+});
+
+describe("career", () => {
+	const play = (career: InstanceType<typeof Career>, m: Match, result: BallReport["result"], quality = "good") => {
+		const batted = m.current.batting === "ind";
+		const striker = m.striker;
+		const bowler = m.bowlerCard as BallReport["bowler"];
+		const outcome = m.record(result);
+		career.ball({
+			match: m,
+			result,
+			outcome,
+			batted,
+			striker,
+			bowler,
+			delivery: { pitched: { x: 0, y: 0, z: 8.2, t: 0.4 } } as unknown as BallReport["delivery"],
+			contact: { quality, v: { x: 0, y: 0, z: 0 } } as BallReport["contact"],
+		});
+	};
+
+	it("counts runs, sixes and milestones for the player's side only", () => {
+		let stored: Profile | undefined;
+		const earned: string[] = [];
+		const career = new Career(undefined, (p) => {
+			stored = structuredClone(p);
+		});
+		career.onEarned = (a) => earned.push(a.id);
+		const m = new Match(5, "ind");
+		m.setBowler(m.eligibleBowlers()[0]?.id as string);
+		for (let k = 0; k < 6; k++) play(career, m, { runs: 6, boundary: 6 }, "perfect");
+		expect(career.profile.totals).toMatchObject({ runs: 36, balls: 6, sixes: 6, perfect: 6, wickets: 0 });
+		expect(earned).toEqual(["FIRST_SIX", "THREE_SIXES"]);
+		expect(stored?.totals.runs).toBe(36);
+		expect(career.profile.best.score).toMatchObject({ runs: 36, balls: 6 });
+	});
+
+	it("does not reward a match that was mostly simulated", () => {
+		const career = new Career(undefined, () => {});
+		const rng = new Rng(9);
+		const m = new Match(2, "ind");
+		while (!m.result) {
+			simulateBall(rng, m, VENUES.marine);
+			if (m.current.complete && !m.result) m.nextInnings();
+		}
+		const human = m.result.winner as "ind" | "pak";
+		career.finished(m, m.result, { human, venue: "marine", difficulty: "hard", played: 2 });
+		expect(career.profile.totals.wins).toBe(1);
+		expect(career.profile.earned).toEqual({});
+		career.finished(m, m.result, { human, venue: "marine", difficulty: "hard", played: 24 });
+		expect(Object.keys(career.profile.earned)).toEqual(expect.arrayContaining(["FIRST_WIN", "HARD_WIN"]));
+		expect(career.profile.earned.BOTH_SIDES).toBeUndefined();
+	});
+
+	it("has unique, Steam-safe achievement names", () => {
+		expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(ACHIEVEMENTS.length);
+		for (const a of ACHIEVEMENTS) expect(a.id).toMatch(/^[A-Z0-9_]+$/);
+	});
+});

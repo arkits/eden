@@ -26,6 +26,8 @@ export class CameraRig {
 	private fov = 20;
 	private shakeLevel = 0;
 	private clock = 0;
+	/** Leave out camera shake. */
+	steady = false;
 
 	constructor(world: World) {
 		this.world = world;
@@ -43,6 +45,7 @@ export class CameraRig {
 		this.t = 0;
 	}
 	shake(level: number) {
+		if (this.steady) return;
 		this.shakeLevel = Math.max(this.shakeLevel, level);
 	}
 

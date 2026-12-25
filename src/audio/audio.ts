@@ -1,4 +1,5 @@
 import { clamp, damp } from "../core/math.ts";
+import { CAPTIONS } from "./lines.ts";
 
 type Bus = "crowd" | "sfx" | "voice" | "music";
 export interface Levels {
@@ -69,6 +70,8 @@ export class AudioDesk {
 	private swell = 0;
 	private running = 0;
 	private inGround = false;
+	/** Told what the commentator is saying, for captions. */
+	onLine?: (text: string, seconds: number) => void;
 	levels: Levels = { master: 0.9, crowd: 0.8, voice: 1, music: 0.55 };
 
 	/** Browsers only allow sound after a gesture. Safe to call repeatedly. */
@@ -179,7 +182,10 @@ export class AudioDesk {
 		const file = n ? `vo/${name}_${this.take(name, n)}.mp3` : `vo/${name}.mp3`;
 		void this.start(file, "voice", 1).then((s) => {
 			if (!s || !this.ctx) return;
-			this.voice = { priority, node: s.node, ends: this.ctx.currentTime + (s.node.buffer?.duration ?? 0) };
+			const seconds = s.node.buffer?.duration ?? 0;
+			this.voice = { priority, node: s.node, ends: this.ctx.currentTime + seconds };
+			const text = CAPTIONS[file.slice(3, -4)];
+			if (text) this.onLine?.(text, seconds);
 		});
 	}
 	get speaking() {

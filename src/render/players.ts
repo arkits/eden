@@ -432,6 +432,17 @@ export class Actor {
 		rootAt(info, next.time, this.lastRoot);
 		return this;
 	}
+	/** Step round on the spot rather than swivel. `by` is the angle still to turn. */
+	pivot(by: number) {
+		if (Math.abs(by) < 0.9 || !/^(ready|idle)/.test(this.clip)) return;
+		this.play(by > 0 !== this.lefty ? "turn_left" : "turn_right", { fade: 0.12, travel: false, next: "ready" });
+	}
+	/** One of three ways to stand about, fixed for each player so a side never moves in step. */
+	loiter(o: PlayOptions = {}) {
+		const n = [...(this.player?.id ?? "")].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) >>> 0;
+		const name = ["idle", "idle_2", "idle"][n % 3] as string;
+		return this.play(name, { from: ((n % 97) / 97) * this.infoOf(name).duration, ...o });
+	}
 	setSpeed(v: number) {
 		if (this.action) this.action.timeScale = v;
 	}
@@ -455,8 +466,12 @@ export class Actor {
 
 	/** Pick a locomotion clip for this ground speed. */
 	locomote(speed: number, idle = "ready") {
-		if (speed < 0.35) this.play(idle, { fade: 0.28 });
-		else {
+		// Let a pivot or a skid to a halt play out unless the player has to set off again.
+		if (!this.finished && speed < 1.4 && /^(run_stop|turn_)/.test(this.clip)) return;
+		if (speed < 0.35) {
+			if (/^(jog|sprint)$/.test(this.clip)) this.play("run_stop", { fade: 0.14, travel: false, next: idle });
+			else this.play(idle, { fade: 0.28 });
+		} else {
 			const name = speed < 2.3 ? "walk" : speed < 5.2 ? "jog" : "sprint";
 			this.play(name, { fade: 0.18, speed: clamp(speed / (this.infoOf(name).speed ?? speed), 0.55, 1.6) });
 		}

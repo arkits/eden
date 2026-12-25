@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/browser";
+import { desktop } from "./platform.ts";
 
 const dsn = import.meta.env.VITE_SENTRY_DSN as string | undefined;
 
@@ -7,7 +8,7 @@ export function startTelemetry() {
 	if (!dsn) return;
 	Sentry.init({
 		dsn,
-		environment: location.hostname === "eden.kindaworks.net" ? "production" : "preview",
+		environment: desktop ? "desktop" : location.hostname === "eden.kindaworks.net" ? "production" : "preview",
 		release: __RELEASE__,
 		dataCollection: { userInfo: false },
 		integrations: [Sentry.browserTracingIntegration()],

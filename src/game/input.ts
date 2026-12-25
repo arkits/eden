@@ -8,43 +8,48 @@ export type Action =
 	| "review"
 	| "camera"
 	| "field"
+	| "next"
+	| "prev"
 	| "sim"
 	| "pause"
 	| "skip"
 	| `pick${1 | 2 | 3 | 4 | 5}`;
+type Aim = "up" | "down" | "left" | "right";
+/** Anything a key can be bound to. */
+export type Bind = Action | Aim;
+export type Bindings = Partial<Record<Bind, string>>;
+export type Device = "keys" | "touch" | "xbox" | "playstation" | "nintendo";
+export type MenuMove = Aim | "accept" | "back" | "tab-prev" | "tab-next";
 
-const KEYS: Record<string, Action> = {
-	Space: "ground",
-	KeyJ: "ground",
-	KeyK: "loft",
-	ShiftLeft: "loft",
-	ShiftRight: "loft",
-	KeyL: "defend",
-	KeyR: "run",
-	KeyF: "back",
-	KeyV: "review",
-	KeyC: "camera",
-	KeyG: "field",
-	KeyN: "sim",
-	Escape: "pause",
-	KeyP: "pause",
-	Enter: "skip",
-	Digit1: "pick1",
-	Digit2: "pick2",
-	Digit3: "pick3",
-	Digit4: "pick4",
-	Digit5: "pick5",
+/** First key in each list is the one shown on screen, and the one the player can change. */
+const DEFAULTS: Record<Bind, string[]> = {
+	up: ["ArrowUp", "KeyW"],
+	down: ["ArrowDown", "KeyS"],
+	left: ["ArrowLeft", "KeyA"],
+	right: ["ArrowRight", "KeyD"],
+	ground: ["Space", "KeyJ"],
+	loft: ["KeyK", "ShiftLeft", "ShiftRight"],
+	defend: ["KeyL"],
+	run: ["KeyR"],
+	back: ["KeyF"],
+	review: ["KeyV"],
+	camera: ["KeyC"],
+	field: ["KeyG"],
+	next: ["KeyE"],
+	prev: ["KeyQ"],
+	sim: ["KeyN"],
+	pause: ["Escape", "KeyP"],
+	skip: ["Enter", "NumpadEnter"],
+	pick1: ["Digit1"],
+	pick2: ["Digit2"],
+	pick3: ["Digit3"],
+	pick4: ["Digit4"],
+	pick5: ["Digit5"],
 };
-const AIM: Record<string, [number, number]> = {
-	ArrowUp: [0, 1],
-	KeyW: [0, 1],
-	ArrowDown: [0, -1],
-	KeyS: [0, -1],
-	ArrowLeft: [-1, 0],
-	KeyA: [-1, 0],
-	ArrowRight: [1, 0],
-	KeyD: [1, 0],
-};
+const AIM: Record<Aim, [number, number]> = { up: [0, 1], down: [0, -1], left: [-1, 0], right: [1, 0] };
+const isAim = (b: Bind): b is Aim => b in AIM;
+
+/** Standard gamepad layout. */
 const PAD: Record<number, Action> = {
 	0: "ground",
 	1: "loft",
@@ -54,36 +59,165 @@ const PAD: Record<number, Action> = {
 	5: "review",
 	8: "camera",
 	9: "pause",
-	12: "pick1",
-	15: "pick2",
-	13: "pick3",
-	14: "pick4",
+	12: "field",
+	14: "prev",
+	15: "next",
 };
+const PAD_MENU: Record<number, MenuMove> = {
+	0: "accept",
+	1: "back",
+	4: "tab-prev",
+	5: "tab-next",
+	9: "back",
+	12: "up",
+	13: "down",
+	14: "left",
+	15: "right",
+};
+const KEY_MENU: Record<string, MenuMove> = {
+	ArrowUp: "up",
+	ArrowDown: "down",
+	ArrowLeft: "left",
+	ArrowRight: "right",
+	Escape: "back",
+};
+const PAD_NAMES = {
+	xbox: ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Menu"],
+	playstation: ["✕", "○", "□", "△", "L1", "R1", "L2", "R2", "Create", "Options"],
+	nintendo: ["B", "A", "Y", "X", "L", "R", "ZL", "ZR", "−", "+"],
+} as const;
+const KEY_NAMES: Record<string, string> = {
+	ArrowUp: "↑",
+	ArrowDown: "↓",
+	ArrowLeft: "←",
+	ArrowRight: "→",
+	Escape: "Esc",
+	ShiftLeft: "Left Shift",
+	ShiftRight: "Right Shift",
+	ControlLeft: "Left Ctrl",
+	ControlRight: "Right Ctrl",
+	AltLeft: "Left Alt",
+	AltRight: "Right Alt",
+	NumpadEnter: "Num Enter",
+	Backquote: "`",
+	Minus: "-",
+	Equal: "=",
+	BracketLeft: "[",
+	BracketRight: "]",
+	Semicolon: ";",
+	Quote: "'",
+	Comma: ",",
+	Period: ".",
+	Slash: "/",
+	Backslash: "\\",
+};
+export const keyName = (code: string) => KEY_NAMES[code] ?? code.replace(/^(Key|Digit)/, "").replace(/^Numpad/, "Num ");
+
+/** Browsers report pads by USB name, and Steam presents every controller as an Xbox one. */
+export function padKind(id: string): "xbox" | "playstation" | "nintendo" {
+	if (/054c|dualsense|dualshock|playstation|^wireless controller/i.test(id)) return "playstation";
+	if (/057e|nintendo|joy-con|switch pro/i.test(id)) return "nintendo";
+	return "xbox";
+}
 
 export class Input {
-	private readonly held = new Set<string>();
+	private readonly held = new Set<Aim>();
 	private readonly listeners = new Set<(a: Action) => void>();
 	private readonly padHeld = new Set<number>();
+	private codes = new Map<string, Bind>();
+	private bindings: Bindings = {};
 	private stick = { x: 0, y: 0 };
 	private padStick = { x: 0, y: 0 };
-	readonly touch = matchMedia("(pointer: coarse)").matches;
+	private menuDir?: { move: Aim; next: number };
+	readonly touch = matchMedia("(pointer: coarse)").matches && !window.desktop;
+	device: Device = this.touch ? "touch" : "keys";
+	rumbleOn = true;
+	/** Set while a menu is open. Returns true if it took the move. */
+	menu?: (move: MenuMove) => boolean;
+	/** Set while the settings screen waits for a new key. */
+	capture?: (code: string) => void;
+	onDevice?: (d: Device) => void;
 
 	constructor() {
-		addEventListener("keydown", (e) => {
-			if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-			if (e.code in AIM) {
-				this.held.add(e.code);
+		this.bind({});
+		addEventListener(
+			"keydown",
+			(e) => {
+				if (this.capture) {
+					e.preventDefault();
+					e.stopImmediatePropagation();
+					if (!e.repeat) this.capture(e.code);
+					return;
+				}
+				this.use("keys");
+				const typing = e.target instanceof HTMLSelectElement;
+				if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+				const move = KEY_MENU[e.code];
+				if (move && this.menu?.(move)) {
+					e.preventDefault();
+					return;
+				}
+				const b = this.codes.get(e.code);
+				if (!b) return;
+				// Let a focused control take its own key press.
+				const control = e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement;
+				if (control && (e.code === "Space" || e.code === "Enter")) return;
 				e.preventDefault();
-			}
-			const a = KEYS[e.code];
-			if (!a || e.ctrlKey || e.metaKey || e.altKey) return;
-			// Let a focused button take its own key press.
-			if (e.target instanceof HTMLButtonElement && (e.code === "Space" || e.code === "Enter")) return;
-			e.preventDefault();
-			if (!e.repeat) this.emit(a);
+				if (isAim(b)) this.held.add(b);
+				else if (!e.repeat) this.emit(b);
+			},
+			true,
+		);
+		addEventListener("keyup", (e) => {
+			const b = this.codes.get(e.code);
+			if (b && isAim(b)) this.held.delete(b);
 		});
-		addEventListener("keyup", (e) => this.held.delete(e.code));
 		addEventListener("blur", () => this.held.clear());
+		addEventListener("pointermove", (e) => {
+			if (e.pointerType === "mouse" && Math.hypot(e.movementX, e.movementY) > 3) this.use("keys");
+		});
+	}
+
+	/** Apply the player's own keys on top of the defaults. */
+	bind(custom: Bindings) {
+		this.bindings = custom;
+		this.codes = new Map();
+		for (const [b, codes] of Object.entries(DEFAULTS) as [Bind, string[]][])
+			for (const c of custom[b] ? codes.slice(1) : codes) this.codes.set(c, b);
+		// Chosen keys win over any default on the same key.
+		for (const [b, c] of Object.entries(custom) as [Bind, string][]) this.codes.set(c, b);
+		this.held.clear();
+	}
+	/** Key shown for a binding on the keyboard. */
+	key(b: Bind) {
+		return this.bindings[b] ?? (DEFAULTS[b][0] as string);
+	}
+	/** Text for an on-screen prompt, for whatever the player last touched. */
+	prompt(b: Bind | "aim"): string[] {
+		if (this.device === "keys" || this.device === "touch")
+			return b === "aim"
+				? (["left", "up", "down", "right"] as const).map((x) => keyName(this.key(x)))
+				: [keyName(this.key(b))];
+		const names = PAD_NAMES[this.device];
+		if (b === "aim") return ["Left stick"];
+		if (b === "skip") return [names[0]];
+		if (b === "field") return ["D-pad ↑"];
+		if (b === "next") return ["D-pad →"];
+		if (b === "prev") return ["D-pad ←"];
+		const button = Object.entries(PAD).find(([, a]) => a === b)?.[0];
+		return button ? [names[Number(button) as 0] ?? ""] : [];
+	}
+	/** Pad button names for the footer of a menu, or undefined on a keyboard. */
+	get pad(): { accept: string; back: string } | undefined {
+		if (this.device === "keys" || this.device === "touch") return undefined;
+		const n = PAD_NAMES[this.device];
+		return { accept: n[0], back: n[1] };
+	}
+
+	private use(d: Device) {
+		if (this.device === d || (this.touch && d === "keys")) return;
+		this.device = d;
+		this.onDevice?.(d);
 	}
 
 	on(fn: (a: Action) => void): () => void {
@@ -102,28 +236,64 @@ export class Input {
 		let x = this.stick.x + this.padStick.x;
 		let y = this.stick.y + this.padStick.y;
 		for (const k of this.held) {
-			const d = AIM[k];
-			if (d) {
-				x += d[0];
-				y += d[1];
-			}
+			x += AIM[k][0];
+			y += AIM[k][1];
 		}
 		const l = Math.hypot(x, y);
 		return l > 1 ? { x: x / l, y: y / l } : { x, y };
 	}
 
 	/** Gamepads have no events, so poll once a frame. */
-	poll() {
-		const pad = navigator.getGamepads?.().find((p) => p?.connected);
-		if (!pad) return;
-		const dead = (v = 0) => (Math.abs(v) < 0.22 ? 0 : v);
-		this.padStick = { x: dead(pad.axes[0]), y: -dead(pad.axes[1]) };
+	poll(now = performance.now()) {
+		const pads = (navigator.getGamepads?.() ?? []).filter((p): p is Gamepad => !!p?.connected);
+		// Whichever pad was touched last, so a second controller lying on the sofa does no harm.
+		const pad = pads.sort((a, b) => b.timestamp - a.timestamp)[0];
+		if (!pad) {
+			this.padStick = { x: 0, y: 0 };
+			return;
+		}
+		const x = pad.axes[0] ?? 0;
+		const y = -(pad.axes[1] ?? 0);
+		const l = Math.hypot(x, y);
+		// Round dead zone, rescaled so small tilts still start from nothing.
+		const k = l < 0.2 ? 0 : Math.min(1, (l - 0.2) / 0.75) / l;
+		this.padStick = { x: x * k, y: y * k };
+		if (l > 0.5 || pad.buttons.some((b) => b.pressed)) this.use(padKind(pad.id));
+
+		if (this.menu) this.stickMenu(this.padStick, now);
+		else this.menuDir = undefined;
 		pad.buttons.forEach((b, i) => {
-			if (b.pressed && !this.padHeld.has(i)) {
-				this.padHeld.add(i);
-				const a = PAD[i];
-				if (a) this.emit(a);
-			} else if (!b.pressed) this.padHeld.delete(i);
+			if (!b.pressed) {
+				this.padHeld.delete(i);
+				return;
+			}
+			if (this.padHeld.has(i)) return;
+			this.padHeld.add(i);
+			const move = PAD_MENU[i];
+			if (move && this.menu?.(move)) return;
+			const a = PAD[i];
+			if (a) this.emit(a);
 		});
+	}
+	/** The stick steps through a menu, repeating while it is held over. */
+	private stickMenu(s: { x: number; y: number }, now: number) {
+		if (Math.hypot(s.x, s.y) < 0.5) {
+			this.menuDir = undefined;
+			return;
+		}
+		const move: Aim = Math.abs(s.x) > Math.abs(s.y) ? (s.x > 0 ? "right" : "left") : s.y > 0 ? "up" : "down";
+		if (this.menuDir?.move === move && now < this.menuDir.next) return;
+		const wait = this.menuDir?.move === move ? 130 : 380;
+		this.menuDir = { move, next: now + wait };
+		this.menu?.(move);
+	}
+
+	/** A short buzz: bat on ball, stumps, a dropped catch. */
+	rumble(strong: number, weak: number, ms: number) {
+		if (!this.rumbleOn || this.device === "keys" || this.device === "touch") return;
+		for (const p of navigator.getGamepads?.() ?? [])
+			p?.vibrationActuator
+				?.playEffect("dual-rumble", { duration: ms, strongMagnitude: strong, weakMagnitude: weak })
+				.catch(() => {});
 	}
 }

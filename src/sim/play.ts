@@ -306,7 +306,7 @@ export class Play {
 			return this.spill(f);
 		}
 		this.hold(f);
-		if (dive) this.grabbedAt += 0.65;
+		if (dive) this.grabbedAt += 0.85;
 		this.events.push({ type: "grab", fielder: f, clean: true });
 	}
 

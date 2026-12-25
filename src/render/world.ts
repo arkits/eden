@@ -61,8 +61,11 @@ export class World {
 	private readonly composer: EffectComposer;
 	private readonly dof?: { effect: DepthOfFieldEffect; pass: EffectPass };
 	private readonly lights: { light: THREE.DirectionalLight; dir: THREE.Vector3 }[] = [];
+	private readonly skies: THREE.Mesh[] = [];
 	private readonly focus = new THREE.Vector3();
 	private focusRadius = 15;
+	/** Frame rate the resolution scaling tries to hold. */
+	targetFps = 60;
 	private dpr: number;
 	private slow = 0;
 	private fast = 0;
@@ -136,7 +139,7 @@ export class World {
 		if (this.night) {
 			this.scene.environment = pm.fromScene(this.nightStudio(lamps), 0.02).texture;
 			this.scene.environmentIntensity = 0.62;
-			this.scene.add(this.nightSky());
+			this.addSky(this.nightSky());
 			// The four towers give the classic star of soft shadows.
 			const towers = [...lamps].sort((a, b) => b.y - a.y).slice(0, 4);
 			towers.forEach((p, i) => {
@@ -155,7 +158,7 @@ export class World {
 			);
 			this.scene.environment = pm.fromScene(studio, 0.01).texture;
 			this.scene.environmentIntensity = 1.15;
-			this.scene.add(this.daySky(s));
+			this.addSky(this.daySky(s));
 			this.key(s, new THREE.Color(1, 0.86, 0.68), 5.2, true, 2048);
 		}
 		pm.dispose();
@@ -206,6 +209,11 @@ export class World {
 		return s;
 	}
 
+	private addSky(m: THREE.Mesh) {
+		this.skies.push(m);
+		this.scene.add(m);
+	}
+
 	private nightSky() {
 		return this.sky(/* glsl */ `
 			float h = max(d.y, 0.0);
@@ -253,6 +261,15 @@ export class World {
 		m.frustumCulled = false;
 		m.renderOrder = -10;
 		return m;
+	}
+
+	/** Swing the sky and every light half a turn. */
+	turn(far: boolean) {
+		const y = far ? Math.PI : 0;
+		this.scene.environmentRotation.y = y;
+		this.scene.backgroundRotation.y = y;
+		for (const s of this.skies) s.rotation.y = y;
+		for (const l of this.lights) l.dir.set(-l.dir.x, l.dir.y, -l.dir.z);
 	}
 
 	/** Shadow maps are small and sharp, so they follow the action. */
@@ -341,8 +358,8 @@ export class World {
 	/** Trade resolution for frame rate, slowly and with hysteresis. */
 	private adapt(dt: number) {
 		if (dt > 0.2) return;
-		this.slow = dt > 1 / 42 ? this.slow + dt : Math.max(0, this.slow - dt * 0.6);
-		this.fast = dt < 1 / 57 ? this.fast + dt : 0;
+		this.slow = dt > 1.43 / this.targetFps ? this.slow + dt : Math.max(0, this.slow - dt * 0.6);
+		this.fast = dt < 1.06 / this.targetFps ? this.fast + dt : 0;
 		const max = Math.min(devicePixelRatio, this.quality.maxDpr);
 		if (this.slow > 1.6 && this.dpr > 0.55) {
 			this.dpr = Math.max(0.55, this.dpr * 0.86);

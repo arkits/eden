@@ -1,5 +1,5 @@
 // Run a list of steps against a live match and save a frame after each.
-// node tools/probe.mjs <url> <outdir> <step> ...   step: key:Enter | down:ArrowLeft | up:ArrowLeft | wait:800 | shot:name | eval:js
+// node tools/probe.mjs <url> <outdir> <step> ...   step: key:Enter | down:ArrowLeft | up:ArrowLeft | wait:800 | shot:name | eval:js | until:js
 import { chromium } from "playwright";
 
 const [url, out, ...steps] = process.argv.slice(2);
@@ -28,6 +28,7 @@ for (const s of steps) {
 	else if (k === "down") await page.keyboard.down(v);
 	else if (k === "up") await page.keyboard.up(v);
 	else if (k === "wait") await page.waitForTimeout(Number(v));
+	else if (k === "until") await page.waitForFunction(v, null, { timeout: 120_000 });
 	else if (k === "shot") await page.screenshot({ path: `${out}/${v}.png` });
 	else if (k === "eval") console.log(v.slice(0, 40), JSON.stringify(await page.evaluate(v)));
 }

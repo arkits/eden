@@ -1,0 +1,39 @@
+// Writes public/licenses.txt, shown on the game's Credits screen.
+// node tools/licenses.mjs   (after npm ci here and in desktop/)
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+
+const root = new URL("../", import.meta.url).pathname;
+const read = (p) =>
+	readFileSync(root + p, "utf8")
+		.trim()
+		.replace(/\r/g, "");
+const pkg = (dir, title) => {
+	const base = existsSync(`${root}node_modules/${dir}`) ? `node_modules/${dir}` : `desktop/node_modules/${dir}`;
+	const { version, license } = JSON.parse(read(`${base}/package.json`));
+	const file = readdirSync(root + base).find((f) => /^licen[sc]e/i.test(f));
+	return `${title} ${version} (${license})\n\n${read(`${base}/${file}`)}`;
+};
+const mit = (holder) => `Copyright (c) ${holder}\n\n${read("LICENSE").split("\n").slice(4).join("\n").trim()}`;
+
+const parts = [
+	`EDEN\n\nCopyright (c) Kindaworks. The source code is released under the MIT License:\nhttps://github.com/arkits/eden`,
+	`MODELS, TEXTURES AND SOUND\n
+Player bodies, faces, skin and eyes are adapted from the MakeHuman base mesh and system assets, distributed with MPFB 2 by the MakeHuman community, Data Collection AB, Joel Palmius and Jonas Hauquier. Released under CC0.
+Stadium surfaces use textures from Poly Haven (polyhaven.com), released under CC0.
+Sound effects and commentary were generated with ElevenLabs (elevenlabs.io).
+Everything else, including the music, stadiums, kits and animation, was made for Eden.
+Teams, players and sponsors are fictional. Eden is not endorsed by any cricket board, league or player.`,
+	pkg("three", "three.js"),
+	`meshoptimizer 1.1 (MIT)\n\n${mit("2016-2026 Arseny Kapoulkine")}`,
+	pkg("postprocessing", "postprocessing"),
+	pkg("n8ao", "N8AO"),
+	pkg("@sentry/browser", "Sentry browser SDK"),
+	pkg("@fontsource/barlow-condensed", "Barlow Condensed"),
+	`DESKTOP VERSION ONLY\n\nElectron includes Chromium, Node.js and other open source software. The full list is in LICENSES.chromium.html, next to the game's program files.`,
+	pkg("electron", "Electron"),
+	pkg("steamworks-ffi-node", "steamworks-ffi-node"),
+	pkg("koffi", "Koffi"),
+	`Steamworks SDK\n\nCopyright (c) Valve Corporation. Steam and Steamworks are trademarks of Valve Corporation. Used under the Steamworks SDK access agreement.`,
+];
+writeFileSync(`${root}public/licenses.txt`, `${parts.join(`\n\n\n${"-".repeat(60)}\n\n\n`)}\n`);
+console.log(`${parts.length} sections`);

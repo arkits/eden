@@ -11,6 +11,8 @@ export interface Quality {
 	bloom: boolean;
 	blades: number;
 	crowd: number;
+	/** How many spectators may be full models at once. The rest are billboards. */
+	fans: number;
 	anisotropy: number;
 	lodBias: number;
 }
@@ -25,6 +27,7 @@ export const QUALITY: Record<QualityName, Quality> = {
 		bloom: false,
 		blades: 0,
 		crowd: 0.45,
+		fans: 0,
 		anisotropy: 4,
 		lodBias: 0.45,
 	},
@@ -38,6 +41,7 @@ export const QUALITY: Record<QualityName, Quality> = {
 		bloom: true,
 		blades: 14000,
 		crowd: 0.8,
+		fans: 350,
 		anisotropy: 8,
 		lodBias: 0.8,
 	},
@@ -51,6 +55,7 @@ export const QUALITY: Record<QualityName, Quality> = {
 		bloom: true,
 		blades: 42000,
 		crowd: 1,
+		fans: 900,
 		anisotropy: 16,
 		lodBias: 1,
 	},
@@ -64,6 +69,7 @@ export const QUALITY: Record<QualityName, Quality> = {
 		bloom: true,
 		blades: 90000,
 		crowd: 1,
+		fans: 1800,
 		anisotropy: 16,
 		lodBias: 2,
 	},

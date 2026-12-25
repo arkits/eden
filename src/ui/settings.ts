@@ -1,8 +1,11 @@
 import type { Levels } from "../audio/audio.ts";
 import type { VenueId } from "../data/venues.ts";
+import { type Bind, type Bindings, type Input, keyName } from "../game/input.ts";
+import { desktop, load, save } from "../platform.ts";
 import type { QualityName } from "../render/quality.ts";
 import type { Difficulty } from "../sim/ai.ts";
 import { h } from "./dom.ts";
+import { key, padBar, refreshPrompts } from "./prompts.ts";
 
 export interface Settings {
 	team: "ind" | "pak" | "watch";
@@ -11,9 +14,18 @@ export interface Settings {
 	difficulty: Difficulty;
 	autoRun: boolean;
 	quality: QualityName | "auto";
+	/** Frames per second to aim for. 0 follows the display. */
+	fps: number;
+	fullscreen: boolean;
+	uiScale: number;
+	captions: boolean;
+	/** Camera shake and strobing boards. */
+	flashes: boolean;
+	rumble: boolean;
+	reports: boolean;
+	bindings: Bindings;
 	levels: Levels;
 }
-const KEY = "eden.settings";
 const DEFAULTS: Settings = {
 	team: "ind",
 	venue: "marine",
@@ -21,24 +33,27 @@ const DEFAULTS: Settings = {
 	difficulty: "easy",
 	autoRun: true,
 	quality: "auto",
+	fps: 0,
+	fullscreen: true,
+	uiScale: desktop?.deck ? 1.2 : 1,
+	captions: false,
+	flashes: true,
+	rumble: true,
+	reports: true,
+	bindings: {},
 	levels: { master: 0.9, crowd: 0.8, voice: 1, music: 0.55 },
 };
 
 export function loadSettings(): Settings {
-	try {
-		const s = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>;
-		return { ...DEFAULTS, ...s, levels: { ...DEFAULTS.levels, ...s.levels } };
-	} catch {
-		return structuredClone(DEFAULTS);
-	}
+	const s = load<Partial<Settings>>("settings");
+	return {
+		...structuredClone(DEFAULTS),
+		...s,
+		levels: { ...DEFAULTS.levels, ...s?.levels },
+		bindings: { ...s?.bindings },
+	};
 }
-export function saveSettings(s: Settings) {
-	try {
-		localStorage.setItem(KEY, JSON.stringify(s));
-	} catch {
-		// Private windows may refuse storage. The match still works.
-	}
-}
+export const saveSettings = (s: Settings) => save("settings", s);
 
 /** A row of mutually exclusive buttons. */
 export function options<T extends string | number | boolean>(
@@ -64,32 +79,230 @@ export function options<T extends string | number | boolean>(
 	return h("fieldset", null, h("legend", null, legend), h("div", { class: `opts ${cls}` }, ...buttons));
 }
 
-export function soundPanel(s: Settings, apply: () => void) {
-	const row = (key: keyof Levels, label: string) =>
-		h(
-			"label",
-			{ style: { display: "grid", "grid-template-columns": "9em 1fr", "align-items": "center", gap: "12px" } },
-			label,
-			h("input", {
-				type: "range",
-				min: 0,
-				max: 1,
-				step: 0.05,
-				value: s.levels[key],
-				style: { "accent-color": "var(--gold)" },
-				oninput: (e: Event) => {
-					s.levels[key] = Number((e.target as HTMLInputElement).value);
-					saveSettings(s);
-					apply();
-				},
-			}),
+const KEY_ROWS: [Bind, string][] = [
+	["up", "Aim up"],
+	["down", "Aim down"],
+	["left", "Aim left"],
+	["right", "Aim right"],
+	["ground", "Hit along the ground, bowl"],
+	["loft", "Loft"],
+	["defend", "Defend"],
+	["run", "Run"],
+	["back", "Send back"],
+	["next", "Next type of ball"],
+	["prev", "Previous type of ball"],
+	["field", "Change the field"],
+	["review", "Review"],
+	["camera", "Change camera"],
+	["sim", "Simulate the over"],
+	["skip", "Skip"],
+];
+
+export interface SettingsHooks {
+	input: Input;
+	/** Called after any change, to put it into effect. */
+	apply: () => void;
+	/** Graphics quality rebuilds the ground, so it is only offered between matches. */
+	inMatch?: boolean;
+}
+
+/** The settings screen. Resolves when it closes. */
+export function settingsScreen(root: HTMLElement, s: Settings, o: SettingsHooks): Promise<void> {
+	return new Promise((resolve) => {
+		const back = document.activeElement as HTMLElement | null;
+		const changed = () => {
+			saveSettings(s);
+			o.apply();
+		};
+		const pick = <K extends keyof Settings>(k: K) => {
+			return (v: Settings[K]) => {
+				s[k] = v;
+				changed();
+			};
+		};
+		const onOff = (
+			legend: string,
+			k: "autoRun" | "captions" | "flashes" | "rumble" | "reports",
+			on = "On",
+			off = "Off",
+		) =>
+			options(
+				legend,
+				[
+					{ value: true, label: on },
+					{ value: false, label: off },
+				],
+				s[k],
+				pick(k),
+			);
+		const slider = (k: keyof Levels, label: string) =>
+			h(
+				"label",
+				{ class: "slider" },
+				label,
+				h("input", {
+					type: "range",
+					min: 0,
+					max: 1,
+					step: 0.05,
+					value: s.levels[k],
+					oninput: (e: Event) => {
+						s.levels[k] = Number((e.target as HTMLInputElement).value);
+						changed();
+					},
+				}),
+			);
+		const PAGES: Record<string, () => (HTMLElement | false | undefined)[]> = {
+			Game: () => [
+				onOff("Running between wickets", "autoRun", "Assisted", "Manual"),
+				onOff("Commentary captions", "captions"),
+				onOff("Flashing boards and camera shake", "flashes"),
+				options(
+					"Text size",
+					[
+						{ value: 0.9, label: "Small" },
+						{ value: 1, label: "Normal" },
+						{ value: 1.2, label: "Large" },
+						{ value: 1.4, label: "Largest" },
+					],
+					s.uiScale,
+					pick("uiScale"),
+				),
+				onOff("Send crash reports to the developer", "reports"),
+			],
+			Picture: () => [
+				desktop &&
+					options(
+						"Display",
+						[
+							{ value: true, label: "Full screen" },
+							{ value: false, label: "Window" },
+						],
+						desktop.fullscreen(),
+						(v) => {
+							desktop?.setFullscreen(v);
+							pick("fullscreen")(v);
+						},
+					),
+				o.inMatch
+					? h("p", { class: "note" }, "Graphics quality can be changed from the main menu.")
+					: options(
+							"Graphics quality",
+							(["auto", "low", "medium", "high", "ultra"] as const).map((q) => ({
+								value: q,
+								label: q[0]?.toUpperCase() + q.slice(1),
+							})),
+							s.quality,
+							pick("quality"),
+						),
+				options(
+					"Frame rate",
+					[
+						{ value: 0, label: "Match display" },
+						{ value: 60, label: "60" },
+						{ value: 30, label: "30" },
+					],
+					s.fps,
+					pick("fps"),
+				),
+			],
+			Sound: () => [
+				slider("master", "Volume"),
+				slider("crowd", "Crowd"),
+				slider("voice", "Commentary"),
+				slider("music", "Music"),
+			],
+			Controls: () => {
+				const rows = h("div", { class: "binds" });
+				const draw = (focus?: Bind) => {
+					rows.replaceChildren(
+						...KEY_ROWS.map(([b, label]) => {
+							const button = h(
+								"button",
+								{
+									type: "button",
+									"data-bind": b,
+									onclick: () => {
+										button.textContent = "Press a key";
+										button.classList.add("on");
+										o.input.capture = (code) => {
+											o.input.capture = undefined;
+											if (code !== "Escape") {
+												// Two jobs on one key would leave one of them unreachable, so swap.
+												const other = KEY_ROWS.find(([x]) => x !== b && o.input.key(x) === code)?.[0];
+												if (other) s.bindings[other] = o.input.key(b);
+												s.bindings[b] = code;
+												o.input.bind(s.bindings);
+												changed();
+												refreshPrompts();
+											}
+											draw(b);
+										};
+									},
+								},
+								keyName(o.input.key(b)),
+							);
+							return h("div", null, h("span", null, label), button);
+						}),
+					);
+					if (focus) rows.querySelector<HTMLElement>(`[data-bind="${focus}"]`)?.focus();
+				};
+				draw();
+				return [
+					onOff("Controller vibration", "rumble"),
+					h("h3", null, "Keyboard"),
+					rows,
+					h(
+						"button",
+						{
+							type: "button",
+							class: "btn quiet",
+							onclick: () => {
+								s.bindings = {};
+								o.input.bind(s.bindings);
+								changed();
+								refreshPrompts();
+								draw();
+							},
+						},
+						"Restore default keys",
+					),
+				];
+			},
+		};
+		const body = h("div", { class: "body" });
+		const tabs = Object.keys(PAGES).map((name) =>
+			h("button", { type: "button", role: "tab", "aria-selected": "false", onclick: () => open(name) }, name),
 		);
-	return h(
-		"div",
-		{ style: { display: "grid", gap: "8px" } },
-		row("master", "Volume"),
-		row("crowd", "Crowd"),
-		row("voice", "Commentary"),
-		row("music", "Music"),
-	);
+		const open = (name: string) => {
+			for (const t of tabs) t.setAttribute("aria-selected", String(t.textContent === name));
+			body.replaceChildren(...((PAGES[name]?.() ?? []).filter(Boolean) as HTMLElement[]));
+		};
+		const close = () => {
+			o.input.capture = undefined;
+			el.remove();
+			back?.focus();
+			resolve();
+		};
+		const el = h(
+			"div",
+			{ class: "panel", role: "dialog", "aria-modal": "true", "aria-label": "Settings" },
+			h(
+				"div",
+				{ class: "card narrow settings" },
+				h(
+					"header",
+					null,
+					h("h2", null, "Settings"),
+					h("button", { class: "btn", "data-back": "", onclick: close }, "Done"),
+				),
+				h("div", { class: "tabs", role: "tablist" }, key("back"), ...tabs, key("review")),
+				body,
+				padBar(),
+			),
+		);
+		open("Game");
+		root.append(el);
+		tabs[0]?.focus();
+	});
 }

@@ -1,9 +1,10 @@
 import { type Player, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
-import type { Action } from "../game/input.ts";
+import type { Action, Bind } from "../game/input.ts";
 import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 import type { VariationInfo } from "../sim/delivery.ts";
 import { type BatterCard, type BowlerCard, type Innings, type Match, oversText } from "../sim/rules.ts";
 import { h } from "./dom.ts";
+import { key, padBar } from "./prompts.ts";
 
 export const howOut = (b: BatterCard): string => {
 	if (!b.out) return b.in ? "not out" : "";
@@ -24,6 +25,8 @@ export interface Stat {
 	label: string;
 	value: string | number;
 }
+
+export type PauseChoice = "resume" | "over" | "innings" | "card" | "settings" | "help" | "quit";
 
 /** On-screen graphics during a match. */
 export class Hud {
@@ -52,9 +55,9 @@ export class Hud {
 			h(
 				"div",
 				{ class: "topbar" },
-				h("button", { onclick: () => emit("sim"), title: "Simulate the rest of the over (N)" }, "Sim over"),
-				h("button", { onclick: () => emit("camera"), title: "Change batting camera (C)" }, "Camera"),
-				h("button", { onclick: () => emit("pause"), title: "Pause (Esc)" }, "Pause"),
+				h("button", { onclick: () => emit("sim"), title: "Simulate the rest of the over" }, "Sim over"),
+				h("button", { onclick: () => emit("camera"), title: "Change batting camera" }, "Camera"),
+				h("button", { onclick: () => emit("pause"), title: "Pause" }, "Pause"),
 			),
 		);
 	}
@@ -209,27 +212,37 @@ export class Hud {
 	wipe(team: TeamId) {
 		this.show("wipe", h("div", { class: `wipe team-${team}` }, h("i"), h("i"), h("i")), 0.95);
 	}
+	/** The commentator's words, for anyone playing with captions on. */
+	caption(text: string | undefined, seconds = 3) {
+		this.show("caption", text ? h("p", { class: "caption" }, text) : undefined, seconds);
+	}
+	award(a: { id: string; name: string; text: string }) {
+		this.announce(`Achievement: ${a.name}`);
+		this.show(
+			"award",
+			h(
+				"div",
+				{ class: "award" },
+				h("img", { src: `/achievements/${a.id}.png`, alt: "", width: 64, height: 64 }),
+				h("div", null, h("b", null, a.name), h("span", null, a.text)),
+			),
+			5,
+		);
+	}
 	replay(on: boolean) {
 		this.show("replay", on ? h("div", { class: "replay" }, "Replay") : undefined);
 	}
 	skippable(on: boolean) {
 		this.show(
 			"skip",
-			on
-				? h("button", { class: "skip", onclick: () => this.emit("skip") }, "Skip ", h("kbd", null, "Enter"))
-				: undefined,
+			on ? h("button", { class: "skip", onclick: () => this.emit("skip") }, "Skip ", key("skip")) : undefined,
 		);
 	}
 
-	hints(rows: [string, string][] | undefined) {
+	hints(rows: [Bind | "aim", string][] | undefined) {
 		this.show(
 			"hints",
-			rows &&
-				h(
-					"div",
-					{ class: "hints" },
-					...rows.map(([k, t]) => h("div", null, ...k.split(" ").map((x) => h("kbd", null, x)), h("span", null, t))),
-				),
+			rows && h("div", { class: "hints" }, ...rows.map(([k, t]) => h("div", null, key(k), h("span", null, t)))),
 		);
 	}
 	bowlMenu(menu: VariationInfo[] | undefined, chosen = 0, field = "") {
@@ -247,11 +260,12 @@ export class Hud {
 								"aria-pressed": String(i === chosen),
 								onclick: () => this.emit(`pick${i + 1}` as Action),
 							},
-							h("kbd", null, i + 1),
+							h("span", { class: "keys key-only" }, h("kbd", null, i + 1)),
 							v.label,
 						),
 					),
-					h("button", { class: "fld", onclick: () => this.emit("field") }, h("kbd", null, "G"), `Field: ${field}`),
+					h("p", { class: "pad-only" }, key("prev"), key("next"), "Change ball"),
+					h("button", { class: "fld", onclick: () => this.emit("field") }, key("field"), `Field: ${field}`),
 				),
 		);
 	}
@@ -444,8 +458,8 @@ export class Hud {
 					h(
 						"div",
 						{ class: "btns" },
-						h("button", { class: "btn", onclick: () => end(true) }, "Review (V)"),
-						h("button", { class: "btn quiet", onclick: () => end(false) }, "Accept"),
+						h("button", { class: "btn", onclick: () => end(true) }, "Review"),
+						h("button", { class: "btn quiet", "data-back": "", onclick: () => end(false) }, "Accept"),
 					),
 				),
 			);
@@ -547,7 +561,11 @@ export class Hud {
 								"div",
 								{ class: "btns", style: { "justify-content": "space-between" } },
 								h("div", { class: "opts" }, ...tabs),
-								h("button", { class: "btn", onclick: () => done() }, o.button),
+								h(
+									"button",
+									{ class: "btn", "data-back": o.button === "Back" ? "" : undefined, onclick: () => done() },
+									o.button,
+								),
 							),
 						),
 						this.innings(i),
@@ -559,7 +577,7 @@ export class Hud {
 		});
 	}
 
-	pause(settings: HTMLElement): Promise<"resume" | "innings" | "card" | "quit"> {
+	pause(): Promise<PauseChoice> {
 		return this.ask("", (done) =>
 			h(
 				"div",
@@ -570,14 +588,17 @@ export class Hud {
 					{ class: "body" },
 					h(
 						"div",
-						{ class: "btns" },
-						h("button", { class: "btn", onclick: () => done("resume") }, "Resume"),
+						{ class: "btns stack" },
+						h("button", { class: "btn", "data-back": "", onclick: () => done("resume") }, "Resume"),
 						h("button", { class: "btn quiet", onclick: () => done("card") }, "Scorecard"),
+						h("button", { class: "btn quiet", onclick: () => done("settings") }, "Settings"),
+						h("button", { class: "btn quiet", onclick: () => done("help") }, "How to play"),
+						h("button", { class: "btn quiet", onclick: () => done("over") }, "Simulate this over"),
 						h("button", { class: "btn quiet", onclick: () => done("innings") }, "Simulate to end of innings"),
-						h("button", { class: "btn quiet", onclick: () => done("quit") }, "Quit match"),
+						h("button", { class: "btn quiet", onclick: () => done("quit") }, "Save and leave"),
 					),
-					settings,
 				),
+				padBar("Resume"),
 			),
 		);
 	}

@@ -3,6 +3,7 @@ import type { AudioDesk } from "../audio/audio.ts";
 import { clamp, damp, Rng, smoothstep, type Vec3 } from "../core/math.ts";
 import { isSpin, otherTeam, type Player, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
 import { VENUES, type VenueId } from "../data/venues.ts";
+import type { BallReport } from "../profile.ts";
 import { type Actor, rootAt } from "../render/players.ts";
 import {
 	aiField,
@@ -65,6 +66,14 @@ export interface MatchOptions {
 	/** Batters judge ordinary runs by themselves. */
 	autoRun: boolean;
 	seed?: number;
+	/** A match picked up from a save. */
+	resume?: { match: Match; midOver: boolean; reviews: Record<TeamId, number> };
+	/** Told about every ball and the result, for saves, records and achievements. */
+	watch?: {
+		ball(report: BallReport | undefined, match: Match, reviews: Record<TeamId, number>): void;
+		review(won: boolean): void;
+		finished(match: Match, result: MatchResult, played: number): void;
+	};
 }
 
 /** Real seconds from pressing a shot button to the bat reaching the ball. */
@@ -118,16 +127,14 @@ export class Director {
 	private canSkip = false;
 	private simTo?: "over" | "innings";
 	private ballsSeen = 0;
+	/** Balls the player has taken part in, rather than simulated. */
+	private played = 0;
+	private midOver = false;
 	private onAction?: (a: Action) => void;
 	private runup = 0;
 	onPause?: () => void;
 	/** Last camera shot of live play, restored after a replay. */
-	private readonly gantry: {
-		S: [number, number, number];
-		N: [number, number, number];
-		E: [number, number, number];
-		W: [number, number, number];
-	};
+	private readonly ends: Record<"near" | "far", Record<"S" | "N" | "E" | "W", [number, number, number]>>;
 
 	constructor(stage: Stage, hud: Hud, audio: AudioDesk, input: Input, o: MatchOptions, battingFirst: TeamId) {
 		this.stage = stage;
@@ -136,16 +143,23 @@ export class Director {
 		this.input = input;
 		this.o = o;
 		this.rng = new Rng(o.seed);
-		this.match = new Match(o.overs, battingFirst);
+		this.match = o.resume?.match ?? new Match(o.overs, battingFirst);
+		if (o.resume) this.midOver = o.resume.midOver;
 		const c = stage.stadium.info.cameras;
 		const [S, N] = c.end_S[2] < 0 ? [c.end_S, c.end_N] : [c.end_N, c.end_S];
 		const [E, W] = c.side_E[0] > 0 ? [c.side_E, c.side_W] : [c.side_W, c.side_E];
-		this.gantry = { S, N, E, W };
+		const turned = ([x, y, z]: [number, number, number]): [number, number, number] => [-x, y, -z];
+		this.ends = { near: { S, N, E, W }, far: { S: turned(N), N: turned(S), E: turned(W), W: turned(E) } };
+		stage.setEnd(false);
 		this.unsubscribe = input.on((a) => this.act(a));
 	}
 
 	// ---------------------------------------------------------------- plumbing
 
+	/** Camera positions in the stands, S behind the bowler, for whichever end is bowling. */
+	private get gantry() {
+		return this.stage.farEnd ? this.ends.far : this.ends.near;
+	}
 	private get tune() {
 		return DIFFICULTY[this.o.difficulty];
 	}
@@ -168,8 +182,8 @@ export class Director {
 		if (a === "camera") this.batCam = this.batCam === "end" ? "batter" : "end";
 		this.onAction?.(a);
 	}
-	simulateInnings() {
-		this.simTo = "innings";
+	simulateTo(end: "over" | "innings") {
+		this.simTo = end;
 		this.skipped = true;
 	}
 	abandon() {
@@ -179,7 +193,6 @@ export class Director {
 
 	/** Advance everything by one frame. */
 	tick(dt: number, draw = true) {
-		this.input.poll();
 		const step = Math.min(dt, 0.05);
 		const gdt = this.clock.tick(step);
 		const real = this.clock.paused ? 0 : step;
@@ -220,7 +233,10 @@ export class Director {
 	async run(): Promise<MatchResult> {
 		const m = this.match;
 		this.newInnings();
-		await this.intro();
+		if (this.o.resume) {
+			Object.assign(this.reviews, this.o.resume.reviews);
+			await this.welcomeBack();
+		} else await this.intro();
 		for (;;) {
 			await this.playInnings();
 			if (m.result) break;
@@ -305,6 +321,27 @@ export class Director {
 		void audio.music(undefined);
 	}
 
+	/** Picking up a saved match: straight to the ground, with the state of play. */
+	private async welcomeBack() {
+		const { stage, hud, match: m } = this;
+		const i = m.current;
+		this.layoutIdle();
+		stage.camera.cut(shots.glide([26, 3.2, -6], [15, 2.1, 5], [0, 1.4, 0], [0, 1.2, 5], 40, 6));
+		hud.skippable(true);
+		hud.lower(
+			i.batting,
+			`${TEAMS[i.batting].name} ${i.runs}/${i.wickets}`,
+			m.runsNeeded === undefined
+				? `After ${oversText(i.balls)} of ${i.maxOvers} overs`
+				: `Need ${m.runsNeeded} from ${m.ballsLeft} balls`,
+			[],
+			3,
+		);
+		await this.beat(2.8);
+		hud.clearLower();
+		this.endSkip();
+	}
+
 	/** Everyone on the field, waiting. */
 	private layoutIdle() {
 		const m = this.match;
@@ -315,7 +352,7 @@ export class Director {
 			const s = spots[k] ?? { x: 4, z: -16 };
 			const a = this.stage.fielder(p.id);
 			a.place(s.x, s.z, Math.atan2(-s.x, -s.z));
-			a.play("idle", { fade: 0, from: k * 0.2 });
+			a.loiter({ fade: 0 });
 		});
 		const k = this.stage.fielder(wk.id);
 		k.place(0.6, 14, Math.PI);
@@ -328,7 +365,9 @@ export class Director {
 	private async playInnings() {
 		const m = this.match;
 		const i = m.current;
-		let newOver = true;
+		let newOver = !this.midOver;
+		this.stage.setEnd(Math.floor(i.balls / 6) % 2 === 1);
+		this.midOver = false;
 		while (!i.complete) {
 			if (this.simTo) {
 				this.simulate();
@@ -358,6 +397,7 @@ export class Director {
 		if (i.balls % 6 === 0 && i.bowler && i.bowler !== i.previousBowler && !i.thisOver.length) m.setBowler(i.bowler);
 		for (;;) {
 			const r = simulateBall(this.rng, m, VENUES[this.o.venue], this.o.difficulty);
+			if (r.overComplete || r.inningsComplete) this.o.watch?.ball(undefined, m, this.reviews);
 			if (r.inningsComplete || (r.overComplete && to === "over")) break;
 		}
 		this.simTo = undefined;
@@ -383,6 +423,8 @@ export class Director {
 		const i = m.current;
 		const { hud, audio } = this;
 		this.mood();
+		// Alternate overs come from opposite ends.
+		this.stage.setEnd((i.balls / 6) % 2 === 1);
 		let p: Player;
 		if (this.humanBowls) {
 			this.setScene(aiPickBowler(this.rng, m), true);
@@ -480,7 +522,7 @@ export class Director {
 				// Start a few paces deep and walk in with the bowler.
 				const back = f.z > STUMPS_Z ? 0 : 2.4;
 				a.place(f.x - Math.sin(h) * back, f.z - Math.cos(h) * back, h);
-				a.play("idle", { fade: 0, from: (f.home.x * 7.3 + 90) % 2 });
+				a.loiter({ fade: 0 });
 			}
 		}
 		const batActor = stage.batter(striker.id);
@@ -642,12 +684,12 @@ export class Director {
 			if (this.humanBats) {
 				if (this.ballsSeen <= 12)
 					hud.hints([
-						["← ↑ ↓ →", "Aim"],
-						["Space", "Hit along the ground"],
-						["K", "Loft"],
-						["L", "Defend"],
-						["R", "Run"],
-						["F", "Send back"],
+						["aim", "Aim"],
+						["ground", "Hit along the ground"],
+						["loft", "Loft"],
+						["defend", "Defend"],
+						["run", "Run"],
+						["back", "Send back"],
 					]); // prettier-ignore
 				else hud.hints(undefined);
 				this.radar(s, true);
@@ -666,9 +708,9 @@ export class Director {
 		draw();
 		if (this.ballsSeen <= 10)
 			hud.hints([
-				["← ↑ ↓ →", "Move the landing spot"],
-				["Space", "Start the run-up"],
-				["Space", "Press again on the gold band"],
+				["aim", "Move the landing spot"],
+				["ground", "Start the run-up"],
+				["ground", "Press again on the gold band"],
 			]);
 		else hud.hints(undefined);
 		this.radar(s, true);
@@ -676,6 +718,9 @@ export class Director {
 			if (a.startsWith("pick")) {
 				const k = Number(a.slice(4)) - 1;
 				if (k < menu.length) this.variation = k;
+				draw();
+			} else if (a === "next" || a === "prev") {
+				this.variation = (this.variation + (a === "next" ? 1 : menu.length - 1)) % menu.length;
 				draw();
 			} else if (a === "field") {
 				const order: FieldPreset[] = ["attack", "balanced", "defend"];
@@ -914,6 +959,12 @@ export class Director {
 		else if (speed > 21) audio.sfx("bat_hard", clamp(speed / 34, 0.55, 1));
 		else audio.sfx("bat_soft", 0.8);
 		if (speed > 26 && c.quality !== "mistimed") stage.camera.shake(0.35);
+		if (human)
+			this.input.rumble(
+				clamp(speed / 40, 0.1, 0.9),
+				c.quality === "perfect" ? 0.8 : 0.3,
+				c.quality === "perfect" ? 140 : 80,
+			);
 
 		// Straight hits come at the main camera, so cut to the other end for those.
 		const land = live.landing();
@@ -942,8 +993,8 @@ export class Director {
 			};
 			if (this.ballsSeen <= 12)
 				hud.hints([
-					["R", "Run"],
-					["F", "Send back"],
+					["run", "Run"],
+					["back", "Send back"],
 				]);
 		}
 		if (c.elevation > 24 && speed > 20) this.excite(0.55, 3);
@@ -970,6 +1021,7 @@ export class Director {
 		const result = scorePlay(play, c, d);
 		return this.finishBall(s, result, {
 			contact: c,
+			delivery: d,
 			dropped: play.dropped,
 			edgeBehind: play.caught?.role === "keeper",
 			catcher: play.caught?.player,
@@ -1089,11 +1141,15 @@ export class Director {
 				s.batActor.play("bat_bowled", { fade: 0.2 });
 				this.excite(this.crowdFor(s.i.bowling), 6);
 				await clock.wait(0.55);
-				return this.finishBall(s, { runs: 0, extra, wicket: { how: "bowled", who: "striker" } }, { contact: c });
+				return this.finishBall(
+					s,
+					{ runs: 0, extra, wicket: { how: "bowled", who: "striker" } },
+					{ contact: c, delivery: d },
+				);
 			}
 			audio.sfx("ooh", 0.9);
 			await clock.wait(0.9);
-			return this.finishBall(s, { runs: 0, extra }, { contact: c });
+			return this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d });
 		}
 
 		if (how === "pads") {
@@ -1147,12 +1203,12 @@ export class Director {
 					extra,
 					wicket: { how: "stumped", who: "striker", fielder: (s.fielders[0] as Fielder).player.short },
 				},
-				{ contact: c },
+				{ contact: c, delivery: d },
 			);
 		}
 		if (wide) {
 			await clock.wait(0.35);
-			return this.finishBall(s, { runs: 0, extra: extra ?? "wide" }, { contact: c });
+			return this.finishBall(s, { runs: 0, extra: extra ?? "wide" }, { contact: c, delivery: d });
 		}
 		const close = c.shot !== "leave" && c.error < 2.6;
 		if (close) {
@@ -1160,7 +1216,7 @@ export class Director {
 			audio.say("beaten", 1, 0.6);
 		}
 		await clock.wait(0.7);
-		return this.finishBall(s, { runs: 0, extra }, { contact: c, beaten: close });
+		return this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d, beaten: close });
 	}
 
 	/** Let a loose ball bounce around in the background. */
@@ -1187,7 +1243,7 @@ export class Director {
 		const interest = possible && (check.out || (line && check.wickets !== "missing") || rng.chance(0.22));
 		if (!interest) {
 			await clock.wait(0.8);
-			return this.finishBall(s, { runs: 0, extra }, { contact: c });
+			return this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d });
 		}
 		s.bowlerActor.play("appeal", { fade: 0.2 });
 		s.keeper.play("appeal", { fade: 0.2 });
@@ -1229,6 +1285,7 @@ export class Director {
 		if (review) {
 			const technical = line ? check.wickets : "missing";
 			const upheld = technical === "umpire's call" ? given : check.out;
+			if (aggrieved === this.o.human) this.o.watch?.review(upheld !== given);
 			hud.lower(aggrieved, `${TEAMS[aggrieved].name} review`, `On-field decision: ${given ? "out" : "not out"}`, [], 3);
 			ump.play("ump_tv", { fade: 0.25 });
 			await clock.wait(2);
@@ -1299,6 +1356,7 @@ export class Director {
 		}
 		return this.finishBall(s, given ? { runs: 0, extra, wicket: { how: "lbw", who: "striker" } } : { runs: 0, extra }, {
 			contact: c,
+			delivery: d,
 		});
 	}
 
@@ -1307,14 +1365,41 @@ export class Director {
 	private async finishBall(
 		s: BallScene,
 		r: BallResult,
-		x: { contact: Contact; dropped?: boolean; beaten?: boolean; edgeBehind?: boolean; catcher?: Player; land?: Vec3 },
+		x: {
+			contact: Contact;
+			delivery: Delivery;
+			dropped?: boolean;
+			beaten?: boolean;
+			edgeBehind?: boolean;
+			catcher?: Player;
+			land?: Vec3;
+		},
 	): Promise<RecordOutcome> {
 		const { stage, hud, clock, match: m, audio } = this;
 		clock.scale = 1;
 		hud.meter(undefined);
 		const strikerCard = m.striker;
 		const outCard = r.wicket?.who === "nonStriker" ? m.nonStriker : strikerCard;
+		const bowlerCard = m.bowlerCard as BowlerCard;
 		const out = m.record(r);
+		if (this.o.human) this.played++;
+		this.o.watch?.ball(
+			this.o.human
+				? {
+						match: m,
+						result: r,
+						outcome: out,
+						delivery: x.delivery,
+						contact: x.contact,
+						batted: this.humanBats,
+						striker: strikerCard,
+						bowler: bowlerCard,
+					}
+				: undefined,
+			m,
+			this.reviews,
+		);
+		if (r.wicket) this.input.rumble(0.9, 0.6, 320);
 		hud.score(m);
 		const ump = stage.umpires.main;
 
@@ -1626,6 +1711,7 @@ export class Director {
 	private async finish(result: MatchResult) {
 		const { stage, hud, audio, match: m } = this;
 		const w = result.winner as TeamId;
+		this.o.watch?.finished(m, result, this.played);
 		this.endSkip();
 		void audio.music("sting_win");
 		audio.say(`win_${w}`, 4);

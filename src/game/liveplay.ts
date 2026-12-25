@@ -37,6 +37,7 @@ export class LivePlay {
 	private readonly runners: { striker: Follower; nonStriker: Follower };
 	private readonly ballOffset = new THREE.Vector3();
 	private inHand?: State;
+	private grip = 0;
 	private runningNow = false;
 	private readonly lanes: { striker: number; nonStriker: number };
 	private slid = false;
@@ -177,7 +178,8 @@ export class LivePlay {
 				const left = Math.max(0.1, release - play.t);
 				actor.play(d < 24 ? "throw_under" : "throw_over", {
 					speed: clamp(0.567 / left, 0.8, 2.2),
-					fade: 0.12,
+					// Up off the turf takes longer than turning to throw.
+					fade: /dive|keep_take_|slide/.test(actor.clip) ? 0.3 : 0.12,
 					travel: false,
 				});
 			}
@@ -227,10 +229,13 @@ export class LivePlay {
 		const p = this.play.ball.p;
 		if (this.inHand) {
 			const hand = this.inHand.actor.handPosition();
-			ball.position.lerp(hand, 1 - Math.exp(-32 * dt));
-			if (ball.position.distanceTo(hand) < 0.03) ball.position.copy(hand);
+			// Close the last few centimetres quickly, then the hand carries it.
+			this.grip = Math.min(1, this.grip + dt * 9);
+			ball.position.lerp(hand, this.grip);
+			if (this.grip === 1) ball.clearTrail();
 			return;
 		}
+		this.grip = 0;
 		this.ballOffset.multiplyScalar(Math.exp(-14 * dt));
 		ball.position.set(p.x + this.ballOffset.x, p.y + this.ballOffset.y, p.z + this.ballOffset.z);
 	}
@@ -238,9 +243,27 @@ export class LivePlay {
 	/** The ball is dead: everyone stops running and the holder keeps hold of it. */
 	settle() {
 		this.stage.ballHolder = this.inHand?.actor;
-		for (const s of this.states) if (/walk|jog|sprint/.test(s.actor.clip)) s.actor.play("idle", { fade: 0.4 });
+		for (const { actor } of this.states)
+			if (/jog|sprint/.test(actor.clip)) actor.play("run_stop", { fade: 0.18, next: "idle" });
+			else if (actor.clip === "walk") actor.play("idle", { fade: 0.4 });
+			// The rest applaud the effort.
+			else if (actor.clip === "ready" && !actor.hidden)
+				actor.play(actor === this.nearest() ? "idle_3" : "idle", { fade: 0.4 });
 		for (const r of [this.runners.striker, this.runners.nonStriker])
 			if (r.actor.clip === "bat_run") r.actor.play("bat_idle", { fade: 0.35 });
+	}
+
+	/** The closest fielder to whoever has the ball. */
+	private nearest() {
+		const p = this.inHand?.actor.group.position;
+		if (!p) return;
+		let best: Actor | undefined;
+		let gap = Number.POSITIVE_INFINITY;
+		for (const s of this.states) {
+			const d = s.actor.group.position.distanceTo(p);
+			if (s !== this.inHand && s.f.role === "field" && d < gap) [best, gap] = [s.actor, d];
+		}
+		return best;
 	}
 
 	/** Which way the ball went, for choosing cameras. */

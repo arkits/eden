@@ -12,13 +12,18 @@ import { Abandoned } from "./game/clock.ts";
 import { Director } from "./game/director.ts";
 import { Input } from "./game/input.ts";
 import { Stage } from "./game/stage.ts";
+import { desktop, save } from "./platform.ts";
+import { Career } from "./profile.ts";
 import { Loader } from "./render/assets.ts";
 import { detectQuality, QUALITY, type QualityName } from "./render/quality.ts";
+import { restoreMatch, type SavedMatch, saveMatch } from "./sim/savegame.ts";
 import { log, report, tag } from "./telemetry.ts";
 import { h } from "./ui/dom.ts";
 import { Hud } from "./ui/hud.ts";
-import { loadSettings, type Settings, saveSettings, soundPanel } from "./ui/settings.ts";
-import { titleScreen } from "./ui/title.ts";
+import { moveMenu } from "./ui/nav.ts";
+import { usePrompts } from "./ui/prompts.ts";
+import { loadSettings, type Settings, settingsScreen } from "./ui/settings.ts";
+import { howTo, titleScreen } from "./ui/title.ts";
 import { touchControls } from "./ui/touch.ts";
 
 const q = new URLSearchParams(location.search);
@@ -38,6 +43,8 @@ class App {
 	private busy = false;
 	private last = performance.now();
 	private readonly auto: QualityName;
+	private readonly career = new Career();
+	private atTitle = false;
 
 	constructor() {
 		const canvas = document.querySelector("#view") as HTMLCanvasElement;
@@ -53,14 +60,46 @@ class App {
 			this.fail("The graphics driver stopped responding.", new Error("WebGL context lost"));
 		});
 		this.audio.levels = this.settings.levels;
-		const wake = () => this.audio.unlock();
+		const wake = () => {
+			this.audio.unlock();
+			if (this.atTitle) void this.audio.music("theme", true);
+		};
 		addEventListener("pointerdown", wake);
 		addEventListener("keydown", wake);
 		document.addEventListener("visibilitychange", () => {
 			this.audio.suspend(document.hidden);
-			if (document.hidden && this.director && !this.director.clock.paused) this.pause();
+			if (document.hidden) void this.pause();
 		});
+		usePrompts(this.input);
+		this.input.menu = (move) => moveMenu(this.ui, move);
+		this.audio.onLine = (text, seconds) => this.settings.captions && this.hud?.caption(text, seconds + 0.4);
+		this.career.onEarned = (a) => {
+			desktop?.unlock(a.id);
+			// Steam shows its own pop-up.
+			if (!desktop?.steam) this.hud?.award(a);
+		};
+		this.apply();
+		if (!desktop) return;
+		wake();
+		desktop.onOverlay((open) => open && void this.pause());
+		desktop.onFullscreen((on) => {
+			this.settings.fullscreen = on;
+			save("settings", this.settings);
+		});
+		if (!q.has("auto")) addEventListener("blur", () => void this.pause());
+		// Anything earned while Steam was offline.
+		for (const id of Object.keys(this.career.profile.earned)) desktop.unlock(id);
 	}
+
+	/** Put the current settings into effect. */
+	private readonly apply = () => {
+		const s = this.settings;
+		this.audio.applyLevels();
+		this.input.bind(s.bindings);
+		this.input.rumbleOn = s.rumble;
+		document.documentElement.style.setProperty("--scale", String(s.uiScale));
+		this.stage?.comfort(s.flashes, s.fps);
+	};
 
 	async run() {
 		requestAnimationFrame(this.frame);
@@ -82,11 +121,15 @@ class App {
 		for (;;) {
 			await this.prepare(this.settings.venue);
 			this.idleCamera();
-			const chosen = titleScreen(this.ui, this.settings, () => this.audio.applyLevels());
+			this.atTitle = true;
+			void this.audio.music("theme", true);
+			desktop?.presence("#Status_Menu");
+			const chosen = titleScreen(this.ui, this.settings, this.career, { input: this.input, apply: this.apply });
 			document.title = "Eden T20 cricket";
-			await chosen;
+			const from = await chosen;
+			this.atTitle = false;
 			this.audio.unlock();
-			await this.playMatch();
+			await this.playMatch(undefined, from);
 		}
 	}
 
@@ -120,6 +163,7 @@ class App {
 		bar.style.transform = "scaleX(1)";
 		this.stage = stage;
 		this.stageKey = key;
+		this.apply();
 		log("Stadium ready", { venue, quality, seconds: Math.round((performance.now() - t) / 100) / 10 });
 		screen.classList.add("done");
 		setTimeout(() => screen.remove(), 700);
@@ -127,6 +171,7 @@ class App {
 
 	private idleCamera() {
 		const stage = this.stage as Stage;
+		stage.setEnd(false);
 		stage.setFielding(otherTeam(this.settings.team === "pak" ? "pak" : "ind"));
 		stage.setBatters("ind", []);
 		stage.ballHolder = undefined;
@@ -152,11 +197,18 @@ class App {
 		});
 	}
 
-	private async playMatch(forced?: TeamId | null) {
+	private async playMatch(forced?: TeamId | null, from?: SavedMatch) {
+		const restored = from && restoreMatch(from);
+		if (from && !restored) {
+			save("match", undefined);
+			report(new Error("Saved match could not be restored"), "Restore");
+		}
+		const back = restored ? from : undefined;
 		const s = this.settings;
-		await this.prepare(s.venue);
+		const { overs, venue, difficulty } = back ?? s;
+		await this.prepare(venue);
 		const stage = this.stage as Stage;
-		const human = s.team === "watch" ? undefined : s.team;
+		const human = back ? back.human : s.team === "watch" ? undefined : s.team;
 		const hud = new Hud(this.ui, (a) => this.input.emit(a));
 		hud.visible(false);
 		void this.audio.preload();
@@ -164,31 +216,52 @@ class App {
 		const untouch = this.input.touch && human ? touchControls(this.ui, this.input) : undefined;
 
 		// The toss.
-		let first: TeamId = forced ?? (Math.random() < 0.5 ? "ind" : "pak");
-		if (!forced && human) {
+		let first: TeamId = back?.first ?? forced ?? (Math.random() < 0.5 ? "ind" : "pak");
+		if (!back && !forced && human) {
 			if (Math.random() < 0.5) first = (await hud.toss()) === "bat" ? human : otherTeam(human);
 			else first = Math.random() < 0.55 ? human : otherTeam(human);
 		}
 		const seed = q.get("seed");
+		const test = q.has("auto") && !q.has("career");
+		this.career.newMatch();
 		const director = new Director(
 			stage,
 			hud,
 			this.audio,
 			this.input,
 			{
-				overs: s.overs,
-				venue: s.venue,
-				difficulty: s.difficulty,
+				overs,
+				venue,
+				difficulty,
 				human,
 				autoRun: s.autoRun,
 				seed: seed ? Number(seed) : undefined,
+				resume: restored && back ? { ...restored, reviews: back.reviews } : undefined,
+				watch: test
+					? undefined
+					: {
+							ball: (b, m, reviews) => {
+								if (b) this.career.ball(b);
+								const saved = saveMatch(m, { venue, difficulty, human, reviews });
+								save("match", m.result ? undefined : saved);
+								desktop?.presence("#Status_Match", { score: saved.summary, ground: VENUES[venue].name });
+							},
+							review: (won) => won && this.career.reviewWon(),
+							finished: (m, r, played) => {
+								save("match", undefined);
+								if (!human) return;
+								this.career.finished(m, r, { human, venue, difficulty, played });
+								const { wins, runs, wickets } = this.career.profile.totals;
+								desktop?.stats({ WINS: wins, RUNS: runs, WICKETS: wickets });
+							},
+						},
 			},
 			first,
 		); // prettier-ignore
 		this.director = director;
 		director.onPause = () => this.pause(hud);
 		this.hud = hud;
-		log("Match started", { overs: s.overs, venue: s.venue, team: s.team, difficulty: s.difficulty });
+		log("Match started", { overs, venue, team: human ?? "watch", difficulty, resumed: !!back });
 		if (q.has("debug") || q.has("auto"))
 			Object.assign(window, { eden: { director, stage, hud, input: this.input, THREE } });
 		document.title = "ready";
@@ -221,14 +294,21 @@ class App {
 		if (document.querySelector(".panel")) return;
 		d.clock.paused = true;
 		for (;;) {
-			const a = await hud.pause(soundPanel(this.settings, () => this.audio.applyLevels()));
+			const a = await hud.pause();
 			if (a === "card") {
 				await hud.scorecard(d.match, { button: "Back" });
 				continue;
 			}
+			if (a === "settings") {
+				await settingsScreen(this.ui, this.settings, { input: this.input, apply: this.apply, inMatch: true });
+				continue;
+			}
+			if (a === "help") {
+				await howTo(this.ui);
+				continue;
+			}
 			d.clock.paused = false;
-			saveSettings(this.settings);
-			if (a === "innings") d.simulateInnings();
+			if (a === "innings" || a === "over") d.simulateTo(a);
 			if (a === "quit") d.abandon();
 			return;
 		}
@@ -263,6 +343,9 @@ class App {
 		requestAnimationFrame(this.frame);
 		if (this.busy || document.hidden) return;
 		const now = performance.now();
+		const { fps } = this.settings;
+		if (fps && !turbo && now - this.last < 1000 / fps - 3) return;
+		this.input.poll(now);
 		const dt = Math.min((now - this.last) / 1000, 0.25);
 		this.last = now;
 		const { stage } = this;

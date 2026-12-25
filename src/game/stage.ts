@@ -194,9 +194,32 @@ export class Stage {
 		const cam = this.world.camera;
 		this.ball.update(gdt, cam);
 		this.field.update(this.time, cam);
+		this.stadium.crowd.frame(cam, this.world.renderer.domElement.height);
 		this.frustum.setFromProjectionMatrix(this.m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
 		for (const a of this.allActors) a.cull(cam, this.frustum, this.world.quality);
 		this.world.render(dt);
+	}
+
+	/**
+	 * Change ends. The pitch stays put and the bowler always runs towards +Z, so it is the rest of
+	 * the ground that turns round: stands, sky, sun and floodlights.
+	 */
+	setEnd(far: boolean) {
+		if (this.farEnd === far) return;
+		this.farEnd = far;
+		this.stadium.group.rotation.y = far ? Math.PI : 0;
+		this.stadium.crowd.turn(far);
+		this.field.turn(far);
+		this.world.turn(far);
+	}
+	/** True while bowling from the far end. */
+	farEnd = false;
+
+	/** Player preferences: no strobing or shaking picture, and a frame rate to hold. */
+	comfort(flashes: boolean, fps: number) {
+		this.stadium.strobe = flashes;
+		this.camera.steady = !flashes;
+		this.world.targetFps = fps ? Math.min(60, fps) : 60;
 	}
 
 	/** Compile shaders and upload textures before the first real frame. */
@@ -228,6 +251,9 @@ export class Follower {
 		this.ox = damp(this.ox, 0, rate, dt);
 		this.oz = damp(this.oz, 0, rate, dt);
 		this.actor.group.position.set(x + this.ox, 0, z + this.oz);
-		this.actor.heading += clamp(wrapAngle(heading - this.actor.heading), -turn * dt, turn * dt);
+		const by = wrapAngle(heading - this.actor.heading);
+		this.actor.pivot(by);
+		const pace = this.actor.clip.startsWith("turn_") ? Math.min(turn, 4.2) : turn;
+		this.actor.heading += clamp(by, -pace * dt, pace * dt);
 	}
 }

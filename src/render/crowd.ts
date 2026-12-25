@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { damp, Rng } from "../core/math.ts";
 import { TEAMS } from "../data/teams.ts";
 import type { VenueId } from "../data/venues.ts";
+import { Fans } from "./fans.ts";
 import type { Quality } from "./quality.ts";
 
 export interface AtlasInfo {
@@ -13,9 +14,11 @@ export interface AtlasInfo {
 
 /** Tens of thousands of spectators in one draw call. Excitement drives their pose in the vertex shader. */
 export class Crowd {
-	readonly mesh: THREE.InstancedMesh;
+	readonly group = new THREE.Group();
+	private readonly fans?: Fans;
 	private readonly uniforms = {
 		uTime: { value: 0 },
+		uTurn: { value: 1 },
 		uExcite: { value: 0.15 },
 		uWave: { value: -1 },
 		uAtlas: { value: null as THREE.Texture | null },
@@ -36,6 +39,7 @@ export class Crowd {
 		atlas: THREE.Texture,
 		mask: THREE.Texture,
 		info: AtlasInfo,
+		model: THREE.Object3D | undefined,
 		venue: VenueId,
 		quality: Quality,
 		light: { ambient: THREE.Color; sun?: THREE.Color; dir?: THREE.Vector3; haze: THREE.Color; hazeAmount: number },
@@ -49,6 +53,7 @@ export class Crowd {
 		const n = rows.length;
 		const seat = new Float32Array(n * 4);
 		const tint = new Float32Array(n * 3);
+		const rand = new Float32Array(n * 3);
 		const home = TEAMS[venue === "marine" ? "ind" : "pak"];
 		const away = TEAMS[venue === "marine" ? "pak" : "ind"];
 		const neutrals = [
@@ -76,9 +81,13 @@ export class Crowd {
 			else if (roll < 0.5) c.set(team.secondary);
 			else c.set(rng.pick(neutrals)).offsetHSL(0, 0, rng.gauss() * 0.04);
 			tint.set([c.r, c.g, c.b], k * 3);
+			rand.set([rng.next(), rng.next(), rng.next()], k * 3);
 		});
 		g.setAttribute("aSeat", new THREE.InstancedBufferAttribute(seat, 4));
 		g.setAttribute("aTint", new THREE.InstancedBufferAttribute(tint, 3));
+		g.setAttribute("aRand", new THREE.InstancedBufferAttribute(rand, 3));
+		const hidden = new THREE.InstancedBufferAttribute(new Uint8Array(n), 1).setUsage(THREE.DynamicDrawUsage);
+		g.setAttribute("aHidden", hidden as THREE.InstancedBufferAttribute);
 		atlas.anisotropy = mask.anisotropy = 4;
 		this.uniforms.uAtlas.value = atlas;
 		this.uniforms.uMask.value = mask;
@@ -93,19 +102,21 @@ export class Crowd {
 			alphaToCoverage: false,
 			vertexShader: /* glsl */ `
 				attribute vec4 aSeat;
-				attribute vec3 aTint;
-				uniform float uTime, uExcite, uWave;
+				attribute vec3 aTint, aRand;
+				attribute float aHidden;
+				uniform float uTime, uExcite, uWave, uTurn;
 				uniform vec2 uGrid;
 				varying vec2 vUv;
 				varying vec3 vTint;
 				varying float vShade, vDist, vUp;
-				float h(float n) { return fract(sin(n * 78.233) * 43758.5453); }
 				void main() {
-					float id = float(gl_InstanceID);
-					float r1 = h(id + 0.13), r2 = h(id + 7.7), r3 = h(id + 19.1);
+					// Someone modelled in full is sitting here instead.
+					if (aHidden > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+					vec4 seat = vec4(aSeat.x * uTurn, aSeat.y, aSeat.z * uTurn, aSeat.w + (uTurn < 0.0 ? 3.14159265 : 0.0));
+					float r1 = aRand.x, r2 = aRand.y, r3 = aRand.z;
 					float mood = uExcite + (r1 - 0.5) * 0.55 + 0.12 * sin(uTime * (0.3 + r2) + r3 * 40.0);
 					// Mexican wave running round the ground.
-					float around = atan(aSeat.x, aSeat.z) / 6.28318 + 0.5;
+					float around = atan(seat.x, seat.z) / 6.28318 + 0.5;
 					float w = uWave < 0.0 ? 0.0 : 1.0 - smoothstep(0.0, 0.05, abs(fract(around - uWave + 0.5) - 0.5));
 					mood = max(mood, w * 1.4);
 					float pose = mood > 0.78 ? 2.0 : mood > 0.44 ? 1.0 : 0.0;
@@ -118,12 +129,12 @@ export class Crowd {
 					p.x += sin(uTime * (0.8 + r1 * 1.6) + r2 * 6.28) * 0.03 * (p.y + 0.4) * (1.0 + mood);
 					p.y += bounce + (pose > 1.5 ? 0.12 : 0.0);
 					// Turn most of the way to the camera so nobody is seen edge-on.
-					vec3 toCam = cameraPosition - aSeat.xyz;
-					float yaw = aSeat.w;
+					vec3 toCam = cameraPosition - seat.xyz;
+					float yaw = seat.w;
 					float cy = atan(toCam.x, toCam.z);
 					float d = mod(cy - yaw + 3.14159, 6.28318) - 3.14159;
 					yaw += clamp(d, -1.25, 1.25) * 0.85;
-					vec3 world = aSeat.xyz + vec3(cos(yaw) * p.x, p.y, -sin(yaw) * p.x);
+					vec3 world = seat.xyz + vec3(cos(yaw) * p.x, p.y, -sin(yaw) * p.x);
 					float col = floor(r2 * uGrid.x), row = pose;
 					vUv = vec2((col + uv.x) / uGrid.x, 1.0 - (row + 1.0 - uv.y) / uGrid.y);
 					vTint = aTint;
@@ -152,14 +163,43 @@ export class Crowd {
 					gl_FragColor = vec4(mix(lit, fogColor, 1.0 - exp(-vDist * uHaze)), 1.0);
 				}`,
 		});
-		this.mesh = new THREE.InstancedMesh(g, mat, n);
-		this.mesh.frustumCulled = false;
+		const mesh = new THREE.InstancedMesh(g, mat, n);
+		mesh.frustumCulled = false;
+		this.group.add(mesh);
+		if (model && quality.fans) {
+			this.fans = new Fans(
+				model,
+				{ seat, tint, rand, count: n },
+				hidden as THREE.InstancedBufferAttribute,
+				quality.fans,
+				this.uniforms,
+			);
+			this.group.add(this.fans.group);
+		}
 	}
 
 	/** Lift the crowd to `level` (0-1.2) for a while, then let it settle. */
 	excite(level: number, seconds: number) {
 		this.target = Math.max(this.target, level);
 		this.hold = Math.max(this.hold, seconds);
+	}
+	/** The whole ground turns round when the bowling changes ends. */
+	turn(far: boolean) {
+		this.uniforms.uTurn.value = far ? -1 : 1;
+		this.uniforms.uSunDir.value.set(
+			-this.uniforms.uSunDir.value.x,
+			this.uniforms.uSunDir.value.y,
+			-this.uniforms.uSunDir.value.z,
+		);
+	}
+	/** Swap in modelled fans wherever they are large in the picture. */
+	frame(cam: THREE.PerspectiveCamera, height: number) {
+		const u = this.uniforms;
+		this.fans?.update(
+			{ time: u.uTime.value, excite: u.uExcite.value, wave: u.uWave.value, turn: u.uTurn.value },
+			cam,
+			height,
+		);
 	}
 	startWave() {
 		if (this.uniforms.uWave.value < 0) this.uniforms.uWave.value = 0;
