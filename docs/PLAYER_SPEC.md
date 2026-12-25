@@ -70,3 +70,14 @@ cloth folds in other poses. The game blends them by joint angle, per side of the
 - `shirt_fold_twist.webp`: 45 degree chest twist with a lean (diagonal folds across the trunk).
 - `trousers_fold_bend.webp`: thigh lifted and knee bent 90 degrees (stacks behind the knee and at the hip crease).
 - `body_masks.webp`: R = left half weight of the shirt, G = right half weight, B = waist-only weight; soft edges.
+
+## Rebuilding the animation
+
+The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-motion`, which holds a Python environment with NVIDIA Kimodo, the CMU BVH files and the raw clips. None of that is in the repo.
+
+1. `cmu.py` converts the motion capture used for running. `moves.py` generates the simple movements, and `keyed.py <clip>` generates the cricket actions from key poses. Each clip takes a few minutes on a CPU.
+2. `score.py` lists every clip the game uses: which sample to keep, the bat's path, finger poses, loops and events such as ball release.
+3. `retarget.py` turns the raw clips into the game's skeleton and writes `tools/out/motion`.
+4. `node tools/players/install.mjs anims` compresses the result into `public/models/players`.
+
+`node tools/players/studio/strip.mjs <out> <costume> <clip>` draws a film strip of a clip on the finished model, with the dev server running on port 5199.

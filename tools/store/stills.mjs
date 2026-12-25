@@ -16,43 +16,47 @@ const PI = Math.PI;
 const batter = (over) => ({
 	venue: "marine",
 	who: [
-		["bat", 0, 0, 8.6, PI, "loft_straight", 0.6],
+		["bat", 0, 0, 8.6, PI, "slog_mid", 0.6],
 		["field", "wk", -0.35, 12.4, PI, "keep_crouch", 0.4],
 	],
 	focus: [0, 1.3, 8.6],
+	watch: [-3, 6, -40],
 	...over,
 });
 const SCENES = {
 	// Batter on the right, room for the title on the left.
-	key: batter({ cam: [[-1.5, 0.5, 4.5], [1.25, 1.66, 8.9], 35] }),
-	hero: batter({ cam: [[-1.5, 0.6, 3.2], [-0.05, 1.62, 8.9], 18.5], size: [1920, 620] }),
-	tall: batter({ cam: [[-1.3, 0.45, 4.2], [-0.1, 1.2, 8.9], 20], size: [800, 1200] }),
-	square: batter({ cam: [[-1.4, 0.5, 4.3], [-0.05, 1.42, 8.9], 24], size: [1000, 1000] }),
+	key: batter({ cam: [[-1.4, 0.7, 4.6], [1.2, 1.5, 8.9], 31] }),
+	hero: batter({ cam: [[-1.4, 0.9, 3.2], [-0.35, 1.62, 8.9], 15], size: [1920, 620] }),
+	tall: batter({ cam: [[-1.3, 0.6, 3.6], [-0.35, 1.42, 8.9], 19], size: [800, 1200] }),
+	square: batter({ cam: [[-1.4, 0.6, 4.3], [-0.3, 1.45, 8.9], 25], size: [1000, 1000] }),
 	bowler: {
 		venue: "marine",
 		who: [
-			["field", 9, 0.4, -9.6, 0, "bowl_fast", 0.63],
+			["field", 9, 0.4, -9.6, 0, "bowl_fast", 0.92],
 			["ump", 0, -0.4, -13.1, 0, "ump_idle", 0],
 		],
 		cam: [[-1.6, 0.9, -5.4], [0.3, 1.45, -9.5], 34],
 		focus: [0.4, 1.4, -9.2],
+		watch: [0, 1, 9],
 	},
 	bowlerDay: {
 		venue: "shalimar",
-		who: [["field", 9, 0.4, -9.6, 0, "bowl_fast", 0.63]],
+		who: [["field", 9, 0.4, -9.6, 0, "bowl_fast", 0.92]],
 		cam: [[1.9, 0.8, -5.2], [0.4, 1.45, -9.5], 34],
 		focus: [0.4, 1.4, -9.2],
+		watch: [0, 1, 9],
 	},
 	celebrate: {
 		venue: "marine",
 		who: [
-			["field", 9, 0, 0, 0, "celebrate_jump", 0.5],
+			["field", 6, 0, 0, 0, "celebrate_jump", 0.8],
 			["field", 2, -1.3, -0.9, 0.35, "celebrate_fist", 0.7],
 			["field", 4, 1.35, -0.8, -0.3, "celebrate_fist", 0.9],
 			["field", 5, 2.4, -2.2, -0.35, "sprint", 0.2],
 		],
 		cam: [[-0.5, 0.7, 4.6], [0.1, 1.45, -0.5], 36],
 		focus: [0, 1.4, 0],
+		watch: [-0.5, 1.6, 6],
 	},
 	ground: { venue: "marine", who: [], cam: [[-30, 9, 58], [6, 9, -30], 52] },
 	groundDay: { venue: "shalimar", who: [], cam: [[-34, 11, 56], [4, 8, -30], 52] },
@@ -93,12 +97,15 @@ for (const [name, s] of Object.entries(SCENES)) {
 								? fielders.find((f) => f.costume === "keeper" || f.player.role === "wk")
 								: fielders.filter((f) => f.player.role !== "wk")[id];
 				a.hidden = false;
-				a.mixer.stopAllAction();
-				a.action = undefined;
-				a.clip = "";
-				a.play(clip, { fade: 0, from: at, travel: false });
 				a.place(x, z, h);
-				a.update(0.001);
+				a.play(clip, { fade: 0, from: at, travel: false });
+				a.watch = s.watch ? v(s.watch) : undefined;
+				a.group.updateMatrixWorld(true);
+				// Long enough for the eyes to settle, without moving on through the clip.
+				for (let i = 0; i < 60; i++) {
+					a.update(1 / 60);
+					a.time = at;
+				}
 			}
 			stage.ballHolder = undefined;
 			stage.ball.object.visible = Boolean(s.ball);
