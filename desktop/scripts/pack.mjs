@@ -57,6 +57,10 @@ const appId = Number(process.env.STEAM_APP_ID) || JSON.parse(readFileSync(join(r
 mkdirSync(join(root, "release"), { recursive: true });
 writeFileSync(join(root, "release/app.json"), JSON.stringify({ appId }));
 
+// CI passes missing secrets as empty text, which electron-builder would take for a certificate path.
+for (const k of ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_TEAM_ID"])
+	if (!process.env[k]) delete process.env[k];
+
 const stage = join(root, "release/.stage");
 const final = join(root, "release", os);
 rmSync(stage, { recursive: true, force: true });

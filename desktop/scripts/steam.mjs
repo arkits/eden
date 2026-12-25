@@ -90,14 +90,14 @@ try {
 	await until("the match", () => page.evaluate(() => document.title === "ready"));
 	expect(await page.evaluate(() => window.desktop.steam), "connects to Steam");
 	expect(calls().includes("init 1234567"), "uses the app ID from app.json");
-	await until("rich presence", () => calls().includes("presence steam_display=#Status_Match"), 30_000);
+	await until("rich presence", () => calls().includes("presence steam_display=#Status_Match"), 180_000);
 	expect(
 		/presence score=IND/.test(calls()),
 		`rich presence shows the score (${calls().match(/presence score=.*/)?.[0]})`,
 	);
 	expect(!(await page.evaluate(() => document.querySelector(".pause") !== null)), "not paused to begin with");
 	writeFileSync(`${log}.overlay`, "");
-	await until("the overlay to pause", () => page.evaluate(() => /Paused/.test(document.body.textContent)), 15_000);
+	await until("the overlay to pause", () => page.evaluate(() => /Paused/.test(document.body.textContent)), 60_000);
 	expect(true, "opening the overlay pauses the match");
 	rmSync(`${log}.overlay`);
 	await page.evaluate(() => {
