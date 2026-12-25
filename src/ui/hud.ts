@@ -540,7 +540,8 @@ export class Hud {
 				holder.replaceChildren(
 					h(
 						"div",
-						{ class: `card team-${i.batting}` },
+						// A result wears the winner's colours, whichever innings is showing.
+						{ class: `card team-${(o.title && m.result?.winner) || i.batting}` },
 						h(
 							"header",
 							null,

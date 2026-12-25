@@ -135,7 +135,7 @@ try {
 } catch (e) {
 	expect(false, String(e));
 	if (last) {
-		const state = () => [document.title, document.visibilityState, document.body.innerText.slice(0, 300)];
+		const state = () => [document.title, document.visibilityState, document.body.textContent.slice(0, 300)];
 		console.log(
 			await Promise.race([last.page.evaluate(state), new Promise((r) => setTimeout(r, 20_000))]).catch(String),
 		);

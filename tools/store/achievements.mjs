@@ -1,4 +1,5 @@
-// Draws the achievement icons: 256 px PNGs for the game, plus JPG pairs (earned and locked) for Steamworks.
+// Draws the achievement icons: 256 px PNGs for the game, plus everything Steamworks
+// imports: JPG pairs named the way it expects, and the two achievement tables.
 // node tools/store/achievements.mjs
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
@@ -86,11 +87,18 @@ const page_ = (
 <rect width="256" height="256" fill="url(#bg)"/><path fill="#ffffff" opacity=".04" d="M0 0h64L0 64zM128 0h64L0 192v-64zM256 0v64L64 256H0zM256 128v64l-64 64h-64z"/>${ART[id]}<rect width="256" height="9" y="247" fill="${GOLD}"/></svg>`;
 
 const source = await readFile(new URL("../../src/profile.ts", import.meta.url), "utf8");
-const ids = [...source.matchAll(/\{ id: "([A-Z0-9_]+)", name/g)].map((m) => m[1]);
+const list = [
+	...source.matchAll(
+		/\{ id: "([A-Z0-9_]+)", name: "([^"]+)", text: "([^"]+)"(?:, progress: \{ stat: "(\w+)", goal: (\d+) \})? \}/g,
+	),
+].map(([, id, name, text, stat, goal]) => ({ id, name, text, stat: stat?.toUpperCase(), goal }));
+const ids = list.map((a) => a.id);
 const out = new URL("../../public/achievements/", import.meta.url).pathname;
 const steam = new URL("../../desktop/steam/achievements/", import.meta.url).pathname;
 await mkdir(out, { recursive: true });
 await mkdir(steam, { recursive: true });
+const partner = new URL("../../desktop/steam/partner/", import.meta.url).pathname;
+await mkdir(partner, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 256, height: 256 } });
 for (const id of ids) {
@@ -98,9 +106,28 @@ for (const id of ids) {
 	await page.setContent(page_(id));
 	await page.evaluate(() => document.fonts.ready);
 	await writeFile(`${out}${id}.png`, await page.screenshot());
-	await writeFile(`${steam}${id}.jpg`, await page.screenshot({ type: "jpeg", quality: 95 }));
+	await writeFile(`${steam}${id}_ACHIEVED.jpg`, await page.screenshot({ type: "jpeg", quality: 95 }));
 	await page.addStyleTag({ content: "svg{filter:grayscale(1) brightness(.55)}" });
-	await writeFile(`${steam}${id}_locked.jpg`, await page.screenshot({ type: "jpeg", quality: 95 }));
+	await writeFile(`${steam}${id}_UNACHIEVED.jpg`, await page.screenshot({ type: "jpeg", quality: 95 }));
 }
 await browser.close();
-console.log(`${ids.length} icons`);
+
+const csv = (rows) => `${rows.map((r) => r.map((c) => (/[",]/.test(c) ? `"${c}"` : c)).join(",")).join("\n")}\n`;
+await writeFile(
+	`${partner}achievements-definitions.csv`,
+	csv([
+		"api_name setid permission spoiler archived progress_stat_name progress_stat_min progress_stat_max".split(" "),
+		...list.map((a) => [a.id, "0", "Client", "0", "0", a.stat ?? "", a.stat ? "0" : "", a.goal ?? ""]),
+	]),
+);
+await writeFile(
+	`${partner}achievements-localization.csv`,
+	csv([
+		["api_name", "field", "english"],
+		...list.flatMap((a) => [
+			[a.id, "name", a.name],
+			[a.id, "description", a.text],
+		]),
+	]),
+);
+console.log(`${ids.length} achievements`);

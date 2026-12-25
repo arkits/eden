@@ -1,0 +1,9 @@
+"lang"
+{
+	"Language"	"english"
+	"Tokens"
+	{
+		"#Status_Menu"	"In the dressing room"
+		"#Status_Match"	"%score% at %ground%"
+	}
+}

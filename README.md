@@ -2,7 +2,7 @@
 
 # Eden
 
-A T20 cricket game for the browser, presented like a TV broadcast. India play Pakistan. You take one side and the computer takes the other.
+A T20 cricket game for the browser and desktop, presented like a TV broadcast. India play Pakistan. You take one side and the computer takes the other.
 
 **Play it at [eden.kindaworks.net](https://eden.kindaworks.net).**
 
@@ -14,6 +14,8 @@ A T20 cricket game for the browser, presented like a TV broadcast. India play Pa
 - Bowling with a choice of ball, a landing marker and a release meter
 - Powerplays, free hits, bowling limits, lbw reviews with ball tracking, and super overs
 - TV cameras, slow-motion replays, commentary and a reacting crowd
+- A career record, 24 achievements, and matches you can leave and pick up later
+- Full controller support, and Steam features on desktop
 
 The players and sponsors are fictional.
 
@@ -34,7 +36,7 @@ The players and sponsors are fictional.
 | Simulate the over                                | N                  |            |
 | Pause                                            | Esc                | Start      |
 
-Touch screens get an on-screen stick and buttons.
+Every menu works with the D-pad, A and B, and LB and RB switch tabs. Touch screens get an on-screen stick and buttons.
 
 ## Run it
 
@@ -61,12 +63,27 @@ Git hooks run Biome and the type checker before each commit, and the tests befor
 - `src/render` draws it with Three.js.
 - `src/ui` and `src/audio` cover the graphics overlay and the sound.
 - `tools/blender` generates every model from Python scripts.
+- `tools/store` makes the store art, achievement icons and trailer from the running game.
 
 To play a full match at high speed in headless Chromium, start the dev server and run:
 
 ```sh
 node tools/fullmatch.mjs http://localhost:5173 ind pak 20 1
 ```
+
+## Desktop and Steam
+
+`desktop/` wraps the same game in Electron for Windows, macOS and Linux. It saves to disk, runs full screen, and connects to Steam when Steam's files are present.
+
+```sh
+cd desktop
+npm install
+npm start          # needs npm run build:web once first
+npm run pack       # a finished build in release/<system>
+npm run smoke      # plays the finished build from start to end, off screen
+```
+
+The [Desktop workflow](.github/workflows/desktop.yml) builds and tests all three systems. [docs/STEAM.md](docs/STEAM.md) covers the store page, app settings and uploads.
 
 ## Deployment
 

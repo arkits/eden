@@ -1,0 +1,49 @@
+api_name,field,english
+FIRST_SIX,name,Into the stands
+FIRST_SIX,description,Hit a six
+FIRST_WICKET,name,Breakthrough
+FIRST_WICKET,description,Take a wicket
+FIRST_WIN,name,Two points
+FIRST_WIN,description,Win a match
+FIFTY,name,Raise the bat
+FIFTY,description,Score fifty with one batter
+HUNDRED,name,Three figures
+HUNDRED,description,Score a hundred with one batter
+THREE_SIXES,name,Fetch that
+THREE_SIXES,description,Hit three sixes in a row
+PERFECT_TEN,name,Sweet spot
+PERFECT_TEN,description,Time ten shots perfectly in one match
+BIG_TOTAL,name,Double hundred
+BIG_TOTAL,description,Make 200 in an innings
+HAT_TRICK,name,Hat-trick
+HAT_TRICK,description,Take three wickets in three balls
+FIVE_FOR,name,Five-for
+FIVE_FOR,description,Take five wickets with one bowler
+MAIDEN,name,Nothing doing
+MAIDEN,description,Bowl a maiden over
+YORKED,name,Toe crusher
+YORKED,description,Bowl a batter with a yorker
+GOOD_REVIEW,name,Good eye
+GOOD_REVIEW,description,Overturn a decision on review
+RUN_OUT,name,Bullet arm
+RUN_OUT,description,Run a batter out
+ALL_OUT,name,Skittled
+ALL_OUT,description,Bowl the other side out
+LAST_OVER,name,Ice in the veins
+LAST_OVER,description,Win a chase in the last over
+SUPER_OVER,name,Extra time
+SUPER_OVER,description,Win a super over
+FULL_T20,name,The full forty
+FULL_T20,description,Win a 20-over match
+HARD_WIN,name,Hard yards
+HARD_WIN,description,Win a match on Hard
+BOTH_SIDES,name,Both dressing rooms
+BOTH_SIDES,description,Win with India and with Pakistan
+BOTH_GROUNDS,name,Home and away
+BOTH_GROUNDS,description,Win at both grounds
+WINS_10,name,On a run
+WINS_10,description,Win ten matches
+RUNS_1000,name,Run machine
+RUNS_1000,description,"Score 1,000 runs"
+WICKETS_50,name,Strike bowler
+WICKETS_50,description,Take 50 wickets
