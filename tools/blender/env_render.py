@@ -146,9 +146,9 @@ def fans(city):
         nt = m.node_tree
         bs = nt.nodes.get("Principled BSDF")
         t = nt.nodes.new("ShaderNodeTexImage")
-        t.image = bpy.data.images.load(str(OUT / "crowd_atlas.png"), check_existing=True)
+        t.image = bpy.data.images.load(str(PUBLIC / "props/crowd_atlas.webp"), check_existing=True)
         mask = nt.nodes.new("ShaderNodeTexImage")
-        mask.image = bpy.data.images.load(str(OUT / "crowd_mask.png"), check_existing=True)
+        mask.image = bpy.data.images.load(str(PUBLIC / "props/crowd_mask.webp"), check_existing=True)
         mix = nt.nodes.new("ShaderNodeMixRGB")
         mix.blend_type = "MULTIPLY"
         mix.inputs[2].default_value = (*linear(col), 1.0)

@@ -8,7 +8,7 @@ import { rename } from "node:fs/promises";
 await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.encoder": MeshoptEncoder });
 for (const name of process.argv.slice(2)) {
-	const doc = await io.read("tools/out/players/" + name + ".glb");
+	const doc = await io.read((process.env.EDEN_PLAYER_OUT || "tools/out/players") + "/" + name + ".glb");
 	await doc.transform(
 		resample({ tolerance: 1e-5 }),
 		dedup({ propertyTypes: ["Accessor"] }),

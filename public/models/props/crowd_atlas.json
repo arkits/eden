@@ -1,10 +1,10 @@
 {
-  "width": 2048,
-  "height": 2048,
+  "width": 4096,
+  "height": 4096,
   "columns": 8,
   "rows": 4,
-  "cellWidth": 256,
-  "cellHeight": 512,
+  "cellWidth": 512,
+  "cellHeight": 1024,
   "poses": [
     "sitting",
     "clapping",

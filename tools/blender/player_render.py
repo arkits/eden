@@ -3,6 +3,7 @@
 import sys
 
 sys.dont_write_bytecode = True
+import os
 import ctypes as ct
 import json
 import struct
@@ -25,13 +26,16 @@ def ptr(a):
     return ct.c_void_p(a.ctypes.data)
 
 
-DIR = OUT.parent / "renders/players"
+DIR = OUT / "renders" if os.getenv("EDEN_PLAYER_OUT") else OUT.parent / "renders/players"
 DIR.mkdir(parents=True, exist_ok=True)
 
 
 class Asset:
     def __init__(self, name):
-        raw = (OUT / (name + ".glb")).read_bytes()
+        path = OUT / (name + ".glb")
+        if not path.exists():
+            path = ROOT / "tools/out/players" / path.name
+        raw = path.read_bytes()
         size = struct.unpack_from("<I", raw, 12)[0]
         g = json.loads(raw[20 : 20 + size])
 

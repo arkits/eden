@@ -1,5 +1,6 @@
 """Project-local MakeHuman data adapter. No add-on registration or global preferences."""
 
+import os
 import gzip
 import hashlib
 import json
@@ -11,7 +12,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "tools/.cache/players"
-OUT = ROOT / "tools/out/players"
+OUT = Path(os.environ.get("EDEN_PLAYER_OUT", ROOT / "tools/out/players"))
 PUBLIC = ROOT / "public/models/players"
 for d in (CACHE, OUT, PUBLIC):
     d.mkdir(parents=True, exist_ok=True)

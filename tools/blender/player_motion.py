@@ -2,7 +2,7 @@
 
 import json
 from copy import deepcopy
-from math import asin, atan2, cos, degrees, pi, sin, sqrt, tau
+from math import radians, asin, atan2, cos, degrees, pi, sin, sqrt, tau
 
 from mathutils import Quaternion as Q
 from player_base import OUT
@@ -40,6 +40,7 @@ def pose(**kw):
             bat=None,
             lead=0,
             roll=0,
+            pump=0,
         ),
         **kw,
     )
@@ -119,6 +120,23 @@ def rig(m, ctl, prev):
         frot = rotation(a, pitch)
         pivot = V((0, -0.1066, 0.201 if pitch > 0 else -0.067))
         ankle = V((x, h, z)) - root + rotation(a) @ V((0, 0, pivot.z)) - frot @ pivot
+        if ctl.get("spikes"):
+            # Successive support points along the rigid forefoot. Offset the
+            # ankle at each transition so the planted spike stays fixed.
+            pivot_z = 0.16 if pitch > 0 else -0.024
+            pivot_y = -0.10657
+            forward = pivot_z
+            for new_z, new_y in ((0.2, -0.09757), (0.208, -0.08857)):
+                if pitch <= degrees(atan2(new_y - pivot_y, new_z - pivot_z)):
+                    break
+                forward += sqrt((new_z - pivot_z) ** 2 + (new_y - pivot_y) ** 2)
+                pivot_z, pivot_y = new_z, new_y
+            ankle = V((x, h, z)) - root + rotation(a) @ V((0, 0, forward)) - frot @ V((0, pivot_y, pivot_z))
+        if ctl["roll"]:
+            # Let the cleats follow the shin in a lateral dive. Orient the
+            # ankle around its own centre while the foot is unloaded.
+            bank = clamp((abs(ctl["roll"]) - 24) / 44)
+            frot = rot(Z, ctl["roll"] * bank * 0.86) @ frot
         feet[side] = ankle, frot
         anchor = hr @ (rest["thigh_" + side] - rest["hips"])
         if h <= 0.01:
@@ -153,8 +171,20 @@ def rig(m, ctl, prev):
             length(hip, knee),
             length(knee, foot),
         )
+        # While folding the trailing knee under the pelvis, constrain its
+        # bend circle against the grass, accounting for the keeper's pads.
+        if "kneel" in ctl and ctl["roll"] * s > 0 and k.y < ctl["kneel"]:
+            axis = unit(ankle - u)
+            centre = u + axis * (k - u).dot(axis)
+            radius = (k - centre).length
+            up = unit(Y - axis * axis.y)
+            above = max(-radius, min(radius, (ctl["kneel"] - centre.y) / max(up.y, 0.001)))
+            k = centre + up * above + axis.cross(up) * (s * sqrt(max(0, radius**2 - above**2)))
         for b, e, d in [(hip, knee, k - u), (knee, foot, ankle - k)]:
-            R[b] = frame(d, rotation((a + hyaw) * 0.5).col[0]) @ frame(rest[e] - rest[b], X).transposed()
+            R[b] = (
+                frame(d, rotation((a + hyaw) * 0.5, 0, ctl["roll"]).col[0])
+                @ frame(rest[e] - rest[b], X).transposed()
+            )
             node(e, I, k if b == hip else ankle)
         R[foot] = frot
         clav = "clavicle_" + side
@@ -196,6 +226,8 @@ def rig(m, ctl, prev):
         pole = ch @ V(
             (s * (0.76 + 0.5 * ctl["lead"]), -0.66 + ctl["lead"] * (1 if side == "L" else 0.15), -0.87)
         )
+        if ctl["pump"]:
+            pole = pole.lerp(V((s * 0.187, -0.94, -0.96)), ctl["pump"])
         l1, l2 = length(arm, el), length(el, hand)
         if (wrist - shoulder).length > l1 + l2 + 0.003 and not holding_bat:
             wrist = shoulder + unit(wrist - shoulder) * (l1 + l2)
@@ -269,47 +301,40 @@ def rig(m, ctl, prev):
 
 def gait(t, speed, cycle, mode=""):
     phase = t / cycle
-    walk = speed < 2.2
-    radius = min(0.26 if walk else 0.167, (0.41 if walk else 0.407) / (cycle / 30 * speed))
+    if speed >= 2.2:
+        from player_fielding import run
+
+        return run(t, speed, cycle, mode)
+    radius = min(0.26, 0.41 / (cycle / 30 * speed))
     dz = phase * cycle / 30 * speed
     ang = phase * tau
     theta = cos(ang)
     ctl = pose(
-        hip=(0.028 * sin(ang), (0.933 if walk else 0.935) + (0.027 if walk else -0.041) * cos(2 * ang), dz),
-        body=(-9 * theta, 13 * theta, 7 if walk else 14, 3 * sin(ang)),
-        look=(-4 * theta, 4 if walk else 1, 0),
+        hip=(0.028 * sin(ang), 0.933 + 0.027 * cos(2 * ang), dz),
+        body=(-9 * theta, 13 * theta, 7, 3 * sin(ang)),
+        look=(-4 * theta, 4, 0),
         curl=(34, 44),
     )
     for side, s in SIDES:
         q = (phase + (0 if s == 1 else 0.5) + 0.5) % 1 - 0.5
         stride = cycle / 30 * speed
-        pitch0 = 27 if walk else 41
+        pitch0 = 27
         if abs(q) < radius:
             f = -q * stride
             h = 0
             pitch = pitch0 * clamp((q / radius - 0.41) / 0.59) ** 2 - 9 * clamp((-q / radius - 0.62) / 0.38)
         else:
             u = ((q - radius) % 1) / (1 - 2 * radius)
-            f = (u * u * (3 - 2 * u) * 2 - 1) * radius * stride - (0.05 if walk else 0.128) * sin(2 * pi * u)
-            h = (0.089 if walk else 0.287) * sin(pi * u) ** 1.25
-            pitch = (
-                pitch0 * cos(pi * u * 0.5) ** 2
-                + (17 if walk else 31) * sin(pi * min(1, u * 1.55)) ** 2
-                - 9 * u * u
-            )
+            f = (u * u * (3 - 2 * u) * 2 - 1) * radius * stride - 0.05 * sin(2 * pi * u)
+            h = 0.089 * sin(pi * u) ** 1.25
+            pitch = pitch0 * cos(pi * u * 0.5) ** 2 + 17 * sin(pi * min(1, u * 1.55)) ** 2 - 9 * u * u
         ctl[side] = (0.114 * s, h, dz + f, 4 * s, pitch)
         swing = sin(ang) * s
         ctl[side.lower()] = (
             0.285 * s,
-            0.935 + 0.065 * swing if walk else 1.174 + 0.246 * swing + 0.056 * cos(ang * 2),
-            0.169 + swing * (0.241 if walk else 0.335),
+            0.935 + 0.065 * swing,
+            0.169 + swing * 0.241,
         )
-    if mode == "bowl_run":
-        ctl["curl"] = (22, 42)
-        ctl["r"] = (-0.213, 1.272 - 0.166 * sin(ang), 0.242 - 0.229 * sin(ang))
-        ctl["l"] = (0.264, 1.141 + 0.235 * sin(ang), 0.139 + 0.342 * sin(ang))
-    if mode == "celebrate_run":
-        ctl.update(l=(0.83, 1.62, 0.03), r=(-0.83, 1.64, 0.02), look=(14, -15, 5))
     if mode.startswith("bat_"):
         ctl["bat"] = (-0.192, 1.08 + 0.074 * sin(ang), 0.355, -0.59, -0.34, -0.78, 0.1, 1, 0.2)
         if mode == "bat_dejected":
@@ -503,7 +528,16 @@ def animate(model):
             for i in range(n):
                 rig(model, fn(i), prev)
         for i in range(n + 1):
-            local, root, P = rig(model, fn(i), prev)
+            ctl = fn(i)
+            if speed is not None and speed > 2.2:
+                ctl = dict(ctl, spikes=True)
+            local, root, P = rig(model, ctl, prev)
+            if "heading" in ctl:
+                # Extract yaw only. rootMotion is still in the actor's starting basis.
+                heading = ctl["heading"]
+                d.setdefault("rootRotation", []).append([round(i / 30, 7), round(radians(heading), 7)])
+                v, q = local["hips"]
+                local["hips"] = (v, rot(Y, -heading).to_quaternion() @ q)
             if i == n and loop:
                 local = frames[0]
             frames.append(local)
@@ -622,50 +656,65 @@ def animate(model):
         ),
     )
     start = gait(0, 6.4, 20, "bat_run")
+    approach = dict(
+        gait(4, 6.4, 20, "bat_run"),
+        hip=(0, 0.837, 0.612),
+        R=(-0.172, 0, 0.875, -13, 0),
+        L=(0.11, 0.156, 0.292, 18, 44),
+        body=(-6, -12, 34, 0),
+        bat=(-0.153, 0.889, 0.514, -0.465, -0.442, 0.876, -0.13, 1, 0.17),
+    )
     brake = dict(
         start,
-        hip=(0, 0.63, 0.72),
-        L=(0.2, 0, 1.26, 28, 0),
-        R=(-0.27, 0, 0.32, -20, 22),
+        hip=(0, 0.63, 1.224),
+        L=(0.2, 0, 1.752, 28, 0),
+        R=(-0.172, 0, 0.875, -13, 22),
         body=(-22, -19, 55, 0),
-        bat=(-0.214, 0.528, 0.569, -0.092, -0.605, 0.793, 0, 0.8, 0.6),
+        bat=(-0.214, 0.544, 0.569, -0.092, -0.605, 0.793, 0, 0.8, 0.6),
     )
     turn = dict(
         brake,
-        hip=(-0.19, 0.691, 0.82),
+        hip=(-0.19, 0.691, 1.324),
         body=(-90, -124, 26, 1),
         look=(-163, 6, 2),
-        bat=(-0.473, 0.783, -0.236, -0.257, -0.95, 0.01, 0, 0, -1),
-        R=(-0.39, 0, 0.55, -117, 0),
+        bat=(-0.473, 0.796, -0.236, -0.257, -0.95, 0.01, 0, 0, -1),
+        R=(-0.39, 0, 1.054, -117, 0),
+        L=(0.2, 0, 1.752, -21, 26),
     )
+    exit_turn = dict(
+        turn,
+        hip=(-0.33, 0.89, 0.824),
+        body=(-161, -165, 15, 0),
+        bat=(-0.12, 1.034, -0.432, -0.46, -0.874, -0.222, 0, 0, -1),
+        L=(-0.49, 0.11, 1.054, -156, 22),
+    )
+    pivot_step = dict(
+        mix(brake, turn, 0.5),
+        R=(-0.287, 0.082, 1.102, -71, 26),
+        bat=(-0.574, 0.856, 0.213, -0.437, -0.819, 0.372, -0.18, -0.07, -1),
+    )
+    ground_bat = dict(brake, bat=(-0.214, 0.469, 0.569, -0.092, -0.605, 0.793, 0, 0.8, 0.6))
     add(
         "bat_turn",
         30,
-        keys(
-            (0, start),
-            (10, brake),
-            (18, turn),
-            (
-                30,
-                dict(
-                    turn,
-                    hip=(-0.33, 0.89, 0.32),
-                    body=(-161, -165, 15, 0),
-                    bat=(-0.12, 1.034, -0.432, -0.46, -0.874, -0.222, 0, 0, -1),
-                    L=(-0.49, 0.11, 0.55, -156, 22),
-                ),
-            ),
-        ),
+        keys((0, start), (4, approach), (10, ground_bat), (14, pivot_step), (18, turn), (30, exit_turn)),
     )
     slide = dict(
         brake,
-        hip=(0, 0.265, 1.672),
-        L=(0.14, 0, 2.573, 11, -12),
-        R=(-0.32, 0, 1.356, -117, 32),
+        hip=(0, 0.265, 2.405),
+        L=(0.14, 0, 3.306, 11, -12),
+        R=(-0.32, 0, 2.089, -117, 32),
         body=(-12, -18, 78, 0),
-        bat=(-0.219, 0.236, 0.789, 0.022, -0.267, 0.99, 0, 1, 0.15),
+        bat=(-0.219, 0.221, 0.817, 0.022, -0.267, 0.99, 0, 1, 0.15),
     )
-    add("bat_slide", 33, keys((0, start), (9, brake), (23, slide), (33, dict(slide, look=(2, -9, 3)))))
+    finish_slide = dict(
+        slide,
+        hip=(0, 0.265, 2.744),
+        L=(0.14, 0, 3.645, 11, -12),
+        R=(-0.32, 0, 2.428, -117, 32),
+        look=(2, -9, 3),
+    )
+    add("bat_slide", 33, keys((0, start), (4, approach), (9, brake), (19, slide), (33, finish_slide)))
     # Front-on run-up, bound, side-on landing, lead arm pull and high release.
     for spin in [False, True]:
         run = gait(0, 5.5, 22, "bowl_run")
@@ -944,104 +993,10 @@ def animate(model):
     )
     action("catch_low", ready, low)
     action("catch_high", ready, high)
-    action("keep_take", keeper, take)
-    action(
-        "keep_stump",
-        take,
-        dict(
-            keeper, body=(48, 79, 54, 0), look=(75, 37, 0), l=(0.709, 0.556, -0.161), r=(0.699, 0.556, -0.245)
-        ),
-        32,
-        "break",
-        12,
-    )
+    from player_fielding import fielding
+
     tuck = pose(l=(0.059, 1.331, 0.287), r=(-0.062, 1.33, 0.288), look=(1, 19, 0))
-    pickup = dict(
-        low,
-        hip=(-0.054, 0.473, 0),
-        body=(-8, -6, 83, -8),
-        l=(0.543, 0.947, 0.044),
-        r=(-0.173, 0.083, 0.583),
-        look=(-6, 61, 0),
-    )
-    action("pickup_still", ready, pickup, end=tuck)
-    for name, p in [
-        ("pickup_run", pickup),
-        (
-            "catch_run",
-            dict(
-                high, body=(0, 0, 12, 0), look=(0, -17, 0), l=(0.064, 1.562, 0.647), r=(-0.064, 1.562, 0.647)
-            ),
-        ),
-    ]:
-
-        def moving(t):
-            a = gait(t, 4.3, 22)
-            q = mix(a, p, sin(pi * t / 32) ** 2)
-            q["hip"] = (0, q["hip"][1], a["hip"][2])
-            for side in "LR":
-                q[side] = a[side]
-            return q
-
-        add(name, 32, moving, False, "grab", 16)
-    for side, s in SIDES:
-        for keep in [False, True]:
-            start = keeper if keep else ready
-            fly = dict(
-                start,
-                hip=(0.756 * s, 0.641, 0.24),
-                body=(0, 0, 12, -69 * s),
-                look=(24 * s, 6, -53 * s),
-                roll=-48 * s,
-                l=(1.088 * s + 0.019, 0.828, 0.415),
-                r=(1.088 * s - 0.019, 0.737, 0.409),
-                L=(0.161 * s, 0.11, 0.089, 30, 0),
-                R=(0.042 * s, 0.189, 0.157, -21, 0),
-                cup=0.71,
-            )
-            land = dict(
-                fly,
-                hip=(1.29 * s, 0.211, 0.38),
-                body=(0, 0, 33, -87 * s),
-                roll=-81 * s,
-                look=(0, 4, -67 * s),
-                l=(0.89 * s, 0.203, 0.58),
-                r=(0.924 * s, 0.112, 0.538),
-                L=(0.524 * s, 0.144, 0.27, 12, 0),
-                R=(0.376 * s, 0.161, 0.31, -27, 0),
-            )
-            push = dict(mix(start, fly, 0.26), hip=(0.175 * s, 0.557, 0.081), L=start["L"], R=start["R"])
-            roll = dict(mix(fly, land, 0.72), hip=(1.144 * s, 0.337, 0.348), roll=-73 * s)
-            if keep:
-                fly["hip"] = (0.648 * s, 0.57, 0.222)
-                fly["l"] = (1.057 * s + 0.007, 0.709, 0.511)
-                fly["r"] = (1.057 * s - 0.007, 0.616, 0.501)
-            add(
-                ("keep_take_" if keep else "dive_") + side,
-                31,
-                keys(
-                    (0, start),
-                    (6, push),
-                    (15, fly),
-                    (21, roll),
-                    (26, land),
-                    (31, dict(land, look=(15 * s, 15, -62 * s))),
-                ),
-                False,
-                "grab",
-                15,
-            )
-    stop = dict(slide, bat=None, l=(0.074, 0.135, 0.837), r=(-0.052, 0.139, 0.838))
-    stop_end = dict(
-        stop,
-        hip=(0, 0.289, 1.96),
-        L=(0.14, 0, 2.83, 11, -12),
-        R=(-0.32, 0, 1.65, -117, 32),
-        body=(-8, -15, 52, 0),
-        l=(0.095, 0.517, 0.726),
-        r=(-0.082, 0.543, 0.729),
-    )
-    action("slide_stop", ready, stop, 34, "grab", 20, stop_end)
+    fielding(add, ready, keeper, take, tuck)
     action(
         "drop",
         ready,
@@ -1051,35 +1006,6 @@ def animate(model):
         13,
         dict(ready, l=(0.385, 0.751, 0.484), r=(-0.384, 0.662, 0.465), look=(0, 54, 0)),
     )
-    over = pose(
-        hip=(0, 0.874, 0),
-        body=(-37, -69, -4, -6),
-        L=(0.077, 0, 0.441, 5, 0),
-        R=(-0.111, 0, -0.332, -53, 0),
-        l=(0.041, 1.632, 0.619),
-        r=(-0.427, 1.72, -0.376),
-    )
-    under = dict(over, r=(-0.39, 0.843, -0.388), body=(-25, -37, 22, 1))
-    for k in ["over", "under"]:
-        p = over if k == "over" else under
-        release = dict(
-            p,
-            body=(0, 14, 17, -6),
-            r=(-0.29, 1.835, 0.543) if k == "over" else (-0.214, 0.954, 0.727),
-            l=(0.331, 0.981, 0.133),
-            R=(-0.111, 0, -0.332, -22, 36),
-        )
-        thru = dict(
-            release, body=(14, 37, 26, -5), r=(0.248, 1.051, 0.468) if k == "over" else (-0.089, 1.536, 0.745)
-        )
-        add(
-            "throw_" + k,
-            34,
-            keys((0, tuck), (10, p), (17, release), (22, thru), (34, tuck)),
-            False,
-            "release",
-            17,
-        )
     wide = pose(l=(0.843, 1.458, 0), r=(-0.843, 1.458, 0), curl=(1, 1))
     six = pose(l=(0.233, 2.113, 0.071), r=(-0.233, 2.113, 0.071), curl=(6, 6))
     signals = {

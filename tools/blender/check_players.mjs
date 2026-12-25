@@ -21,7 +21,7 @@ const grabs =
 	);
 const releases = "bowl_fast bowl_spin throw_over throw_under".split(" ");
 const loops =
-	"bat_stance bat_run bat_idle bat_dejected bowl_run idle ready walk jog sprint keep_crouch celebrate_run clap huddle ump_idle".split(
+	"bat_stance bat_run bat_idle bat_dejected bowl_run idle ready walk jog sprint keep_crouch celebrate_run clap huddle ump_idle idle_2 idle_3".split(
 		" ",
 	);
 const clips = [
@@ -30,7 +30,7 @@ const clips = [
 		...grabs,
 		...releases,
 		...loops,
-		..."bat_trigger bat_turn bat_slide bat_fifty bat_bowled bowl_follow_idle drop keep_stump appeal celebrate_fist celebrate_jump disappoint hands_on_head high_five ump_out ump_four ump_six ump_wide ump_noball ump_bye ump_tv".split(
+		..."turn_left turn_right run_stop bat_trigger bat_turn bat_slide bat_fifty bat_bowled bowl_follow_idle drop keep_stump appeal celebrate_fist celebrate_jump disappoint hands_on_head high_five ump_out ump_four ump_six ump_wide ump_noball ump_bye ump_tv".split(
 			" ",
 		),
 	]),
@@ -118,6 +118,50 @@ function checkGround(anim, joints, soles) {
 	}
 	assert(minimum >= -0.001, name + " foot penetration " + minimum);
 }
+function checkTravel(anim, joints, d) {
+	const name = anim.getName();
+	const turn = name.startsWith("turn_");
+	const sign = name === "turn_left" ? 1 : -1;
+	if (turn) {
+		assert.equal(d.rootRotation.length, d.rootMotion.length);
+		near(d.rootRotation[0][1], 0, 1e-6, name);
+		near(d.rootRotation.at(-1)[1], sign * Math.PI / 2, 1e-6, name);
+	}
+	const stationary = new Map();
+	let flight = 0;
+	for (const [i, [time, x, y, z]] of d.rootMotion.entries()) {
+		const m = evaluate(anim, time, joints);
+		let yaw = 0;
+		if (turn) {
+			const row = d.rootRotation[i];
+			assert(finite(row, 2));
+			near(row[0], time, 1e-6, name);
+			if (i) assert(sign * (row[1] - d.rootRotation[i - 1][1]) > 0);
+			yaw = row[1];
+		} else {
+			near(z, d.speed * time, 1e-5, name + " speed");
+		}
+		let airborne = true;
+		for (const side of ["L", "R"]) {
+			const foot = m["foot_" + side];
+			const spike = new Vector3(0, -0.10657, 0.16).applyMatrix4(foot)
+				.applyAxisAngle(new Vector3(0, 1, 0), yaw).add(new Vector3(x, y, z));
+			if (spike.y < 0.035) airborne = false;
+			if (turn) {
+				const inside = (side === "L") === (sign > 0);
+				if (inside ? i < 8 : i > 6) continue;
+				near(spike.y, 0, 0.001, name + " planted");
+			} else if (spike.y > 0.0005) {
+				stationary.delete(side);
+				continue;
+			}
+			if (stationary.has(side)) near(spike.distanceTo(stationary.get(side)), 0, 0.002, name + " skate " + i);
+			stationary.set(side, spike);
+		}
+		if (airborne) flight++;
+	}
+	if (name === "sprint") assert(flight >= 2, "sprint flight phase");
+}
 function checkAnimation(anim, joints) {
 	const name = anim.getName(),
 		d = specs[name];
@@ -134,7 +178,8 @@ function checkAnimation(anim, joints) {
 	assert(rows.length >= 2 && rows.every((r, i) => finite(r, 4) && (!i || r[0] > rows[i - 1][0])));
 	near(rows[0][0], 0, 1e-5, name);
 	near(rows.at(-1)[0], d.duration, 1e-5, name);
-	if (["walk", "jog", "sprint", "bowl_run"].includes(name)) {
+	if (name.startsWith("turn_") || (d.speed && d.speed > 2.2)) checkTravel(anim, joints, d);
+	if (["walk", "jog", "sprint", "bowl_run", "bat_run", "celebrate_run"].includes(name)) {
 		assert(d.speed > 0);
 		near(rows.at(-1)[3] - rows[0][3], d.speed * d.duration, 1e-4, name);
 		if (name === "bowl_run") assert.equal(d.speed, 5.5);

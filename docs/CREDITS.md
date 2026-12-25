@@ -9,8 +9,6 @@ The stadiums use CC0 1K diffuse and OpenGL normal maps from [Poly Haven](https:/
 - [Red Sandstone Wall](https://polyhaven.com/a/red_sandstone_wall) and [Sandstone Blocks 04](https://polyhaven.com/a/sandstone_blocks_04)
 - [Grass Ground](https://polyhaven.com/a/grass_ground)
 
-The crowd faces use the head of the CC0 MakeHuman hm08 base mesh from [MPFB 2.0.18](https://extensions.blender.org/add-ons/mpfb/), credited to Data Collection AB, Joel Palmius and Jonas Hauquier. Only the base mesh is extracted by the generator. No Blender add-on installation is needed.
-
 ## Cricketers and equipment
 
 The player generator adapts the CC0 MakeHuman hm08 body, macro and facial targets, joint helpers and game-engine weights from [MPFB 2.0.18](https://extensions.blender.org/add-ons/mpfb/) by the MakeHuman community, Data Collection AB, Joel Palmius and Jonas Hauquier. The [MakeHuman system assets CC0 pack](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) provides the young Asian male skin, the high-poly eye mesh with its fitting data, and brown eye texture. The build downloads the archives into the project cache and reads the data directly.

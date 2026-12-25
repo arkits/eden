@@ -32,11 +32,12 @@ if "--still" not in sys.argv:
 
     animate(model)
 model.export(OUT / "cricketer.glb")
-model.export(OUT / "cricketer_lod1.glb", True)
-props()
-if "--still" not in sys.argv:
-    subprocess.run(
-        ["node", "tools/blender/player_pack.mjs", "cricketer", "cricketer_lod1", "bat", "ball"], check=True
-    )
+models = ["cricketer"]
+if "--motion-only" not in sys.argv:
+    model.export(OUT / "cricketer_lod1.glb", True)
+    props()
+    models.extend(["cricketer_lod1", "bat", "ball"])
+if "--still" not in sys.argv and "--review" not in sys.argv:
+    subprocess.run(["node", "tools/blender/player_pack.mjs", *models], check=True)
     (OUT / "anims.json").replace(PUBLIC / "anims.json")
     subprocess.run(["node", "tools/blender/check_players.mjs"], check=True)
