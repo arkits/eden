@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Rng } from "../core/math.ts";
+import type { Loader } from "./assets.ts";
 
 export function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
 	const c = document.createElement("canvas");
@@ -39,42 +40,23 @@ export function normalFromHeight(src: HTMLCanvasElement, strength: number) {
 	return out;
 }
 
-/** Tileable turf: thousands of blade strokes, drawn dark to light. Returns shading and height. */
-export function grassTiles(size = 1024) {
-	const rng = new Rng(11);
-	const [c, g] = canvas(size, size);
-	g.fillStyle = "#4a4a4a";
-	g.fillRect(0, 0, size, size);
-	g.lineCap = "round";
-	const n = 26000;
-	for (let i = 0; i < n; i++) {
-		const k = i / n;
-		const x = rng.next() * size;
-		const y = rng.next() * size;
-		const a = rng.gauss() * 0.75 - Math.PI / 2;
-		const l = rng.range(9, 26);
-		const v = 50 + k * 120 + rng.next() * 60;
-		g.strokeStyle = `rgb(${v},${v},${v})`;
-		g.lineWidth = rng.range(1.1, 2.6);
-		const bend = rng.gauss() * 5;
-		for (const ox of [-size, 0, size]) {
-			for (const oy of [-size, 0, size]) {
-				const px = x + ox;
-				const py = y + oy;
-				if (px < -30 || py < -30 || px > size + 30 || py > size + 30) continue;
-				g.beginPath();
-				g.moveTo(px, py);
-				g.quadraticCurveTo(
-					px + Math.cos(a) * l * 0.5 + bend,
-					py + Math.sin(a) * l * 0.5,
-					px + Math.cos(a) * l,
-					py + Math.sin(a) * l,
-				);
-				g.stroke();
-			}
-		}
-	}
-	return { shade: canvasTexture(c, false, true), normal: canvasTexture(normalFromHeight(c, 2.4), false, true) };
+/** Scanned surface detail. Colours are relative to their surroundings, with half grey for no change. */
+export interface TurfTextures {
+	grass: THREE.Texture;
+	grassNormal: THREE.Texture;
+	clay: THREE.Texture;
+	clayNormal: THREE.Texture;
+}
+export async function loadTurf(loader: Loader): Promise<TurfTextures> {
+	const load = async (n: string) => {
+		const t = await loader.texture(`/turf/${n}.webp`, false);
+		t.wrapS = t.wrapT = THREE.RepeatWrapping;
+		return t;
+	};
+	const [grass, grassNormal, clay, clayNormal] = await Promise.all(
+		["grass", "grass_normal", "clay", "clay_normal"].map(load),
+	);
+	return { grass, grassNormal, clay, clayNormal } as TurfTextures;
 }
 
 /** Rolled clay: colour and height for the 22-yard strip. Canvas covers 3.66 m by 24 m. */

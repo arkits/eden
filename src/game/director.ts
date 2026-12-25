@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { AudioDesk } from "../audio/audio.ts";
-import { clamp, damp, Rng, smoothstep, type Vec3 } from "../core/math.ts";
+import { clamp, damp, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import { isSpin, otherTeam, type Player, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
 import { VENUES, type VenueId } from "../data/venues.ts";
 import type { BallReport } from "../profile.ts";
@@ -604,9 +604,11 @@ export class Director {
 		// ---- run-up
 		stage.record();
 		const b = s.bowlerActor;
-		const speed = s.spin ? (b.infoOf("jog").speed as number) : (b.infoOf("bowl_run").speed as number);
+		// Off the mark at half pace, up to full speed inside a second or so.
+		const speed = s.spin ? 3.3 : 5.4;
+		const build = 1.2;
 		const release = b.infoOf(s.clip).events.release as number;
-		const total = (s.clipZ - s.runZ) / speed + release;
+		const total = (s.clipZ - s.runZ) / speed + build / 4 + release;
 		b.play(s.spin ? "jog" : "bowl_run", { fade: 0.25 });
 		let pressed: number | undefined;
 		if (this.humanBowls) {
@@ -622,7 +624,7 @@ export class Director {
 			t += gdt;
 			this.runup = clamp(t / total, 0, 1);
 			if (b.clip !== s.clip) {
-				b.group.position.z += speed * gdt;
+				b.group.position.z += speed * Math.min(1, 0.5 + t / build / 2) * gdt;
 				if (b.group.position.z >= s.clipZ) {
 					b.group.position.z = s.clipZ;
 					b.play(s.clip, { fade: 0.12, next: "bowl_follow_idle" });
@@ -1426,13 +1428,21 @@ export class Director {
 				hud.skippable(true);
 				const six = r.boundary === 6;
 				const bat = s.batActor;
+				s.bowlerActor.play(six ? "hands_on_head" : "disappoint", { fade: 0.35, next: "bowl_follow_idle" });
 				stage.camera.cut(shots.close(this.face(bat), this.heading(bat), { dist: 3.1, angle: 0.5 * s.side, fov: 24 }));
 				hud.batterCard(s.i.batting, strikerCard, 3);
 				await this.beat(2);
 				if (six || this.rng.chance(0.45))
 					await this.replay(this.replayShot(s, x.land), s.i.batting, six ? "contact" : "contact", six ? 2.6 : 1.7);
-				ump.play(six ? "ump_six" : "ump_four", { fade: 0 });
+				ump.play(six ? "ump_six" : "ump_four", { fade: 0, next: "ump_idle" });
+				if (!this.skipped && (six || this.rng.chance(0.5))) {
+					stage.camera.cut(
+						shots.close(this.face(ump), this.heading(ump), { dist: 4.8, angle: 0.22, drop: 0.2, fov: 32 }),
+					);
+					await this.beat(1.7);
+				}
 			} else if (x.dropped) {
+				s.bowlerActor.play("hands_on_head", { fade: 0.35, next: "bowl_follow_idle" });
 				hud.skippable(true);
 				await this.beat(0.6);
 				await this.replay(this.replayShot(s, x.land), s.i.bowling, "moment", 1);
@@ -1549,51 +1559,69 @@ export class Director {
 			"";
 		hud.event("Out", `${card.player.name}. ${label}`, "out");
 
-		// Celebration: the bowler wheels away and teammates run in.
+		// Celebration: whoever took it wheels away, arms out, and the nearest teammates chase them down.
 		const hero =
 			how === "caught" && x.catcher && x.catcher.role !== "wk" && !x.edgeBehind
 				? stage.fielder(x.catcher.id)
 				: s.bowlerActor;
-		const hx = hero.group.position.x;
-		const hz = hero.group.position.z;
-		hero.play(this.rng.pick(["celebrate_fist", "celebrate_jump"]), {
-			fade: 0.2,
-			travel: false,
-			next: "celebrate_fist",
-		});
+		const at = hero.group.position;
+		const deep = Math.hypot(at.x, at.z) > 24;
+		const away = deep
+			? Math.atan2(-at.x, -at.z)
+			: Math.atan2(at.x > 0.2 ? 1 : at.x < -0.2 ? -1 : this.rng.pick([-1, 1]), 0.35);
+		const roar = this.rng.pick(["celebrate_roar", "celebrate_jump", "celebrate_roar", "celebrate_fist"]);
 		const mates = stage.fieldingSide
 			.filter((a) => a !== hero)
-			.sort(
-				(a, b) =>
-					Math.hypot(a.group.position.x - hx, a.group.position.z - hz) -
-					Math.hypot(b.group.position.x - hx, b.group.position.z - hz),
-			)
-			.slice(0, 5);
+			.sort((a, b) => a.group.position.distanceTo(at) - b.group.position.distanceTo(at))
+			.slice(0, 6);
+		let t = 0;
+		let pace = 0;
 		clock
 			.each((gdt) => {
 				if (stage.replayAt !== undefined) return true;
-				let moving = false;
+				t += gdt;
+				let moving = t < 2;
+				if (t > 0.25 && t < 1.9) {
+					pace = damp(pace, 4.7, 4, gdt);
+					hero.heading += clamp(wrapAngle(away - hero.heading), -5 * gdt, 5 * gdt);
+					hero.play("celebrate_run", { fade: 0.22 });
+				} else if (hero.clip === "celebrate_run" && pace > 0.6) {
+					pace = damp(pace, 0, 5, gdt);
+					if (pace < 2.4) hero.play(roar, { fade: 0.25, travel: false, next: "celebrate_fist" });
+				} else pace = damp(pace, 0, 7, gdt);
+				at.x += Math.sin(hero.heading) * pace * gdt;
+				at.z += Math.cos(hero.heading) * pace * gdt;
 				mates.forEach((a, k) => {
 					const p = a.group.position;
-					const ring = (k / mates.length) * Math.PI * 2;
-					const gx = hx + Math.sin(ring) * 1.25;
-					const gz = hz + Math.cos(ring) * 1.25;
+					// Fan out in front of the hero, leaving a gap for the camera.
+					const ring = hero.heading + (k - (mates.length - 1) / 2) * 0.72 + Math.PI;
+					const gx = at.x + Math.sin(ring) * 1.2;
+					const gz = at.z + Math.cos(ring) * 1.2;
 					const d = Math.hypot(gx - p.x, gz - p.z);
-					a.heading = Math.atan2(hx - p.x, hz - p.z);
-					if (d > 0.3) {
+					if (d > 0.35) {
 						moving = true;
-						a.play("celebrate_run", { fade: 0.2 });
-						p.x += ((gx - p.x) / d) * Math.min(d, 5.2 * gdt);
-						p.z += ((gz - p.z) / d) * Math.min(d, 5.2 * gdt);
-					} else if (a.clip === "celebrate_run")
-						a.play(k % 2 ? "high_five" : "celebrate_fist", { fade: 0.2, next: "clap" });
+						const to = d > 1.5 ? Math.atan2(gx - p.x, gz - p.z) : Math.atan2(at.x - p.x, at.z - p.z);
+						a.heading += clamp(wrapAngle(to - a.heading), -7 * gdt, 7 * gdt);
+						if (t < 0.3 + k * 0.12) return;
+						a.play(k % 2 ? "sprint" : "celebrate_run", { fade: 0.22 });
+						const step = Math.min(d, Math.min(5.9, 2.2 + d * 1.6) * gdt);
+						p.x += ((gx - p.x) / d) * step;
+						p.z += ((gz - p.z) / d) * step;
+					} else if (/_run|sprint/.test(a.clip))
+						a.play((["high_five", "celebrate_fist", "clap"] as const)[k % 3] as string, { fade: 0.25, next: "clap" });
 				});
 				return !moving || this.skipped;
 			})
 			.catch(() => {});
-		await this.beat(0.5);
-		stage.camera.cut(shots.close(this.face(hero), this.heading(hero), { dist: 4.6, angle: 0.35, drop: 0.35, fov: 30 }));
-		await this.beat(2.6);
+		const lead = () => at.clone().setY(1.2);
+		await this.beat(0.25);
+		stage.camera.cut(
+			shots.track(lead, [Math.sin(away + 0.45) * 5.2, 1.15, Math.cos(away + 0.45) * 5.2], deep ? 30 : 33),
+		);
+		await this.beat(2.1);
+		stage.camera.cut(shots.close(this.face(hero), this.heading(hero), { dist: 3.9, angle: 0.3, drop: 0.32, fov: 30 }));
+		await this.beat(2);
+		const [hx, hz] = [at.x, at.z];
 		stage.camera.cut(shots.glide([hx + 6, 1.4, hz + 6], [hx + 4.4, 1.7, hz + 5], [hx, 1.2, hz], [hx, 1.25, hz], 32, 3));
 		await this.beat(1.4);
 

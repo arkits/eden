@@ -570,6 +570,7 @@ export class Actor {
 	/** What the eyes and head follow, in world space. */
 	watch?: THREE.Vector3;
 	private readonly kit: PlayerKit;
+	private readonly seed: number;
 	private readonly parts: ActorParts;
 	private readonly pose: Pose;
 	private readonly inertia: Inertia;
@@ -603,6 +604,7 @@ export class Actor {
 		this.lefty = (parts.costume === "batter" ? parts.player?.hand : parts.player?.bowl?.arm) === "L";
 		this.bones = bones;
 		const seed = [...(parts.player?.id ?? parts.costume)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+		this.seed = seed;
 		this.stature = parts.player ? 0.972 + ((seed % 101) / 101) * 0.056 : 0.98;
 		const build = 0.975 + (((seed >>> 7) % 101) / 101) * 0.055;
 		model.scale.set(this.stature * build, this.stature, this.stature * build);
@@ -676,15 +678,19 @@ export class Actor {
 	get done() {
 		return this.finished;
 	}
+	/** Half the fielders wait with their hands on their knees. */
+	private variant(name: string) {
+		return name === "ready" && this.seed % 2 && this.costume === "fielder" ? "ready_2" : name;
+	}
 	infoOf(name: string): ClipInfo {
-		const i = this.kit.info[name];
+		const i = this.kit.info[this.variant(name)];
 		if (!i) throw new Error(`No clip ${name}`);
 		return i;
 	}
 
 	play(name: string, o: PlayOptions = {}): this {
 		const info = this.infoOf(name);
-		const motion = this.kit.motions.get(name);
+		const motion = this.kit.motions.get(this.variant(name));
 		if (!motion) return this;
 		if (this.clip === name && info.loop) {
 			this.speed = o.speed ?? 1;
@@ -918,11 +924,22 @@ export class Actor {
 		if (!meshes[0]?.visible && !meshes.at(-1)?.visible) return;
 		const { mood, clip } = this;
 		const strain =
-			/^(bowl_(fast|spin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_take_|throw|slide|sprint|bat_run|bat_slide)/;
+			/^(appeal|bowl_(fast|spin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_take_|throw|slide|sprint|bat_run|bat_slide)/;
 		const want = {
-			smile: /celebrate|high_five|bat_fifty|clap|idle_3|huddle/.test(clip) ? 0.85 : 0,
-			jawOpen: /appeal|celebrate/.test(clip) ? 0.75 : /sprint|bat_run|bowl_follow/.test(clip) ? 0.22 : 0.02,
-			effort: strain.test(clip) ? 0.7 : /disappoint|bat_bowled|hands_on_head|drop/.test(clip) ? 0.45 : 0,
+			smile: /celebrate_(run|fist|jump)|high_five|bat_fifty|clap|idle_3|huddle/.test(clip) ? 0.85 : 0,
+			jawOpen: /celebrate_roar/.test(clip)
+				? 1
+				: /appeal|celebrate/.test(clip)
+					? 0.75
+					: /sprint|bat_run|bowl_follow/.test(clip)
+						? 0.22
+						: 0.02,
+			effort:
+				strain.test(clip) || clip === "celebrate_roar"
+					? 0.7
+					: /disappoint|bat_bowled|hands_on_head|drop/.test(clip)
+						? 0.45
+						: 0,
 		};
 		const k = 1 - Math.exp(-9 * dt);
 		for (const n of ["smile", "jawOpen", "effort"] as const) mood[n] += (want[n] - mood[n]) * k;

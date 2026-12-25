@@ -109,8 +109,8 @@ def build():
     pull("pull", -.06); pull("hook", .24)
     s = at("shots4", 8); sb = hands(s, by=(-.12, -.04, .0)); sw = hands(twist(s, 42), by=(.05, .02, 0)); se = hands(twist(s, 58), by=(.0, .28, -.12))
     shot("sweep", "low across the front, down on the right knee, sweeping round to the left", [(8, blend(top, sb, .8)), (12, sb), (16, sw), (23, se), (33, se)])
-    f = at("shots7", 6); fe = hands(twist(f, 26), at=J(f, "LeftArm", "RightArm") + [.16, -.02, .36])
-    shot("flick", "with the wrists, turning the ball off the pads to the left side, stepping forward", [(8, blend(top, f, .75)), (12, f), (16, hands(twist(f, 14), by=(.10, .16, .08))), (23, fe), (32, fe)])
+    f = at("shots7", 6); f = edit(f, hips=f[1] + [0, -.05, .12], LeftFoot=J(f, "LeftFoot") + [.02, 0, .30]); fe = hands(twist(at("drive6", 12), 24), by=(.02, -.14, .04))
+    shot("flick", "with the wrists, turning the ball off the pads to the left side, stepping forward, and holds the finish", [(8, blend(top, f, .75)), (12, f), (16, hands(twist(f, 14), by=(.10, .22, .12))), (24, fe), (34, fe)])
     a = at("pull3", 14); b = hands(twist(at("shots6", 16), 0), by=(-.02, -.42, -.06)); w = twist(at("shots6", 30), 20); e = at("pull6", 30)
     shot("slog_mid", "violently upward across the body for a huge hit, clearing the front leg and rotating the hips", [(7, a), (12, b), (16, w), (23, e), (35, e)])
     l = at("shots8", dz=.0); shot("leave", "up out of the way and lets the ball pass, holding the arms high above the shoulder", [(7, blend(top, l, .7)), (12, l), (24, l), (32, l)])
@@ -137,6 +137,8 @@ def build():
         [(0, zz(jog0, -2.75)), (14, zz(gs, -1.42)), (21, short("bowl3", -.42)), (26, short("bowl4", -.45)), (30, short("bowl5", -.42)), (34, short("bowl6", -.40)), (47, turn(pin("bowl8", RT, .85, -.02), 20, RT))], samples=4, event=("release", 34))
     # In the field.
     rd = still("ready", KEEP.get("ready", 0), 20)
+    kn = blend(stand, rd, .62); kx = [J(kn, a + "Shin") + [0, .09, .07] for a in ("Left", "Right")]; kz = (kx[0][2] + kx[1][2]) / 2; kn = edit(kn, hips=[0, .80, kz - .40], LeftHand=kx[0], RightHand=kx[1], LeftArm=(.17, 1.13, kz - .02), RightArm=(-.17, 1.13, kz - .02), it=500)
+    clip("ready_2", 110, "A fielder waits bent forward with both hands resting on the knees, looking ahead, swaying slightly.", sway(kn, 110, 12, hips=(.02, -.01, .0), hand=(0, 0, 0)), samples=2)
     dv = pose("field1"); dv = turn(dv, 78); dv = move(dv, x=.78 - dv[1][0], y=.62 - dv[1][1], z=.12 - dv[1][2])
     ld = pose("field2"); ld = turn(ld, 72); ld = move(ld, x=1.40 - ld[1][0], y=.16 - ld[1][1], z=.16 - ld[1][2])
     push = edit(rd, hips=rd[1] + [.22, -.10, .05], free=("RightFoot",), LeftHand=(.62, .62, .42), RightHand=(.18, .60, .55))
@@ -167,6 +169,13 @@ def build():
     CLIPS["throw_over"]["keys"].pop()
     ua = edit(rl, LeftHand=(.32, 1.0, -.1), RightHand=(-.15, .92, .62)); ub = edit(ck, hips=ck[1] + [0, -.06, .1], LeftHand=(.3, .9, .35), RightHand=(-.30, .75, -.60))
     clip("throw_under", 54, "A person steps forward and tosses a ball underarm with the right hand, then stands.", [(0, stand), (9, ub), (17, ua)], event=("release", 17), samples=4)
+    # Emotion.
+    ap = edit(stand, hips=stand[1] + [0, -.13, -.03], LeftHand=(.34, 1.74, .46), RightHand=(-.34, 1.74, .46)); ap2 = edit(stand, hips=stand[1] + [0, -.20, .02], LeftHand=(.36, 1.52, .58), RightHand=(-.32, 1.70, .52))
+    clip("appeal", 100, "A person crouches slightly and throws both arms up in the air, shouting an appeal, holding both arms raised and shaking them.", [(0, stand), (10, ap), (24, ap2), (38, ap), (54, ap2), (70, ap), (99, stand)])
+    ro = edit(stand, hips=stand[1] + [0, -.10, .02], LeftHand=(.40, 1.02, .26), RightHand=(-.40, 1.02, .26)); ro2 = edit(stand, hips=stand[1] + [0, -.16, .0], LeftHand=(.46, 1.22, .30), RightHand=(-.46, 1.22, .30))
+    clip("celebrate_roar", 90, "A person clenches both fists by the hips, bends the knees, leans back and roars in triumph, pumping both fists.", [(0, stand), (10, ro2), (18, ro), (28, ro2), (36, ro), (54, ro), (89, stand)])
+    hu = edit(stand, hips=stand[1] + [0, -.05, -.06], LeftHand=(.60, 1.34, .34), RightHand=(-.60, 1.34, .34), LeftArm=(.20, 1.32, .12), RightArm=(-.20, 1.32, .12))
+    clip("huddle", 110, "A person stands leaning forward in a huddle, both arms out to the sides around the shoulders of teammates, swaying slightly.", sway(hu, 110, 14, hips=(.02, -.012, .01), hand=(0, .01, 0)), samples=2)
     # Umpires. Signals follow the laws: each is built on the standing pose.
     us = still("ump_idle", KEEP.get("ump_idle", 0), 30); um = lambda **k: edit(us, **k)
     lh, rh = J(us, "LeftHand"), J(us, "RightHand"); S1 = "An umpire standing upright "
@@ -183,9 +192,9 @@ def build():
 from score import KEEP
 def phase(name):
     """First frame, after the model has settled, at which the right foot has just landed."""
-    d = np.load(RAW / f"{name}.npz"); n77, _ = names77(); X = d["X"][KEEP.get(name, 0)]; f = X[:, n77.index("RightFoot"), 2] - X[:, 0, 2]
-    for t in range(20, len(f) - 3):
-        if f[t] == f[t - 3:t + 4].max(): return t + 2
+    d = np.load(RAW / f"{name}.npz"); n77, _ = names77(); X = d["X"][KEEP.get(name, 0)]; real = "hz" in d; f = X[:, n77.index("RightFoot"), 2] - X[:, 0, 2]
+    for t in range(3 if real else 20, len(f) - 3):
+        if f[t] == f[t - 3:t + 4].max(): return t + (3 if real else 2)
     return 20
 if __name__ == "__main__":
     build(); only = sys.argv[1:]

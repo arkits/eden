@@ -30,7 +30,7 @@ vec3 eTurf(vec2 w, vec2 toCam, float detail) {
 	float view = dot(normalize(toCam + 1e-4), dir);
 	float k = lay * (0.42 * sign(view) * smoothstep(0.0, 0.35, abs(view)) + 0.3);
 	float mott = eFbm(w * 0.16) * 0.6 + eFbm(w * 0.9) * 0.4;
-	vec3 deep = vec3(0.030, 0.088, 0.017), fresh = vec3(0.082, 0.180, 0.036), dry = vec3(0.155, 0.170, 0.058);
+	vec3 deep = vec3(0.026, 0.092, 0.014), fresh = vec3(0.080, 0.205, 0.030), dry = vec3(0.165, 0.185, 0.056);
 	vec3 c = mix(deep, fresh, clamp(0.5 + k * 0.62 + (mott - 0.5) * 0.35, 0.0, 1.0));
 	c = mix(c, dry, smoothstep(0.55, 0.85, eFbm(w * 0.07 + 9.0)) * 0.22);
 	// The square around the pitch is shorter, paler and more worn.

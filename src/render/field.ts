@@ -3,7 +3,7 @@ import type { VenueId } from "../data/venues.ts";
 import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 import { NOISE, TURF } from "./glsl.ts";
 import type { Quality } from "./quality.ts";
-import { canvas, canvasTexture, grassTiles, PITCH_L, PITCH_W, pitchTextures } from "./textures.ts";
+import { canvas, canvasTexture, PITCH_L, PITCH_W, pitchTextures, type TurfTextures } from "./textures.ts";
 
 const CIRCLE = 27.4;
 
@@ -41,21 +41,20 @@ export class Field {
 		uTime: { value: 0 },
 	};
 
-	constructor(venue: VenueId, quality: Quality) {
-		const tiles = grassTiles();
-		tiles.shade.anisotropy = tiles.normal.anisotropy = quality.anisotropy;
+	constructor(venue: VenueId, quality: Quality, turf: TurfTextures) {
+		for (const t of Object.values(turf)) t.anisotropy = quality.anisotropy;
 		this.uniforms.uMow.value = venue === "marine" ? 1 : 0;
-		this.uniforms.uGrass.value = tiles.shade;
+		this.uniforms.uGrass.value = turf.grass;
 		this.uniforms.uLogo.value = paintedLogo();
 
-		this.turf = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, envMapIntensity: 0.35 });
-		this.turf.normalMap = tiles.normal;
-		this.turf.normalScale.set(0.55, 0.55);
+		this.turf = new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0, envMapIntensity: 0.35 });
+		this.turf.normalMap = turf.grassNormal;
+		this.turf.normalScale.set(0.9, 0.9);
 		this.turf.onBeforeCompile = (s) => {
 			Object.assign(s.uniforms, this.uniforms);
 			s.vertexShader = s.vertexShader
 				.replace("#include <common>", "#include <common>\nvarying vec3 vW;")
-				.replace("#include <uv_vertex>", "#include <uv_vertex>\nvNormalMapUv = position.xz * 1.35;")
+				.replace("#include <uv_vertex>", "#include <uv_vertex>\nvNormalMapUv = position.xz * 0.72;")
 				.replace(
 					"#include <project_vertex>",
 					"#include <project_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz;",
@@ -68,18 +67,16 @@ export class Field {
 				.replace(
 					"#include <map_fragment>",
 					/* glsl */ `
-					float eDist = distance(cameraPosition, vW);
-					// Two rotated scales hide the tile; the close-up detail fades with distance.
-					float g1 = texture2D(uGrass, vW.xz * 1.35).r;
-					float g2 = texture2D(uGrass, mat2(0.8, 0.6, -0.6, 0.8) * vW.xz * 0.31).r;
-					float detail = mix(g1 * 1.5 + 0.25, 1.0, smoothstep(8.0, 60.0, eDist)) * (0.72 + g2 * 0.55);
-					vec3 turf = eTurf(vW.xz, cameraPosition.xz - vW.xz, detail);
+					// Two rotated scales hide the tile. Mipmaps fade both to nothing in the distance.
+					vec3 g1 = texture2D(uGrass, vW.xz * 0.72).rgb * 2.0;
+					vec3 g2 = texture2D(uGrass, mat2(0.8, 0.6, -0.6, 0.8) * vW.xz * 0.19).rgb * 2.0;
+					vec3 turf = eTurf(vW.xz, cameraPosition.xz - vW.xz, 1.0) * g1 * mix(vec3(1.0), g2, 0.55);
 					// Straight-hit logos, one readable from each end.
 					for (int i = 0; i < 2; i++) {
 						float sgn = i == 0 ? 1.0 : -1.0;
 						vec2 l = vec2(0.5 - vW.x * sgn / 15.0, (vW.z * sgn - 27.0) / 17.0 + 0.5);
 						if (l.x > 0.0 && l.x < 1.0 && l.y > 0.0 && l.y < 1.0) {
-							float ink = texture2D(uLogo, l).a * (0.55 + 0.45 * g1) * 0.72;
+							float ink = texture2D(uLogo, l).a * clamp(0.35 + 0.5 * g1.g, 0.0, 1.0) * 0.84;
 							turf = mix(turf, vec3(0.62, 0.66, 0.6), ink);
 						}
 					}
@@ -89,12 +86,17 @@ export class Field {
 						turf *= mix(vec3(0.30, 0.36, 0.46), vec3(1.0), sh);
 					}
 					diffuseColor.rgb = turf;`,
+				)
+				// Blades scatter light; seen flat, a lawn must not shine like a tabletop.
+				.replace(
+					"#include <lights_fragment_end>",
+					"#include <lights_fragment_end>\nreflectedLight.directSpecular *= 0.22; reflectedLight.indirectSpecular *= 0.4;",
 				);
 		};
 		const ground = new THREE.Mesh(ellipseDisc(72.6, 76.6, 160), this.turf);
 		ground.receiveShadow = true;
 		this.group.add(ground);
-		this.group.add(this.pitch(venue, quality), this.rope(), this.circle());
+		this.group.add(this.pitch(venue, quality, turf), this.rope(), this.circle());
 		if (quality.blades) this.group.add(this.makeBlades(quality.blades));
 	}
 
@@ -109,7 +111,7 @@ export class Field {
 		this.uniforms.uShadeOn.value = 1;
 	}
 
-	private pitch(venue: VenueId, quality: Quality) {
+	private pitch(venue: VenueId, quality: Quality, turf: TurfTextures) {
 		const { map, normal } = pitchTextures(venue);
 		map.anisotropy = normal.anisotropy = quality.anisotropy;
 		const mat = new THREE.MeshStandardMaterial({
@@ -124,19 +126,31 @@ export class Field {
 		});
 		mat.normalScale.set(0.8, 0.8);
 		mat.onBeforeCompile = (s) => {
+			s.uniforms.uGrass = { value: turf.grass };
+			s.uniforms.uClay = { value: turf.clay };
+			s.uniforms.uClayN = { value: turf.clayNormal };
 			s.vertexShader = s.vertexShader
 				.replace("#include <common>", "#include <common>\nvarying vec2 vP;")
 				.replace("#include <begin_vertex>", "#include <begin_vertex>\nvP = (modelMatrix * vec4(position, 1.0)).xz;");
 			s.fragmentShader = s.fragmentShader
-				.replace("#include <common>", `#include <common>\nvarying vec2 vP;\n${NOISE}`)
+				.replace(
+					"#include <common>",
+					`#include <common>\nvarying vec2 vP;\nuniform sampler2D uGrass, uClay, uClayN;\n${NOISE}`,
+				)
 				.replace(
 					"#include <map_fragment>",
 					/* glsl */ `#include <map_fragment>
-					float fine = eNoise(vP * 260.0) * 0.5 + eNoise(vP * 90.0) * 0.5;
-					diffuseColor.rgb *= 0.86 + fine * 0.26;
-					// The strip dissolves into the square instead of ending on a ruler line.
-					vec2 e = vec2(1.58, 11.55) - abs(vP) + (eFbm(vP * 7.0) - 0.5) * 0.24;
-					diffuseColor.a = smoothstep(0.0, 0.1, min(e.x, e.y));`,
+					diffuseColor.rgb *= texture2D(uClay, vP * 0.8).rgb * 2.0 * mix(1.0, texture2D(uClay, vP.yx * 0.23).g * 2.0, 0.6);
+					// Blades from the square lean over the edge of the cut strip.
+					vec2 e = vec2(1.56, 11.5) - abs(vP) + (eFbm(vP * 1.7) - 0.5) * 0.07;
+					float tuft = texture2D(uGrass, vP * 0.72).g;
+					diffuseColor.a = smoothstep(-0.05, 0.06, min(e.x, e.y) - (tuft - 0.35) * 0.16);`,
+				)
+				.replace(
+					"#include <normal_fragment_maps>",
+					/* glsl */ `#include <normal_fragment_maps>
+					vec2 cn = texture2D(uClayN, vP * 0.8).xy * 2.0 - 1.0;
+					normal = normalize(normal + (tbn[0] * cn.x + tbn[1] * cn.y) * 0.7);`,
 				);
 		};
 		const g = new THREE.PlaneGeometry(PITCH_W, PITCH_L);
@@ -269,7 +283,7 @@ export class Field {
 					float ang = eHash(at) * 6.283;
 					float fall = 1.0 - smoothstep(uBladeR * 0.55, uBladeR, distance(at, uCenter));
 					float onPitch = step(abs(at.x), 1.62) * step(abs(at.y), 11.6);
-					float h = (0.016 + 0.017 * eHash(at + 3.0)) * fall * (1.0 - onPitch);
+					float h = (0.014 + 0.016 * eHash(at + 3.0)) * fall * (1.0 - onPitch);
 					vec3 transformed = position;
 					transformed.xz = mat2(cos(ang), sin(ang), -sin(ang), cos(ang)) * transformed.xz * (h > 0.0 ? 1.0 : 0.0);
 					transformed.y *= h;
@@ -280,7 +294,13 @@ export class Field {
 				);
 			s.fragmentShader = s.fragmentShader
 				.replace("#include <common>", "#include <common>\nvarying vec3 vTurf; varying float vH;")
-				.replace("#include <map_fragment>", "diffuseColor.rgb = vTurf * (0.55 + vH * 1.05);");
+				.replace("#include <map_fragment>", "diffuseColor.rgb = vTurf * (0.5 + vH * 0.95);")
+				// Both faces take the light of the lawn they stand in.
+				.replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);")
+				.replace(
+					"#include <lights_fragment_end>",
+					"#include <lights_fragment_end>\nreflectedLight.directSpecular *= 0.3; reflectedLight.indirectSpecular *= 0.3;",
+				);
 		};
 		const mesh = new THREE.InstancedMesh(g, mat, count);
 		const I = new THREE.Matrix4();
@@ -299,7 +319,7 @@ export class Field {
 		this.blades.visible = near;
 		if (!near) return;
 		const dir = camera.getWorldDirection(new THREE.Vector3());
-		const r = camera.position.y < 1.2 ? 4.5 : 8;
+		const r = camera.position.y < 1.2 ? 4 : 6.5;
 		this.uniforms.uBladeR.value = r;
 		const l = Math.hypot(dir.x, dir.z) || 1;
 		this.uniforms.uCenter.value.set(

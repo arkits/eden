@@ -50,8 +50,8 @@ def plant(P, on, ramp):
     return c
 def body(name, c):
     d = np.load(RAW / f"{c.get('src', name)}.npz"); k = c.get("pick", KEEP.get(c.get("src", name), 0)); G = d["G"][k].astype(float); X = d["X"][k].astype(float)
-    a, b = c.get("cut", (0, len(G))); fps = c.get("fps", 30); lead = 0
-    n = (len(G) - 1) * fps // 30 + 1
+    hz = int(d["hz"]) if "hz" in d else 30
+    a, b = c.get("cut", (0, len(G) * 30 / hz)); fps = c.get("fps", hz); n = (len(G) - 1) * fps // hz + 1
     if c.get("mirror"):
         M = np.diag([-1.0, 1, 1]); m = [SI[x.replace("Left", "@").replace("Right", "Left").replace("@", "Right")] for x in SN]; G = M @ G[:, m] @ M; X = X[:, m] * [-1, 1, 1]
     G, X = resample(G, n, True), resample(X, n)
@@ -61,6 +61,8 @@ def body(name, c):
             side = unit(np.cross([0, 1.0, 0], G[:, 0, :, 2])); R_ = Q.from_rotvec(side * -np.radians(a_)).as_matrix(); o_ = X[:, SI[piv]][:, None].copy()
             X[:, part] = o_ + np.einsum("tij,tbj->tbi", R_, X[:, part] - o_); G[:, part] = R_[:, None] @ G[:, part]
         G[:, SI["Spine1"]] = slerp(G[:, SI["Hips"]], G[:, SI["Spine2"]], .45)
+    if "level" in c:  # take the sideways tilt out of the head
+        i_, k_ = SI["Head"], SI["Neck2"]; H = G[:, i_]; z_ = H[:, :, 2]; flat = np.stack([unit(np.cross([0, 1.0, 0], z_)), np.zeros_like(z_), z_], -1); flat[:, :, 1] = np.cross(z_, flat[:, :, 0]); D = slerp(H, flat, c["level"]); G[:, k_] = slerp(G[:, k_], D @ T(H) @ G[:, k_], .5); G[:, i_] = D
     g = lambda j: G[:, SI[j]]; x = lambda j: X[:, SI[j]]
     B = Body(n); hip = x("Hips") + [0, -.018 + c.get("lift", 0), 0]
     # Heels and toes: work out what is planted before anything moves.
@@ -94,7 +96,7 @@ def body(name, c):
         B.set(hipj, yn(knee - a0, hinge) @ f["th"].T); B.set(f"shin_{s}", yn(an - knee, hinge) @ f["sh"].T, knee); B.set(f"foot_{s}", foot[s], an)
         tb = T(g(S + "Foot")) @ g(S + "ToeBase"); C = ry(FR[s]["toe"]); B.set(f"toe_{s}", foot[s] @ (C @ tb @ C.T))
         arm(B, s, x(S + "Hand") + (hip - x("Hips")), x(S + "ForeArm") - x(S + "Arm"), g(S + "Arm"), g(S + "Hand"), x, S)
-    B.fps, B.cut = fps, (a * fps // 30, min(n, (b - 1) * fps // 30 + 1)); return B
+    B.fps, B.cut = fps, (int(a * fps / 30), min(n, int((b - 1) * fps / 30) + 1) if "cut" in c else n); return B
 def arm(B, s, wrist, up_dir, gu, gh, x=None, S=None, exact=False):
     f = FR[s]; B.set(f"upperarm_{s}"); a = B.p(f"upperarm_{s}"); k = 1 if s == "L" else -1
     if not exact:
@@ -148,8 +150,12 @@ def hold_bat(B, c, t):
         arm(B, s, w, B.p(f"forearm_{s}") - B.p(f"upperarm_{s}"), None, None, exact=True); H = R @ HAND[s].T; B.set(f"hand_{s}", slerp(H, old, free[:, 0]), B.p(f"hand_{s}"))
     B.fixed["socket_bat"] = True; B.P[:, BI["socket_bat"]] = top; B.R[:, BI["socket_bat"]] = bat
 def carry(B, c):
-    """One-handed: the bat rides in the left fist."""
-    R = B.r("hand_L") @ HAND["L"]; tl = c.get("tilt", 0); ax_ = unit(-R[:, :, 0] * (1 - tl) + R[:, :, 1] * tl); B.P[:, BI["socket_bat"]] = B.p("hand_L") + mv(R, np.array([0, .102, .036])) - ax_ * c.get("choke", .07); B.R[:, BI["socket_bat"]] = fr(ax_, R[:, :, 2]); B.fixed["socket_bat"] = True
+    """One-handed: the bat rides in the left fist, and the wrist steers it towards where it is aimed."""
+    R = B.r("hand_L") @ HAND["L"]; tl = c.get("tilt", 0); ax_ = unit(-R[:, :, 0] * (1 - tl) + R[:, :, 1] * tl)
+    if "aim" in c:
+        *d, w = c["aim"]; to = unit(ax_ * (1 - w) + unit(np.array(d, float)) * w); turn = np.cross(ax_, to); s = np.linalg.norm(turn, axis=-1, keepdims=True); by = np.arctan2(s, (ax_ * to).sum(-1, keepdims=True)); by = np.minimum(by, np.radians(70))
+        M = Q.from_rotvec(turn / np.maximum(s, 1e-9) * by).as_matrix(); ax_ = mv(M, ax_); R = M @ R; B.set("hand_L", M @ B.r("hand_L"), B.p("hand_L"))
+    B.P[:, BI["socket_bat"]] = B.p("hand_L") + mv(R, np.array([0, .102, .036])) - ax_ * c.get("choke", .07); B.R[:, BI["socket_bat"]] = fr(ax_, R[:, :, 2]); B.fixed["socket_bat"] = True
 def finish(name, c):
     B = body(name, c); t = np.arange(B.n) / B.fps * 30 - B.cut[0] * 30 / B.fps
     if "bat" in c: hold_bat(B, c, t)
@@ -171,7 +177,7 @@ def finish(name, c):
             for bone in a: local[m, BI[bone]] = slerp(np.tile(a[bone], (n, 1, 1)), np.tile(b[bone], (n, 1, 1)), w)[m]
     unyaw = c.get("unyaw")
     if unyaw:
-        f = R[:, 0] @ np.array([0, 0, 1.0]); y = gaussian_filter1d(np.unwrap(np.arctan2(f[:, 0], f[:, 2])), 1.5); U = Q.from_euler("y", -(y - y[0] * 0)).as_matrix(); local[:, 0] = U @ local[:, 0]
+        f = R[:, 0] @ np.array([0, 0, 1.0]); y = gaussian_filter1d(np.unwrap(np.arctan2(f[:, 0], f[:, 2])), 1.5); U = Q.from_rotvec(np.outer(-y, [0, 1.0, 0])).as_matrix(); local[:, 0] = U @ local[:, 0]
         info["rootRotation"] = [[round(i / B.fps, 5), round(float(v - y[0]), 5)] for i, v in enumerate(y)]
     if c.get("loop"):
         local, off, n, speed = loop(local, off, P[:, 0], B.fps, c, P); B.fps *= c.get("tempo", 1); speed *= c.get("tempo", 1)
@@ -196,7 +202,7 @@ def loop(local, off, hip, fps, c, P=None):
     elif c.get("gait"):
         z = strides(P); m = np.median(np.diff(z)); print("   strides", z)
         for i, j in zip(z, z[1:]):
-            if i < 9 or j > n - 6 or abs(j - i - m) > 2: continue
+            if i < 2 or j > n - 3 or abs(j - i - m) > 2 * fps / 30: continue
             d = dist(i, j) + 40 * abs(np.hypot(*(hip[j] - hip[i])[[0, 2]]) / (j - i) - np.hypot(*(hip[-1] - hip[0])[[0, 2]]) / n)
             if d < best[0]: best = (d, i, j)
         _, a, b = best

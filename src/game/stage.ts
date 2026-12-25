@@ -10,6 +10,7 @@ import { type Actor, PlayerKit } from "../render/players.ts";
 import type { Quality } from "../render/quality.ts";
 import { Recorder } from "../render/replay.ts";
 import { Stadium } from "../render/stadium.ts";
+import { loadTurf } from "../render/textures.ts";
 import { Wicket } from "../render/wicket.ts";
 import { World } from "../render/world.ts";
 import { CREASE_Z } from "../sim/ballistics.ts";
@@ -97,12 +98,13 @@ export class Stage {
 		loader: Loader,
 	) {
 		const world = new World(host, renderer, venue, quality);
-		const [stadium, kit, wickets] = await Promise.all([
+		const [stadium, kit, wickets, turf] = await Promise.all([
 			Stadium.load(loader, venue, quality, flagTexture()),
 			PlayerKit.load(loader),
 			Wicket.pair(loader),
+			loadTurf(loader),
 		]);
-		const field = new Field(venue, quality);
+		const field = new Field(venue, quality, turf);
 		const sun = new THREE.Vector3(...stadium.info.sun);
 		world.light(
 			stadium.info.lights.map((l) => new THREE.Vector3(...l.pos)),

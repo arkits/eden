@@ -9,6 +9,8 @@ import { Field } from "../../../src/render/field.ts";
 import { type Actor, type Costume, PlayerKit } from "../../../src/render/players.ts";
 import { QUALITY, type QualityName } from "../../../src/render/quality.ts";
 import { Stadium } from "../../../src/render/stadium.ts";
+
+import { loadTurf } from "../../../src/render/textures.ts";
 import { World } from "../../../src/render/world.ts";
 
 const query = new URLSearchParams(location.search);
@@ -29,8 +31,12 @@ await Promise.all([
 const loader = new Loader();
 const world = new World(host, renderer, venue, quality);
 const flag = new THREE.Texture();
-const [stadium, kit] = await Promise.all([Stadium.load(loader, venue, quality, flag), PlayerKit.load(loader)]);
-const field = new Field(venue, quality);
+const [stadium, kit, turf] = await Promise.all([
+	Stadium.load(loader, venue, quality, flag),
+	PlayerKit.load(loader),
+	loadTurf(loader),
+]);
+const field = new Field(venue, quality, turf);
 world.light(
 	stadium.info.lights.map((l) => new THREE.Vector3(...l.pos)),
 	new THREE.Vector3(...stadium.info.sun),
@@ -92,6 +98,7 @@ const studio = {
 		const { camera } = world;
 		frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
 		for (const a of cast) a.cull(camera, frustum, quality);
+		field.update(1, camera);
 		world.render(1 / 60);
 	},
 };

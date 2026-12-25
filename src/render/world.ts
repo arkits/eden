@@ -28,9 +28,9 @@ class BroadcastEffect extends Effect {
 			void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
 				vec3 c = inputColor.rgb;
 				float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-				c = mix(vec3(l), c, 1.13);
+				c = mix(vec3(l), c, 1.15);
 				// Gentle S-curve.
-				c = mix(c, c * c * (3.0 - 2.0 * c), 0.32);
+				c = mix(c, c * c * (3.0 - 2.0 * c), 0.42);
 				vec3 sh = mix(vec3(1.02, 1.0, 0.97), vec3(0.95, 1.0, 1.07), uNight);
 				vec3 hi = mix(vec3(1.03, 1.0, 0.95), vec3(0.99, 1.0, 1.02), uNight);
 				c *= mix(sh, hi, smoothstep(0.0, 0.7, l));
@@ -160,7 +160,7 @@ export class World {
 				),
 			);
 			this.scene.environment = pm.fromScene(studio, 0.01).texture;
-			this.scene.environmentIntensity = 1.15;
+			this.scene.environmentIntensity = 1.35;
 			this.addSky(this.daySky(s));
 			this.key(s, new THREE.Color(1, 0.86, 0.68), 5.2, true, 2048);
 		}
