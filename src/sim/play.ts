@@ -131,12 +131,13 @@ export class Play {
 				const d = dist2d(f, s);
 				const run = Math.max(0, t) * top - Math.min(top * 0.28, Math.max(0, t) * top * 0.45);
 				const air = s.bounces === 0 && s.y > 0.12;
-				if (d <= run + 0.75) {
+				// With no time to move, only what comes straight at the hands. Stretching and diving take longer.
+				if (d <= run + clamp(0.5 + t * 1.6, 0.3, 0.75)) {
 					best = { f, at: s.t, air, dive: false, p: s };
 					break;
 				}
 				// Full-length dive: only for low balls that would otherwise get past.
-				if (d <= run + 1.95 && s.y < 1.5 && s.speed > 7) {
+				if (t > 0.16 && d <= run + 1.95 && s.y < 1.5 && s.speed > 7) {
 					best = { f, at: s.t, air, dive: true, p: s };
 					break;
 				}
