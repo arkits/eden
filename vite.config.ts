@@ -1,7 +1,7 @@
 import { sentryVitePlugin } from "@sentry/vite-plugin";
 import { defineConfig } from "vitest/config";
 
-const release = process.env.VERCEL_GIT_COMMIT_SHA ?? "dev";
+const release = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.GITHUB_SHA ?? "dev";
 
 export default defineConfig({
 	define: { __RELEASE__: JSON.stringify(release) },

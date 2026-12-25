@@ -1,0 +1,31 @@
+{
+	"name": "eden-desktop",
+	"productName": "Eden",
+	"version": "0.2.0",
+	"private": true,
+	"description": "Eden T20 cricket for Windows, macOS and Linux",
+	"author": "Kindaworks",
+	"homepage": "https://eden.kindaworks.net",
+	"license": "MIT",
+	"type": "module",
+	"main": "out/main.js",
+	"scripts": {
+		"build:web": "npm --prefix .. run build -- --mode desktop",
+		"build:shell": "vite build -c vite.config.ts && vite build -c vite.preload.config.ts",
+		"typecheck": "tsc --noEmit -p .",
+		"start": "npm run build:shell && electron .",
+		"icons": "node scripts/icons.mjs",
+		"pack": "npm run build:web && npm run build:shell && node scripts/pack.mjs",
+		"smoke": "node scripts/smoke.mjs",
+		"test:steam": "node scripts/steam.mjs",
+		"upload": "node scripts/upload.mjs"
+	},
+	"dependencies": {
+		"steamworks-ffi-node": "^0.13.0"
+	},
+	"devDependencies": {
+		"@electron/fuses": "^2.0.0",
+		"electron": "^45.8.2",
+		"electron-builder": "^26.18.0"
+	}
+}

@@ -5,7 +5,8 @@ const dsn = import.meta.env.VITE_SENTRY_DSN as string | undefined;
 
 /** Errors, traces and logs. Does nothing without a DSN, so local runs stay quiet. */
 export function startTelemetry() {
-	if (!dsn) return;
+	// Test runs are not players.
+	if (!dsn || new URLSearchParams(location.search).has("auto")) return;
 	Sentry.init({
 		dsn,
 		environment: desktop ? "desktop" : location.hostname === "eden.kindaworks.net" ? "production" : "preview",

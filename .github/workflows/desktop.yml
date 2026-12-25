@@ -1,0 +1,115 @@
+name: Desktop
+on:
+  push:
+    branches: [main]
+    paths: ["desktop/**", "src/**", "public/**", "package-lock.json", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+    inputs:
+      steam_branch:
+        description: Upload to Steam and set live on this branch. Leave empty to only build.
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows, runner: windows-latest }
+          - { os: macos, runner: macos-latest }
+          - { os: linux, runner: ubuntu-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    env:
+      VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
+      STEAM_APP_ID: ${{ vars.STEAM_APP_ID }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci --prefix ..
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm run typecheck
+      # Valve does not allow its files in a public repository. The secret is a private link to a zip of the SDK.
+      - name: Fetch the Steamworks SDK
+        env:
+          STEAM_SDK_URL: ${{ secrets.STEAM_SDK_URL }}
+        if: env.STEAM_SDK_URL != ''
+        run: |
+          curl -fsSL "$STEAM_SDK_URL" -o "$RUNNER_TEMP/sdk.zip"
+          unzip -q "$RUNNER_TEMP/sdk.zip" -d "$RUNNER_TEMP"
+          mkdir -p steam/sdk && cp -R "$RUNNER_TEMP/sdk/redistributable_bin" steam/sdk/
+      - run: npm run pack
+        env:
+          CSC_LINK: ${{ matrix.os == 'macos' && secrets.MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.os == 'macos' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - run: npm run smoke
+        env:
+          SMOKE_SHOTS: ${{ runner.temp }}/shots
+      - if: matrix.os == 'linux'
+        run: npm run test:steam
+      # A tar keeps the macOS links and the executable bits, which a plain artifact would lose.
+      - run: tar -czf ../eden-${{ matrix.os }}.tar.gz -C release ${{ matrix.os }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: eden-${{ matrix.os }}
+          path: eden-${{ matrix.os }}.tar.gz
+          compression-level: 0
+          retention-days: 14
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shots-${{ matrix.os }}
+          path: ${{ runner.temp }}/shots
+          retention-days: 14
+          if-no-files-found: ignore
+
+  steam:
+    if: inputs.steam_branch != ''
+    needs: build
+    runs-on: ubuntu-latest
+    environment: steam
+    env:
+      STEAM_APP_ID: ${{ vars.STEAM_APP_ID }}
+      STEAM_USER: ${{ secrets.STEAM_USER }}
+      STEAM_BRANCH: ${{ inputs.steam_branch }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: eden-*
+          merge-multiple: true
+          path: builds
+      - name: Unpack the builds
+        run: |
+          mkdir -p desktop/release
+          for f in builds/*.tar.gz; do tar -xzf "$f" -C desktop/release; done
+      - name: Install SteamCMD
+        env:
+          STEAM_CONFIG_VDF: ${{ secrets.STEAM_CONFIG_VDF }}
+        run: |
+          sudo dpkg --add-architecture i386 && sudo apt-get update -q && sudo apt-get install -yq lib32gcc-s1
+          mkdir -p "$HOME/steamcmd" "$HOME/Steam/config"
+          curl -fsSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz | tar -xz -C "$HOME/steamcmd"
+          printf '%s' "$STEAM_CONFIG_VDF" | base64 -d > "$HOME/Steam/config/config.vdf"
+      - run: STEAMCMD="$HOME/steamcmd/steamcmd.sh" node desktop/scripts/upload.mjs "$STEAM_BRANCH"

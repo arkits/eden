@@ -12,3 +12,7 @@ test-results/
 .DS_Store
 *.blend1
 __pycache__/
+
+desktop/out/
+desktop/release/
+desktop/steam/sdk/
