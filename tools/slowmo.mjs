@@ -31,7 +31,6 @@ await page.evaluate(
 		let n = 0;
 		const flight = d.flight.bind(d);
 		const cut = stage.camera.cut.bind(stage.camera);
-		const blend = stage.camera.blend.bind(stage.camera);
 		const lock = () => {
 			stage.camera.cut = stage.camera.blend = () => {};
 		};

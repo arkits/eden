@@ -72,6 +72,7 @@ export class Hud {
 	}
 	visible(on: boolean) {
 		this.layer.classList.toggle("off", !on);
+		if (!on) this.show("speed", undefined);
 	}
 	announce(text: string) {
 		this.live.textContent = text;
@@ -123,7 +124,7 @@ export class Hud {
 					...Array.from({ length: Math.max(0, 6 - legal) }, () => h("span", { class: "none" })),
 				),
 			),
-			need !== undefined
+			need !== undefined && !i.complete
 				? h(
 						"div",
 						{ class: "chase" },
@@ -372,7 +373,7 @@ export class Hud {
 			};
 			const el = h("div", { class: `panel ${cls}`, role: "dialog", "aria-modal": "true" }, build(finish));
 			this.show("panel", el);
-			el.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+			(el.querySelector<HTMLElement>(".btn") ?? el.querySelector("button"))?.focus({ preventScroll: true });
 		});
 	}
 	closePanel() {

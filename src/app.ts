@@ -293,7 +293,9 @@ class App {
 
 export function start() {
 	const canvas = document.createElement("canvas");
-	if (!canvas.getContext("webgl2")) {
+	// Models are packed with a WebAssembly codec. Some locked-down browsers turn that off.
+	const missing = !canvas.getContext("webgl2") ? "WebGL 2" : typeof WebAssembly !== "object" ? "WebAssembly" : "";
+	if (missing) {
 		document
 			.querySelector("#ui")
 			?.append(
@@ -303,14 +305,14 @@ export function start() {
 					h(
 						"div",
 						{ class: "card narrow" },
-						h("header", null, h("h2", null, "Eden needs WebGL 2")),
+						h("header", null, h("h2", null, `Eden needs ${missing}`)),
 						h(
 							"div",
 							{ class: "body" },
 							h(
 								"p",
 								{ class: "lede" },
-								"This browser or device cannot draw the game. Try a current version of Chrome, Edge, Firefox or Safari with hardware acceleration on.",
+								"This browser or device cannot draw the game. Try a current version of Chrome, Edge, Firefox or Safari with hardware acceleration on and any lockdown mode off.",
 							),
 						),
 					),
