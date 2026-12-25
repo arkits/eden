@@ -17,7 +17,7 @@ const DEFAULT = {
 const exe = resolve(process.argv[2] ?? join(root, DEFAULT[process.platform]));
 const shots = process.env.SMOKE_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const software = process.env.SMOKE_GPU !== "1";
+const software = process.env.SMOKE_GPU !== "1" && process.platform !== "darwin";
 const data = mkdtempSync(join(tmpdir(), "eden-smoke-"));
 const launcher = exe.endsWith(".exe") && process.platform !== "win32" ? ["wine", exe] : [exe];
 
@@ -39,12 +39,15 @@ const freePort = () =>
 		});
 	});
 const running = new Set();
+let last;
 
 async function start(query) {
 	const port = await freePort();
 	const args = ["--windowed", `--remote-debugging-port=${port}`];
+	// Nobody is looking at the window, and a hidden window would otherwise stop drawing.
+	args.push("--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding");
 	if (process.platform === "linux") args.push("--no-sandbox", "--ozone-platform=headless");
-	// Build machines have no graphics card.
+	// Build machines have no graphics card, except that Macs offer Metal.
 	if (software) args.push("--use-angle=swiftshader", "--enable-unsafe-swiftshader");
 	else if (process.platform === "linux") args.push("--use-angle=vulkan", "--enable-features=Vulkan");
 	const wineData = launcher[0] === "wine" ? `Z:${data.replaceAll("/", "\\")}` : data;
@@ -64,6 +67,7 @@ async function start(query) {
 	const problems = [];
 	page.on("console", (m) => m.type() === "error" && problems.push(m.text().slice(0, 400)));
 	page.on("pageerror", (e) => problems.push(String(e.stack).slice(0, 600)));
+	last = { page, problems };
 	return { page, problems, child, gone, browser };
 }
 /** Playwright's own waitForFunction needs eval, which the game's content security policy blocks. */
@@ -130,10 +134,18 @@ try {
 	await c.gone;
 } catch (e) {
 	expect(false, String(e));
+	if (last) {
+		const state = () => [document.title, document.visibilityState, document.body.innerText.slice(0, 300)];
+		console.log(
+			await Promise.race([last.page.evaluate(state), new Promise((r) => setTimeout(r, 20_000))]).catch(String),
+		);
+		console.log(last.problems.slice(0, 8).join("\n"));
+		await shot(last.page, "failure");
+	}
 }
 for (const c of running) c.kill("SIGKILL");
 const log = join(data, "eden.log");
 if (failed && existsSync(log)) console.log(readFileSync(log, "utf8"));
-rmSync(data, { recursive: true, force: true });
+rmSync(data, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 console.log(failed ? "FAILED" : "The packaged game works");
 process.exit(failed ? 1 : 0);

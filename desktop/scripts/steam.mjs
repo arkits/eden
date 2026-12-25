@@ -85,7 +85,7 @@ try {
 	await game.gone;
 
 	// The real thing: a match in which the player hits a six.
-	game = launch("?auto=ind&bat=ind&overs=1&seed=3&q=low&career");
+	game = launch("?auto=ind&bat=ind&overs=5&seed=3&q=low&career&turbo=8");
 	page = await connect();
 	await until("the match", () => page.evaluate(() => document.title === "ready"));
 	expect(await page.evaluate(() => window.desktop.steam), "connects to Steam");
@@ -120,6 +120,6 @@ if (failed) {
 	console.log(calls());
 	console.log(readFileSync(join(tmp, "data/eden.log"), "utf8"));
 }
-rmSync(tmp, { recursive: true, force: true });
+rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 console.log(failed ? "FAILED" : "Steam features work");
 process.exit(failed ? 1 : 0);
