@@ -1,0 +1,293 @@
+import { clamp, DEG, type Rng, type Vec3 } from "../core/math.ts";
+import type { Player } from "../data/teams.ts";
+import { BALL_R, CREASE_Z, STUMPS_HALF_WIDTH } from "./ballistics.ts";
+import type { Delivery } from "./delivery.ts";
+
+export type ShotKind = "ground" | "loft" | "defend" | "leave";
+export type ShotName =
+	| "drive_straight"
+	| "drive_cover"
+	| "drive_on"
+	| "cut"
+	| "late_cut"
+	| "pull"
+	| "hook"
+	| "sweep"
+	| "flick"
+	| "loft_straight"
+	| "loft_cover"
+	| "slog_mid"
+	| "defend_front"
+	| "defend_back"
+	| "leave";
+
+export interface ShotIntent {
+	kind: ShotKind;
+	/**
+	 * Where the batter wants the ball to go, in degrees from straight back past the bowler. Positive is the
+	 * off side, negative the leg side, for either hand. ±90 is square, 180 is behind the keeper.
+	 */
+	angle: number;
+}
+
+/** What each stroke wants from the ball. `x` is metres outside off stump's line, `y` height at the bat. */
+interface ShotNeeds {
+	x: [number, number];
+	y: [number, number];
+	/** Metres the ball pitched in front of the crease. */
+	len: [number, number];
+	power: number;
+}
+const NEEDS: Record<ShotName, ShotNeeds> = {
+	drive_straight: { x: [-0.2, 0.35], y: [0, 0.75], len: [-1, 5.2], power: 1 },
+	drive_cover: { x: [0.05, 0.85], y: [0, 0.75], len: [-1, 5.4], power: 1 },
+	drive_on: { x: [-0.35, 0.2], y: [0, 0.75], len: [-1, 5.2], power: 0.97 },
+	cut: { x: [0.3, 1.15], y: [0.35, 1.35], len: [4.8, 14], power: 1 },
+	late_cut: { x: [0.12, 0.9], y: [0.1, 1.1], len: [3, 14], power: 0.62 },
+	pull: { x: [-0.5, 0.45], y: [0.6, 1.5], len: [6, 14], power: 1.03 },
+	hook: { x: [-0.6, 0.3], y: [1.05, 1.95], len: [7, 14], power: 1.02 },
+	sweep: { x: [-0.5, 0.3], y: [0, 0.65], len: [-0.5, 4], power: 0.88 },
+	flick: { x: [-0.65, 0.12], y: [0, 1.05], len: [-1, 8], power: 0.86 },
+	loft_straight: { x: [-0.3, 0.4], y: [0, 0.85], len: [-0.6, 5.6], power: 1.05 },
+	loft_cover: { x: [0, 0.8], y: [0, 0.85], len: [-0.6, 5.6], power: 1.01 },
+	slog_mid: { x: [-0.55, 0.35], y: [0, 1.15], len: [-0.4, 7.5], power: 1.06 },
+	defend_front: { x: [-0.5, 0.6], y: [0, 0.85], len: [-1, 6.4], power: 0.2 },
+	defend_back: { x: [-0.5, 0.6], y: [0.3, 1.5], len: [5, 14], power: 0.2 },
+	leave: { x: [-9, 9], y: [0, 9], len: [-9, 30], power: 0 },
+};
+
+const outside = (v: number, [lo, hi]: [number, number]) => (v < lo ? lo - v : v > hi ? v - hi : 0);
+
+export interface BallAtBat {
+	/** Metres towards the off side of middle stump. */
+	x: number;
+	y: number;
+	/** Metres in front of the crease where it pitched. */
+	len: number;
+	speed: number;
+}
+export function readBall(d: Delivery, side: 1 | -1): BallAtBat {
+	return {
+		x: d.atBat.p.x * side,
+		y: d.atBat.p.y,
+		len: d.pitched ? CREASE_Z - d.pitched.z : -1,
+		speed: Math.hypot(d.atBat.v.x, d.atBat.v.z),
+	};
+}
+
+/** 0-1: how well a stroke suits this ball. */
+export function suitability(shot: ShotName, b: BallAtBat): number {
+	const n = NEEDS[shot];
+	return clamp(1 - outside(b.x, n.x) * 1.5 - outside(b.y, n.y) * 1.3 - outside(b.len, n.len) * 0.16, 0, 1);
+}
+
+/** Pick the stroke a real batter would use to send this ball in that direction. */
+export function chooseShot(intent: ShotIntent, b: BallAtBat): ShotName {
+	const a = intent.angle;
+	if (intent.kind === "leave") return "leave";
+	if (intent.kind === "defend") return b.len > 5.6 ? "defend_back" : "defend_front";
+	const short = b.len > 5.8;
+	let options: ShotName[];
+	if (intent.kind === "loft") {
+		if (a < -110) options = ["hook", "pull"];
+		else if (a < -22) options = short ? ["pull", "slog_mid"] : ["slog_mid"];
+		else if (a <= 22) options = ["loft_straight"];
+		else if (a <= 75) options = short ? ["cut", "loft_cover"] : ["loft_cover"];
+		else options = ["cut", "late_cut"];
+	} else if (a > 112) options = ["late_cut"];
+	else if (a > 66) options = ["cut", "drive_cover"];
+	else if (a > 14) options = short ? ["cut", "drive_cover"] : ["drive_cover"];
+	else if (a >= -12) options = ["drive_straight"];
+	else if (a >= -42) options = ["drive_on", "flick"];
+	else if (a >= -112) options = short ? ["pull", "flick"] : ["flick", "sweep"];
+	else options = ["flick", "hook", "sweep"];
+	return options.reduce((best, s) => (suitability(s, b) > suitability(best, b) + 0.05 ? s : best));
+}
+
+export type ContactQuality = "perfect" | "good" | "mistimed" | "edge" | "miss" | "leave";
+
+export interface Contact {
+	shot: ShotName;
+	quality: ContactQuality;
+	/** Seconds early (-) or late (+). */
+	timing: number;
+	/** 0 is the middle of the bat; around 1.9 and above misses it. */
+	error: number;
+	/** Exit velocity, present when bat meets ball. */
+	v?: Vec3;
+	from: Vec3;
+	/** Realised direction in degrees, same convention as the intent. */
+	angle: number;
+	elevation: number;
+	/** An inside edge that cannons into the stumps. */
+	playedOn: boolean;
+}
+
+export interface BatContext {
+	batter: Player;
+	side: 1 | -1;
+	/** Multiplier on the timing window. Above 1 is more forgiving. */
+	window: number;
+	/** 0-1, time at the crease. A set batter times it better. */
+	settled: number;
+}
+
+export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: number, c: BatContext): Contact {
+	const ball = readBall(d, c.side);
+	const shot = chooseShot(intent, ball);
+	const base: Contact = {
+		shot,
+		quality: "leave",
+		timing,
+		error: 9,
+		from: { ...d.atBat.p },
+		angle: 0,
+		elevation: 0,
+		playedOn: false,
+	};
+	if (shot === "leave") return base;
+
+	const skill = c.batter.bat / 100;
+	const fit = suitability(shot, ball);
+	const sigma = (0.05 + 0.035 * skill + 0.012 * c.settled) * c.window;
+	const defend = intent.kind === "defend";
+	const loft = intent.kind === "loft";
+	// Movement off the pitch or through the air pulls the ball away from where the bat is going.
+	const deviation = Math.abs(d.bounce.turn) * 0.055 + Math.abs(d.swing) * 0.018;
+	const hurry = clamp((ball.speed - 30) / 12, 0, 1) * 0.12;
+	let error =
+		(Math.abs(timing) / sigma) * 0.8 +
+		(1 - fit) * 1.15 +
+		(deviation + hurry) * (1.35 - skill) +
+		Math.abs(rng.gauss()) * 0.3 * (1.45 - skill) +
+		(loft ? 0.02 : 0);
+	if (defend) error *= 0.58;
+	base.error = error;
+
+	if (error >= 1.95) return { ...base, quality: "miss" };
+
+	const pace = Math.hypot(d.atBat.v.x, d.atBat.v.y, d.atBat.v.z);
+	const late = clamp(timing / sigma, -1.6, 1.6);
+
+	if (error >= 1.45) {
+		// Edges. Late or drawn wide finds the outside edge; early or cramped finds the inside.
+		const top = shot === "pull" || shot === "hook" || shot === "sweep" || shot === "slog_mid";
+		if (top && rng.chance(0.6)) {
+			const angle = rng.range(100, 260);
+			return struck(base, "edge", angle > 180 ? angle - 360 : angle, rng.range(48, 74), rng.range(15, 23), c.side);
+		}
+		const outsideEdge = rng.chance(clamp(0.6 + late * 0.2 + ball.x * 0.35, 0.1, 0.92));
+		const speed = pace * rng.range(0.55, 0.85) * (defend ? 0.75 : 1);
+		if (outsideEdge) return struck(base, "edge", rng.range(142, 176), rng.range(-9, 19), speed, c.side);
+		if (Math.abs(ball.x) < 0.42 && rng.chance(0.26)) return { ...base, quality: "edge", playedOn: true };
+		return struck(base, "edge", -rng.range(128, 172), rng.range(-14, 9), speed, c.side);
+	}
+
+	const quality: ContactQuality = error < 0.5 ? "perfect" : error < 0.95 ? "good" : "mistimed";
+	const power = 0.8 + (c.batter.power / 100) * 0.24;
+	// Early drags it to leg, late slices it to off; a poor connection sprays.
+	const angle = intent.angle + late * 13 + rng.gauss() * (2.5 + error * 7);
+
+	if (defend) {
+		return struck(base, quality, clamp(angle, -55, 55), rng.range(-14, 2), rng.range(2.5, 7) + error * 2, c.side);
+	}
+
+	const n = NEEDS[shot];
+	const middle =
+		quality === "perfect" ? rng.range(0.96, 1.03) : quality === "good" ? 1.02 - error * 0.2 : 0.98 - error * 0.36;
+	// Glances and late cuts use the bowler's pace instead of the batter's power.
+	const behind = clamp((Math.abs(angle) - 85) / 60, 0, 1);
+	const hit = 31.5 * power * n.power * middle;
+	let speed = hit * (1 - behind * 0.45) + pace * behind * 0.42;
+	let elevation: number;
+	if (loft) {
+		speed *= 1.14;
+		elevation = quality === "perfect" ? rng.range(29, 38) : quality === "good" ? rng.range(26, 46) : rng.range(38, 68);
+		if (quality === "mistimed") speed *= 0.84;
+	} else {
+		elevation = quality === "perfect" ? rng.range(-3, 3) : quality === "good" ? rng.range(-7, 7) : rng.range(-12, 15);
+		if (shot === "pull" || shot === "cut" || shot === "hook") elevation += 2;
+	}
+	return struck(base, quality, angle, elevation, speed, c.side);
+}
+
+function struck(
+	base: Contact,
+	quality: ContactQuality,
+	angle: number,
+	elevation: number,
+	speed: number,
+	side: 1 | -1,
+): Contact {
+	const h = Math.cos(elevation * DEG) * speed;
+	const wrapped = ((((angle + 180) % 360) + 360) % 360) - 180;
+	return {
+		...base,
+		quality,
+		angle: wrapped,
+		elevation,
+		from: { ...base.from, y: Math.max(base.from.y, BALL_R + 0.02) },
+		v: {
+			x: Math.sin(wrapped * DEG) * h * side,
+			y: Math.sin(elevation * DEG) * speed,
+			z: -Math.cos(wrapped * DEG) * h,
+		},
+	};
+}
+
+const PAD_CHANCE: Partial<Record<ShotName, number>> = {
+	defend_front: 0.85,
+	defend_back: 0.7,
+	leave: 0.6,
+	flick: 0.75,
+	sweep: 0.8,
+	drive_on: 0.6,
+	drive_straight: 0.45,
+	slog_mid: 0.4,
+	pull: 0.15,
+	hook: 0,
+	cut: 0.05,
+	late_cut: 0.05,
+};
+
+export interface LbwCheck {
+	pitching: "in line" | "outside off" | "outside leg";
+	impact: "in line" | "outside off" | "outside leg";
+	wickets: "hitting" | "missing" | "umpire's call";
+	/** What ball tracking says. */
+	out: boolean;
+}
+
+export function lbwCheck(d: Delivery, side: 1 | -1, offeredShot: boolean): LbwCheck {
+	const lim = STUMPS_HALF_WIDTH + BALL_R;
+	const zone = (x: number) => (x > lim ? "outside off" : x < -lim ? "outside leg" : "in line");
+	const pitching = d.pitched ? zone(d.pitched.x * side) : "in line";
+	const impact = zone(d.atBat.p.x * side);
+	const { x, y } = d.atStumps.p;
+	// Half a ball clipping the stumps stays with the on-field call.
+	const dx = Math.abs(x) - STUMPS_HALF_WIDTH;
+	const dy = y - 0.74;
+	const wickets = dx > BALL_R || dy > BALL_R ? "missing" : dx > 0 || dy > 0 ? "umpire's call" : "hitting";
+	return {
+		pitching,
+		impact,
+		wickets,
+		out:
+			pitching !== "outside leg" &&
+			(impact === "in line" || (impact === "outside off" && !offeredShot)) &&
+			wickets === "hitting",
+	};
+}
+
+export type MissOutcome = "bowled" | "pads" | "keeper" | "stumped";
+
+/** The bat missed it. What does the ball hit? */
+export function resolveMiss(rng: Rng, d: Delivery, shot: ShotName, side: 1 | -1, spin: boolean): MissOutcome {
+	const x = d.atBat.p.x * side;
+	const y = d.atBat.p.y;
+	const padsInLine = x > -0.5 && x < 0.28 && y < 0.68;
+	if (padsInLine && rng.chance(PAD_CHANCE[shot] ?? 0.35)) return "pads";
+	if (d.hittingStumps) return "bowled";
+	const outOfGround = shot.startsWith("loft") || shot === "slog_mid" || shot.startsWith("drive");
+	return spin && outOfGround && rng.chance(0.3) ? "stumped" : "keeper";
+}

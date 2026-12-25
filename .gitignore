@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.local
+.env
+.env.*
+!.env.example
+.vercel/
+.cache/
+tools/.cache/
+tools/out/
+test-results/
+.DS_Store
+*.blend1

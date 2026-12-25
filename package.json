@@ -1,0 +1,40 @@
+{
+	"name": "eden",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Eden: a TV-broadcast-style T20 cricket game for the web",
+	"license": "MIT",
+	"type": "module",
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"dev": "vite",
+		"build": "tsc --noEmit && vite build",
+		"preview": "vite preview",
+		"typecheck": "tsc --noEmit",
+		"lint": "biome check .",
+		"format": "biome check --write .",
+		"test": "vitest run",
+		"music": "node tools/audio/compose.mjs",
+		"prepare": "lefthook install || true"
+	},
+	"dependencies": {
+		"@sentry/browser": "^11.29.0",
+		"n8ao": "^2.1.2",
+		"postprocessing": "^6.39.6",
+		"three": "^0.187.0"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.12",
+		"@gltf-transform/cli": "^4.5.1",
+		"@sentry/vite-plugin": "^11.29.0",
+		"@types/node": "^26.6.12",
+		"@types/three": "^0.187.0",
+		"lefthook": "^2.3.3",
+		"playwright": "^1.66.1",
+		"typescript": "^7.1.2",
+		"vite": "^8.4.6",
+		"vitest": "^5.1.2"
+	}
+}
