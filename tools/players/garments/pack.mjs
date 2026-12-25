@@ -1,0 +1,297 @@
+// Keep positions and bind matrices in metres. The stock CLI meshopt preset
+// quantizes POSITION into node transforms, unsuitable for a re-bound skin.
+
+import assert from "node:assert/strict";
+import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { Document, NodeIO } from "@gltf-transform/core";
+import { ALL_EXTENSIONS, EXTMeshoptCompression, EXTTextureWebP } from "@gltf-transform/extensions";
+import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer";
+
+await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready, MeshoptSimplifier.ready]);
+const tmp = "tools/out/garments/",
+	pub = "public/models/players/";
+const read = (path) => JSON.parse(readFileSync(path));
+const schema = read(tmp + "schema.json");
+const rig = read("tools/players/rig.json").bones;
+const io = new NodeIO()
+	.registerExtensions(ALL_EXTENSIONS)
+	.registerDependencies({ "meshopt.encoder": MeshoptEncoder, "meshopt.decoder": MeshoptDecoder });
+const doc = new Document(),
+	buf = doc.createBuffer(),
+	scene = doc.createScene("Eden");
+doc.createExtension(EXTTextureWebP).setRequired(true);
+doc.getRoot().setDefaultScene(scene);
+function acc(data, n, normalized = false) {
+	return doc
+		.createAccessor()
+		.setBuffer(buf)
+		.setArray(data)
+		.setType(n === 16 ? "MAT4" : n === 1 ? "SCALAR" : "VEC" + n)
+		.setNormalized(normalized);
+}
+const sub = (a, b) => a.map((v, i) => v - b[i]);
+const skin = doc.createSkin("Players");
+const nodes = {};
+const inv = [];
+for (const { name, pos, parent } of rig) {
+	const node = doc.createNode(name);
+	nodes[name] = node;
+	node.setTranslation(parent ? sub(pos, rig.find((b) => b.name === parent).pos) : pos);
+	if (parent) nodes[parent].addChild(node);
+	else {
+		scene.addChild(node);
+		skin.setSkeleton(node);
+	}
+	skin.addJoint(node);
+	inv.push(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -pos[0], -pos[1], -pos[2], 1);
+}
+skin.setInverseBindMatrices(acc(new Float32Array(inv), 16));
+function tex(path) {
+	return doc
+		.createTexture(path.split("/").pop())
+		.setImage(new Uint8Array(readFileSync(path + ".webp")))
+		.setMimeType("image/webp");
+}
+function pbr(name, base, norm, orm) {
+	const map = tex(orm);
+	return doc
+		.createMaterial("M_" + name)
+		.setBaseColorTexture(tex(base))
+		.setNormalTexture(tex(norm))
+		.setOcclusionTexture(map)
+		.setMetallicRoughnessTexture(map)
+		.setMetallicFactor(0)
+		.setRoughnessFactor(1)
+		.setDoubleSided(true);
+}
+const mat = {
+	Arms: pbr("Skin", tmp + "arms", tmp + "arms_normal", tmp + "arms_orm"),
+	Decal: doc.createMaterial("M_Decal").setBaseColorFactor([1, 1, 1, 0]).setAlphaMode("BLEND").setMetallicFactor(0),
+};
+for (const part of ["Shirt", "Trousers"]) {
+	const k = part.toLowerCase();
+	mat[part] = pbr(part, pub + "kit_ind_" + k, pub + "kit_" + k + "_normal", tmp + "kit_" + k + "_orm");
+}
+const widths = { POSITION: 3, NORMAL: 3, TANGENT: 4, TEXCOORD_0: 2, JOINTS_0: 4, WEIGHTS_0: 4, padded: 3, gloved: 3 };
+function add(name, what, attrs, indices) {
+	const prim = doc
+		.createPrimitive()
+		.setMaterial(mat[what])
+		.setIndices(acc(new Uint16Array(indices), 1));
+	const mesh = doc.createMesh(name).addPrimitive(prim);
+	for (const [k, v] of Object.entries(attrs)) {
+		if (k === "indices") continue;
+		if (k === "gloved" || k === "padded") {
+			prim.addTarget(doc.createPrimitiveTarget(k).setAttribute("POSITION", acc(new Float32Array(v), 3)));
+			mesh.setWeights([0]).setExtras({ targetNames: [k] });
+		} else {
+			const arr = k === "JOINTS_0" ? new Uint8Array(v) : new Float32Array(v);
+			if (k === "JOINTS_0") {
+				for (let i = 0; i < arr.length; i++) if (attrs.WEIGHTS_0[i] === 0) arr[i] = 0;
+			}
+			prim.setAttribute(k, acc(arr, widths[k]));
+		}
+	}
+	scene.addChild(doc.createNode(name).setMesh(mesh).setSkin(skin));
+}
+// Clip each LOD's actual shirt triangles to the print rectangle. Each new
+// edge vertex inherits the same barycentric weights as the fabric below.
+function decal(name, suffix, data, ids, cx, cy, width, height, dir) {
+	const out = { POSITION: [], NORMAL: [], TEXCOORD_0: [], JOINTS_0: [], WEIGHTS_0: [] };
+	const indices = [],
+		seen = new Map();
+	function sample(i) {
+		const p = Array.from(data.POSITION.slice(i * 3, i * 3 + 3)),
+			n = Array.from(data.NORMAL.slice(i * 3, i * 3 + 3));
+		const w = Array(rig.length).fill(0);
+		for (let k = 0; k < 4; k++) w[data.JOINTS_0[i * 4 + k]] += data.WEIGHTS_0[i * 4 + k];
+		return [0.5 + (dir * (p[0] - cx)) / width, 0.5 - (p[1] - cy) / height, ...p, ...n, ...w];
+	}
+	function emit(q) {
+		const key = q
+			.slice(2, 5)
+			.map((x) => x.toFixed(7))
+			.join("/");
+		if (seen.has(key)) return seen.get(key);
+		const idx = out.POSITION.length / 3;
+		seen.set(key, idx);
+		const n = q.slice(5, 8),
+			len = Math.hypot(...n);
+		out.NORMAL.push(...n.map((v) => v / len));
+		out.POSITION.push(...q.slice(2, 5).map((x, j) => x + (n[j] * 0.0012) / len));
+		out.TEXCOORD_0.push(...q.slice(0, 2).map((v) => Math.max(0, Math.min(1, v))));
+		const w = q
+			.slice(8)
+			.map((v, i) => [v, i])
+			.sort((a, b) => b[0] - a[0])
+			.slice(0, 4);
+		const sum = w.reduce((a, b) => a + b[0], 0);
+		out.JOINTS_0.push(...w.map((v) => v[1]));
+		out.WEIGHTS_0.push(...w.map((v) => v[0] / sum));
+		return idx;
+	}
+	for (let i = 0; i < ids.length; i += 3) {
+		const a = ids[i],
+			uv = data.TEXCOORD_0;
+		if (uv[2 * a + 1] > 0.659 || uv[2 * a] > 0.5 !== (dir === -1)) continue;
+		let poly = [sample(a), sample(ids[i + 1]), sample(ids[i + 2])];
+		// Clip even at crowd distance. Clamping UVs without cutting the
+		// triangle changes the proportions of the numerals on coarse meshes.
+		for (const [k, val] of [
+			[0, 0],
+			[0, 1],
+			[1, 0],
+			[1, 1],
+		]) {
+			const next = [];
+			for (let j = 0; j < poly.length; j++) {
+				const q = poly[j],
+					r = poly[(j + 1) % poly.length];
+				const inside = (v) => (val ? v[k] <= 1 : v[k] >= 0);
+				if (inside(q)) next.push(q);
+				if (inside(q) !== inside(r)) {
+					const t = (val - q[k]) / (r[k] - q[k]);
+					next.push(q.map((v, h) => v + t * (r[h] - v)));
+				}
+			}
+			poly = next;
+		}
+		for (let j = 1; j + 1 < poly.length; j++) {
+			const tri = [emit(poly[0]), emit(poly[j]), emit(poly[j + 1])];
+			if (new Set(tri).size === 3) indices.push(...tri);
+		}
+	}
+	add("Decal_" + name + suffix, "Decal", out, indices);
+}
+for (const [part, desc] of Object.entries(schema)) {
+	const data = {};
+	for (const key of Object.keys(desc)) {
+		const raw = readFileSync(tmp + part + "." + key);
+		data[key] = new Float32Array(raw.buffer, raw.byteOffset, raw.length / 4);
+	}
+	const original = new Uint32Array(data.indices);
+	delete data.indices;
+	for (let level = 0; level < 3; level++) {
+		const suffix = level ? "_LOD" + level : "";
+		let inds = original.slice();
+		if (level) {
+			const target = Math.floor((inds.length / 3) * (level === 1 ? 0.3 : 0.07)) * 3;
+			const attr = new Float32Array((data.POSITION.length / 3) * 5);
+			for (let i = 0; i < data.POSITION.length / 3; i++) {
+				attr.set(data.NORMAL.subarray(3 * i, 3 * i + 3), 5 * i);
+				attr.set(data.TEXCOORD_0.subarray(2 * i, 2 * i + 2), 5 * i + 3);
+			}
+			[inds] = MeshoptSimplifier.simplifyWithAttributes(
+				inds,
+				data.POSITION,
+				3,
+				attr,
+				5,
+				[0.003, 0.003, 0.003, 0.057, 0.057],
+				null,
+				target,
+				1,
+				["RegularizeLight", "Permissive"],
+			);
+		}
+		if (part === "Shirt") {
+			decal("Name", suffix, data, inds, 0, 1.401, 0.303, 0.062, -1);
+			decal("Number", suffix, data, inds, 0, 1.228, 0.268, 0.24, -1);
+			decal("ChestNumber", suffix, data, inds, -0.093, 1.386, 0.061, 0.052, 1);
+		}
+		const [remap, count] = MeshoptSimplifier.compactMesh(inds);
+		const compact = {};
+		for (const [k, array] of Object.entries(data)) {
+			const w = widths[k],
+				dst = new Float32Array(count * w);
+			for (let i = 0; i < remap.length; i++)
+				if (remap[i] !== 0xffffffff) dst.set(array.subarray(i * w, i * w + w), remap[i] * w);
+			compact[k] = dst;
+		}
+		add(part + suffix, part, compact, inds);
+	}
+}
+doc
+	.createExtension(EXTMeshoptCompression)
+	.setRequired(true)
+	.setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
+const file = tmp + "body.glb";
+await io.write(file, doc);
+const reread = await io.read(file),
+	root = reread.getRoot();
+assert.equal(root.listSkins().length, 1);
+const bound = root.listSkins()[0],
+	joints = bound.listJoints();
+assert.deepEqual(
+	joints.map((x) => x.getName()),
+	rig.map((x) => x.name),
+);
+for (const [i, b] of joints.entries()) {
+	assert(b.getWorldTranslation().every((v, k) => Math.abs(v - rig[i].pos[k]) < 0.00001));
+	assert.deepEqual(b.getRotation(), [0, 0, 0, 1]);
+	const ib = bound.getInverseBindMatrices().getElement(i, []);
+	assert(ib.slice(12, 15).every((v, j) => Math.abs(v + rig[i].pos[j]) < 0.000001));
+	assert.equal(b.getParentNode()?.getName() ?? null, rig[i].parent);
+}
+assert.equal(root.listMeshes().length, 18);
+const required = root.listExtensionsRequired().map((x) => x.extensionName);
+assert(required.includes("EXT_meshopt_compression") && required.includes("EXT_texture_webp"));
+for (const name of ["Shirt", "Arms", "Trousers", "Decal_Name", "Decal_Number", "Decal_ChestNumber"]) {
+	for (const suffix of ["", "_LOD1", "_LOD2"])
+		assert(root.listNodes().some((n) => n.getName() === name + suffix && n.getMesh()?.getName() === name + suffix));
+}
+const usage = new Float32Array(68),
+	decoded = {};
+for (const node of root.listNodes()) {
+	if (!node.getMesh()) continue;
+	const mesh = node.getMesh(),
+		name = node.getName();
+	assert.equal(node.getSkin(), bound);
+	assert.deepEqual(node.getTranslation(), [0, 0, 0]);
+	const prim = mesh.listPrimitives()[0];
+	const pos = prim.getAttribute("POSITION"),
+		uv = prim.getAttribute("TEXCOORD_0"),
+		w = prim.getAttribute("WEIGHTS_0"),
+		j = prim.getAttribute("JOINTS_0");
+	assert.equal(w.getElementSize(), 4);
+	assert(uv.getArray().every((v) => v >= 0 && v <= 1));
+	for (let i = 0; i < pos.getCount(); i++) {
+		const weights = w.getElement(i, []),
+			ids = j.getElement(i, []);
+		assert(Math.abs(weights.reduce((a, b) => a + b) - 1) < 1e-5 && weights.every((v) => v >= 0 && v <= 1));
+		for (let k = 0; k < 4; k++) {
+			assert(ids[k] >= 0 && ids[k] < 68);
+			if (weights[k] === 0) assert.equal(ids[k], 0);
+			usage[ids[k]] = Math.max(usage[ids[k]], weights[k]);
+		}
+	}
+	const morph = name.startsWith("Arms") ? "gloved" : name.startsWith("Trousers") ? "padded" : null;
+	if (morph) {
+		assert.equal(mesh.getExtras().targetNames[0], morph);
+		assert.equal(prim.listTargets()[0].getAttribute("POSITION").getCount(), pos.getCount());
+	}
+	console.log(name, prim.getIndices().getCount() / 3, pos.getCount(), morph ?? "");
+	decoded[name] = {};
+	const fields = { indices: prim.getIndices() };
+	for (const key of prim.listSemantics()) fields[key] = prim.getAttribute(key);
+	if (morph) fields[morph] = prim.listTargets()[0].getAttribute("POSITION");
+	for (const [k, attr] of Object.entries(fields)) {
+		decoded[name][k] = attr.getElementSize();
+		writeFileSync(tmp + "render." + name + "." + k, new Float32Array(attr.getArray()));
+	}
+}
+for (const [i, b] of rig.entries()) {
+	if (/_twist_|^toe_|^hem_|^sleeve_/.test(b.name)) assert(usage[i] > 0, b.name);
+	if (/^hem_|^sleeve_/.test(b.name)) assert(usage[i] <= 0.75, b.name);
+}
+for (const tex of root.listTextures()) {
+	assert.equal(tex.getMimeType(), "image/webp");
+	const size = tex.getName().includes("shirt") ? 4096 : 2048;
+	assert.deepEqual(tex.getSize(), [size, size]);
+	writeFileSync(tmp + "render." + tex.getName() + ".webp", tex.getImage());
+}
+writeFileSync(tmp + "render.json", JSON.stringify(decoded));
+console.log("body.glb bytes", statSync(file).size);
+assert(statSync(file).size < 6000000);
+writeFileSync(pub + "body.tmp.glb", readFileSync(file));
+renameSync(pub + "body.tmp.glb", pub + "body.glb");

@@ -2,7 +2,7 @@
 
 Eden is a TV-broadcast-style T20 cricket game that runs in the browser (Three.js, WebGL2).
 This file is the contract between the Blender asset pipeline (`tools/blender/**`) and the game
-runtime (`src/**`). Names, axes and units here are load-bearing.
+runtime (`src/**`). Player models come from `tools/players/**`. Names, axes and units here are load-bearing.
 
 ## Global rules
 
@@ -27,35 +27,15 @@ runtime (`src/**`). Names, axes and units here are load-bearing.
 
 ## Players: `public/models/players/`
 
-`cricketer.glb` (LOD0, 25-40k tris for a fully geared batter) and `cricketer_lod1.glb` (5-8k tris,
-same skeleton, same node names). One skeleton, one file, every optional mesh present as a separate
-skinned mesh the game toggles by name.
-
-- Rest height 1.80 m, feet on y = 0, facing **+Z**, left hand on **+X**.
-- Meshes: `Body` (visible skin: arms, neck), `Head_A` … `Head_F` (six distinct fictional South
-  Asian men: varied face shape, skin tone, hair, beard/moustache; hair and beard included, eyes
-  included), `Kit_Shirt`, `Kit_Trousers`, `Shoes`, `Cap`, `Helmet` (with grille), `Pad_L`, `Pad_R`,
-  `Glove_L`, `Glove_R`, `KeeperGlove_L`, `KeeperGlove_R`, `KeeperPad_L`, `KeeperPad_R`,
-  `Umpire_Hat`, `Decal_Name` and `Decal_Number` (upper back, slightly offset from the shirt, UV
-  filling 0-1 so the game can put a canvas texture on them), `Decal_ChestNumber`.
-- Material names: `M_Skin`, `M_Shirt`, `M_Trousers`, `M_Shoes`, `M_Cap`, `M_Helmet`, `M_Pads`, `M_Gloves`,
-  `M_Hair`, `M_Eyes`, `M_Decal`.
-- Kit textures as separate files so the game can swap them at runtime on shared UVs:
-  `kit_ind_shirt.webp`, `kit_ind_trousers.webp`, `kit_pak_shirt.webp`, `kit_pak_trousers.webp`,
-  `kit_ump_shirt.webp`, `kit_ump_trousers.webp` (2048 px shirts, 1024 px trousers) plus one shared
-  `kit_shirt_normal.webp`/`kit_trousers_normal.webp` with real cloth folds.
-- Bones: clean game skeleton under 70 bones with fingers. Must include bones named `hand_R`, `hand_L`,
-  `head`, `chest`, `hips`, `foot_L`, `foot_R` and two leaf sockets: `socket_bat` (in the hands: bat
-  handle axis along the socket's local +Y towards the toe, bat face normal along local +Z)
-  and `socket_ball` (right-hand fingers).
-- `bat.glb`: English willow bat, origin at the top of the handle, extending along **+Y** to the toe,
-  face normal **+Z**, 0.86 m long, wood grain, grip, scuffs, invented "EDEN" sticker. Parenting it
-  with an identity transform to `socket_bat` must look right.
-- `ball.glb`: white ball, radius 0.036, leather, raised stitched seam (seam in the XY plane), high detail.
+The full contract for bodies, heads, clothes and equipment is in [PLAYER_SPEC.md](PLAYER_SPEC.md), and the
+skeleton is `tools/players/rig.json`: 68 bones, all with identity rest rotations, 1.80 m tall, facing **+Z**
+with the left hand on **+X**. The pieces live in `body.glb`, `heads.glb` and `gear.glb`, each skinned to
+that one skeleton with three levels of detail.
 
 ### Animation
 
-All clips live in `cricketer.glb` at 30 fps, right-handed (the game mirrors for left-handers).
+All clips live in `anims.glb`, sampled evenly at 30 or 60 fps, right-handed (the game mirrors poses for
+left-handers). `tools/players/motion/` makes them. Twist, sleeve, hem and eye bones are driven by the game.
 Clips are **in place at the hips' ground projection**; where the body really travels, the travel is
 written to the JSON as `rootMotion` and removed from the clip. Feet must not slide when the game
 re-applies it. No foot penetration, no T-pose frames, real weight shift, hip/shoulder separation,
@@ -86,7 +66,7 @@ Clips (exact names):
   trigger step, ends in the pose every shot starts from), `drive_straight`, `drive_cover`, `drive_on`,
   `cut`, `pull`, `hook`, `sweep`, `flick`, `loft_straight`, `loft_cover`, `slog_mid` (big slog over
   mid-wicket), `defend_front`, `defend_back`, `late_cut`, `leave`, `bat_run` (loop, sprint carrying bat),
-  `bat_turn`, `bat_slide` (reaches bat in), `bat_idle` (loop, relaxed, non-striker leaning on bat),
+  `bat_slide` (reaches bat in), `bat_idle` (loop, relaxed, non-striker leaning on bat),
   `bat_fifty` (raises bat), `bat_dejected` (loop, walks off head down), `bat_bowled` (looks back).
   Every shot has a `contact` event and `contactPoint`, contact 0.30-0.45 s after the clip starts.
 - Bowling: `bowl_run` (loop, run-up, 5.5 m/s, ball in hand), `bowl_fast` (gather, bound, front-foot

@@ -28,8 +28,8 @@ export interface Player {
 	field: number;
 	bowl?: Bowling;
 	captain?: boolean;
-	/** Which head variant (A-F) of the player model to wear. */
-	head: "A" | "B" | "C" | "D" | "E" | "F";
+	/** Which head variant (A-G) of the player model to wear. */
+	head: "A" | "B" | "C" | "D" | "E" | "F" | "G";
 }
 
 export interface Team {
@@ -86,14 +86,14 @@ export const TEAMS: Record<TeamId, Team> = {
 			["Aarav Mehra", 7, "bat", "R", 88, 78, 82, "A"],
 			["Devansh Rawat", 23, "bat", "L", 85, 88, 76, "B"],
 			["Kabir Sethi", 11, "bat", "R", 93, 80, 88, "C"],
-			["Rohan Deshpande", 64, "bat", "R", 86, 92, 80, "D"],
-			["Ishaan Nair", 19, "wk", "L", 82, 90, 86, "E"],
-			["Vikrant Solanki", 33, "all", "R", 79, 94, 85, "F", ["medium", "R", 134, 76, 62]],
-			["Arjun Pillai", 8, "all", "L", 74, 72, 93, "A", ["orthodox", "L", 88, 82, 66]],
+			["Rohan Deshpande", 64, "bat", "R", 86, 92, 80, "F"],
+			["Ishaan Nair", 19, "wk", "L", 82, 90, 86, "G"],
+			["Vikrant Solanki", 33, "all", "R", 79, 94, 85, "E", ["medium", "R", 134, 76, 62]],
+			["Arjun Pillai", 8, "all", "L", 74, 72, 93, "C", ["orthodox", "L", 88, 82, 66]],
 			["Yash Tandon", 26, "bowl", "R", 40, 55, 74, "B", ["legspin", "R", 86, 87, 88]],
-			["Harshil Vora", 93, "bowl", "R", 30, 48, 72, "C", ["fast", "R", 146, 94, 82]],
-			["Samar Gill", 2, "bowl", "L", 24, 52, 70, "D", ["fast", "L", 139, 84, 90]],
-			["Nikhil Bose", 73, "bowl", "R", 18, 42, 74, "E", ["fast", "R", 143, 83, 76]],
+			["Harshil Vora", 93, "bowl", "R", 30, 48, 72, "G", ["fast", "R", 146, 94, 82]],
+			["Samar Gill", 2, "bowl", "L", 24, 52, 70, "A", ["fast", "L", 139, 84, 90]],
+			["Nikhil Bose", 73, "bowl", "R", 18, 42, 74, "F", ["fast", "R", 143, 83, 76]],
 		]),
 	},
 	pak: {
@@ -106,13 +106,13 @@ export const TEAMS: Record<TeamId, Team> = {
 		players: squad("pak", 2, [
 			["Zayan Malik", 10, "bat", "R", 87, 76, 80, "D"],
 			["Faris Qureshi", 16, "wk", "R", 88, 74, 87, "F"],
-			["Hamdan Tariq", 56, "bat", "R", 92, 77, 85, "B"],
+			["Hamdan Tariq", 56, "bat", "R", 92, 77, 85, "G"],
 			["Saad Mirza", 29, "bat", "L", 83, 90, 78, "A"],
 			["Bilal Kiani", 45, "bat", "R", 81, 95, 76, "C"],
 			["Umair Lodhi", 77, "all", "R", 76, 91, 82, "E", ["medium", "R", 136, 77, 66]],
-			["Daniyal Abbasi", 5, "all", "L", 73, 74, 88, "F", ["offspin", "R", 90, 80, 70]],
+			["Daniyal Abbasi", 5, "all", "L", 73, 74, 88, "G", ["offspin", "R", 90, 80, 70]],
 			["Rehan Chaudhry", 18, "bowl", "R", 46, 66, 80, "D", ["legspin", "R", 88, 87, 86]],
-			["Taimur Javed", 40, "bowl", "L", 34, 70, 74, "B", ["fast", "L", 144, 93, 92]],
+			["Taimur Javed", 40, "bowl", "L", 34, 70, 74, "F", ["fast", "L", 144, 93, 92]],
 			["Shayan Baig", 71, "bowl", "R", 22, 50, 70, "E", ["fast", "R", 147, 87, 80]],
 			["Waleed Anwar", 97, "bowl", "R", 20, 46, 72, "A", ["fast", "R", 145, 88, 78]],
 		]),

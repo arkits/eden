@@ -513,6 +513,7 @@ export class Director {
 
 		for (const f of fielders) {
 			const a = stage.fielder(f.player.id);
+			a.capOff(f.role === "bowler");
 			if (f.role === "bowler") continue;
 			const h = Math.atan2(-f.x, CREASE_Z - f.z);
 			if (f.role === "keeper") {
@@ -821,6 +822,7 @@ export class Director {
 				from,
 				fade: Math.min(0.09, remaining * 0.5),
 				speed: clamp((when - from) / remaining, 0.4, 7),
+				until: when,
 				next: "bat_idle",
 			});
 			const root = a.group.position;

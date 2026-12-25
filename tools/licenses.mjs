@@ -18,10 +18,12 @@ const mit = (holder) => `Copyright (c) ${holder}\n\n${read("LICENSE").split("\n"
 const parts = [
 	`EDEN\n\nCopyright (c) Kindaworks. The source code is released under the MIT License:\nhttps://github.com/arkits/eden`,
 	`MODELS, TEXTURES AND SOUND\n
-Player bodies, faces, skin and eyes are adapted from the MakeHuman base mesh and system assets, distributed with MPFB 2 by the MakeHuman community, Data Collection AB, Joel Palmius and Jonas Hauquier. Released under CC0.
+Player bodies and heads start from the MakeHuman base mesh and shape targets, distributed with MPFB 2 by the MakeHuman community, Data Collection AB, Joel Palmius and Jonas Hauquier. Released under CC0.
+Player movement was generated with NVIDIA Kimodo (NVIDIA Open Model License), whose text encoder is Built with Meta Llama 3.
+Reference pictures of invented players were generated with GPT Image through ElevenLabs.
 Stadium surfaces use textures from Poly Haven (polyhaven.com), released under CC0.
 Sound effects and commentary were generated with ElevenLabs (elevenlabs.io).
-Everything else, including the music, stadiums, kits and animation, was made for Eden.
+Everything else, including the music, stadiums, kits and equipment, was made for Eden.
 Teams, players and sponsors are fictional. Eden is not endorsed by any cricket board, league or player.`,
 	pkg("three", "three.js"),
 	`meshoptimizer 1.1 (MIT)\n\n${mit("2016-2026 Arseny Kapoulkine")}`,

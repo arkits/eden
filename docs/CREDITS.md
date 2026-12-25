@@ -11,9 +11,13 @@ The stadiums use CC0 1K diffuse and OpenGL normal maps from [Poly Haven](https:/
 
 ## Cricketers and equipment
 
-The player generator adapts the CC0 MakeHuman hm08 body, macro and facial targets, joint helpers and game-engine weights from [MPFB 2.0.18](https://extensions.blender.org/add-ons/mpfb/) by the MakeHuman community, Data Collection AB, Joel Palmius and Jonas Hauquier. The [MakeHuman system assets CC0 pack](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) provides the young Asian male skin, the high-poly eye mesh with its fitting data, and brown eye texture. The build downloads the archives into the project cache and reads the data directly.
+Every player is invented. The faces, kit and equipment were designed on reference sheets made with GPT Image through [ElevenLabs](https://elevenlabs.io) (`tools/players/ref/`), then modelled and textured by the scripts in `tools/players/`. No real person was used as a reference.
 
-Eden's six faces use custom combinations of those morphs with procedural grooming, hair shells, and skin and iris edits. The uniforms, crests, protective gear, footwear, bat, ball, control rig, poses and animations are original to Eden. The build rasterizes uniform and bat lettering with the installed Liberation Sans Bold font.
+Heads and bodies start from the CC0 MakeHuman hm08 mesh and its shape targets, distributed with [MPFB 2.0.18](https://extensions.blender.org/add-ons/mpfb/) by the MakeHuman community, Data Collection AB, Joel Palmius and Jonas Hauquier.
+
+## Animation
+
+Movement was generated with [NVIDIA Kimodo](https://github.com/nv-tlabs/kimodo) (Kimodo-SOMA-RP v1.2, NVIDIA Open Model License) from key poses posed for each stroke, delivery and catch, then retargeted, planted and fitted with a bat by `tools/players/motion/`. Its text encoder is Built with Meta Llama 3. Meta Llama 3 is licensed under the Meta Llama 3 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved. The key poses were measured from reference sheets with RTMW3D through [rtmlib](https://github.com/Tau-J/rtmlib) (Apache 2.0). None of these models ship with the game.
 
 ## Sound
 

@@ -1,0 +1,153 @@
+import * as THREE from "three";
+
+/** Bones the cloth shader reads, by index in the shared skeleton. */
+export interface FoldBones {
+	hips: number;
+	chest: number;
+	armL: number;
+	armR: number;
+	thighL: number;
+	thighR: number;
+	shinL: number;
+	shinR: number;
+}
+
+/** Cloth lit at a grazing angle picks up a soft edge from the nap of the knit. */
+const NAP = /* glsl */ `
+	float eEdge = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+	outgoingLight += (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * eEdge * 0.75;
+	#include <opaque_fragment>`;
+
+const sampled = "texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0";
+function foldedNormal(expr: string) {
+	const chunk = THREE.ShaderChunk.normal_fragment_maps;
+	if (!chunk.includes(`vec3 mapN = ${sampled};`)) throw new Error("three's normal map chunk has changed");
+	return chunk.replace(`vec3 mapN = ${sampled};`, `vec3 mapN = ${expr};`);
+}
+
+/**
+ * Folds follow the body. The vertex stage reads how far the arms are raised, the trunk is twisted or the
+ * knees are bent straight from the skeleton, and the pixel stage swaps in the drape for that pose. Nothing
+ * is set per player, so a whole side shares one material.
+ */
+export function cloth(
+	m: THREE.MeshStandardMaterial,
+	part: "shirt" | "trousers",
+	bones: FoldBones,
+	tex: { raise?: THREE.Texture; twist?: THREE.Texture; bend?: THREE.Texture; masks: THREE.Texture },
+) {
+	const shirt = part === "shirt";
+	m.onBeforeCompile = (s) => {
+		s.uniforms.tFoldA = { value: shirt ? tex.raise : tex.bend };
+		if (shirt) s.uniforms.tFoldB = { value: tex.twist };
+		s.uniforms.tMasks = { value: tex.masks };
+		const b = (i: number) => `mat3(getBoneMatrix(${i.toFixed(1)}))`;
+		s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec4 vFold;").replace(
+			"#include <skinbase_vertex>",
+			`#include <skinbase_vertex>
+				#ifdef USE_SKINNING
+				${
+					shirt
+						? `vec3 eUp = normalize(${b(bones.chest)} * vec3(0.0, 1.0, 0.0));
+				vec3 eArmL = normalize(${b(bones.armL)} * vec3(0.661, -0.750, -0.009));
+				vec3 eArmR = normalize(${b(bones.armR)} * vec3(-0.661, -0.750, -0.009));
+				vec3 eHip = normalize(${b(bones.hips)} * vec3(0.0, 0.0, 1.0));
+				vec3 eChest = normalize(${b(bones.chest)} * vec3(0.0, 0.0, 1.0));
+				vFold = vec4(smoothstep(-0.15, 0.85, dot(eArmL, eUp)), smoothstep(-0.15, 0.85, dot(eArmR, eUp)),
+					smoothstep(0.12, 0.75, length(cross(eHip, eChest))), 0.0);`
+						: `vec3 eDown = normalize(${b(bones.hips)} * vec3(0.0, -1.0, 0.0));
+				vec3 eTL = normalize(${b(bones.thighL)} * vec3(0.0, -1.0, 0.0));
+				vec3 eTR = normalize(${b(bones.thighR)} * vec3(0.0, -1.0, 0.0));
+				vec3 eSL = normalize(${b(bones.shinL)} * vec3(0.0, -1.0, 0.0));
+				vec3 eSR = normalize(${b(bones.shinR)} * vec3(0.0, -1.0, 0.0));
+				vFold = vec4(smoothstep(0.05, 0.9, max(1.0 - dot(eTL, eDown), 1.0 - dot(eSL, eTL))),
+					smoothstep(0.05, 0.9, max(1.0 - dot(eTR, eDown), 1.0 - dot(eSR, eTR))), 0.0, 0.0);`
+				}
+				#else
+				vFold = vec4(0.0);
+				#endif`,
+		);
+		const base = "texture2D(normalMap, vNormalMapUv).xyz";
+		s.fragmentShader = s.fragmentShader
+			.replace(
+				"#include <common>",
+				`#include <common>\nvarying vec4 vFold;\nuniform sampler2D tFoldA, tMasks;\n${shirt ? "uniform sampler2D tFoldB;" : ""}`,
+			)
+			.replace(
+				"#include <normal_fragment_maps>",
+				shirt
+					? `vec3 eMask = texture2D(tMasks, vNormalMapUv).rgb;
+				vec3 eNap = mix(${base}, texture2D(tFoldA, vNormalMapUv).xyz, clamp(eMask.r * vFold.x + eMask.g * vFold.y, 0.0, 1.0));
+				eNap = mix(eNap, texture2D(tFoldB, vNormalMapUv).xyz, vFold.z * 0.85);
+				${foldedNormal("eNap * 2.0 - 1.0")}`
+					: `float eBend = vNormalMapUv.x < 0.5 ? vFold.x : vFold.y;
+				vec3 eNap = mix(${base}, texture2D(tFoldA, vNormalMapUv).xyz, eBend);
+				${foldedNormal("eNap * 2.0 - 1.0")}`,
+			)
+			.replace("#include <opaque_fragment>", NAP);
+	};
+	m.customProgramCacheKey = () => `cloth-${part}`;
+}
+
+/** Team colour on the masked parts of the equipment. The mask is in the base colour's alpha. */
+export function teamTint(m: THREE.MeshStandardMaterial, tint: THREE.Color) {
+	m.onBeforeCompile = (s) => {
+		s.uniforms.uTint = { value: tint };
+		s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec3 uTint;").replace(
+			"#include <map_fragment>",
+			`#include <map_fragment>
+			diffuseColor.rgb *= mix(vec3(1.0), uTint, diffuseColor.a);
+			diffuseColor.a = 1.0;`,
+		);
+	};
+	m.customProgramCacheKey = () => "team-tint";
+}
+
+/** Light scatters under skin: red creeps past the terminator, and thin edges glow against a floodlight. */
+export function skin(m: THREE.MeshStandardMaterial) {
+	const chunk = THREE.ShaderChunk.lights_physical_pars_fragment;
+	const line = "reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );";
+	if (!chunk.includes(line)) throw new Error("three's lighting chunk has changed");
+	const lights = chunk.replace(
+		line,
+		`vec3 eWrap = vec3(0.42, 0.17, 0.10);
+		float eNL = dot(geometryNormal, directLight.direction);
+		vec3 eScatter = pow(saturate((eNL + eWrap) / (1.0 + eWrap)), 1.0 + eWrap) / (1.0 + eWrap * 0.6);
+		float eBack = pow(saturate(dot(geometryViewDir, -directLight.direction)), 5.0) * pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 2.0);
+		reflectedLight.directDiffuse += (eScatter + vec3(0.5, 0.12, 0.05) * eBack) * directLight.color * diffuseBRDF * (1.0 - F);`,
+	);
+	m.onBeforeCompile = (s) => {
+		s.fragmentShader = s.fragmentShader.replace("#include <lights_physical_pars_fragment>", lights);
+	};
+	m.customProgramCacheKey = () => "skin";
+}
+
+/** Hair: a stretched highlight along the strand, and a little light through the edges. */
+export function hair(m: THREE.MeshStandardMaterial) {
+	m.onBeforeCompile = (s) => {
+		s.fragmentShader = s.fragmentShader.replace(
+			"#include <opaque_fragment>",
+			`float eEdge = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5);
+			outgoingLight += (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * eEdge * 0.9;
+			#include <opaque_fragment>`,
+		);
+	};
+	m.customProgramCacheKey = () => "hair";
+}
+
+/** Drawn into shadow maps only. One light mesh per player stands in for a dozen detailed ones. */
+export const SHADOW_ONLY = new THREE.MeshBasicMaterial({ visible: false });
+const hooked = new WeakSet<THREE.WebGLRenderer>();
+export function shadowProxies(renderer: THREE.WebGLRenderer) {
+	if (hooked.has(renderer)) return;
+	hooked.add(renderer);
+	const map = renderer.shadowMap as THREE.WebGLShadowMap & {
+		render: (lights: THREE.Light[], scene: THREE.Scene, camera: THREE.Camera) => void;
+	};
+	const draw = map.render;
+	map.render = (lights, scene, camera) => {
+		SHADOW_ONLY.visible = true;
+		draw.call(map, lights, scene, camera);
+		SHADOW_ONLY.visible = false;
+	};
+}

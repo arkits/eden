@@ -48,7 +48,7 @@ export class Stage {
 	readonly camera: CameraRig;
 	readonly umpires: { main: Actor; leg: Actor };
 	recorder: Recorder;
-	/** While set, actors are posed by the recorder rather than their mixers. */
+	/** While set, actors are posed by the recorder rather than their clips. */
 	replayAt?: number;
 	/** Whoever is carrying the ball between plays. */
 	ballHolder?: Actor;
@@ -78,14 +78,14 @@ export class Stage {
 			this.wickets.bowler.group,
 			this.guides.group,
 		);
-		const ump = (x: number, z: number, h: number) => {
-			const a = this.kit.create("umpire", "ump");
+		const ump = (x: number, z: number, h: number, face: string) => {
+			const a = this.kit.create("umpire", "ump", undefined, face);
 			a.place(x, z, h);
 			a.play("ump_idle", { fade: 0 });
 			scene.add(a.group);
 			return a;
 		};
-		this.umpires = { main: ump(-0.35, -12.9, 0), leg: ump(-21, 9, Math.PI / 2) };
+		this.umpires = { main: ump(-0.35, -12.9, 0, "H"), leg: ump(-21, 9, Math.PI / 2, "E") };
 		this.recorder = new Recorder([], []);
 	}
 
@@ -179,7 +179,11 @@ export class Stage {
 		this.time += dt;
 		if (this.replayAt !== undefined) this.recorder.pose(this.replayAt);
 		else {
-			for (const a of this.allActors) a.update(gdt);
+			const ball = this.ball.object.visible ? this.ball.position : undefined;
+			for (const a of this.allActors) {
+				a.watch = a === this.ballHolder ? undefined : ball;
+				a.update(gdt);
+			}
 			this.wickets.striker.update(gdt, this.time);
 			this.wickets.bowler.update(gdt, this.time);
 			if (this.ballHolder) this.ballHolder.handPosition(this.ball.position);

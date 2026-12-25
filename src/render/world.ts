@@ -16,6 +16,7 @@ import * as THREE from "three";
 import type { VenueId } from "../data/venues.ts";
 import { NOISE } from "./glsl.ts";
 import type { Quality } from "./quality.ts";
+import { shadowProxies } from "./shading.ts";
 
 /** Broadcast grade: mild contrast and warmth, lens vignette, sensor grain, edge softness. */
 class BroadcastEffect extends Effect {
@@ -42,7 +43,7 @@ class BroadcastEffect extends Effect {
 			{
 				blendFunction: BlendFunction.NORMAL,
 				uniforms: new Map<string, THREE.Uniform>([
-					["uGrain", new THREE.Uniform(0.022)],
+					["uGrain", new THREE.Uniform(0.009)],
 					["uVignette", new THREE.Uniform(0.55)],
 					["uNight", new THREE.Uniform(night ? 1 : 0)],
 					["uFade", new THREE.Uniform(1)],
@@ -78,6 +79,7 @@ export class World {
 		this.night = venue === "marine";
 		renderer.shadowMap.enabled = true;
 		renderer.shadowMap.type = THREE.PCFShadowMap;
+		shadowProxies(renderer);
 		renderer.toneMapping = THREE.NoToneMapping;
 		renderer.info.autoReset = false;
 		this.dpr = Math.min(devicePixelRatio, quality.maxDpr);
@@ -106,7 +108,8 @@ export class World {
 			effects.push(
 				new BloomEffect({
 					mipmapBlur: true,
-					luminanceThreshold: 1.05,
+					// Sunlit whites are bright but should not glow.
+					luminanceThreshold: this.night ? 1.05 : 1.7,
 					luminanceSmoothing: 0.25,
 					intensity: 0.75,
 					radius: 0.78,

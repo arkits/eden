@@ -1,94 +1,130 @@
 import * as THREE from "three";
-import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clamp, type Vec3 } from "../core/math.ts";
 import { type Player, TEAMS, type TeamId } from "../data/teams.ts";
 import type { Loader } from "./assets.ts";
+import {
+	type ClipInfo,
+	Inertia,
+	Motion,
+	mirror,
+	Pose,
+	type Rig,
+	rigOf,
+	rootAt,
+	rotateBy,
+	twistAbout,
+} from "./motion.ts";
 import type { Quality } from "./quality.ts";
+import { cloth, type FoldBones, hair, SHADOW_ONLY, skin, teamTint } from "./shading.ts";
 import { canvas, canvasTexture } from "./textures.ts";
 
-export interface ClipInfo {
-	duration: number;
-	loop: boolean;
-	events: Record<string, number>;
-	speed?: number;
-	contactPoint?: [number, number, number];
-	releasePoint?: [number, number, number];
-	grabPoint?: [number, number, number];
-	rootMotion: [number, number, number, number][];
-}
+export { type ClipInfo, rootAt };
 export type Costume = "batter" | "fielder" | "keeper" | "umpire";
+type Side = TeamId | "ump";
 
-const GEAR: Record<Costume, string[]> = {
+/** Everything worn in each role, as mesh names in body.glb and gear.glb. */
+const WEAR: Record<Costume, string[]> = {
 	batter: ["Helmet", "Pad_L", "Pad_R", "Glove_L", "Glove_R"],
 	fielder: ["Cap"],
 	keeper: ["Cap", "KeeperGlove_L", "KeeperGlove_R", "KeeperPad_L", "KeeperPad_R"],
 	umpire: ["Umpire_Hat"],
 };
-const COMMON = ["Body", "Kit_Shirt", "Kit_Trousers", "Shoes"];
+const BODY = ["Arms", "Shirt", "Trousers"];
+const DECALS = ["Decal_Name", "Decal_Number", "Decal_ChestNumber"];
+const LODS = ["", "_LOD1", "_LOD2"];
+/** Shape keys which are settled once per costume and baked into the mesh. */
+const FACE = ["blink", "jawOpen", "smile", "effort"] as const;
+const TINT: Record<Side, string> = { ind: "#1c4fb8", pak: "#0c5a37", ump: "#ffffff" };
+/** Average colour of the arm texture, which is dyed to match each face. */
+const ARM = new THREE.Color("#a2694b");
+const STRIDES = /^(walk|jog|sprint|bowl_run|bat_run|celebrate_run)$/;
+const UP = new THREE.Vector3(0, 1, 0);
 
-/** Travel of the body at time t, interpolated from the exported table. */
-export function rootAt(c: ClipInfo, t: number, out = new THREE.Vector3()): THREE.Vector3 {
-	const rm = c.rootMotion;
-	if (rm.length < 2) return out.set(0, 0, 0);
-	const step = (rm[1] as number[])[0] as number;
-	const f = clamp(t / step, 0, rm.length - 1);
-	const i = Math.min(Math.floor(f), rm.length - 2);
-	const a = rm[i] as [number, number, number, number];
-	const b = rm[i + 1] as [number, number, number, number];
-	const k = f - i;
-	return out.set(a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k);
+interface Part {
+	/** Shape key names in order. */
+	keys: string[];
+	geometry: THREE.BufferGeometry;
+	source: THREE.MeshStandardMaterial;
+}
+interface HeadInfo {
+	skin: string;
+	hair: string;
 }
 
 export class PlayerKit {
-	readonly clips = new Map<string, THREE.AnimationClip>();
 	readonly info: Record<string, ClipInfo>;
+	readonly motions = new Map<string, Motion>();
+	readonly rig: Rig;
 	readonly bat: THREE.Object3D;
 	readonly ball: THREE.Object3D;
-	private readonly source: THREE.Object3D;
-	private readonly lod: THREE.Object3D;
-	private readonly kits: Record<TeamId | "ump", { shirt: THREE.Texture; trousers: THREE.Texture }>;
+	private readonly bones: THREE.Object3D;
+	private readonly inverses: THREE.Matrix4[];
+	private readonly parts = new Map<string, Part[]>();
+	private readonly baked = new Map<string, Part[]>();
+	private readonly heads: Record<string, HeadInfo>;
+	private readonly kits: Record<Side, { shirt: THREE.Texture; trousers: THREE.Texture }>;
+	private readonly folds: Record<"shirt" | "trousers" | "raise" | "twist" | "bend" | "masks", THREE.Texture>;
 	private readonly materials = new Map<string, THREE.Material>();
-	private readonly shirtNormal: THREE.Texture;
-	private readonly trouserNormal: THREE.Texture;
+	private readonly foldBones: FoldBones;
 	private readonly blob: THREE.Texture;
+	private readonly shells = new Map<string, Float32Array>();
+	private readonly parents: string[];
 
 	private constructor(p: {
-		source: THREE.Object3D;
-		lod: THREE.Object3D;
-		clips: THREE.AnimationClip[];
+		models: THREE.Object3D[];
+		anims: THREE.AnimationClip[];
 		info: Record<string, ClipInfo>;
+		heads: Record<string, HeadInfo>;
 		bat: THREE.Object3D;
 		ball: THREE.Object3D;
 		textures: THREE.Texture[];
 	}) {
-		this.source = p.source;
-		this.lod = p.lod;
 		this.info = p.info;
-		this.bat = p.bat;
-		this.ball = p.ball;
-		for (const c of p.clips) this.clips.set(c.name, c);
-		const [is, it, ps, pt, us, ut, sn, tn] = p.textures as [
-			THREE.Texture,
-			THREE.Texture,
-			THREE.Texture,
-			THREE.Texture,
-			THREE.Texture,
-			THREE.Texture,
-			THREE.Texture,
-			THREE.Texture,
-		]; // prettier-ignore
-		this.kits = {
-			ind: { shirt: is, trousers: it },
-			pak: { shirt: ps, trousers: pt },
-			ump: { shirt: us, trousers: ut },
-		};
-		this.shirtNormal = sn;
-		this.trouserNormal = tn;
-		for (const o of [this.bat, this.ball]) {
-			o.traverse((m) => {
-				m.castShadow = true;
+		this.heads = p.heads;
+		this.bat = lodProp(p.bat);
+		this.ball = lodProp(p.ball);
+		let skeleton: THREE.Skeleton | undefined;
+		for (const model of p.models) {
+			model.updateMatrixWorld(true);
+			model.traverse((o) => {
+				const mesh = o as THREE.SkinnedMesh;
+				if (!mesh.isSkinnedMesh) return;
+				skeleton ??= mesh.skeleton;
+				const name = partName(mesh);
+				const list = this.parts.get(name) ?? [];
+				list.push({
+					keys: Object.keys(mesh.morphTargetDictionary ?? {}),
+					geometry: mesh.geometry,
+					source: mesh.material as THREE.MeshStandardMaterial,
+				});
+				this.parts.set(name, list);
 			});
 		}
+		if (!skeleton) throw new Error("No skeleton in the player models");
+		this.rig = rigOf(skeleton.bones);
+		this.parents = skeleton.bones.map((b) => b.parent?.name ?? "");
+		this.inverses = skeleton.boneInverses;
+		this.bones = skeleton.bones[0] as THREE.Object3D;
+		for (const c of p.anims) this.motions.set(c.name, new Motion(c, this.rig));
+		const at = (n: string) => this.rig.names.indexOf(n);
+		this.foldBones = {
+			hips: at("hips"),
+			chest: at("chest"),
+			armL: at("upperarm_L"),
+			armR: at("upperarm_R"),
+			thighL: at("thigh_L"),
+			thighR: at("thigh_R"),
+			shinL: at("shin_L"),
+			shinR: at("shin_R"),
+		};
+		const tex = (i: number) => p.textures[i] as THREE.Texture;
+		this.kits = {
+			ind: { shirt: tex(0), trousers: tex(1) },
+			pak: { shirt: tex(2), trousers: tex(3) },
+			ump: { shirt: tex(4), trousers: tex(5) },
+		};
+		this.folds = { shirt: tex(6), trousers: tex(7), raise: tex(8), twist: tex(9), bend: tex(10), masks: tex(11) };
 		const [c, g] = canvas(128, 128);
 		const grd = g.createRadialGradient(64, 64, 4, 64, 64, 62);
 		grd.addColorStop(0, "rgba(0,0,0,0.62)");
@@ -101,83 +137,195 @@ export class PlayerKit {
 
 	static async load(loader: Loader) {
 		const d = "/models/players/";
-		const [main, lod, bat, ball, info, ...textures] = await Promise.all([
-			loader.model(`${d}cricketer.glb`, 6),
-			loader.model(`${d}cricketer_lod1.glb`, 1),
+		const image = (n: string, srgb = false) => loader.texture(`${d}${n}.webp`, srgb);
+		const [body, heads, gear, anims, bat, ball, info, faces, ...textures] = await Promise.all([
+			loader.model(`${d}body.glb`, 3),
+			loader.model(`${d}heads.glb`, 6),
+			loader.model(`${d}gear.glb`, 4),
+			loader.model(`${d}anims.glb`, 2),
 			loader.model(`${d}bat.glb`),
 			loader.model(`${d}ball.glb`),
 			loader.json<Record<string, ClipInfo>>(`${d}anims.json`),
-			loader.texture(`${d}kit_ind_shirt.webp`),
-			loader.texture(`${d}kit_ind_trousers.webp`),
-			loader.texture(`${d}kit_pak_shirt.webp`),
-			loader.texture(`${d}kit_pak_trousers.webp`),
-			loader.texture(`${d}kit_ump_shirt.webp`),
-			loader.texture(`${d}kit_ump_trousers.webp`),
-			loader.texture(`${d}kit_shirt_normal.webp`, false),
-			loader.texture(`${d}kit_trousers_normal.webp`, false),
+			loader.json<Record<string, HeadInfo>>(`${d}heads.json`),
+			image("kit_ind_shirt", true),
+			image("kit_ind_trousers", true),
+			image("kit_pak_shirt", true),
+			image("kit_pak_trousers", true),
+			image("kit_ump_shirt", true),
+			image("kit_ump_trousers", true),
+			image("kit_shirt_normal"),
+			image("kit_trousers_normal"),
+			image("shirt_fold_raise"),
+			image("shirt_fold_twist"),
+			image("trousers_fold_bend"),
+			image("body_masks"),
 		]);
 		return new PlayerKit({
-			source: main.scene,
-			lod: lod.scene,
-			clips: main.animations,
+			models: [body.scene, heads.scene, gear.scene],
+			anims: anims.animations,
 			info,
+			heads: faces,
 			bat: bat.scene,
 			ball: ball.scene,
 			textures,
 		});
 	}
 
-	/** Shared materials: one set per side, so 15 players stay cheap to draw. */
-	private material(src: THREE.MeshStandardMaterial, side: TeamId | "ump", mirrored = false): THREE.Material {
-		const key = `${src.name}:${/Shirt|Trousers|Cap|Helmet|Pads|Gloves|Shoes/.test(src.name) ? side : "all"}${mirrored && src.name === "M_Shirt" ? ":mirror" : ""}`;
+	/** Shared materials: one set per side or face, so 15 players stay cheap to draw. */
+	private material(src: THREE.MeshStandardMaterial, side: Side, head: string): THREE.Material {
+		const n = src.name;
+		const scope = /Shirt|Trousers|Headwear|Pads/.test(n) ? side : n === "M_Skin" ? head : "all";
+		const key = `${n}:${scope}`;
 		const found = this.materials.get(key);
 		if (found) return found;
 		const m = src.clone();
-		m.envMapIntensity = 0.85;
-		if (src.name === "M_Shirt" || src.name === "M_Trousers") {
-			const shirt = src.name === "M_Shirt";
+		m.envMapIntensity = 0.9;
+		if (n === "M_Shirt" || n === "M_Trousers") {
+			const shirt = n === "M_Shirt";
 			m.map = shirt ? this.kits[side].shirt : this.kits[side].trousers;
-			m.normalMap = shirt ? this.shirtNormal : this.trouserNormal;
-			if (mirrored && shirt) {
-				// Shirt UVs are symmetric, so flipping U puts the lettering the right way round again.
-				m.map = flipU(m.map as THREE.Texture);
-				m.normalMap = flipU(m.normalMap as THREE.Texture);
-			}
-			m.normalScale.set(1, 1);
-			m.roughness = 0.68;
-			m.color.set(0xffffff);
-			clothRim(m);
-		} else if (side === "pak" && /Cap|Helmet|Pads|Gloves|Shoes/.test(src.name)) {
-			// The gear is modelled in navy; swapping green and blue turns it bottle green and leaves white alone.
-			m.onBeforeCompile = (s) => {
-				s.fragmentShader = s.fragmentShader.replace(
-					"#include <color_fragment>",
-					"#include <color_fragment>\nif (diffuseColor.b > diffuseColor.g) diffuseColor.rgb = diffuseColor.rbg * vec3(0.7, 0.72, 0.9);",
-				);
-			};
-			m.customProgramCacheKey = () => "pak-gear";
-		} else if (src.name === "M_Skin") {
-			m.roughness = 0.74;
-			skinWarmth(m);
-		} else if (src.name === "M_Eyes") {
-			m.roughness = 0.12;
-		}
+			m.normalMap = shirt ? this.folds.shirt : this.folds.trousers;
+			m.normalScale.setScalar(shirt ? 1.7 : 1.25);
+			cloth(m, shirt ? "shirt" : "trousers", this.foldBones, this.folds);
+		} else if (n === "M_Headwear" || n === "M_Pads") teamTint(m, new THREE.Color(TINT[side]));
+		else if (n === "M_Skin") {
+			const want = new THREE.Color((this.heads[head] as HeadInfo).skin);
+			m.color.setRGB(want.r / ARM.r, want.g / ARM.g, want.b / ARM.b);
+			skin(m);
+		} else if (n.startsWith("M_Skin_")) skin(m);
+		else if (/Hair|Beard|Crop|Lash/.test(n)) hair(m);
+		else if (n.startsWith("M_Eyes")) m.envMapIntensity = 1.4;
 		this.materials.set(key, m);
 		return m;
 	}
 
-	private decal(text: string, kind: "name" | "number", ink: string, outline: string) {
-		const [w, h] = kind === "name" ? [512, 128] : [256, 256];
-		const [c, g] = canvas(w, h);
+	/** Cut away hair which a hat would cover, so no strand pokes through the cloth. */
+	private tuck(parts: Part[], hat: string): Part[] {
+		const key = `tuck|${hat}`;
+		// Radius of the hat in each direction from the middle of the head.
+		let shell = this.shells.get(key);
+		const centre = v1.set(0, 0, 0);
+		for (let i = this.rig.names.indexOf("head"); i >= 0; ) {
+			centre.add(this.rig.rest[i] as THREE.Vector3);
+			i = this.rig.names.indexOf(this.parents[i] as string);
+		}
+		centre.y += 0.09;
+		const [W, H] = [48, 24];
+		const cell = (x: number, y: number, z: number) => {
+			const r = Math.hypot(x, y, z);
+			const u = Math.floor((Math.atan2(x, z) / (2 * Math.PI) + 0.5) * W) % W;
+			return [Math.min(H - 1, Math.floor((Math.asin(y / r) / Math.PI + 0.5) * H)) * W + u, r] as const;
+		};
+		if (!shell) {
+			shell = new Float32Array(W * H);
+			for (const p of this.parts.get(hat) ?? []) {
+				if (/Grille/.test(p.source.name)) continue;
+				const a = p.geometry.getAttribute("position");
+				const ix = p.geometry.index as THREE.BufferAttribute;
+				// Points across every triangle, so that big ones leave no gaps.
+				for (let t = 0; t < ix.count; t += 3)
+					for (const [i, j, k] of SPREAD) {
+						const at = (f: "getX" | "getY" | "getZ") =>
+							a[f](ix.getX(t)) * i + a[f](ix.getX(t + 1)) * j + a[f](ix.getX(t + 2)) * k;
+						const [c, r] = cell(at("getX") - centre.x, at("getY") - centre.y, at("getZ") - centre.z);
+						if (r < 0.17 && at("getY") > centre.y - 0.02) shell[c] = Math.max(shell[c] as number, r);
+					}
+			}
+			this.shells.set(key, shell);
+		}
+		const cover = shell;
+		return parts.map((p) => {
+			if (!/Hair|Crop/.test(p.source.name)) return p;
+			const a = p.geometry.getAttribute("position");
+			const ix = p.geometry.index as THREE.BufferAttribute;
+			const hidden = (i: number) => {
+				const [c, r] = cell(a.getX(i) - centre.x, a.getY(i) - centre.y, a.getZ(i) - centre.z);
+				return (cover[c] as number) > 0 && r > (cover[c] as number) - 0.012;
+			};
+			const keep: number[] = [];
+			for (let t = 0; t < ix.count; t += 3) {
+				const tri = [ix.getX(t), ix.getX(t + 1), ix.getX(t + 2)];
+				if (!tri.some(hidden)) keep.push(...tri);
+			}
+			p.geometry.setIndex(keep);
+			return p;
+		});
+	}
+
+	/** A mesh with some shape keys settled and the unused ones dropped. */
+	private part(name: string, settle: string[] = [], live: readonly string[] = []): Part[] {
+		const key = `${name}|${settle}|${live.length}`;
+		const done = this.baked.get(key);
+		if (done) return done;
+		const out = (this.parts.get(name) ?? []).map(({ geometry, source, keys: names }) => {
+			const g = new THREE.BufferGeometry();
+			g.setIndex(geometry.index);
+			for (const [k, a] of Object.entries(geometry.attributes)) g.setAttribute(k, a);
+			g.morphTargetsRelative = true;
+			const position = geometry.morphAttributes.position ?? [];
+			for (const s of settle) {
+				const delta = position[names.indexOf(s)];
+				if (!delta) continue;
+				const from = g.getAttribute("position");
+				const to = new Float32Array(from.count * 3);
+				for (let i = 0; i < from.count; i++) {
+					to[i * 3] = from.getX(i) + delta.getX(i);
+					to[i * 3 + 1] = from.getY(i) + delta.getY(i);
+					to[i * 3 + 2] = from.getZ(i) + delta.getZ(i);
+				}
+				g.setAttribute("position", new THREE.BufferAttribute(to, 3));
+			}
+			const used = live.map((l) => position[names.indexOf(l)]).filter((a) => a !== undefined);
+			if (used.length === live.length && used.length) g.morphAttributes.position = used;
+			return { geometry: g, source, keys: [...live] };
+		});
+		this.baked.set(key, out);
+		return out;
+	}
+
+	private head(name: string, hat: string, live: readonly string[]): Part[] {
+		const key = `${name}|${hat}|worn`;
+		const done = this.baked.get(key);
+		if (done) return done;
+		const lod = /_LOD\d$/.exec(name)?.[0] ?? "";
+		// Hats differ in shape, so each cuts its own copy.
+		const fresh = this.part(name, hat ? ["hat"] : [], live).map((p) => ({ ...p, geometry: shallow(p.geometry) }));
+		const out = hat ? this.tuck(fresh, hat + lod) : fresh;
+		this.baked.set(key, out);
+		return out;
+	}
+
+	/** Pads, gloves and the like share one texture, so they are drawn as one mesh. */
+	private outfit(names: string[], lod: string): Part[] {
+		const key = `${names}|${lod}`;
+		const done = this.baked.get(key);
+		if (done) return done;
+		const by = new Map<THREE.MeshStandardMaterial, THREE.BufferGeometry[]>();
+		for (const n of names)
+			for (const p of this.part(n + lod)) by.set(p.source, [...(by.get(p.source) ?? []), p.geometry]);
+		const out = [...by].map(([source, list]) => ({
+			source,
+			keys: [],
+			geometry: list.length > 1 ? mergeGeometries(list) : (list[0] as THREE.BufferGeometry),
+		}));
+		this.baked.set(key, out);
+		return out;
+	}
+
+	/** Name and number on one sheet: the name across the top, the number below. */
+	private lettering(player: Player, side: Side) {
+		const [ink, line] = side === "ind" ? ["#e4e7ee", "#0b2f86"] : ["#e2e5d6", "#064427"];
+		const [c, g] = canvas(512, 512);
 		g.textAlign = "center";
 		g.textBaseline = "middle";
-		const size = kind === "name" ? Math.min(104, 1500 / Math.max(text.length, 5) / 1.35) : 236;
-		g.font = `800 ${size}px "Barlow Condensed", sans-serif`;
-		g.lineWidth = kind === "name" ? 0 : 12;
-		g.strokeStyle = outline;
-		if (kind === "number") g.strokeText(text, w / 2, h / 2 + 12);
+		const name = player.short.toUpperCase();
 		g.fillStyle = ink;
-		g.fillText(text, w / 2, h / 2 + (kind === "name" ? 6 : 12));
+		g.font = `800 ${Math.min(104, 1500 / Math.max(name.length, 5) / 1.35)}px "Barlow Condensed", sans-serif`;
+		g.fillText(name, 256, 70);
+		g.font = '800 236px "Barlow Condensed", sans-serif';
+		g.lineWidth = 12;
+		g.strokeStyle = line;
+		g.strokeText(String(player.number), 128, 268);
+		g.fillText(String(player.number), 128, 268);
 		const t = canvasTexture(c);
 		t.flipY = false;
 		return new THREE.MeshStandardMaterial({
@@ -186,155 +334,225 @@ export class PlayerKit {
 			roughness: 0.6,
 			polygonOffset: true,
 			polygonOffsetFactor: -3,
-			side: THREE.FrontSide,
 			depthWrite: false,
 		});
 	}
+	private decals(lod: string): THREE.BufferGeometry {
+		const key = `decals|${lod}`;
+		const done = this.baked.get(key)?.[0];
+		if (done) return done.geometry;
+		const [first] = this.part(DECALS[0] + lod);
+		const geometry = mergeGeometries(
+			DECALS.map((n) => {
+				const g = shallow((this.part(n + lod)[0] as Part).geometry);
+				const uv = g.getAttribute("uv").clone();
+				for (let i = 0; i < uv.count; i++)
+					if (n === "Decal_Name") uv.setY(i, uv.getY(i) / 4);
+					else uv.setXY(i, uv.getX(i) / 2, 0.25 + uv.getY(i) / 2);
+				g.setAttribute("uv", uv);
+				g.morphAttributes = {};
+				return g;
+			}),
+		);
+		this.baked.set(key, [{ ...(first as Part), geometry }]);
+		return geometry;
+	}
 
-	create(costume: Costume, side: TeamId | "ump", player?: Player): Actor {
-		const root = cloneSkinned(this.source) as THREE.Object3D;
-		const keep = new Set([...COMMON, `Head_${player?.head ?? "C"}`, ...GEAR[costume]]);
+	/** Everything solid about a player as one plain mesh, for shadows. */
+	private silhouette(key: string, parts: Part[]): THREE.BufferGeometry {
+		const done = this.baked.get(key)?.[0];
+		if (done) return done.geometry;
+		const solid = parts.filter((p) => !/Decal|Mouth|Eyes|Water|Lash|Beard|M_Crop_/.test(p.source.name));
+		const total = solid.reduce((n, p) => n + p.geometry.getAttribute("position").count, 0);
+		const [position, bone, weight] = [
+			new Float32Array(total * 3),
+			new Uint8Array(total * 4),
+			new Float32Array(total * 4),
+		];
+		const index: number[] = [];
+		let at = 0;
+		for (const { geometry: g } of solid) {
+			const [p, b, w] = ["position", "skinIndex", "skinWeight"].map((n) => g.getAttribute(n)) as [
+				THREE.BufferAttribute,
+				THREE.BufferAttribute,
+				THREE.BufferAttribute,
+			];
+			for (let i = 0; i < p.count; i++) {
+				position.set([p.getX(i), p.getY(i), p.getZ(i)], (at + i) * 3);
+				bone.set([b.getX(i), b.getY(i), b.getZ(i), b.getW(i)], (at + i) * 4);
+				weight.set([w.getX(i), w.getY(i), w.getZ(i), w.getW(i)], (at + i) * 4);
+			}
+			const ix = g.index as THREE.BufferAttribute;
+			for (let i = 0; i < ix.count; i++) index.push(ix.getX(i) + at);
+			at += p.count;
+		}
+		const geometry = new THREE.BufferGeometry();
+		geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));
+		geometry.setAttribute("skinIndex", new THREE.BufferAttribute(bone, 4));
+		geometry.setAttribute("skinWeight", new THREE.BufferAttribute(weight, 4));
+		geometry.setIndex(index);
+		this.baked.set(key, [{ keys: [], geometry, source: SHADOW_ONLY as unknown as THREE.MeshStandardMaterial }]);
+		return geometry;
+	}
+
+	create(costume: Costume, side: Side, player?: Player, face = player?.head ?? "H"): Actor {
+		const root = this.bones.clone(true);
+		const bones = this.rig.names.map((n) => (root.name === n ? root : root.getObjectByName(n)) as THREE.Bone);
+		const skeleton = new THREE.Skeleton(bones, this.inverses);
+		const model = new THREE.Group();
+		model.add(root);
 		const own: (THREE.Material | THREE.Texture)[] = [];
-		const lefty = (costume === "batter" ? player?.hand : player?.bowl?.arm) === "L";
-		if (player) for (const d of ["Decal_Name", "Decal_Number", "Decal_ChestNumber"]) keep.add(d);
-		const high: THREE.SkinnedMesh[] = [];
-		const drop: THREE.Object3D[] = [];
-		root.traverse((o) => {
-			const mesh = o as THREE.SkinnedMesh;
-			if (!mesh.isMesh) return;
-			const name = meshName(mesh);
-			if (!keep.has(name)) {
-				drop.push(mesh);
-				return;
-			}
-			mesh.frustumCulled = false;
-			mesh.castShadow = !name.startsWith("Decal");
-			mesh.receiveShadow = true;
-			if (name.startsWith("Decal") && player) {
-				const team = TEAMS[side as TeamId];
-				const m = this.decal(
-					name === "Decal_Name" ? player.short.toUpperCase() : String(player.number),
-					name === "Decal_Name" ? "name" : "number",
-					side === "ind" ? "#ffffff" : "#f6f7e8",
-					team.id === "ind" ? "#0b2f86" : "#064427",
-				);
-				// A mirrored left-hander would otherwise wear his name backwards.
-				if (lefty && m.map) {
-					m.map.wrapS = THREE.RepeatWrapping;
-					m.map.repeat.x = -1;
-					m.map.offset.x = 1;
-				}
-				own.push(m, m.map as THREE.Texture);
-				mesh.material = m;
-				mesh.castShadow = false;
-			} else mesh.material = this.material(mesh.material as THREE.MeshStandardMaterial, side, lefty);
-			high.push(mesh);
-		});
-		for (const o of drop) o.removeFromParent();
-		const low = this.bindLod(high[0] as THREE.SkinnedMesh, keep, side, lefty);
-		return new Actor(this, root, { costume, side, player, lefty, high, low, own, blob: this.blob });
-	}
+		const batting = costume === "batter";
+		const gloved = batting || costume === "keeper";
+		const wear = WEAR[costume];
+		const headwear = wear.filter((n) => /Cap|Helmet|Hat/.test(n));
+		const details: Detail[] = LODS.map(() => ({ always: [], hat: [], bare: [], face: [] }));
+		const shadows: ActorParts["shadows"] = [];
 
-	/** Skin the low-detail meshes to the high-detail skeleton so one animation drives both. */
-	private bindLod(ref: THREE.SkinnedMesh, keep: Set<string>, side: TeamId | "ump", lefty: boolean) {
-		const out: THREE.SkinnedMesh[] = [];
-		const order = new Map(ref.skeleton.bones.map((b, i) => [b.name, i]));
-		this.lod.traverse((o) => {
-			const mesh = o as THREE.SkinnedMesh;
-			if (!mesh.isSkinnedMesh) return;
-			const name = meshName(mesh);
-			if (!keep.has(name) || name.startsWith("Decal")) return;
-			let geo = mesh.userData.remapped as THREE.BufferGeometry | undefined;
-			if (!geo) {
-				geo = mesh.geometry.clone();
-				const si = geo.getAttribute("skinIndex");
-				const next = new Uint16Array(si.count * 4);
-				for (let i = 0; i < si.count; i++)
-					for (let k = 0; k < 4; k++) {
-						const bone = mesh.skeleton.bones[si.getComponent(i, k)];
-						next[i * 4 + k] = order.get(bone?.name ?? "") ?? 0;
-					}
-				geo.setAttribute("skinIndex", new THREE.BufferAttribute(next, 4));
-				mesh.userData.remapped = geo;
-			}
-			const m = new THREE.SkinnedMesh(geo, this.material(mesh.material as THREE.MeshStandardMaterial, side, lefty));
-			m.name = `lod_${name}`;
-			m.bind(ref.skeleton, ref.bindMatrix);
+		const add = (list: THREE.SkinnedMesh[], geometry: THREE.BufferGeometry, material: THREE.Material) => {
+			const m = new THREE.SkinnedMesh(geometry, material);
+			m.bind(skeleton, new THREE.Matrix4());
 			m.frustumCulled = false;
-			m.castShadow = m.receiveShadow = true;
+			m.receiveShadow = true;
 			m.visible = false;
-			ref.parent?.add(m);
-			out.push(m);
+			model.add(m);
+			list.push(m);
+			return m;
+		};
+		const letters = player && this.lettering(player, side);
+		if (letters) own.push(letters, letters.map as THREE.Texture);
+		LODS.forEach((lod, level) => {
+			const d = details[level] as Detail;
+			const wearing = (list: THREE.SkinnedMesh[], parts: Part[]) =>
+				parts.map((p) => add(list, p.geometry, this.material(p.source, side, face)));
+			const body = [
+				...BODY.flatMap((n) =>
+					this.part(n + lod, gloved ? (n === "Arms" ? ["gloved"] : n === "Trousers" ? ["padded"] : []) : []),
+				),
+				...this.outfit(["Shoes"], lod),
+				...this.outfit(
+					wear.filter((n) => !headwear.includes(n)),
+					lod,
+				),
+			];
+			wearing(d.always, body);
+			if (letters) add(d.always, this.decals(lod), letters).renderOrder = 1;
+			for (const hat of [true, false]) {
+				if (!hat && costume !== "fielder") continue;
+				const top = [
+					...(hat ? this.outfit(headwear, lod) : []),
+					// Tears and lashes are too small to see past arm's length.
+					...this.head(`Head_${face}${lod}`, hat ? (headwear[0] as string) : "", level === 0 ? FACE : []).filter(
+						(p) => level === 0 || !/Water|Lash/.test(p.source.name),
+					),
+				];
+				for (const m of wearing(hat ? d.hat : d.bare, top)) if (level === 0 && m.morphTargetInfluences) d.face.push(m);
+				if (level === 0) continue;
+				const caster = add([], this.silhouette(`${costume}|${face}|${hat}|${lod}`, [...body, ...top]), SHADOW_ONLY);
+				caster.castShadow = true;
+				caster.receiveShadow = false;
+				caster.frustumCulled = true;
+				caster.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 1.9);
+				shadows.push({ mesh: caster, far: level === 2, hat });
+			}
 		});
-		return out;
+		return new Actor(this, model, bones, { costume, side, player, details, shadows, own, blob: this.blob });
 	}
 }
 
-function flipU(t: THREE.Texture): THREE.Texture {
-	const c = t.clone();
-	c.wrapS = THREE.RepeatWrapping;
-	c.repeat.x = -1;
-	c.offset.x = 1;
-	c.needsUpdate = true;
-	return c;
+const SPREAD = [
+	[1, 0, 0],
+	[0, 1, 0],
+	[0, 0, 1],
+	[0.5, 0.5, 0],
+	[0, 0.5, 0.5],
+	[0.5, 0, 0.5],
+	[0.34, 0.33, 0.33],
+] as const;
+/** Same data, separate triangle list. */
+function shallow(from: THREE.BufferGeometry) {
+	const g = new THREE.BufferGeometry();
+	for (const [k, a] of Object.entries(from.attributes)) g.setAttribute(k, a);
+	g.setIndex(from.index);
+	g.morphAttributes = from.morphAttributes;
+	g.morphTargetsRelative = true;
+	return g;
 }
 
-/** Meshes with several materials are split by the loader into children of a named group. */
-function meshName(o: THREE.Object3D): string {
-	const known =
-		/^(Body|Head_[A-F]|Kit_Shirt|Kit_Trousers|Shoes|Cap|Helmet|(Keeper)?(Pad|Glove)_[LR]|Umpire_Hat|Decal_\w+)$/;
-	let n: THREE.Object3D | null = o;
-	while (n) {
-		const base = n.name.replace(/Geometry(_\d+)?$/, "").replace(/_\d+$/, "");
-		if (known.test(base)) return base;
-		n = n.parent;
+const PART =
+	/^(Head_[A-H]|Arms|Shirt|Trousers|Decal_\w+?|Cap|Helmet|Umpire_Hat|Shoes|(?:Keeper)?(?:Pad|Glove)_[LR])(_LOD\d)?(_\d+)?$/;
+/** The loader splits a mesh with several materials into numbered pieces, sometimes under a group. */
+function partName(mesh: THREE.Object3D): string {
+	for (let o: THREE.Object3D | null = mesh; o; o = o.parent) {
+		const m = PART.exec(o.name);
+		if (m) return `${m[1]}${m[2] ?? ""}`;
 	}
-	return o.name;
+	throw new Error(`Unknown player part ${mesh.name}`);
 }
 
-/** Stadium light catching the nap of the cloth. */
-function clothRim(m: THREE.MeshStandardMaterial) {
-	m.onBeforeCompile = (s) => {
-		s.fragmentShader = s.fragmentShader.replace(
-			"#include <opaque_fragment>",
-			`float eRim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.2);
-			outgoingLight += diffuseColor.rgb * eRim * 0.55 + eRim * 0.018;
-			#include <opaque_fragment>`,
-		);
-	};
-}
-/** Cheap subsurface: red bleeds past the terminator. */
-function skinWarmth(m: THREE.MeshStandardMaterial) {
-	m.onBeforeCompile = (s) => {
-		s.fragmentShader = s.fragmentShader.replace(
-			"#include <opaque_fragment>",
-			`float eRim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.4);
-			outgoingLight += diffuseColor.rgb * vec3(0.34, 0.10, 0.05) * (0.35 + eRim);
-			#include <opaque_fragment>`,
-		);
-	};
+/** The bat and ball come with three levels of detail side by side; keep them switched by distance. */
+function lodProp(scene: THREE.Object3D): THREE.Object3D {
+	const lod = new THREE.LOD();
+	const meshes: THREE.Object3D[] = [];
+	scene.traverse((o) => {
+		if ((o as THREE.Mesh).isMesh) meshes.push(o);
+	});
+	for (const m of meshes) {
+		m.castShadow = true;
+		m.receiveShadow = true;
+		lod.addLevel(m, m.name.endsWith("LOD2") ? 34 : m.name.endsWith("LOD1") ? 11 : 0);
+	}
+	return lod;
 }
 
 export interface PlayOptions {
+	/** Seconds over which the old movement dies away. */
 	fade?: number;
 	speed?: number;
 	from?: number;
 	/** Move the actor with the clip's recorded travel. Defaults to true for one-shot clips. */
 	travel?: boolean;
+	/** Clip time after which `speed` eases back to normal, so a rushed swing still finishes gracefully. */
+	until?: number;
 	/** Clip to settle into afterwards. */
 	next?: string;
 }
 
+interface Detail {
+	always: THREE.SkinnedMesh[];
+	hat: THREE.SkinnedMesh[];
+	bare: THREE.SkinnedMesh[];
+	/** Close-up heads, whose expression moves. */
+	face: THREE.SkinnedMesh[];
+}
 interface ActorParts {
 	costume: Costume;
-	side: TeamId | "ump";
+	side: Side;
 	player?: Player;
-	lefty: boolean;
-	high: THREE.SkinnedMesh[];
-	low: THREE.SkinnedMesh[];
+	details: Detail[];
+	/** Stand-ins which cast the shadow: a nearer and a farther one. */
+	shadows: { mesh: THREE.SkinnedMesh; far: boolean; hat: boolean }[];
 	own: (THREE.Material | THREE.Texture)[];
 	blob: THREE.Texture;
 }
+
+/** Loose cloth: a point on a spring that lags behind the bone it hangs from. */
+interface Flap {
+	bone: number;
+	parent: number;
+	dir: THREE.Vector3;
+	at: THREE.Vector3;
+	speed: THREE.Vector3;
+	x: THREE.Vector3;
+	v: THREE.Vector3;
+	drag: number;
+	limit: number;
+}
+
+const V = () => new THREE.Vector3();
+const [v1, v2, v3] = [V(), V(), V()];
+const [q1, q2] = [new THREE.Quaternion(), new THREE.Quaternion()];
+const m3 = new THREE.Matrix4();
 
 export class Actor {
 	readonly group = new THREE.Group();
@@ -342,37 +560,96 @@ export class Actor {
 	readonly costume: Costume;
 	readonly bones: THREE.Bone[];
 	readonly lefty: boolean;
+	/** Size against the 1.80 m model. */
+	readonly stature: number;
 	heading = 0;
 	hidden = false;
 	/** Current clip and its local time. */
 	clip = "";
+	time = 0;
+	/** What the eyes and head follow, in world space. */
+	watch?: THREE.Vector3;
 	private readonly kit: PlayerKit;
-	private readonly mixer: THREE.AnimationMixer;
 	private readonly parts: ActorParts;
-	private action?: THREE.AnimationAction;
+	private readonly pose: Pose;
+	private readonly inertia: Inertia;
+	private readonly flaps: Flap[];
+	private readonly at: Record<string, number>;
+	private readonly axes: Record<string, THREE.Vector3>;
+	private motion?: Motion;
+	private speed = 1;
 	private options: PlayOptions = {};
-	private readonly lastRoot = new THREE.Vector3();
+	private readonly lastRoot = V();
 	private readonly socketBat: THREE.Object3D;
 	private readonly socketBall: THREE.Object3D;
 	private readonly head: THREE.Object3D;
 	private readonly blob: THREE.Mesh;
+	private readonly was = V();
+	private readonly velocity = V();
+	private readonly lean = V();
 	private bat?: THREE.Object3D;
 	private finished = false;
+	private bare = false;
+	private readonly look = { yaw: 0, pitch: 0, eyeYaw: 0, eyePitch: 0 };
+	private life: number;
+	private blinkAt: number;
+	private readonly mood = { blink: 0, jawOpen: 0, smile: 0, effort: 0 };
 
-	constructor(kit: PlayerKit, model: THREE.Object3D, parts: ActorParts) {
+	constructor(kit: PlayerKit, model: THREE.Object3D, bones: THREE.Bone[], parts: ActorParts) {
 		this.kit = kit;
 		this.parts = parts;
 		this.player = parts.player;
 		this.costume = parts.costume;
-		this.lefty = parts.lefty;
+		this.lefty = (parts.costume === "batter" ? parts.player?.hand : parts.player?.bowl?.arm) === "L";
+		this.bones = bones;
+		const seed = [...(parts.player?.id ?? parts.costume)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+		this.stature = parts.player ? 0.972 + ((seed % 101) / 101) * 0.056 : 0.98;
+		const build = 0.975 + (((seed >>> 7) % 101) / 101) * 0.055;
+		model.scale.set(this.stature * build, this.stature, this.stature * build);
+		this.life = (seed % 1000) / 100;
+		this.blinkAt = this.life + 1;
 		this.group.add(model);
-		if (parts.lefty) model.scale.x *= -1;
-		this.mixer = new THREE.AnimationMixer(model);
-		this.bones = (parts.high[0] as THREE.SkinnedMesh).skeleton.bones;
-		const find = (n: string) => model.getObjectByName(n) as THREE.Object3D;
-		this.socketBat = find("socket_bat");
-		this.socketBall = find("socket_ball");
-		this.head = find("head");
+		const n = kit.rig.names.length;
+		this.pose = new Pose(n);
+		this.inertia = new Inertia(n);
+		this.at = Object.fromEntries(kit.rig.names.map((b, i) => [b, i]));
+		const axis = (a: string, b: string) => {
+			let v = V();
+			for (let i = this.at[b] as number; kit.rig.names[i] !== a; ) {
+				v = v.add(kit.rig.rest[i] as THREE.Vector3);
+				i = bones.indexOf((bones[i] as THREE.Bone).parent as THREE.Bone);
+			}
+			return v.normalize();
+		};
+		this.axes = {
+			armL: axis("upperarm_L", "forearm_L"),
+			armR: axis("upperarm_R", "forearm_R"),
+			foreL: axis("forearm_L", "hand_L"),
+			foreR: axis("forearm_R", "hand_R"),
+			thighL: axis("thigh_L", "shin_L"),
+			thighR: axis("thigh_R", "shin_R"),
+		};
+		const flap = (bone: string, parent: string, dir: THREE.Vector3, drag: number, limit: number): Flap => ({
+			bone: this.at[bone] as number,
+			parent: this.at[parent] as number,
+			dir,
+			at: V(),
+			speed: V(),
+			x: V(),
+			v: V(),
+			drag,
+			limit,
+		});
+		const down = new THREE.Vector3(0, -1, 0);
+		this.flaps = [
+			flap("sleeve_L", "upperarm_L", this.axes.armL as THREE.Vector3, 1, 0.42),
+			flap("sleeve_R", "upperarm_R", this.axes.armR as THREE.Vector3, 1, 0.42),
+			...["hem_F", "hem_B", "hem_L", "hem_R"].map((h) => flap(h, "hips", down, 0.7, 0.34)),
+		];
+		this.socketBall = bones[this.at.socket_ball as number] as THREE.Object3D;
+		this.head = bones[this.at.head as number] as THREE.Object3D;
+		this.socketBat = new THREE.Object3D();
+		(bones[this.at[this.lefty ? "hand_R" : "hand_L"] as number] as THREE.Object3D).add(this.socketBat);
 		this.blob = new THREE.Mesh(
 			new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2),
 			new THREE.MeshBasicMaterial({
@@ -390,11 +667,11 @@ export class Actor {
 	giveBat() {
 		if (this.bat) return;
 		this.bat = this.kit.bat.clone();
-		if (this.lefty) this.bat.scale.x *= -1;
 		this.socketBat.add(this.bat);
 	}
-	get time() {
-		return this.action?.time ?? 0;
+	/** Bowlers hand their cap to the umpire before an over. */
+	capOff(off: boolean) {
+		this.bare = off && this.costume === "fielder";
 	}
 	get done() {
 		return this.finished;
@@ -407,29 +684,24 @@ export class Actor {
 
 	play(name: string, o: PlayOptions = {}): this {
 		const info = this.infoOf(name);
-		const clip = this.kit.clips.get(name);
-		if (!clip) return this;
+		const motion = this.kit.motions.get(name);
+		if (!motion) return this;
 		if (this.clip === name && info.loop) {
-			if (this.action) this.action.timeScale = o.speed ?? 1;
+			this.speed = o.speed ?? 1;
 			return this;
 		}
-		const next = this.mixer.clipAction(clip);
-		const prev = this.action;
-		const same = prev === next;
-		next.reset();
-		next.time = o.from ?? 0;
-		next.setLoop(info.loop ? THREE.LoopRepeat : THREE.LoopOnce, Number.POSITIVE_INFINITY);
-		next.clampWhenFinished = true;
-		next.timeScale = o.speed ?? 1;
-		next.enabled = true;
-		next.setEffectiveWeight(1);
-		next.play();
-		if (prev && !same) prev.crossFadeTo(next, o.fade ?? 0.2, false);
-		this.action = next;
+		let from = o.from ?? 0;
+		// Every gait starts on the same foot, so changing pace keeps the feet in step.
+		if (o.from === undefined && STRIDES.test(name) && STRIDES.test(this.clip))
+			from = (this.time / this.infoOf(this.clip).duration) * info.duration;
+		this.inertia.begin(this.motion ? (o.fade ?? 0.25) * 1.35 : 0);
+		this.motion = motion;
 		this.clip = name;
+		this.time = from;
+		this.speed = o.speed ?? 1;
 		this.options = { travel: !info.loop, ...o };
 		this.finished = false;
-		rootAt(info, next.time, this.lastRoot);
+		rootAt(info, from, this.lastRoot);
 		return this;
 	}
 	/** Step round on the spot rather than swivel. `by` is the angle still to turn. */
@@ -444,21 +716,23 @@ export class Actor {
 		return this.play(name, { from: ((n % 97) / 97) * this.infoOf(name).duration, ...o });
 	}
 	setSpeed(v: number) {
-		if (this.action) this.action.timeScale = v;
+		this.speed = v;
 	}
 
 	place(x: number, z: number, heading: number) {
 		this.group.position.set(x, 0, z);
 		this.heading = heading;
 		this.group.rotation.y = heading;
+		this.was.copy(this.group.position);
+		this.velocity.set(0, 0, 0);
+		this.lean.set(0, 0, 0);
 	}
 
 	/** A clip-space point (contact, release, grab) in world space, given where the root will be. */
 	toWorld(p: readonly [number, number, number], heading = this.heading, at?: { x: number; z: number }): THREE.Vector3 {
-		const v = new THREE.Vector3(this.lefty ? -p[0] : p[0], p[1], p[2]).applyAxisAngle(
-			new THREE.Vector3(0, 1, 0),
-			heading,
-		);
+		const v = new THREE.Vector3(this.lefty ? -p[0] : p[0], p[1], p[2])
+			.multiplyScalar(this.stature)
+			.applyAxisAngle(UP, heading);
 		v.x += at?.x ?? this.group.position.x;
 		v.z += at?.z ?? this.group.position.z;
 		return v;
@@ -472,51 +746,249 @@ export class Actor {
 			if (/^(jog|sprint)$/.test(this.clip)) this.play("run_stop", { fade: 0.14, travel: false, next: idle });
 			else this.play(idle, { fade: 0.28 });
 		} else {
-			const name = speed < 2.3 ? "walk" : speed < 5.2 ? "jog" : "sprint";
+			// Hysteresis, so a pace on the boundary does not flicker between two gaits.
+			const up = this.clip === "sprint" ? 4.8 : 5.4;
+			const name = speed < (this.clip === "jog" ? 2.1 : 2.5) ? "walk" : speed < up ? "jog" : "sprint";
 			this.play(name, { fade: 0.18, speed: clamp(speed / (this.infoOf(name).speed ?? speed), 0.55, 1.6) });
 		}
 	}
 
 	update(dt: number) {
-		this.mixer.update(dt);
-		const a = this.action;
-		if (!a) return;
+		const { motion } = this;
+		if (!motion) return;
 		const info = this.infoOf(this.clip);
+		if (this.options.until !== undefined && this.time > this.options.until)
+			this.speed += (1 - this.speed) * (1 - Math.exp(-9 * dt * Math.max(1, this.speed)));
+		let rate = this.speed;
+		// Feet turn over at the pace the body actually covers the ground, so they never skate.
+		if (info.speed && STRIDES.test(this.clip)) {
+			const pace = Math.hypot(this.velocity.x, this.velocity.z);
+			if (pace > 0.4) rate = clamp(pace / (info.speed * this.stature), 0.55, 1.7);
+		}
+		this.time += dt * rate;
+		if (info.loop) this.time %= info.duration;
+		else this.time = Math.min(this.time, info.duration);
 		if (this.options.travel && !info.loop) {
-			const now = rootAt(info, a.time, new THREE.Vector3());
-			const d = now.clone().sub(this.lastRoot);
+			const now = rootAt(info, this.time, v1);
+			v2.copy(now).sub(this.lastRoot);
 			this.lastRoot.copy(now);
-			if (this.lefty) d.x *= -1;
-			d.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.heading);
-			this.group.position.x += d.x;
-			this.group.position.z += d.z;
+			if (this.lefty) v2.x *= -1;
+			v2.applyAxisAngle(UP, this.heading);
+			this.group.position.x += v2.x;
+			this.group.position.z += v2.z;
 		}
 		this.group.rotation.y = this.heading;
-		if (!info.loop && a.time >= info.duration - 0.02 && !this.finished) {
+		motion.sample(this.time, this.pose);
+		if (this.lefty) mirror(this.pose, this.kit.rig);
+		this.inertia.apply(this.pose, dt);
+		this.settle(dt);
+		if (!info.loop && this.time >= info.duration - 0.02 && !this.finished) {
 			this.finished = true;
 			if (this.options.next) this.play(this.options.next, { fade: 0.35 });
 		}
 	}
 
+	/** Layer the living details over the clip and hand the result to the bones. */
+	private settle(dt: number) {
+		const { at, pose, bones } = this;
+		const { q } = pose;
+		this.life += dt;
+		this.balance(dt);
+		// Breathing, a touch deeper after exertion.
+		const breath = Math.sin(this.life * 1.9) * 0.011;
+		turn(q, at.chest as number, X, breath);
+		turn(q, at.neck as number, X, -breath * 0.8);
+		this.gaze(dt);
+
+		for (const [twist, bone, axis] of [
+			["upperarm_twist_L", "upperarm_L", "armL"],
+			["upperarm_twist_R", "upperarm_R", "armR"],
+			["thigh_twist_L", "thigh_L", "thighL"],
+			["thigh_twist_R", "thigh_R", "thighR"],
+		] as const) {
+			const a = this.axes[axis] as THREE.Vector3;
+			setTurn(q, at[twist] as number, a, -twistAbout(q, (at[bone] as number) * 4, a) / 2);
+		}
+		for (const s of ["L", "R"] as const) {
+			const a = this.axes[`fore${s}`] as THREE.Vector3;
+			setTurn(q, at[`forearm_twist_${s}`] as number, a, twistAbout(q, (at[`hand_${s}`] as number) * 4, a) / 2);
+		}
+		if (dt > 0) for (const f of this.flaps) this.flutter(f, Math.min(dt, 1 / 30));
+
+		for (let i = 0; i < bones.length; i++) (bones[i] as THREE.Bone).quaternion.fromArray(q, i * 4);
+		(bones[0] as THREE.Bone).position.fromArray(pose.hips);
+		const bat = this.kit.rig.bat;
+		this.socketBat.position.fromArray(pose.bat);
+		this.socketBat.quaternion.fromArray(q, ((this.lefty ? this.at.socket_bat : bat) as number) * 4);
+		this.express(dt);
+	}
+
+	/** Lean into a change of pace or direction. */
+	private balance(dt: number) {
+		if (dt <= 0) return;
+		const p = this.group.position;
+		v1.copy(p).sub(this.was).divideScalar(dt);
+		this.was.copy(p);
+		// A cut or a reset, not a run.
+		if (v1.lengthSq() > 150) v1.copy(this.velocity);
+		v2.copy(v1).sub(this.velocity).divideScalar(dt).clampLength(0, 14);
+		this.velocity.lerp(v1, 1 - Math.exp(-12 * dt));
+		const on = STRIDES.test(this.clip) ? 0.016 : 0;
+		v2.multiplyScalar(on).applyAxisAngle(UP, -this.heading);
+		this.lean.lerp(v2, 1 - Math.exp(-6 * dt));
+		const hips = this.at.hips as number;
+		const { q } = this.pose;
+		if (Math.abs(this.lean.x) + Math.abs(this.lean.z) < 1e-4) return;
+		pre(q, hips, X, this.lean.z);
+		pre(q, hips, Z, -this.lean.x);
+	}
+
+	/** Neck, head and eyes share the work of following the ball. */
+	private gaze(dt: number) {
+		const { at, look } = this;
+		const { q } = this.pose;
+		let yaw = 0;
+		let pitch = 0;
+		let far = true;
+		if (this.watch && !/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_/.test(this.clip)) {
+			// Where the clip itself is pointing the head, in the actor's space.
+			q1.set(0, 0, 0, 1);
+			for (const b of ["hips", "spine", "spine2", "chest", "neck", "head"])
+				q1.multiply(q2.fromArray(q, (at[b] as number) * 4));
+			const e = this.head.matrixWorld.elements;
+			v1.set(
+				this.watch.x - (e[12] as number),
+				this.watch.y - (e[13] as number) - 0.05,
+				this.watch.z - (e[14] as number),
+			);
+			v1.applyAxisAngle(UP, -this.heading).applyQuaternion(q1.invert());
+			yaw = Math.atan2(v1.x, v1.z);
+			pitch = Math.atan2(-v1.y, Math.hypot(v1.x, v1.z));
+			far = Math.abs(yaw) > 1.75 || v1.lengthSq() < 0.09;
+		}
+		const k = 1 - Math.exp(-7 * dt);
+		look.yaw += ((far ? 0 : clamp(yaw, -1.05, 1.05)) - look.yaw) * k;
+		look.pitch += ((far ? 0 : clamp(pitch, -0.6, 0.55)) - look.pitch) * k;
+		for (const [bone, share] of [
+			["neck", 0.38],
+			["head", 0.44],
+		] as const) {
+			turn(q, at[bone] as number, UP, look.yaw * share);
+			turn(q, at[bone] as number, X, look.pitch * share);
+		}
+		const e = 1 - Math.exp(-28 * dt);
+		look.eyeYaw += ((far ? 0 : clamp(yaw - look.yaw * 0.82, -0.42, 0.42)) - look.eyeYaw) * e;
+		look.eyePitch += ((far ? 0 : clamp(pitch - look.pitch * 0.82, -0.3, 0.3)) - look.eyePitch) * e;
+		q1.setFromAxisAngle(UP, look.eyeYaw).multiply(q2.setFromAxisAngle(X, look.eyePitch));
+		q1.toArray(q, (at.eye_L as number) * 4);
+		q1.toArray(q, (at.eye_R as number) * 4);
+	}
+
+	private flutter(f: Flap, dt: number) {
+		const parent = (this.bones[f.parent] as THREE.Bone).matrixWorld;
+		const rest = this.kit.rig.rest[f.bone] as THREE.Vector3;
+		const now = v1.copy(rest).applyMatrix4(parent);
+		const v = v2.copy(now).sub(f.at).divideScalar(dt);
+		f.at.copy(now);
+		if (v.lengthSq() > 900) {
+			f.speed.set(0, 0, 0);
+			return;
+		}
+		// Air resistance, the jerk of the limb, and gravity where the limb is off the vertical.
+		v3.copy(v).sub(f.speed).divideScalar(dt).multiplyScalar(-0.004);
+		f.speed.copy(v);
+		v3.addScaledVector(v, -0.035 * f.drag).add(DOWN);
+		m3.copy(parent).invert();
+		const pull = Math.min(1.6, v3.length());
+		v3.transformDirection(m3).multiplyScalar(pull);
+		v3.addScaledVector(f.dir, -v3.dot(f.dir));
+		const target = v3.multiplyScalar(0.3).clampLength(0, f.limit);
+		// A 3.4 Hz spring, a little underdamped.
+		f.v.addScaledVector(target.sub(f.x), 456 * dt).multiplyScalar(Math.exp(-15 * dt));
+		f.x.addScaledVector(f.v, dt).clampLength(0, f.limit);
+		const a = f.x.length();
+		if (a < 1e-4) return;
+		v3.crossVectors(f.dir, f.x).normalize();
+		setTurn(this.pose.q, f.bone, v3, a);
+	}
+
+	/** Blinks, and a face to match the moment. */
+	private express(dt: number) {
+		const meshes = (this.parts.details[0] as Detail).face;
+		if (!meshes[0]?.visible && !meshes.at(-1)?.visible) return;
+		const { mood, clip } = this;
+		const strain =
+			/^(bowl_(fast|spin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_take_|throw|slide|sprint|bat_run|bat_slide)/;
+		const want = {
+			smile: /celebrate|high_five|bat_fifty|clap|idle_3|huddle/.test(clip) ? 0.85 : 0,
+			jawOpen: /appeal|celebrate/.test(clip) ? 0.75 : /sprint|bat_run|bowl_follow/.test(clip) ? 0.22 : 0.02,
+			effort: strain.test(clip) ? 0.7 : /disappoint|bat_bowled|hands_on_head|drop/.test(clip) ? 0.45 : 0,
+		};
+		const k = 1 - Math.exp(-9 * dt);
+		for (const n of ["smile", "jawOpen", "effort"] as const) mood[n] += (want[n] - mood[n]) * k;
+		if (this.life > this.blinkAt + 0.16) this.blinkAt = this.life + 1.6 + ((this.life * 7.13) % 1) * 3.6;
+		mood.blink = clamp(1 - Math.abs(this.life - this.blinkAt - 0.08) / 0.08, 0, 1);
+		for (const m of meshes)
+			FACE.forEach((n, i) => {
+				(m.morphTargetInfluences as number[])[i] = mood[n];
+			});
+	}
+
 	/** Swap mesh detail by apparent size and skip anything off screen. */
 	cull(camera: THREE.PerspectiveCamera, frustum: THREE.Frustum, quality: Quality) {
-		const c = new THREE.Vector3(this.group.position.x, 1, this.group.position.z);
-		this.group.visible = !this.hidden && frustum.intersectsSphere(new THREE.Sphere(c, 1.9));
+		const c = v1.set(this.group.position.x, 1, this.group.position.z);
+		// Just out of shot, a player's shadow can still fall across the picture.
+		this.group.visible = !this.hidden && frustum.intersectsSphere(SPHERE.set(c, 7));
 		if (!this.group.visible) return;
-		const size = 1.8 / (camera.position.distanceTo(c) * Math.tan((camera.fov * Math.PI) / 360) * 2);
-		const near = size * quality.lodBias > 0.13;
-		for (const m of this.parts.high) m.visible = near || m.name.startsWith("Decal");
-		for (const m of this.parts.low) m.visible = !near;
+		const seen = frustum.intersectsSphere(SPHERE.set(c, 1.9));
+		const size = (1.8 / (camera.position.distanceTo(c) * Math.tan((camera.fov * Math.PI) / 360) * 2)) * quality.lodBias;
+		const level = size > 0.36 ? 0 : size > 0.13 ? 1 : 2;
+		this.parts.details.forEach((d, i) => {
+			const on = seen && i === level;
+			for (const m of d.always) m.visible = on;
+			for (const m of d.hat) m.visible = on && !this.bare;
+			for (const m of d.bare) m.visible = on && this.bare;
+		});
+		for (const s of this.parts.shadows) s.mesh.visible = s.far === (level === 2) && s.hat !== this.bare;
+		if (this.bat) this.bat.visible = seen;
 		this.blob.position.y = 0.012;
 	}
 
-	handPosition(out = new THREE.Vector3()) {
-		return this.socketBall.getWorldPosition(out);
+	/** Everything a replay needs to redraw this moment. */
+	get poseSize() {
+		return 10 + this.bones.length * 4 + 4;
 	}
-	headPosition(out = new THREE.Vector3()) {
-		return this.head.getWorldPosition(out);
+	savePose(f: Float32Array, i: number) {
+		this.group.position.toArray(f, i);
+		f[i + 3] = this.group.rotation.y;
+		(this.bones[0] as THREE.Bone).position.toArray(f, i + 4);
+		this.socketBat.position.toArray(f, i + 7);
+		this.socketBat.quaternion.toArray(f, i + 10);
+		for (let b = 0; b < this.bones.length; b++) (this.bones[b] as THREE.Bone).quaternion.toArray(f, i + 14 + b * 4);
 	}
-	batTip(out = new THREE.Vector3()) {
+	/** Redraw a moment `k` of the way between two saved frames. */
+	loadPose(a: Float32Array, b: Float32Array, i: number, k: number) {
+		const L = (j: number) => (a[i + j] as number) + ((b[i + j] as number) - (a[i + j] as number)) * k;
+		this.group.position.set(L(0), L(1), L(2));
+		const d = (b[i + 3] as number) - (a[i + 3] as number);
+		this.group.rotation.y = (a[i + 3] as number) + Math.atan2(Math.sin(d), Math.cos(d)) * k;
+		(this.bones[0] as THREE.Bone).position.set(L(4), L(5), L(6));
+		this.socketBat.position.set(L(7), L(8), L(9));
+		this.socketBat.quaternion.fromArray(a, i + 10).slerp(q1.fromArray(b, i + 10), k);
+		for (let n = 0; n < this.bones.length; n++)
+			(this.bones[n] as THREE.Bone).quaternion.fromArray(a, i + 14 + n * 4).slerp(q1.fromArray(b, i + 14 + n * 4), k);
+	}
+
+	handPosition(out = V()) {
+		if (!this.lefty) return this.socketBall.getWorldPosition(out);
+		return (this.bones[this.at.hand_L as number] as THREE.Object3D).localToWorld(
+			out.copy(this.socketBall.position).setX(-this.socketBall.position.x),
+		);
+	}
+	headPosition(out = V()) {
+		return this.head.localToWorld(out.set(0, 0.07, 0.03));
+	}
+	batTip(out = V()) {
 		return this.socketBat.localToWorld(out.set(0, 0.62, 0));
 	}
 	get position(): Vec3 {
@@ -524,8 +996,28 @@ export class Actor {
 	}
 
 	dispose() {
-		this.mixer.stopAllAction();
 		this.group.removeFromParent();
 		for (const o of this.parts.own) o.dispose();
 	}
 }
+
+const X = new THREE.Vector3(1, 0, 0);
+const Z = new THREE.Vector3(0, 0, 1);
+const DOWN = new THREE.Vector3(0, -1, 0);
+const SPHERE = new THREE.Sphere();
+/** q = q * turn(axis, a): about the bone's own axes. */
+function turn(q: Float32Array, bone: number, axis: THREE.Vector3, a: number) {
+	q1.fromArray(q, bone * 4)
+		.multiply(q2.setFromAxisAngle(axis, a))
+		.toArray(q, bone * 4);
+}
+/** q = turn(axis, a) * q: about the parent's axes. */
+function pre(q: Float32Array, bone: number, axis: THREE.Vector3, a: number) {
+	const s = Math.sin(a / 2);
+	rotateBy(q, bone * 4, axis.x * s, axis.y * s, axis.z * s, Math.cos(a / 2));
+}
+function setTurn(q: Float32Array, bone: number, axis: THREE.Vector3, a: number) {
+	q2.setFromAxisAngle(axis, a).toArray(q, bone * 4);
+}
+
+export const teamName = (id: TeamId) => TEAMS[id].name;

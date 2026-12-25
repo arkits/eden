@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { Actor } from "./players.ts";
 
-const RATE = 30;
+const RATE = 60;
 
 /** Ring of recorded frames: every bone, every actor, plus loose objects such as the ball and stumps. */
 export class Recorder {
@@ -20,7 +20,7 @@ export class Recorder {
 		this.actors = actors;
 		this.loose = loose;
 		this.max = seconds * RATE;
-		this.stride = actors.reduce((s, a) => s + 4 + 3 + a.bones.length * 4, 0) + loose.length * 8;
+		this.stride = actors.reduce((s, a) => s + a.poseSize, 0) + loose.length * 8;
 	}
 
 	start() {
@@ -55,19 +55,8 @@ export class Recorder {
 		const f = reuse ?? new Float32Array(this.stride);
 		let i = 0;
 		for (const a of this.actors) {
-			const p = a.group.position;
-			f[i++] = p.x;
-			f[i++] = p.y;
-			f[i++] = p.z;
-			f[i++] = a.group.rotation.y;
-			const hips = a.bones[0] as THREE.Bone;
-			f[i++] = hips.position.x;
-			f[i++] = hips.position.y;
-			f[i++] = hips.position.z;
-			for (const b of a.bones) {
-				b.quaternion.toArray(f, i);
-				i += 4;
-			}
+			a.savePose(f, i);
+			i += a.poseSize;
 		}
 		for (const o of this.loose) {
 			o.position.toArray(f, i);
@@ -90,17 +79,8 @@ export class Recorder {
 		const L = (j: number) => (A[j] as number) + ((B[j] as number) - (A[j] as number)) * k;
 		let i = 0;
 		for (const a of this.actors) {
-			a.group.position.set(L(i), L(i + 1), L(i + 2));
-			const r0 = A[i + 3] as number;
-			const d = (B[i + 3] as number) - r0;
-			a.group.rotation.y = r0 + Math.atan2(Math.sin(d), Math.cos(d)) * k;
-			(a.bones[0] as THREE.Bone).position.set(L(i + 4), L(i + 5), L(i + 6));
-			i += 7;
-			for (const b of a.bones) {
-				THREE.Quaternion.slerpFlat(QUAT, 0, A as unknown as number[], i, B as unknown as number[], i, k);
-				b.quaternion.fromArray(QUAT);
-				i += 4;
-			}
+			a.loadPose(A, B, i, k);
+			i += a.poseSize;
 		}
 		for (const o of this.loose) {
 			o.position.set(L(i), L(i + 1), L(i + 2));

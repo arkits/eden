@@ -1,0 +1,349 @@
+{
+	"units": "m",
+	"up": "+Y",
+	"forward": "+Z",
+	"left": "+X",
+	"height": 1.8,
+	"bones": [
+		{
+			"name": "hips",
+			"parent": null,
+			"pos": [0.0, 0.9822, 0.003]
+		},
+		{
+			"name": "spine",
+			"parent": "hips",
+			"pos": [0.0, 1.129, 0.0]
+		},
+		{
+			"name": "spine2",
+			"parent": "spine",
+			"pos": [0, 1.2, 0.0]
+		},
+		{
+			"name": "chest",
+			"parent": "spine2",
+			"pos": [0.0, 1.27, 0.0]
+		},
+		{
+			"name": "neck",
+			"parent": "chest",
+			"pos": [0.0, 1.5441, 0.0117]
+		},
+		{
+			"name": "head",
+			"parent": "neck",
+			"pos": [0.0, 1.642, 0.0485]
+		},
+		{
+			"name": "thigh_L",
+			"parent": "hips",
+			"pos": [0.1104, 0.9768, -0.0079]
+		},
+		{
+			"name": "shin_L",
+			"parent": "thigh_L",
+			"pos": [0.1504, 0.5495, 0.0273]
+		},
+		{
+			"name": "foot_L",
+			"parent": "shin_L",
+			"pos": [0.1993, 0.1066, 0.0156]
+		},
+		{
+			"name": "clavicle_L",
+			"parent": "chest",
+			"pos": [0.0232, 1.4682, 0.0225]
+		},
+		{
+			"name": "upperarm_L",
+			"parent": "clavicle_L",
+			"pos": [0.2037, 1.4384, 0.0182]
+		},
+		{
+			"name": "forearm_L",
+			"parent": "upperarm_L",
+			"pos": [0.3737, 1.2457, 0.0159]
+		},
+		{
+			"name": "hand_L",
+			"parent": "forearm_L",
+			"pos": [0.5096, 1.1163, 0.2085]
+		},
+		{
+			"name": "thumb_01_L",
+			"parent": "hand_L",
+			"pos": [0.5109, 1.1097, 0.2582]
+		},
+		{
+			"name": "thumb_02_L",
+			"parent": "thumb_01_L",
+			"pos": [0.4876, 1.1009, 0.2819]
+		},
+		{
+			"name": "thumb_03_L",
+			"parent": "thumb_02_L",
+			"pos": [0.4736, 1.0869, 0.3174]
+		},
+		{
+			"name": "index_01_L",
+			"parent": "hand_L",
+			"pos": [0.5404, 1.0751, 0.3157]
+		},
+		{
+			"name": "index_02_L",
+			"parent": "index_01_L",
+			"pos": [0.544, 1.059, 0.3395]
+		},
+		{
+			"name": "index_03_L",
+			"parent": "index_02_L",
+			"pos": [0.5434, 1.0415, 0.3586]
+		},
+		{
+			"name": "middle_01_L",
+			"parent": "hand_L",
+			"pos": [0.5587, 1.0621, 0.2966]
+		},
+		{
+			"name": "middle_02_L",
+			"parent": "middle_01_L",
+			"pos": [0.5668, 1.0339, 0.3205]
+		},
+		{
+			"name": "middle_03_L",
+			"parent": "middle_02_L",
+			"pos": [0.5697, 1.0108, 0.3403]
+		},
+		{
+			"name": "ring_01_L",
+			"parent": "hand_L",
+			"pos": [0.5672, 1.053, 0.2776]
+		},
+		{
+			"name": "ring_02_L",
+			"parent": "ring_01_L",
+			"pos": [0.5775, 1.0262, 0.2943]
+		},
+		{
+			"name": "ring_03_L",
+			"parent": "ring_02_L",
+			"pos": [0.5824, 1.0034, 0.3094]
+		},
+		{
+			"name": "pinky_01_L",
+			"parent": "hand_L",
+			"pos": [0.5687, 1.0423, 0.2562]
+		},
+		{
+			"name": "pinky_02_L",
+			"parent": "pinky_01_L",
+			"pos": [0.5753, 1.0215, 0.2655]
+		},
+		{
+			"name": "pinky_03_L",
+			"parent": "pinky_02_L",
+			"pos": [0.5773, 1.0056, 0.2724]
+		},
+		{
+			"name": "thigh_R",
+			"parent": "hips",
+			"pos": [-0.1104, 0.9768, -0.0079]
+		},
+		{
+			"name": "shin_R",
+			"parent": "thigh_R",
+			"pos": [-0.1504, 0.5495, 0.0273]
+		},
+		{
+			"name": "foot_R",
+			"parent": "shin_R",
+			"pos": [-0.1993, 0.1066, 0.0156]
+		},
+		{
+			"name": "clavicle_R",
+			"parent": "chest",
+			"pos": [-0.0232, 1.4682, 0.0225]
+		},
+		{
+			"name": "upperarm_R",
+			"parent": "clavicle_R",
+			"pos": [-0.2037, 1.4384, 0.0182]
+		},
+		{
+			"name": "forearm_R",
+			"parent": "upperarm_R",
+			"pos": [-0.3737, 1.2457, 0.0159]
+		},
+		{
+			"name": "hand_R",
+			"parent": "forearm_R",
+			"pos": [-0.5096, 1.1163, 0.2085]
+		},
+		{
+			"name": "thumb_01_R",
+			"parent": "hand_R",
+			"pos": [-0.5109, 1.1097, 0.2582]
+		},
+		{
+			"name": "thumb_02_R",
+			"parent": "thumb_01_R",
+			"pos": [-0.4876, 1.1009, 0.2819]
+		},
+		{
+			"name": "thumb_03_R",
+			"parent": "thumb_02_R",
+			"pos": [-0.4736, 1.0869, 0.3174]
+		},
+		{
+			"name": "index_01_R",
+			"parent": "hand_R",
+			"pos": [-0.5404, 1.0751, 0.3157]
+		},
+		{
+			"name": "index_02_R",
+			"parent": "index_01_R",
+			"pos": [-0.544, 1.059, 0.3395]
+		},
+		{
+			"name": "index_03_R",
+			"parent": "index_02_R",
+			"pos": [-0.5434, 1.0415, 0.3586]
+		},
+		{
+			"name": "middle_01_R",
+			"parent": "hand_R",
+			"pos": [-0.5587, 1.0621, 0.2966]
+		},
+		{
+			"name": "middle_02_R",
+			"parent": "middle_01_R",
+			"pos": [-0.5668, 1.0339, 0.3205]
+		},
+		{
+			"name": "middle_03_R",
+			"parent": "middle_02_R",
+			"pos": [-0.5697, 1.0108, 0.3403]
+		},
+		{
+			"name": "ring_01_R",
+			"parent": "hand_R",
+			"pos": [-0.5672, 1.053, 0.2776]
+		},
+		{
+			"name": "ring_02_R",
+			"parent": "ring_01_R",
+			"pos": [-0.5775, 1.0262, 0.2943]
+		},
+		{
+			"name": "ring_03_R",
+			"parent": "ring_02_R",
+			"pos": [-0.5824, 1.0034, 0.3094]
+		},
+		{
+			"name": "pinky_01_R",
+			"parent": "hand_R",
+			"pos": [-0.5687, 1.0423, 0.2562]
+		},
+		{
+			"name": "pinky_02_R",
+			"parent": "pinky_01_R",
+			"pos": [-0.5753, 1.0215, 0.2655]
+		},
+		{
+			"name": "pinky_03_R",
+			"parent": "pinky_02_R",
+			"pos": [-0.5773, 1.0056, 0.2724]
+		},
+		{
+			"name": "toe_L",
+			"parent": "foot_L",
+			"pos": [0.2175, 0.028, 0.15]
+		},
+		{
+			"name": "toe_R",
+			"parent": "foot_R",
+			"pos": [-0.2175, 0.028, 0.15]
+		},
+		{
+			"name": "upperarm_twist_L",
+			"parent": "upperarm_L",
+			"pos": [0.2887, 1.342, 0.0171]
+		},
+		{
+			"name": "forearm_twist_L",
+			"parent": "forearm_L",
+			"pos": [0.4552, 1.1681, 0.1315]
+		},
+		{
+			"name": "thigh_twist_L",
+			"parent": "thigh_L",
+			"pos": [0.1304, 0.7631, 0.0097]
+		},
+		{
+			"name": "sleeve_L",
+			"parent": "upperarm_L",
+			"pos": [0.2972, 1.3324, 0.0169]
+		},
+		{
+			"name": "upperarm_twist_R",
+			"parent": "upperarm_R",
+			"pos": [-0.2887, 1.342, 0.0171]
+		},
+		{
+			"name": "forearm_twist_R",
+			"parent": "forearm_R",
+			"pos": [-0.4552, 1.1681, 0.1315]
+		},
+		{
+			"name": "thigh_twist_R",
+			"parent": "thigh_R",
+			"pos": [-0.1304, 0.7631, 0.0097]
+		},
+		{
+			"name": "sleeve_R",
+			"parent": "upperarm_R",
+			"pos": [-0.2972, 1.3324, 0.0169]
+		},
+		{
+			"name": "hem_F",
+			"parent": "hips",
+			"pos": [0, 1.03, 0.1]
+		},
+		{
+			"name": "hem_B",
+			"parent": "hips",
+			"pos": [0, 1.03, -0.1]
+		},
+		{
+			"name": "hem_L",
+			"parent": "hips",
+			"pos": [0.15, 1.03, 0]
+		},
+		{
+			"name": "hem_R",
+			"parent": "hips",
+			"pos": [-0.15, 1.03, 0]
+		},
+		{
+			"name": "eye_L",
+			"parent": "head",
+			"pos": [0.031, 1.693, 0.118]
+		},
+		{
+			"name": "eye_R",
+			"parent": "head",
+			"pos": [-0.031, 1.693, 0.118]
+		},
+		{
+			"name": "socket_bat",
+			"parent": "hand_L",
+			"pos": [0.4909, 1.0846, 0.3164]
+		},
+		{
+			"name": "socket_ball",
+			"parent": "hand_R",
+			"pos": [-0.5274, 1.0193, 0.3105]
+		}
+	]
+}

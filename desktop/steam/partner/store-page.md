@@ -71,7 +71,7 @@ These are estimates. Try the game on a slow machine before you publish them.
 - **Online interaction:** none.
 - **Generative AI:** yes, made before release. Nothing is generated while the game runs. Suggested wording:
 
-> Commentary lines and most sound effects were generated with ElevenLabs from text we wrote. An AI coding assistant helped write the game's code, including the scripts that build the 3D models, animation, music and store artwork. The game does not generate any content while it runs.
+> Commentary lines and most sound effects were generated with ElevenLabs from text we wrote. An AI coding assistant helped write the game's code, including the scripts that build the 3D models, animation, music and store artwork. Player movement started from a motion generation model and was then fitted to each cricket action. The invented players and their kit were designed on AI-generated reference pictures. The game does not generate any content while it runs.
 
 ## Data collected
 
