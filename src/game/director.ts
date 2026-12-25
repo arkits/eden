@@ -847,6 +847,7 @@ export class Director {
 		const c = contact as unknown as Contact;
 
 		if (c.v) return this.livePlay(s, d, c, hitAt);
+		this.radar(s, false);
 		return this.missed(s, d, c, wide, path, t, () => {
 			place(t);
 			common();

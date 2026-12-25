@@ -6,6 +6,8 @@ A T20 cricket game for the browser, presented like a TV broadcast. India play Pa
 
 **Play it at [eden.kindaworks.net](https://eden.kindaworks.net).**
 
+![A batter driving under lights at Marine Bay Stadium](docs/screenshot.jpg)
+
 - Full T20 matches, or 2, 5 and 10 over games
 - Two grounds: Marine Bay Stadium in Mumbai at night, and Shalimar Gardens Ground in Lahore in the afternoon
 - Batting on timing and direction, with 14 strokes that depend on the ball you get

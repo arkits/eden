@@ -988,23 +988,41 @@ kbd {
 	}
 }
 @media (max-width: 760px) {
-	.bug {
+	.hud .bug {
 		left: 8px;
 		right: 8px;
 		transform: none;
+		height: auto;
+		flex-wrap: wrap;
 	}
-	.bug .bats {
+	.hud .bug > div {
+		min-height: calc(var(--u) * 6);
+	}
+	.hud .bug .bats {
 		flex: 1;
 		min-width: 0;
 	}
-	.bug .bowl > p {
-		display: none;
-	}
-	.bug .bowl {
-		min-width: 0;
+	.hud .bug .bowl {
+		flex: 1 0 100%;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		min-height: calc(var(--u) * 3.6);
 	}
 	.hud .bug div.chase {
-		display: none;
+		order: 1;
+		min-height: calc(var(--u) * 3.4);
+		flex: 1 0 100%;
+		flex-direction: row;
+		gap: 1em;
+		justify-content: space-between;
+		align-items: center;
+	}
+	.tags {
+		bottom: calc(var(--u) * 17);
+	}
+	.touch :is(.stick, .pads) {
+		bottom: calc(var(--u) * 19);
 	}
 	.title .in {
 		padding: 24px;
@@ -1015,9 +1033,38 @@ kbd {
 	.lower {
 		left: 8px;
 		right: 8px;
+		bottom: calc(var(--u) * 38);
 		min-width: 0;
 	}
+	.skip {
+		bottom: calc(var(--u) * 33);
+	}
 	.card .how {
+		display: none;
+	}
+}
+@media (max-height: 520px) {
+	.title .in {
+		padding: 16px 28px;
+		gap: 10px;
+	}
+	.title h1 {
+		font-size: 52px;
+	}
+	.title h1 small {
+		display: inline;
+		font-size: 22px;
+		margin-left: 12px;
+	}
+	.title .form {
+		grid-template-columns: auto auto;
+		justify-content: start;
+		gap: 8px 28px;
+	}
+	.title .form .btns {
+		grid-column: 1 / -1;
+	}
+	.title .note {
 		display: none;
 	}
 }

@@ -118,6 +118,7 @@ export class Guides {
 				new THREE.TubeGeometry(c, 90, 0.036, 10),
 				new THREE.MeshBasicMaterial({ color, transparent: true, opacity, toneMapped: false }),
 			);
+			m.renderOrder = 6;
 			this.track.add(m);
 		};
 		tube(path.slice(0, impact), 0xff3b30, 0.92);
@@ -134,6 +135,7 @@ export class Guides {
 			}),
 		);
 		lane.position.y = 0.021;
+		lane.renderOrder = 5;
 		this.track.add(lane);
 	}
 	/** Reveal the tube from bowler to stumps. */

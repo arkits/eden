@@ -35,7 +35,8 @@ export function aggression(m: Match): number {
 	if (rr !== undefined) a = clamp(0.28 + (rr - 5) * 0.052, 0.2, 1);
 	const oversLeft = m.ballsLeft / 6;
 	if (wicketsLeft < oversLeft * 0.45) a -= 0.13;
-	if (m.overs <= 5) a += 0.12;
+	// Wickets in hand are worth nothing once the overs run out.
+	a += clamp((wicketsLeft - oversLeft) * (m.overs <= 10 ? 0.032 : 0.01), 0, 0.26);
 	return clamp(a, 0.12, 1);
 }
 
