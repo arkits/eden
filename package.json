@@ -20,6 +20,7 @@
 		"prepare": "lefthook install || true"
 	},
 	"dependencies": {
+		"@fontsource/barlow-condensed": "^5.3.1",
 		"@sentry/browser": "^11.29.0",
 		"n8ao": "^2.1.2",
 		"postprocessing": "^6.39.6",

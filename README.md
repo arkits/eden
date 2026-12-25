@@ -1,5 +1,75 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# eden
+# Eden
 
-Created in [T3 Code](https://t3.codes).
+A T20 cricket game for the browser, presented like a TV broadcast. India play Pakistan. You take one side and the computer takes the other.
+
+**Play it at [eden.kindaworks.net](https://eden.kindaworks.net).**
+
+- Full T20 matches, or 2, 5 and 10 over games
+- Two grounds: Marine Bay Stadium in Mumbai at night, and Shalimar Gardens Ground in Lahore in the afternoon
+- Batting on timing and direction, with 14 strokes that depend on the ball you get
+- Bowling with a choice of ball, a landing marker and a release meter
+- Powerplays, free hits, bowling limits, lbw reviews with ball tracking, and super overs
+- TV cameras, slow-motion replays, commentary and a reacting crowd
+
+The players and sponsors are fictional.
+
+## Controls
+
+|                                                  | Keyboard           | Gamepad    |
+| ------------------------------------------------ | ------------------ | ---------- |
+| Aim a shot, move the landing marker              | Arrow keys or WASD | Left stick |
+| Hit along the ground, start and release the ball | Space              | A          |
+| Loft                                             | K                  | B          |
+| Defend                                           | L                  | X          |
+| Run, send back                                   | R, F               | Y, LB      |
+| Choose a ball                                    | 1 to 5             | D-pad      |
+| Change the field                                 | G                  |            |
+| Review an lbw                                    | V                  | RB         |
+| Switch batting camera                            | C                  | Back       |
+| Skip a replay                                    | Enter              | A          |
+| Simulate the over                                | N                  |            |
+| Pause                                            | Esc                | Start      |
+
+Touch screens get an on-screen stick and buttons.
+
+## Run it
+
+You need Node 22 or later.
+
+```sh
+npm install
+npm run dev
+```
+
+| Command         | What it does                                                             |
+| --------------- | ------------------------------------------------------------------------ |
+| `npm run build` | Type-check and build to `dist`                                           |
+| `npm test`      | Rules tests, plus 100 simulated matches to check scoring stays realistic |
+| `npm run lint`  | Biome lint and format check. `npm run format` fixes what it can          |
+| `npm run music` | Rebuild the soundtrack from `tools/audio/compose.mjs`                    |
+
+Git hooks run Biome and the type checker before each commit, and the tests before each push.
+
+## How it fits together
+
+- `src/sim` holds the laws, ball physics, batting, fielding and AI. It has no rendering code, so a whole match can run in a test.
+- `src/game` plays a match on screen. `director.ts` is the script for each ball, and `camera.ts` has the shots.
+- `src/render` draws it with Three.js.
+- `src/ui` and `src/audio` cover the graphics overlay and the sound.
+- `tools/blender` generates every model from Python scripts.
+
+To play a full match at high speed in headless Chromium, start the dev server and run:
+
+```sh
+node tools/fullmatch.mjs http://localhost:5173 ind pak 20 1
+```
+
+## Deployment
+
+Vercel builds `main`. Set `VITE_SENTRY_DSN` to turn on error reporting. Add `SENTRY_AUTH_TOKEN` to upload source maps as well.
+
+## Credits
+
+Code is MIT licensed. Asset sources and licences are in [docs/CREDITS.md](docs/CREDITS.md).

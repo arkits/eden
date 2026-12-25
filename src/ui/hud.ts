@@ -1,0 +1,592 @@
+import { type Player, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
+import type { Action } from "../game/input.ts";
+import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
+import type { VariationInfo } from "../sim/delivery.ts";
+import { type BatterCard, type BowlerCard, type Innings, type Match, oversText } from "../sim/rules.ts";
+import { h } from "./dom.ts";
+
+export const howOut = (b: BatterCard): string => {
+	if (!b.out) return b.in ? "not out" : "";
+	const { how, bowler, fielder } = b.out;
+	if (how === "bowled") return `b ${bowler}`;
+	if (how === "lbw") return `lbw b ${bowler}`;
+	if (how === "stumped") return `st ${fielder} b ${bowler}`;
+	if (how === "runout") return `run out (${fielder})`;
+	return fielder === bowler ? `c & b ${bowler}` : `c ${fielder} b ${bowler}`;
+};
+const rate = (r: number, b: number, k: number) => (b ? ((r * k) / b).toFixed(k === 6 ? 2 : 0) : "0");
+export const figures = (b: BowlerCard) => `${b.wickets}/${b.runs}`;
+
+const ballClass = (l: string) =>
+	l === "W" ? "w" : l === "4" ? "b4" : l === "6" ? "b6" : /wd|nb|b$/.test(l) ? "x" : "";
+
+export interface Stat {
+	label: string;
+	value: string | number;
+}
+
+/** On-screen graphics during a match. */
+export class Hud {
+	readonly root: HTMLElement;
+	private readonly layer = h("div", { class: "hud" });
+	private readonly bug = h("div", { class: "bug" });
+	private readonly tags = h("div", { class: "tags" });
+	private readonly slots = new Map<string, HTMLElement>();
+	private readonly timers = new Map<string, number>();
+	private readonly radar = h("canvas", { class: "radar", width: 340, height: 360, "aria-hidden": "true" });
+	private readonly live = h("div", {
+		role: "status",
+		"aria-live": "polite",
+		style: { position: "absolute", width: "1px", height: "1px", overflow: "hidden", opacity: "0" },
+	});
+	private readonly emit: (a: Action) => void;
+
+	constructor(root: HTMLElement, emit: (a: Action) => void) {
+		this.root = root;
+		this.emit = emit;
+		this.radar.hidden = true;
+		this.layer.append(this.bug, this.tags, this.radar);
+		root.append(
+			this.layer,
+			this.live,
+			h(
+				"div",
+				{ class: "topbar" },
+				h("button", { onclick: () => emit("sim"), title: "Simulate the rest of the over (N)" }, "Sim over"),
+				h("button", { onclick: () => emit("camera"), title: "Change batting camera (C)" }, "Camera"),
+				h("button", { onclick: () => emit("pause"), title: "Pause (Esc)" }, "Pause"),
+			),
+		);
+	}
+
+	/** Put something in a named slot, replacing what was there. */
+	private show(name: string, el: HTMLElement | undefined, seconds?: number) {
+		clearTimeout(this.timers.get(name));
+		this.slots.get(name)?.remove();
+		this.slots.delete(name);
+		if (!el) return;
+		this.root.append(el);
+		this.slots.set(name, el);
+		if (seconds)
+			this.timers.set(name, setTimeout(() => this.show(name, undefined), seconds * 1000) as unknown as number);
+	}
+	visible(on: boolean) {
+		this.layer.classList.toggle("off", !on);
+	}
+	announce(text: string) {
+		this.live.textContent = text;
+	}
+
+	score(m: Match) {
+		const i = m.current;
+		const team = TEAMS[i.batting];
+		const row = (b: BatterCard, on: boolean) =>
+			h(
+				"div",
+				{ class: `row ${on ? "on" : ""}` },
+				h("i"),
+				h("span", null, b.player.short),
+				h("b", null, b.runs),
+				h("small", null, b.balls),
+			);
+		const pair = [m.striker, m.nonStriker].sort((a, b) => i.batters.indexOf(a) - i.batters.indexOf(b));
+		const legal = i.thisOver.filter((l) => !/wd|nb/.test(l)).length;
+		const bowler = m.bowlerCard;
+		const need = m.runsNeeded;
+		this.bug.replaceChildren(
+			h(
+				"div",
+				{ class: `total team-${i.batting}` },
+				h("span", { class: "code" }, team.code),
+				h("b", null, `${i.runs}/${i.wickets}`),
+				h(
+					"span",
+					{ class: "overs" },
+					oversText(i.balls),
+					h("small", null, i.superOver ? "Super over" : m.inPowerplay ? "Powerplay" : `of ${i.maxOvers}`),
+				),
+			),
+			h("div", { class: "bats" }, ...pair.map((b) => row(b, b === m.striker))),
+			h(
+				"div",
+				{ class: "bowl" },
+				h(
+					"p",
+					null,
+					h("span", null, bowler ? bowler.player.short : TEAMS[i.bowling].name),
+					bowler && h("b", null, `${figures(bowler)} (${oversText(bowler.balls)})`),
+				),
+				h(
+					"div",
+					{ class: "balls" },
+					...i.thisOver.map((l) => h("span", { class: ballClass(l) }, l)),
+					...Array.from({ length: Math.max(0, 6 - legal) }, () => h("span", { class: "none" })),
+				),
+			),
+			need !== undefined
+				? h(
+						"div",
+						{ class: "chase" },
+						h("span", null, "Need ", h("b", null, need), ` from ${m.ballsLeft}`),
+						h("span", null, `Req ${m.requiredRate?.toFixed(2) ?? "-"}`),
+					)
+				: h("div", { class: "chase" }, h("span", null, "Run rate"), h("b", null, m.runRate.toFixed(2))),
+		);
+		this.tags.replaceChildren(...(i.freeHit ? [h("span", { class: "fh" }, "Free hit")] : []));
+	}
+
+	speed(kmh: number, label: string) {
+		this.show(
+			"speed",
+			h("div", { class: "speed" }, h("b", null, kmh.toFixed(1)), h("small", null, "km/h"), h("p", null, label)),
+			5,
+		);
+	}
+	timing(text: string, cls: "perfect" | "good" | "bad") {
+		this.show("timing", h("div", { class: `timing ${cls}` }, text), 1.1);
+	}
+	event(title: string, sub: string, cls: "four" | "six" | "out" | "plain", team?: TeamId) {
+		this.announce(`${title}. ${sub}`);
+		this.show(
+			"event",
+			h(
+				"div",
+				{ class: `event ${team ? `team-${team}` : ""}` },
+				h("div", { class: `slab ${cls}` }, h("h2", null, title), sub && h("p", null, sub)),
+			),
+			2.5,
+		);
+	}
+	lower(team: TeamId, title: string, sub: string, stats: Stat[] = [], seconds = 5) {
+		this.show(
+			"lower",
+			h(
+				"div",
+				{ class: `lower team-${team}` },
+				h("header", null, h("h3", null, title), h("p", null, sub)),
+				stats.length > 0 &&
+					h("div", { class: "stats" }, ...stats.map((s) => h("div", null, h("b", null, s.value), s.label))),
+			),
+			seconds,
+		);
+	}
+	batterCard(team: TeamId, b: BatterCard, seconds = 4.5) {
+		this.lower(
+			team,
+			b.player.name,
+			b.player.hand === "R" ? "Right-hand bat" : "Left-hand bat",
+			[
+				{ label: "Runs", value: b.runs },
+				{ label: "Balls", value: b.balls },
+				{ label: "Fours", value: b.fours },
+				{ label: "Sixes", value: b.sixes },
+				{ label: "Strike rate", value: rate(b.runs, b.balls, 100) },
+			],
+			seconds,
+		); // prettier-ignore
+	}
+	bowlerCard(team: TeamId, b: BowlerCard, seconds = 4.5) {
+		const style = b.player.bowl;
+		this.lower(
+			team,
+			b.player.name,
+			style ? STYLE_LABEL[style.style] : "",
+			[
+				{ label: "Overs", value: oversText(b.balls) },
+				{ label: "Runs", value: b.runs },
+				{ label: "Wickets", value: b.wickets },
+				{ label: "Dots", value: b.dots },
+				{ label: "Economy", value: rate(b.runs, b.balls, 6) },
+			],
+			seconds,
+		); // prettier-ignore
+	}
+	clearLower() {
+		this.show("lower", undefined);
+	}
+
+	wipe(team: TeamId) {
+		this.show("wipe", h("div", { class: `wipe team-${team}` }, h("i"), h("i"), h("i")), 0.95);
+	}
+	replay(on: boolean) {
+		this.show("replay", on ? h("div", { class: "replay" }, "Replay") : undefined);
+	}
+	skippable(on: boolean) {
+		this.show(
+			"skip",
+			on
+				? h("button", { class: "skip", onclick: () => this.emit("skip") }, "Skip ", h("kbd", null, "Enter"))
+				: undefined,
+		);
+	}
+
+	hints(rows: [string, string][] | undefined) {
+		this.show(
+			"hints",
+			rows &&
+				h(
+					"div",
+					{ class: "hints" },
+					...rows.map(([k, t]) => h("div", null, ...k.split(" ").map((x) => h("kbd", null, x)), h("span", null, t))),
+				),
+		);
+	}
+	bowlMenu(menu: VariationInfo[] | undefined, chosen = 0, field = "") {
+		this.show(
+			"bowlmenu",
+			menu &&
+				h(
+					"div",
+					{ class: "menu-balls" },
+					...menu.map((v, i) =>
+						h(
+							"button",
+							{
+								class: i === chosen ? "on" : "",
+								"aria-pressed": String(i === chosen),
+								onclick: () => this.emit(`pick${i + 1}` as Action),
+							},
+							h("kbd", null, i + 1),
+							v.label,
+						),
+					),
+					h("button", { class: "fld", onclick: () => this.emit("field") }, h("kbd", null, "G"), `Field: ${field}`),
+				),
+		);
+	}
+	/** Release meter. `pin` runs 0-1; the sweet spot sits at `ideal`. */
+	meter(pin?: number, ideal = 0.86, label = "Press at the gold band") {
+		if (pin === undefined) return this.show("meter", undefined);
+		let el = this.slots.get("meter");
+		if (!el) {
+			const pc = (v: number) => `${v * 100}%`;
+			el = h(
+				"div",
+				{ class: "meter" },
+				h("p", null, label),
+				h(
+					"div",
+					{ class: "bar" },
+					h("i", { class: "ok", style: { left: pc(ideal - 0.16), width: pc(0.22) } }),
+					h("i", { class: "top", style: { left: pc(ideal - 0.035), width: pc(0.07) } }),
+					h("i", { class: "bad", style: { width: pc(1 - ideal - 0.06) } }),
+					h("i", { class: "pin" }),
+				),
+			);
+			this.show("meter", el);
+		}
+		(el.querySelector(".pin") as HTMLElement).style.left = `${Math.min(1, pin) * 100}%`;
+	}
+
+	/** Plan view of the field, seen from the camera's side. */
+	drawRadar(
+		p:
+			| { fielders: { x: number; z: number }[]; ball?: { x: number; z: number }; aim?: number; flip: boolean }
+			| undefined,
+	) {
+		this.radar.hidden = !p;
+		if (!p) return;
+		const g = this.radar.getContext("2d") as CanvasRenderingContext2D;
+		const s = 2.2;
+		const f = p.flip ? 1 : -1;
+		const X = (x: number) => 170 + x * s * f;
+		const Y = (z: number) => 180 + z * s * f;
+		g.clearRect(0, 0, 340, 360);
+		g.fillStyle = "#07130db8";
+		g.beginPath();
+		g.ellipse(170, 180, ROPE_X * s, ROPE_Z * s, 0, 0, 7);
+		g.fill();
+		g.strokeStyle = "#f4f1e6";
+		g.lineWidth = 2.5;
+		g.stroke();
+		g.strokeStyle = "#f4f1e655";
+		g.lineWidth = 1.5;
+		g.beginPath();
+		g.arc(170, Y(10 * f), 27.4 * s, 0, Math.PI);
+		g.arc(170, Y(-10 * f), 27.4 * s, Math.PI, 0);
+		g.closePath();
+		g.stroke();
+		g.fillStyle = "#c9ad7d";
+		g.fillRect(166, 180 - 10 * s, 8, 20 * s);
+		if (p.aim !== undefined) {
+			const sx = X(0);
+			const sy = Y(9);
+			g.fillStyle = "#ffb42e55";
+			g.beginPath();
+			g.moveTo(sx, sy);
+			for (let k = -1; k <= 1; k += 0.25)
+				g.lineTo(X(Math.sin(p.aim + k * 0.16) * 64), Y(9 + Math.cos(p.aim + k * 0.16) * 64));
+			g.fill();
+		}
+		g.fillStyle = "#f4f1e6";
+		for (const q of p.fielders) {
+			g.beginPath();
+			g.arc(X(q.x), Y(q.z), 5, 0, 7);
+			g.fill();
+		}
+		if (p.ball) {
+			g.fillStyle = "#ffb42e";
+			g.beginPath();
+			g.arc(X(p.ball.x), Y(p.ball.z), 6, 0, 7);
+			g.fill();
+		}
+	}
+
+	drs(rows: { label: string; value: string; tone: "r" | "g" | "a" }[] | undefined, shown = 0, verdict?: string) {
+		this.show(
+			"drs",
+			rows &&
+				h(
+					"div",
+					{ class: "drs" },
+					h("h3", null, "Ball tracking"),
+					...rows.map((r, i) =>
+						h(
+							"div",
+							{ class: i < shown ? "shown" : "" },
+							h("span", null, r.label),
+							h("span", { class: r.tone }, i < shown ? r.value : ""),
+						),
+					),
+					verdict && h("div", { class: `verdict shown ${verdict === "Out" ? "r" : "g"}` }, verdict),
+				),
+		);
+	}
+	versus(a: TeamId, b: TeamId, line: string) {
+		const side = (id: TeamId, text: string) =>
+			h("section", { class: `team-${id}` }, h("h2", null, TEAMS[id].name), h("p", null, text));
+		const cap = (id: TeamId) => `Captain ${TEAMS[id].players.find((p) => p.captain)?.name ?? ""}`;
+		this.show("versus", h("div", { class: "versus" }, side(a, cap(a)), side(b, cap(b))));
+		this.announce(line);
+	}
+	clearVersus() {
+		this.show("versus", undefined);
+	}
+
+	/** Modal with an awaited answer. */
+	private ask<T>(cls: string, build: (done: (v: T) => void) => HTMLElement): Promise<T> {
+		return new Promise((resolve) => {
+			const finish = (v: T) => {
+				this.show("panel", undefined);
+				resolve(v);
+			};
+			const el = h("div", { class: `panel ${cls}`, role: "dialog", "aria-modal": "true" }, build(finish));
+			this.show("panel", el);
+			el.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+		});
+	}
+	closePanel() {
+		this.show("panel", undefined);
+	}
+	chooseBowler(m: Match): Promise<Player> {
+		const i = m.current;
+		const left = (p: Player) => m.maxOversPerBowler - Math.floor((i.bowlers.get(p.id)?.balls ?? 0) / 6);
+		const list = m.eligibleBowlers().sort((a, b) => (b.bowl?.skill ?? 0) - (a.bowl?.skill ?? 0));
+		return this.ask("side", (done) =>
+			h(
+				"div",
+				{ class: `card narrow team-${i.bowling}` },
+				h("header", null, h("h2", null, "Choose a bowler"), h("span", null, `Over ${Math.floor(i.balls / 6) + 1}`)),
+				h(
+					"div",
+					{ class: "body pick" },
+					...list.map((p) => {
+						const c = i.bowlers.get(p.id);
+						return h(
+							"button",
+							{ onclick: () => done(p) },
+							h("span", null, p.name, " ", h("small", null, p.bowl ? STYLE_LABEL[p.bowl.style] : "")),
+							h("span", null, c ? `${figures(c)} (${oversText(c.balls)})` : "0/0"),
+							h("small", null, `${left(p)} left`),
+						);
+					}),
+				),
+			),
+		);
+	}
+	toss(): Promise<"bat" | "bowl"> {
+		return this.ask("", (done) =>
+			h(
+				"div",
+				{ class: "card narrow" },
+				h("header", null, h("h2", null, "You won the toss")),
+				h(
+					"div",
+					{ class: "body" },
+					h(
+						"div",
+						{ class: "btns" },
+						h("button", { class: "btn", onclick: () => done("bat") }, "Bat first"),
+						h("button", { class: "btn quiet", onclick: () => done("bowl") }, "Bowl first"),
+					),
+				),
+			),
+		);
+	}
+	review(text: string, seconds: number): { answer: Promise<boolean>; close: () => void } {
+		let close = () => {};
+		const answer = this.ask<boolean>("side", (done) => {
+			const t = setTimeout(() => done(false), seconds * 1000);
+			const end = (v: boolean) => {
+				clearTimeout(t);
+				done(v);
+			};
+			close = () => end(true);
+			return h(
+				"div",
+				{ class: "card narrow" },
+				h("header", null, h("h2", null, "Review it?")),
+				h(
+					"div",
+					{ class: "body" },
+					h("p", { class: "lede" }, text),
+					h(
+						"div",
+						{ class: "btns" },
+						h("button", { class: "btn", onclick: () => end(true) }, "Review (V)"),
+						h("button", { class: "btn quiet", onclick: () => end(false) }, "Accept"),
+					),
+				),
+			);
+		});
+		return { answer, close };
+	}
+
+	private innings(i: Innings) {
+		const extras = i.extras.wides + i.extras.noballs + i.extras.byes + i.extras.legbyes;
+		const cells = (...v: (string | number)[]) => v.map((x) => h("td", null, x));
+		const heads = (...v: string[]) => h("tr", null, ...v.map((x) => h("th", null, x)));
+		return h(
+			"div",
+			{ class: "body" },
+			h(
+				"table",
+				null,
+				h(
+					"tr",
+					null,
+					h("th", null, "Batting"),
+					h("th", { class: "how" }),
+					...["R", "B", "4s", "6s", "SR"].map((x) => h("th", null, x)),
+				),
+				...i.batters
+					.filter((b) => b.in)
+					.map((b) =>
+						h(
+							"tr",
+							null,
+							h("td", null, b.player.name),
+							h("td", { class: "how" }, howOut(b)),
+							h("td", null, h("b", null, b.runs)),
+							...cells(b.balls, b.fours, b.sixes, rate(b.runs, b.balls, 100)),
+						),
+					),
+				h(
+					"tr",
+					null,
+					h("td", null, "Extras"),
+					h("td", { class: "how" }, `w ${i.extras.wides}, nb ${i.extras.noballs}`),
+					h("td", null, h("b", null, extras)),
+					h("td", { colspan: 4 }),
+				),
+			),
+			h(
+				"table",
+				null,
+				heads("Bowling", "O", "M", "R", "W", "Econ"),
+				...[...i.bowlers.values()].map((b) =>
+					h(
+						"tr",
+						null,
+						h("td", null, b.player.name),
+						...cells(oversText(b.balls), b.maidens, b.runs),
+						h("td", null, h("b", null, b.wickets)),
+						...cells(rate(b.runs, b.balls, 6)),
+					),
+				),
+			),
+		);
+	}
+	scorecard(
+		m: Match,
+		o: { title?: string; button: string; extra?: { label: string; value: string }; index?: number },
+	): Promise<void> {
+		return this.ask("", (done) => {
+			const holder = h("div", { style: { display: "contents" } });
+			const draw = (k: number) => {
+				const i = m.innings[k] as Innings;
+				const tabs = m.innings.map((x, n) =>
+					h(
+						"button",
+						{ "aria-pressed": String(n === k), onclick: () => draw(n) },
+						`${TEAMS[x.batting].code}${x.superOver ? " super over" : ""} ${x.runs}/${x.wickets}`,
+					),
+				);
+				holder.replaceChildren(
+					h(
+						"div",
+						{ class: `card team-${i.batting}` },
+						h(
+							"header",
+							null,
+							h("h2", null, o.title ?? TEAMS[i.batting].name),
+							h(
+								"b",
+								null,
+								`${i.runs}/${i.wickets}`,
+								" ",
+								h("small", { style: { "font-size": "0.5em" } }, `(${oversText(i.balls)})`),
+							),
+						),
+						h(
+							"div",
+							{ class: "body", style: { "padding-bottom": "0" } },
+							o.extra && h("p", { class: "lede" }, `${o.extra.label}: `, h("strong", null, o.extra.value)),
+							h(
+								"div",
+								{ class: "btns", style: { "justify-content": "space-between" } },
+								h("div", { class: "opts" }, ...tabs),
+								h("button", { class: "btn", onclick: () => done() }, o.button),
+							),
+						),
+						this.innings(i),
+					),
+				);
+			};
+			draw(o.index ?? m.innings.length - 1);
+			return holder;
+		});
+	}
+
+	pause(settings: HTMLElement): Promise<"resume" | "innings" | "card" | "quit"> {
+		return this.ask("", (done) =>
+			h(
+				"div",
+				{ class: "card narrow" },
+				h("header", null, h("h2", null, "Paused")),
+				h(
+					"div",
+					{ class: "body" },
+					h(
+						"div",
+						{ class: "btns" },
+						h("button", { class: "btn", onclick: () => done("resume") }, "Resume"),
+						h("button", { class: "btn quiet", onclick: () => done("card") }, "Scorecard"),
+						h("button", { class: "btn quiet", onclick: () => done("innings") }, "Simulate to end of innings"),
+						h("button", { class: "btn quiet", onclick: () => done("quit") }, "Quit match"),
+					),
+					settings,
+				),
+			),
+		);
+	}
+
+	clear() {
+		for (const k of [...this.slots.keys()]) this.show(k, undefined);
+		this.drawRadar(undefined);
+	}
+	dispose() {
+		this.clear();
+		this.root.replaceChildren();
+	}
+}

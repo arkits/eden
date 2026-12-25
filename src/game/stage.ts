@@ -1,0 +1,233 @@
+import * as THREE from "three";
+import { clamp, damp, wrapAngle } from "../core/math.ts";
+import { type Player, TEAMS, type TeamId } from "../data/teams.ts";
+import type { VenueId } from "../data/venues.ts";
+import type { Loader } from "../render/assets.ts";
+import { BallView } from "../render/ballview.ts";
+import { Field } from "../render/field.ts";
+import { Guides } from "../render/guides.ts";
+import { type Actor, PlayerKit } from "../render/players.ts";
+import type { Quality } from "../render/quality.ts";
+import { Recorder } from "../render/replay.ts";
+import { Stadium } from "../render/stadium.ts";
+import { Wicket } from "../render/wicket.ts";
+import { World } from "../render/world.ts";
+import { CREASE_Z } from "../sim/ballistics.ts";
+import { CameraRig } from "./camera.ts";
+
+export const STANCE_Z = CREASE_Z + 0.22;
+
+function flagTexture(): THREE.Texture {
+	const c = document.createElement("canvas");
+	c.width = 256;
+	c.height = 128;
+	const g = c.getContext("2d") as CanvasRenderingContext2D;
+	g.fillStyle = "#0a3d24";
+	g.fillRect(0, 0, 256, 128);
+	g.fillStyle = "#ffb42e";
+	g.fillRect(0, 96, 256, 14);
+	g.fillStyle = "#f4f1e6";
+	g.font = 'italic 800 84px "Barlow Condensed", sans-serif';
+	g.textAlign = "center";
+	g.fillText("EDEN", 128, 78);
+	const t = new THREE.CanvasTexture(c);
+	t.colorSpace = THREE.SRGBColorSpace;
+	t.flipY = false;
+	return t;
+}
+
+/** The ground and everyone on it. */
+export class Stage {
+	readonly world: World;
+	readonly stadium: Stadium;
+	readonly field: Field;
+	readonly kit: PlayerKit;
+	readonly wickets: { striker: Wicket; bowler: Wicket };
+	readonly ball: BallView;
+	readonly guides = new Guides();
+	readonly camera: CameraRig;
+	readonly umpires: { main: Actor; leg: Actor };
+	recorder: Recorder;
+	/** While set, actors are posed by the recorder rather than their mixers. */
+	replayAt?: number;
+	/** Whoever is carrying the ball between plays. */
+	ballHolder?: Actor;
+	/** 0-1 ambient mood of the crowd. */
+	mood = 0.25;
+	private fielders = new Map<string, Actor>();
+	private readonly batters = new Map<string, Actor>();
+	private readonly frustum = new THREE.Frustum();
+	private readonly m4 = new THREE.Matrix4();
+	private time = 0;
+	private castKey = "";
+
+	private constructor(p: Pick<Stage, "world" | "stadium" | "field" | "kit" | "wickets">) {
+		this.world = p.world;
+		this.stadium = p.stadium;
+		this.field = p.field;
+		this.kit = p.kit;
+		this.wickets = p.wickets;
+		this.ball = new BallView(p.kit.ball);
+		this.ball.addTo(this.world);
+		this.camera = new CameraRig(this.world);
+		const { scene } = this.world;
+		scene.add(
+			this.stadium.group,
+			this.field.group,
+			this.wickets.striker.group,
+			this.wickets.bowler.group,
+			this.guides.group,
+		);
+		const ump = (x: number, z: number, h: number) => {
+			const a = this.kit.create("umpire", "ump");
+			a.place(x, z, h);
+			a.play("ump_idle", { fade: 0 });
+			scene.add(a.group);
+			return a;
+		};
+		this.umpires = { main: ump(-0.35, -12.9, 0), leg: ump(-21, 9, Math.PI / 2) };
+		this.recorder = new Recorder([], []);
+	}
+
+	static async load(
+		host: HTMLElement,
+		renderer: THREE.WebGLRenderer,
+		venue: VenueId,
+		quality: Quality,
+		loader: Loader,
+	) {
+		const world = new World(host, renderer, venue, quality);
+		const [stadium, kit, wickets] = await Promise.all([
+			Stadium.load(loader, venue, quality, flagTexture()),
+			PlayerKit.load(loader),
+			Wicket.pair(loader),
+		]);
+		const field = new Field(venue, quality);
+		const sun = new THREE.Vector3(...stadium.info.sun);
+		world.light(
+			stadium.info.lights.map((l) => new THREE.Vector3(...l.pos)),
+			sun,
+		); // prettier-ignore
+		if (!world.night) field.setStandShade(world.standShade(stadium.group, sun));
+		return new Stage({ world, stadium, field, kit, wickets });
+	}
+
+	/** Bring out the fielding side. */
+	setFielding(team: TeamId) {
+		for (const a of this.fielders.values()) a.dispose();
+		for (const a of this.batters.values()) a.dispose();
+		this.fielders.clear();
+		this.batters.clear();
+		TEAMS[team].players.forEach((p, i) => {
+			const a = this.kit.create(p.role === "wk" ? "keeper" : "fielder", team, p);
+			a.play("ready", { fade: 0, from: (i * 0.37) % 2 });
+			this.world.scene.add(a.group);
+			this.fielders.set(p.id, a);
+		});
+	}
+	fielder(id: string): Actor {
+		const a = this.fielders.get(id);
+		if (!a) throw new Error(`${id} is not on the field`);
+		return a;
+	}
+	get fieldingSide() {
+		return [...this.fielders.values()];
+	}
+
+	/** Batters at the crease. Anyone else is taken off. */
+	setBatters(team: TeamId, pair: Player[]) {
+		for (const [id, a] of this.batters) {
+			if (pair.some((p) => p.id === id)) continue;
+			a.dispose();
+			this.batters.delete(id);
+		}
+		for (const p of pair) {
+			if (this.batters.has(p.id)) continue;
+			const a = this.kit.create("batter", team, p);
+			a.giveBat();
+			a.play("bat_idle", { fade: 0 });
+			this.world.scene.add(a.group);
+			this.batters.set(p.id, a);
+		}
+	}
+	batter(id: string): Actor {
+		const a = this.batters.get(id);
+		if (!a) throw new Error(`${id} is not batting`);
+		return a;
+	}
+	get allActors(): Actor[] {
+		return [...this.fielders.values(), ...this.batters.values(), this.umpires.main, this.umpires.leg];
+	}
+
+	/** Start recording, rebuilding the buffer if the cast has changed. */
+	record() {
+		const actors = this.allActors;
+		const key = [...this.fielders.keys(), ...this.batters.keys()].join();
+		if (key !== this.castKey) {
+			this.castKey = key;
+			this.recorder = new Recorder(actors, [
+				this.ball.object,
+				...this.wickets.striker.parts,
+				...this.wickets.bowler.parts,
+			]);
+		}
+		this.recorder.start();
+	}
+
+	/** Advance animation. `gdt` is game time, `dt` real time. */
+	update(gdt: number, dt: number) {
+		this.time += dt;
+		if (this.replayAt !== undefined) this.recorder.pose(this.replayAt);
+		else {
+			for (const a of this.allActors) a.update(gdt);
+			this.wickets.striker.update(gdt, this.time);
+			this.wickets.bowler.update(gdt, this.time);
+			if (this.ballHolder) this.ballHolder.handPosition(this.ball.position);
+			this.recorder.capture(gdt);
+		}
+		this.guides.update(dt);
+		this.stadium.update(dt, this.mood);
+	}
+
+	render(gdt: number, dt: number) {
+		this.camera.update(dt);
+		const cam = this.world.camera;
+		this.ball.update(gdt, cam);
+		this.field.update(this.time, cam);
+		this.frustum.setFromProjectionMatrix(this.m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+		for (const a of this.allActors) a.cull(cam, this.frustum, this.world.quality);
+		this.world.render(dt);
+	}
+
+	/** Compile shaders and upload textures before the first real frame. */
+	async warmUp() {
+		await this.world.renderer.compileAsync(this.world.scene, this.world.camera);
+		this.render(0, 0.001);
+	}
+
+	dispose() {
+		for (const a of this.allActors) a.dispose();
+		this.world.dispose();
+	}
+}
+
+/** Ease an actor towards a simulated position without teleporting. */
+export class Follower {
+	readonly actor: Actor;
+	private ox = 0;
+	private oz = 0;
+	constructor(actor: Actor) {
+		this.actor = actor;
+	}
+	/** Remember how far the drawn actor is from where the simulation has it. */
+	resync(x: number, z: number) {
+		this.ox = this.actor.group.position.x - x;
+		this.oz = this.actor.group.position.z - z;
+	}
+	follow(x: number, z: number, heading: number, dt: number, rate = 5, turn = 11) {
+		this.ox = damp(this.ox, 0, rate, dt);
+		this.oz = damp(this.oz, 0, rate, dt);
+		this.actor.group.position.set(x + this.ox, 0, z + this.oz);
+		this.actor.heading += clamp(wrapAngle(heading - this.actor.heading), -turn * dt, turn * dt);
+	}
+}

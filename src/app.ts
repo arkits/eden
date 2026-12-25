@@ -1,0 +1,322 @@
+import "@fontsource/barlow-condensed/latin-500.css";
+import "@fontsource/barlow-condensed/latin-600.css";
+import "@fontsource/barlow-condensed/latin-700.css";
+import "@fontsource/barlow-condensed/latin-800.css";
+import "@fontsource/barlow-condensed/latin-800-italic.css";
+import "./ui/style.css";
+import * as THREE from "three";
+import { AudioDesk } from "./audio/audio.ts";
+import { otherTeam, type TeamId } from "./data/teams.ts";
+import { VENUES, type VenueId } from "./data/venues.ts";
+import { Abandoned } from "./game/clock.ts";
+import { Director } from "./game/director.ts";
+import { Input } from "./game/input.ts";
+import { Stage } from "./game/stage.ts";
+import { Loader } from "./render/assets.ts";
+import { detectQuality, QUALITY, type QualityName } from "./render/quality.ts";
+import { log, report, tag } from "./telemetry.ts";
+import { h } from "./ui/dom.ts";
+import { Hud } from "./ui/hud.ts";
+import { loadSettings, type Settings, saveSettings, soundPanel } from "./ui/settings.ts";
+import { titleScreen } from "./ui/title.ts";
+import { touchControls } from "./ui/touch.ts";
+
+const q = new URLSearchParams(location.search);
+/** Test hooks: ?turbo=20 runs that many steps per frame without drawing most of them. */
+const turbo = Number(q.get("turbo") ?? 0);
+
+class App {
+	private readonly ui = document.querySelector("#ui") as HTMLElement;
+	private readonly host = document.querySelector("#stage") as HTMLElement;
+	private readonly renderer: THREE.WebGLRenderer;
+	private readonly input = new Input();
+	private readonly audio = new AudioDesk();
+	private readonly settings: Settings = loadSettings();
+	private stage?: Stage;
+	private stageKey = "";
+	private director?: Director;
+	private busy = false;
+	private last = performance.now();
+	private readonly auto: QualityName;
+
+	constructor() {
+		const canvas = document.querySelector("#view") as HTMLCanvasElement;
+		this.renderer = new THREE.WebGLRenderer({
+			canvas,
+			antialias: false,
+			powerPreference: "high-performance",
+			stencil: false,
+		});
+		this.auto = detectQuality(this.renderer.getContext());
+		canvas.addEventListener("webglcontextlost", (e) => {
+			e.preventDefault();
+			this.fail("The graphics driver stopped responding.", new Error("WebGL context lost"));
+		});
+		this.audio.levels = this.settings.levels;
+		const wake = () => this.audio.unlock();
+		addEventListener("pointerdown", wake);
+		addEventListener("keydown", wake);
+		document.addEventListener("visibilitychange", () => {
+			this.audio.suspend(document.hidden);
+			if (document.hidden && this.director && !this.director.clock.paused) this.pause();
+		});
+	}
+
+	async run() {
+		requestAnimationFrame(this.frame);
+		await document.fonts.load('800 40px "Barlow Condensed"');
+		await document.fonts.load('italic 800 40px "Barlow Condensed"');
+		const auto = q.get("auto");
+		if (auto) {
+			// Straight into a match, for tests: ?auto=ind|pak|watch&overs=2&venue=marine
+			Object.assign(this.settings, {
+				team: auto,
+				overs: Number(q.get("overs") ?? 2),
+				venue: q.get("venue") ?? "marine",
+			});
+			if (q.get("q")) this.settings.quality = q.get("q") as QualityName;
+			await this.playMatch(q.get("bat") as TeamId | null);
+			document.title = "finished";
+			return;
+		}
+		for (;;) {
+			await this.prepare(this.settings.venue);
+			this.idleCamera();
+			const chosen = titleScreen(this.ui, this.settings, () => this.audio.applyLevels());
+			document.title = "Eden T20 cricket";
+			await chosen;
+			this.audio.unlock();
+			await this.playMatch();
+		}
+	}
+
+	/** Load the ground if it is not the one already standing. */
+	private async prepare(venue: VenueId) {
+		const quality = this.settings.quality === "auto" ? this.auto : this.settings.quality;
+		const key = `${venue}:${quality}`;
+		if (this.stage && this.stageKey === key) return;
+		const bar = h("i");
+		const screen = h(
+			"div",
+			{ class: "loading", role: "status" },
+			h("h2", null, VENUES[venue].name),
+			h("p", { class: "lede" }, VENUES[venue].blurb),
+			h("div", { class: "bar" }, bar),
+		);
+		this.ui.append(screen);
+		this.stage?.dispose();
+		this.stage = undefined;
+		const t = performance.now();
+		const loader = new Loader();
+		loader.onProgress = (f) => {
+			bar.style.transform = `scaleX(${f * 0.92})`;
+		};
+		tag("venue", venue);
+		tag("quality", quality);
+		const stage = await Stage.load(this.host, this.renderer, venue, QUALITY[quality], loader);
+		stage.setFielding("pak");
+		stage.setBatters("ind", []);
+		await stage.warmUp();
+		bar.style.transform = "scaleX(1)";
+		this.stage = stage;
+		this.stageKey = key;
+		log("Stadium ready", { venue, quality, seconds: Math.round((performance.now() - t) / 100) / 10 });
+		screen.classList.add("done");
+		setTimeout(() => screen.remove(), 700);
+	}
+
+	private idleCamera() {
+		const stage = this.stage as Stage;
+		stage.setFielding(otherTeam(this.settings.team === "pak" ? "pak" : "ind"));
+		stage.setBatters("ind", []);
+		stage.ballHolder = undefined;
+		stage.ball.object.visible = false;
+		stage.mood = 0.3;
+		stage.fieldingSide.forEach((a, i) => {
+			const r = 9 + (i % 4) * 6;
+			a.place(Math.sin(i * 2.4) * r - 6, Math.cos(i * 2.4) * r, i);
+			a.play(i % 3 ? "idle" : "ready", { fade: 0 });
+		});
+		const b = stage.stadium.info.cameras.beauty;
+		const [p, l] = b;
+		stage.camera.cut((t) => {
+			const a = t * 0.02;
+			const x = p[0] * Math.cos(a) - p[2] * Math.sin(a);
+			const z = p[0] * Math.sin(a) + p[2] * Math.cos(a);
+			return {
+				pos: new THREE.Vector3(x * 0.92, p[1] * 0.8, z * 0.92),
+				look: new THREE.Vector3(l[0], l[1] + 2, l[2]),
+				fov: 50,
+				stiff: 1e5,
+			};
+		});
+	}
+
+	private async playMatch(forced?: TeamId | null) {
+		const s = this.settings;
+		await this.prepare(s.venue);
+		const stage = this.stage as Stage;
+		const human = s.team === "watch" ? undefined : s.team;
+		const hud = new Hud(this.ui, (a) => this.input.emit(a));
+		hud.visible(false);
+		void this.audio.preload();
+		void this.audio.enterGround();
+		const untouch = this.input.touch && human ? touchControls(this.ui, this.input) : undefined;
+
+		// The toss.
+		let first: TeamId = forced ?? (Math.random() < 0.5 ? "ind" : "pak");
+		if (!forced && human) {
+			if (Math.random() < 0.5) first = (await hud.toss()) === "bat" ? human : otherTeam(human);
+			else first = Math.random() < 0.55 ? human : otherTeam(human);
+		}
+		const seed = q.get("seed");
+		const director = new Director(
+			stage,
+			hud,
+			this.audio,
+			this.input,
+			{
+				overs: s.overs,
+				venue: s.venue,
+				difficulty: s.difficulty,
+				human,
+				autoRun: s.autoRun,
+				seed: seed ? Number(seed) : undefined,
+			},
+			first,
+		); // prettier-ignore
+		this.director = director;
+		director.onPause = () => this.pause(hud);
+		this.hud = hud;
+		log("Match started", { overs: s.overs, venue: s.venue, team: s.team, difficulty: s.difficulty });
+		if (q.has("debug") || q.has("auto"))
+			Object.assign(window, { eden: { director, stage, hud, input: this.input, THREE } });
+		document.title = "ready";
+		try {
+			const r = await director.run();
+			log("Match finished", { result: r.text });
+		} catch (e) {
+			if (!(e instanceof Abandoned)) {
+				director.abandon();
+				this.fail("The match hit a problem and had to stop.", e);
+				throw e;
+			}
+		} finally {
+			this.director = undefined;
+			this.hud = undefined;
+			hud.dispose();
+			untouch?.();
+			this.audio.leaveGround();
+			void this.audio.music(undefined);
+			stage.replayAt = undefined;
+			stage.guides.hideAll();
+		}
+	}
+	private hud?: Hud;
+
+	private async pause(hud = this.hud) {
+		const d = this.director;
+		if (!d || !hud || d.clock.paused) return;
+		// A panel that is already open is a pause in itself.
+		if (document.querySelector(".panel")) return;
+		d.clock.paused = true;
+		for (;;) {
+			const a = await hud.pause(soundPanel(this.settings, () => this.audio.applyLevels()));
+			if (a === "card") {
+				await hud.scorecard(d.match, { button: "Back" });
+				continue;
+			}
+			d.clock.paused = false;
+			saveSettings(this.settings);
+			if (a === "innings") d.simulateInnings();
+			if (a === "quit") d.abandon();
+			return;
+		}
+	}
+
+	private fail(message: string, e: unknown) {
+		report(e, message);
+		this.ui.append(
+			h(
+				"div",
+				{ class: "panel", role: "alertdialog" },
+				h(
+					"div",
+					{ class: "card narrow" },
+					h("header", null, h("h2", null, "Bad light stopped play")),
+					h(
+						"div",
+						{ class: "body" },
+						h(
+							"p",
+							{ class: "lede" },
+							`${message} Reload to start again. If it happens twice, choose a lower graphics setting.`,
+						),
+						h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => location.reload() }, "Reload")),
+					),
+				),
+			),
+		);
+	}
+
+	private readonly frame = async () => {
+		requestAnimationFrame(this.frame);
+		if (this.busy || document.hidden) return;
+		const now = performance.now();
+		const dt = Math.min((now - this.last) / 1000, 0.25);
+		this.last = now;
+		const { stage } = this;
+		if (!stage) return;
+		this.busy = true;
+		try {
+			const d = this.director;
+			if (d && turbo) {
+				for (let i = 0; i < turbo && this.director === d; i++) {
+					d.tick(1 / 60, i === turbo - 1);
+					// Let the match script react between steps.
+					for (let k = 0; k < 6; k++) await Promise.resolve();
+				}
+			} else if (d) d.tick(dt);
+			else {
+				stage.update(dt, dt);
+				stage.render(dt, dt);
+				this.audio.update(dt, 0.2);
+			}
+		} catch (e) {
+			this.stage = undefined;
+			this.fail("Drawing the match failed.", e);
+		} finally {
+			this.busy = false;
+		}
+	};
+}
+
+export function start() {
+	const canvas = document.createElement("canvas");
+	if (!canvas.getContext("webgl2")) {
+		document
+			.querySelector("#ui")
+			?.append(
+				h(
+					"div",
+					{ class: "panel" },
+					h(
+						"div",
+						{ class: "card narrow" },
+						h("header", null, h("h2", null, "Eden needs WebGL 2")),
+						h(
+							"div",
+							{ class: "body" },
+							h(
+								"p",
+								{ class: "lede" },
+								"This browser or device cannot draw the game. Try a current version of Chrome, Edge, Firefox or Safari with hardware acceleration on.",
+							),
+						),
+					),
+				),
+			);
+		return;
+	}
+	new App().run().catch((e) => report(e, "App stopped"));
+}

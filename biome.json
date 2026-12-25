@@ -1,15 +1,40 @@
 {
 	"$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
-	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+	"vcs": {
+		"enabled": true,
+		"clientKind": "git",
+		"useIgnoreFile": true
+	},
 	"files": {
 		"ignoreUnknown": true,
 		"includes": ["**", "!public/models", "!tools/blender", "!package-lock.json"]
 	},
-	"formatter": { "enabled": true, "indentStyle": "tab", "lineWidth": 120 },
+	"formatter": {
+		"enabled": true,
+		"indentStyle": "tab",
+		"lineWidth": 120
+	},
 	"linter": {
 		"enabled": true,
-		"rules": { "preset": "recommended", "style": { "noNonNullAssertion": "error" } }
+		"rules": {
+			"preset": "recommended",
+			"style": {
+				"noNonNullAssertion": "error",
+				"noDescendingSpecificity": "off"
+			}
+		}
 	},
-	"javascript": { "formatter": { "quoteStyle": "double" } },
-	"assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } }
+	"javascript": {
+		"formatter": {
+			"quoteStyle": "double"
+		}
+	},
+	"assist": {
+		"enabled": true,
+		"actions": {
+			"source": {
+				"organizeImports": "on"
+			}
+		}
+	}
 }

@@ -18,7 +18,7 @@ export interface Fielder {
 	/** Where they are running to, if anywhere. */
 	goal?: { x: number; z: number; at?: number };
 	/** Next hands-on-ball moment, so the animation can start early and meet it. */
-	plan?: { act: FielderAct; at: number; height: number; side: number };
+	plan?: { act: FielderAct; at: number; height: number; side: number; x: number; z: number };
 	/** World point they want to look at when standing. */
 	hasBall: boolean;
 }
@@ -176,6 +176,8 @@ export class Play {
 				at: p.t,
 				height: p.y,
 				side: cross > 0 ? 1 : -1,
+				x: p.x,
+				z: p.z,
 			};
 		}
 		for (const f of this.fielders) {
@@ -190,6 +192,16 @@ export class Play {
 				if (d < 32) f.goal = { x: f.x + (p.x - f.x) * 0.45, z: f.z + (p.z - f.z) * 0.45 };
 			}
 		}
+	}
+
+	/** When the fielder holding the ball will let it go. */
+	get releaseAt(): number | undefined {
+		return this.holder && !this.caught && this.deadAt === Infinity && this.grabbedAt <= this.t + 1
+			? this.grabbedAt + GRAB_TO_THROW
+			: undefined;
+	}
+	get isCarrying() {
+		return this.holder !== undefined;
 	}
 
 	/** Call for another run. */
@@ -346,7 +358,10 @@ export class Play {
 		};
 		this.events.push({ type: "throw", fielder: f, end });
 		const taker = this.fielders.find((x) => x.role === (end === 1 ? "keeper" : "bowler"));
-		if (taker && taker !== f) taker.plan = { act: "take", at: this.t + this.thrown.time, height: 0.8, side: 1 };
+		if (taker && taker !== f) {
+			const { x, y, z } = this.thrown.to;
+			taker.plan = { act: "take", at: this.t + this.thrown.time, height: y, side: 1, x, z };
+		}
 	}
 
 	/** Throw to the end where a batter is furthest from safety. */

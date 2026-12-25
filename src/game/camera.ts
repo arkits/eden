@@ -1,0 +1,182 @@
+import * as THREE from "three";
+import { clamp, damp, smoothstep } from "../core/math.ts";
+import type { World } from "../render/world.ts";
+
+export interface View {
+	pos: THREE.Vector3;
+	look: THREE.Vector3;
+	/** Vertical field of view for a 16:9 picture. */
+	fov: number;
+	/** How quickly the operator follows, per second. */
+	stiff?: number;
+	/** Focus here with a shallow depth of field. */
+	focus?: THREE.Vector3;
+}
+export type Shot = (t: number, dt: number) => View;
+
+const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+
+/** A broadcast gallery: cuts between shots, and operates each one with a little human lag. */
+export class CameraRig {
+	private readonly world: World;
+	private shot: Shot;
+	private t = 0;
+	private fresh = true;
+	private readonly look = v(0, 0, 0);
+	private fov = 20;
+	private shakeLevel = 0;
+	private clock = 0;
+
+	constructor(world: World) {
+		this.world = world;
+		this.shot = () => ({ pos: v(-43, 36, 63), look: v(0, 5, -9), fov: 50 });
+	}
+
+	cut(shot: Shot) {
+		this.shot = shot;
+		this.t = 0;
+		this.fresh = true;
+	}
+	/** Change the framing without a cut, so the operator pans across. */
+	blend(shot: Shot) {
+		this.shot = shot;
+		this.t = 0;
+	}
+	shake(level: number) {
+		this.shakeLevel = Math.max(this.shakeLevel, level);
+	}
+
+	update(dt: number) {
+		this.t += dt;
+		this.clock += dt;
+		const cam = this.world.camera;
+		const w = this.shot(this.t, dt);
+		const k = this.fresh ? 1e6 : (w.stiff ?? 7);
+		this.fresh = false;
+		cam.position.set(
+			damp(cam.position.x, w.pos.x, k, dt || 1),
+			damp(cam.position.y, w.pos.y, k, dt || 1),
+			damp(cam.position.z, w.pos.z, k, dt || 1),
+		);
+		this.look.set(
+			damp(this.look.x, w.look.x, k, dt || 1),
+			damp(this.look.y, w.look.y, k, dt || 1),
+			damp(this.look.z, w.look.z, k, dt || 1),
+		);
+		this.fov = damp(this.fov, w.fov, k, dt || 1);
+		// Hand-held life, scaled to the lens so long shots do not wobble.
+		const c = this.clock;
+		const sway = this.fov * 0.00006 * cam.position.distanceTo(this.look);
+		const sh = this.shakeLevel * this.shakeLevel * cam.position.distanceTo(this.look) * 0.004;
+		this.shakeLevel = Math.max(0, this.shakeLevel - dt * 2.6);
+		const aim = this.look.clone();
+		aim.x += Math.sin(c * 0.9) * sway + Math.sin(c * 61) * sh;
+		aim.y += Math.sin(c * 1.27 + 2) * sway * 0.7 + Math.sin(c * 73 + 1) * sh;
+		cam.lookAt(aim);
+		// Tall or narrow windows keep the same width in shot instead of cropping the players.
+		const wide = clamp(1.5 / cam.aspect, 1, 2.6);
+		cam.fov = (2 * Math.atan(Math.tan((this.fov * Math.PI) / 360) * wide) * 180) / Math.PI;
+		cam.updateProjectionMatrix();
+		cam.updateMatrixWorld();
+		this.world.setDof(w.focus, 3.4);
+	}
+}
+
+type At = () => THREE.Vector3;
+
+export const shots = {
+	/** The classic gantry shot from behind the bowler's arm, tightening as the ball is bowled. */
+	end(pos: [number, number, number], bowler: At, tight: () => number): Shot {
+		return () => {
+			const k = smoothstep(0, 1, tight());
+			const b = bowler();
+			return {
+				pos: v(...pos),
+				look: v(0, 0.75, THREE.MathUtils.lerp(Math.min(-3, (b.z + 12) * 0.5), 1.4, k)),
+				fov: THREE.MathUtils.lerp(11.6, 7.7, k),
+				stiff: 5,
+			};
+		};
+	},
+	/** Over the batter's shoulder. */
+	batter(side: number): Shot {
+		return () => ({ pos: v(1.0 * side, 2.55, 17.2), look: v(0.1 * side, 0.55, -4), fov: 30, stiff: 6 });
+	},
+	/** Follow the ball from a fixed position in the stands. */
+	follow(pos: [number, number, number], ball: At, subject?: () => THREE.Vector3 | undefined): Shot {
+		const p = v(...pos);
+		let zoom = 0;
+		return (t, dt) => {
+			const b = ball();
+			const s = subject?.();
+			zoom = damp(zoom, s ? 1 : 0, 2.2, dt);
+			const look = s ? b.clone().lerp(s.clone().setY(0.8), 0.45) : b.clone();
+			look.y = Math.max(0.6, look.y * 0.86);
+			const d = p.distanceTo(look);
+			// Frame about 15 m around the ball, tightening on the fielder.
+			const span = THREE.MathUtils.lerp(17 + clamp(b.y * 0.55, 0, 13), 10, zoom) * smoothstep(-0.7, 0.4, t);
+			return { pos: p, look, fov: clamp((2 * Math.atan(span / 2 / d) * 180) / Math.PI, 5, 46), stiff: 7.5 };
+		};
+	},
+	/** Slow push on a face or figure with the background thrown out of focus. */
+	close(
+		subject: At,
+		facing: () => number,
+		o: { dist?: number; angle?: number; height?: number; fov?: number; drop?: number } = {},
+	): Shot {
+		const { dist = 3.4, angle = 0.35, height = 0, fov = 22, drop = 0.18 } = o;
+		let h = Number.NaN;
+		return (t, dt) => {
+			const s = subject();
+			const f = facing();
+			h = Number.isNaN(h) ? f : h + Math.atan2(Math.sin(f - h), Math.cos(f - h)) * (1 - Math.exp(-1.6 * dt));
+			const a = h + angle + t * 0.035;
+			const d = dist * (1 - Math.min(t, 5) * 0.022);
+			const look = s.clone();
+			look.y -= drop;
+			return {
+				pos: v(s.x + Math.sin(a) * d, Math.max(0.35, s.y + height), s.z + Math.cos(a) * d),
+				look,
+				fov,
+				stiff: 6,
+				focus: s,
+			};
+		};
+	},
+	/** Low tracking shot alongside a moving subject. */
+	track(subject: At, offset: [number, number, number], fov = 30, dof = true): Shot {
+		return () => {
+			const s = subject().clone();
+			return {
+				pos: s
+					.clone()
+					.add(v(...offset))
+					.setY(offset[1]),
+				look: s.clone().setY(1.05),
+				fov,
+				stiff: 9,
+				focus: dof ? s : undefined,
+			};
+		};
+	},
+	fixed(pos: [number, number, number], look: At | [number, number, number], fov: number, dof = false): Shot {
+		return () => {
+			const l = typeof look === "function" ? look().clone() : v(...look);
+			return { pos: v(...pos), look: l, fov, stiff: 9, focus: dof ? l : undefined };
+		};
+	},
+	/** Slow glide between two points. */
+	glide(
+		a: [number, number, number],
+		b: [number, number, number],
+		look: [number, number, number],
+		look2: [number, number, number],
+		fov: number,
+		seconds: number,
+	): Shot {
+		return (t) => {
+			const k = smoothstep(0, 1, clamp(t / seconds, 0, 1)) * 0.6 + clamp(t / seconds, 0, 1) * 0.4;
+			return { pos: v(...a).lerp(v(...b), k), look: v(...look).lerp(v(...look2), k), fov, stiff: 1e5 };
+		};
+	},
+}; // prettier-ignore

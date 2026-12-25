@@ -1,0 +1,1678 @@
+import * as THREE from "three";
+import type { AudioDesk } from "../audio/audio.ts";
+import { clamp, damp, Rng, smoothstep, type Vec3 } from "../core/math.ts";
+import { isSpin, otherTeam, type Player, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
+import { VENUES, type VenueId } from "../data/venues.ts";
+import { type Actor, rootAt } from "../render/players.ts";
+import {
+	aiField,
+	aiPickBowler,
+	aiPlan,
+	aiRunMargin,
+	aiShot,
+	aiTiming,
+	DIFFICULTY,
+	type Difficulty,
+} from "../sim/ai.ts";
+import { BALL_R, type Ball, CREASE_Z, newBall, STUMPS_Z, stepAir, stepStruck } from "../sim/ballistics.ts";
+import {
+	type Contact,
+	chooseShot,
+	lbwCheck,
+	playShot,
+	readBall,
+	resolveMiss,
+	type ShotIntent,
+	suitability,
+} from "../sim/batting.ts";
+import {
+	bowl,
+	type Delivery,
+	type DeliveryPlan,
+	expectedLine,
+	isWide,
+	LENGTHS,
+	lengthName,
+	variationsFor,
+} from "../sim/delivery.ts";
+import { type FieldPreset, keeperSpot, type Position, placeField } from "../sim/field.ts";
+import { scorePlay, settledness, sideOf, simulateBall } from "../sim/headless.ts";
+import { type Fielder, makeFielders, Play } from "../sim/play.ts";
+import {
+	type BallResult,
+	type BatterCard,
+	type BowlerCard,
+	type Innings,
+	Match,
+	type MatchResult,
+	oversText,
+	type RecordOutcome,
+} from "../sim/rules.ts";
+import { type Hud, howOut } from "../ui/hud.ts";
+import { type Shot, shots } from "./camera.ts";
+import { Clock } from "./clock.ts";
+import type { Action, Input } from "./input.ts";
+import { LivePlay } from "./liveplay.ts";
+import { drawScreens } from "./scoreboard.ts";
+import { STANCE_Z, type Stage } from "./stage.ts";
+
+export interface MatchOptions {
+	overs: number;
+	venue: VenueId;
+	difficulty: Difficulty;
+	/** Side the player controls. Undefined lets the computer play itself. */
+	human?: TeamId;
+	/** Batters judge ordinary runs by themselves. */
+	autoRun: boolean;
+	seed?: number;
+}
+
+/** Real seconds from pressing a shot button to the bat reaching the ball. */
+const SWING = 0.3;
+const RUNUP = { pace: 15, spin: 4.6 };
+const IDEAL = 0.86;
+
+interface BallScene {
+	i: Innings;
+	bowler: Player;
+	striker: Player;
+	nonStriker: Player;
+	side: 1 | -1;
+	spin: boolean;
+	arm: 1 | -1;
+	fielders: Fielder[];
+	spots: Position[];
+	bowlerActor: Actor;
+	batActor: Actor;
+	keeper: Actor;
+	keeperAt: Position;
+	from: Vec3;
+	/** Bowler's root position when the delivery clip starts, and when the run-up starts. */
+	clip: "bowl_fast" | "bowl_spin";
+	startX: number;
+	clipZ: number;
+	runZ: number;
+}
+type Miss = "bowled" | "pads" | "keeper" | "stumped" | "playedOn";
+
+const V = (p: Vec3) => new THREE.Vector3(p.x, p.y, p.z);
+
+/** Plays out a whole match: one long script on the clock, with the picture, sound and score kept together. */
+export class Director {
+	readonly clock = new Clock();
+	readonly match: Match;
+	private readonly stage: Stage;
+	private readonly hud: Hud;
+	private readonly audio: AudioDesk;
+	private readonly input: Input;
+	private readonly o: MatchOptions;
+	private readonly rng: Rng;
+	private readonly unsubscribe: () => void;
+	private readonly reviews: Record<TeamId, number> = { ind: 1, pak: 1 };
+	private preset: FieldPreset = "balanced";
+	private aiPreset: FieldPreset = "balanced";
+	private variation = 0;
+	private readonly marker = { x: 0.12, z: LENGTHS.good as number };
+	private batCam: "end" | "batter" = "end";
+	private skipped = false;
+	private canSkip = false;
+	private simTo?: "over" | "innings";
+	private ballsSeen = 0;
+	private onAction?: (a: Action) => void;
+	private runup = 0;
+	onPause?: () => void;
+	/** Last camera shot of live play, restored after a replay. */
+	private readonly gantry: {
+		S: [number, number, number];
+		N: [number, number, number];
+		E: [number, number, number];
+		W: [number, number, number];
+	};
+
+	constructor(stage: Stage, hud: Hud, audio: AudioDesk, input: Input, o: MatchOptions, battingFirst: TeamId) {
+		this.stage = stage;
+		this.hud = hud;
+		this.audio = audio;
+		this.input = input;
+		this.o = o;
+		this.rng = new Rng(o.seed);
+		this.match = new Match(o.overs, battingFirst);
+		const c = stage.stadium.info.cameras;
+		const [S, N] = c.end_S[2] < 0 ? [c.end_S, c.end_N] : [c.end_N, c.end_S];
+		const [E, W] = c.side_E[0] > 0 ? [c.side_E, c.side_W] : [c.side_W, c.side_E];
+		this.gantry = { S, N, E, W };
+		this.unsubscribe = input.on((a) => this.act(a));
+	}
+
+	// ---------------------------------------------------------------- plumbing
+
+	private get tune() {
+		return DIFFICULTY[this.o.difficulty];
+	}
+	private get humanBats() {
+		return this.o.human !== undefined && this.match.current.batting === this.o.human;
+	}
+	private get humanBowls() {
+		return this.o.human !== undefined && this.match.current.bowling === this.o.human;
+	}
+
+	private act(a: Action) {
+		if (a === "pause") return this.onPause?.();
+		if (this.clock.paused) return;
+		if (a === "sim") {
+			this.simTo ??= "over";
+			this.skipped = true;
+			return;
+		}
+		if (this.canSkip && (a === "skip" || a === "ground")) this.skipped = true;
+		if (a === "camera") this.batCam = this.batCam === "end" ? "batter" : "end";
+		this.onAction?.(a);
+	}
+	simulateInnings() {
+		this.simTo = "innings";
+		this.skipped = true;
+	}
+	abandon() {
+		this.clock.close();
+		this.unsubscribe();
+	}
+
+	/** Advance everything by one frame. */
+	tick(dt: number, draw = true) {
+		this.input.poll();
+		const step = Math.min(dt, 0.05);
+		const gdt = this.clock.tick(step);
+		const real = this.clock.paused ? 0 : step;
+		this.stage.update(gdt, real);
+		if (draw) this.stage.render(gdt, real || 0.0001);
+		this.audio.update(step, this.stage.mood);
+	}
+
+	/** Hold for a moment. The player can skip ahead. */
+	private async beat(seconds: number, skippable = true) {
+		if (this.skipped) return;
+		this.canSkip = skippable;
+		await this.clock.wait(seconds, () => this.skipped);
+		this.canSkip = false;
+	}
+	private endSkip() {
+		this.skipped = false;
+		this.canSkip = false;
+		this.hud.skippable(false);
+	}
+	private mood() {
+		const m = this.match;
+		const i = m.current;
+		const late = i.balls / (i.maxOvers * 6);
+		const rr = m.requiredRate;
+		const tight = rr !== undefined && late > 0.6 ? clamp(1 - Math.abs(rr - 9.5) / 9, 0, 1) * 0.4 : 0;
+		this.stage.mood = clamp(0.2 + late * 0.22 + tight, 0, 0.9);
+	}
+	private excite(level: number, seconds = 4) {
+		this.stage.stadium.crowd.excite(level, seconds);
+		this.audio.excite(level);
+	}
+	private face = (a: Actor) => () => a.headPosition();
+	private heading = (a: Actor) => () => a.heading;
+
+	// ---------------------------------------------------------------- match
+
+	async run(): Promise<MatchResult> {
+		const m = this.match;
+		this.newInnings();
+		await this.intro();
+		for (;;) {
+			await this.playInnings();
+			if (m.result) break;
+			await this.inningsBreak();
+			m.nextInnings();
+			this.simTo = undefined;
+			this.newInnings();
+		}
+		await this.finish(m.result);
+		this.unsubscribe();
+		return m.result;
+	}
+
+	private newInnings() {
+		const i = this.match.current;
+		this.stage.setFielding(i.bowling);
+		this.syncBatters();
+		this.hud.score(this.match);
+		drawScreens(this.stage, this.match);
+		this.reviews.ind = this.reviews.pak = 1;
+		this.marker.x = 0.12;
+		this.marker.z = LENGTHS.good;
+	}
+	private syncBatters() {
+		const m = this.match;
+		this.stage.setBatters(m.current.batting, [m.striker.player, m.nonStriker.player]);
+	}
+
+	private async intro() {
+		const { stage, hud, audio, o } = this;
+		const venue = VENUES[o.venue];
+		const i = this.match.current;
+		const g = stage.stadium.info.cameras.beauty;
+		this.excite(0.5, 6);
+		hud.visible(false);
+		hud.skippable(true);
+		void audio.music("intro");
+		audio.say(`intro_${o.venue}`, 3);
+		this.layoutIdle();
+		stage.camera.cut(
+			shots.glide(
+				[g[0][0] * 1.05, g[0][1] + 10, g[0][2] * 1.05],
+				[g[0][0] * 0.7, g[0][1] * 0.62, g[0][2] * 0.8],
+				[0, 10, -20],
+				[0, 2, 0],
+				52,
+				7,
+			),
+		);
+		hud.lower(i.batting, venue.name, `${venue.city}. ${o.overs} overs a side`, [], 5.5);
+		await this.beat(5.8);
+		hud.clearLower();
+		hud.versus("ind", "pak", `India against Pakistan at ${venue.name}`);
+		stage.camera.cut(shots.glide([26, 3.2, -6], [15, 2.1, 5], [0, 1.4, 0], [0, 1.2, 5], 40, 6));
+		await this.beat(4.6);
+		hud.clearVersus();
+		// The openers.
+		const [a, b] = [stage.batter(this.match.striker.player.id), stage.batter(this.match.nonStriker.player.id)];
+		a.place(-0.45, -5, 0);
+		b.place(0.85, -5.3, 0);
+		a.play("walk", { fade: 0 });
+		b.play("walk", { fade: 0, from: 0.4 });
+		stage.camera.cut(
+			shots.track(() => a.headPosition().add(b.headPosition()).multiplyScalar(0.5), [0.4, 1.25, 5.2], 32),
+		);
+		const team = TEAMS[i.batting];
+		hud.lower(
+			i.batting,
+			`${team.name} to bat first`,
+			`Opening: ${this.match.striker.player.name} and ${this.match.nonStriker.player.name}`,
+			[],
+			4.4,
+		);
+		const stop = this.clock.each((gdt) => {
+			for (const x of [a, b]) x.group.position.z += gdt * 1.55;
+			return this.skipped || a.group.position.z > 7;
+		});
+		await Promise.all([this.beat(4.4), stop]);
+		hud.clearLower();
+		this.endSkip();
+		hud.visible(true);
+		void audio.music(undefined);
+	}
+
+	/** Everyone on the field, waiting. */
+	private layoutIdle() {
+		const m = this.match;
+		const wk = TEAMS[m.current.bowling].players.find((p) => p.role === "wk") as Player;
+		const others = TEAMS[m.current.bowling].players.filter((p) => p !== wk);
+		const spots = placeField("balanced", true, 1);
+		others.forEach((p, k) => {
+			const s = spots[k] ?? { x: 4, z: -16 };
+			const a = this.stage.fielder(p.id);
+			a.place(s.x, s.z, Math.atan2(-s.x, -s.z));
+			a.play("idle", { fade: 0, from: k * 0.2 });
+		});
+		const k = this.stage.fielder(wk.id);
+		k.place(0.6, 14, Math.PI);
+		k.play("idle", { fade: 0 });
+		this.stage.wickets.striker.reset();
+		this.stage.wickets.bowler.reset();
+		this.stage.ballHolder = k;
+	}
+
+	private async playInnings() {
+		const m = this.match;
+		const i = m.current;
+		let newOver = true;
+		while (!i.complete) {
+			if (this.simTo) {
+				this.simulate();
+				newOver = true;
+				await this.beat(1.2);
+				this.endSkip();
+				if (i.complete) break;
+				continue;
+			}
+			if (newOver) {
+				await this.newOver();
+				if (this.simTo) continue;
+			}
+			const out = await this.ball();
+			if (!out) continue; // Interrupted by "simulate".
+			newOver = out.overComplete;
+			this.endSkip();
+			if (out.overComplete && !out.inningsComplete) await this.overSummary();
+		}
+	}
+
+	/** Play on without pictures until the end of the over or innings. */
+	private simulate() {
+		const m = this.match;
+		const i = m.current;
+		const to = this.simTo;
+		if (i.balls % 6 === 0 && i.bowler && i.bowler !== i.previousBowler && !i.thisOver.length) m.setBowler(i.bowler);
+		for (;;) {
+			const r = simulateBall(this.rng, m, VENUES[this.o.venue], this.o.difficulty);
+			if (r.inningsComplete || (r.overComplete && to === "over")) break;
+		}
+		this.simTo = undefined;
+		this.stage.guides.hideAll();
+		this.hud.hints(undefined);
+		this.hud.bowlMenu(undefined);
+		this.hud.meter(undefined);
+		this.syncBatters();
+		this.stage.camera.cut(shots.glide([-43, 34, 60], [-36, 30, 56], [0, 3, -6], [0, 2, -2], 46, 4));
+		this.hud.score(m);
+		drawScreens(this.stage, m);
+		this.hud.lower(
+			i.batting,
+			`${TEAMS[i.batting].name} ${i.runs}/${i.wickets}`,
+			`After ${oversText(i.balls)} overs`,
+			[],
+			2.5,
+		);
+	}
+
+	private async newOver() {
+		const m = this.match;
+		const i = m.current;
+		const { hud, audio } = this;
+		this.mood();
+		let p: Player;
+		if (this.humanBowls) {
+			this.setScene(aiPickBowler(this.rng, m), true);
+			this.stage.camera.cut(this.endShot());
+			p = await hud.chooseBowler(m);
+		} else p = aiPickBowler(this.rng, m);
+		m.setBowler(p.id);
+		this.variation = 0;
+		this.aiPreset = aiField(this.rng, m);
+		hud.score(m);
+		drawScreens(this.stage, m);
+		const over = i.balls / 6 + 1;
+		if (over === i.maxOvers && i.maxOvers > 1) audio.say("lastover", 2);
+		else if (over === m.powerplayOvers + 1 && !i.superOver) audio.say("powerplay", 1);
+		else if (m.requiredRate !== undefined && m.requiredRate > 11 && over > 3) audio.say("pressure", 1, 0.5);
+		void audio.music(over >= i.maxOvers && i.target !== undefined ? "tension" : undefined, true);
+		const card = m.bowlerCard as BowlerCard;
+		if (card.balls === 0)
+			hud.lower(
+				i.bowling,
+				p.name,
+				p.bowl ? `${p.bowl.arm === "R" ? "Right" : "Left"}-arm ${STYLE_LABEL[p.bowl.style].toLowerCase()}` : "",
+				[],
+				3.6,
+			);
+		else hud.bowlerCard(i.bowling, card, 3.4);
+	}
+
+	private async overSummary() {
+		const m = this.match;
+		const i = m.current;
+		const over = i.balls / 6;
+		this.hud.score(m);
+		if (over % 4 === 0) this.stage.stadium.crowd.startWave();
+		const side = this.gantry.E;
+		this.stage.camera.cut(
+			shots.glide(
+				[side[0] * 0.9, side[1] + 4, side[2] - 18],
+				[side[0] * 0.9, side[1] + 3, side[2] + 10],
+				[0, 1, -4],
+				[0, 1, 4],
+				34,
+				5,
+			),
+		);
+		this.hud.lower(
+			i.batting,
+			`End of over ${over}`,
+			`${TEAMS[i.batting].name} ${i.runs}/${i.wickets}`,
+			[
+				{ label: "This over", value: i.overRuns },
+				{ label: "Run rate", value: m.runRate.toFixed(2) },
+				...(m.runsNeeded !== undefined
+					? [
+							{ label: "Needed", value: m.runsNeeded },
+							{ label: "Required rate", value: m.requiredRate?.toFixed(2) ?? "-" },
+						]
+					: [{ label: "Partnership", value: i.partnership.runs }]),
+			],
+			3.4,
+		); // prettier-ignore
+		this.hud.skippable(true);
+		await this.beat(3.2);
+		this.hud.clearLower();
+		this.endSkip();
+	}
+
+	// ---------------------------------------------------------------- one ball
+
+	/** Put everyone in place for the next ball. */
+	private setScene(bowler: Player, preview = false): BallScene {
+		const { stage, match: m } = this;
+		const i = m.current;
+		const striker = m.striker.player;
+		const nonStriker = m.nonStriker.player;
+		const side = sideOf(striker);
+		const spin = isSpin(bowler.bowl as NonNullable<Player["bowl"]>);
+		const arm = bowler.bowl?.arm === "L" ? -1 : 1;
+		const preset = this.humanBowls ? this.preset : this.aiPreset;
+		const spots = placeField(preset, m.inPowerplay, side);
+		const keeperAt = keeperSpot(spin, side);
+		const fielders = makeFielders(TEAMS[i.bowling].players, bowler.id, spots, keeperAt);
+		stage.wickets.striker.reset();
+		stage.wickets.bowler.reset();
+		stage.guides.hideAll();
+
+		for (const f of fielders) {
+			const a = stage.fielder(f.player.id);
+			if (f.role === "bowler") continue;
+			const h = Math.atan2(-f.x, CREASE_Z - f.z);
+			if (f.role === "keeper") {
+				a.place(f.x, f.z, Math.PI);
+				a.play("keep_crouch", { fade: 0 });
+			} else {
+				// Start a few paces deep and walk in with the bowler.
+				const back = f.z > STUMPS_Z ? 0 : 2.4;
+				a.place(f.x - Math.sin(h) * back, f.z - Math.cos(h) * back, h);
+				a.play("idle", { fade: 0, from: (f.home.x * 7.3 + 90) % 2 });
+			}
+		}
+		const batActor = stage.batter(striker.id);
+		batActor.place(-0.2 * side, STANCE_Z, Math.PI);
+		batActor.play("bat_stance", { fade: 0 });
+		const ns = stage.batter(nonStriker.id);
+		ns.place(-1.45 * arm, -CREASE_Z - 0.25, 0);
+		ns.play("bat_idle", { fade: 0 });
+		stage.umpires.main.place(-0.35 * arm, -13.1, 0);
+		stage.umpires.main.play("ump_idle", { fade: 0 });
+		stage.umpires.leg.place(-22 * side, 9.2, (Math.PI / 2) * side);
+		stage.umpires.leg.play("ump_idle", { fade: 0 });
+
+		// Work back from the release point to where the bowler starts.
+		const clip = spin ? "bowl_spin" : "bowl_fast";
+		const bowlerActor = stage.fielder(bowler.id);
+		const info = bowlerActor.infoOf(clip);
+		const rp = info.releasePoint as [number, number, number];
+		const at = rootAt(info, info.events.release as number);
+		const from = { x: 0.46 * arm, y: rp[1], z: -STUMPS_Z + (spin ? 1.15 : 1.55) };
+		const startX = from.x - (rp[0] + at.x) * arm;
+		const clipZ = from.z - rp[2] - at.z;
+		const runZ = clipZ - (spin ? RUNUP.spin : RUNUP.pace);
+		bowlerActor.place(startX, runZ, 0);
+		bowlerActor.play("idle", { fade: 0 });
+		stage.ballHolder = bowlerActor;
+		stage.ball.object.visible = true;
+		stage.ball.clearTrail();
+		stage.world.setFocus(0, 0, 14);
+		this.runup = 0;
+		if (!preview) this.hud.score(m);
+		return {
+			i,
+			bowler,
+			striker,
+			nonStriker,
+			side,
+			spin,
+			arm,
+			fielders,
+			spots,
+			bowlerActor,
+			batActor,
+			keeper: stage.fielder((fielders[0] as Fielder).player.id),
+			keeperAt,
+			from,
+			clip,
+			startX,
+			clipZ,
+			runZ,
+		};
+	}
+
+	private endShot(): Shot {
+		return shots.end(
+			this.gantry.S,
+			() => this.stage.ball.position,
+			() => this.runup,
+		);
+	}
+	private playShotCamera(side: number): Shot {
+		return this.humanBats && this.batCam === "batter" ? shots.batter(side) : this.endShot();
+	}
+
+	private async ball(): Promise<RecordOutcome | undefined> {
+		const { stage, hud, clock, match: m } = this;
+		const bowler = (m.bowlerCard as BowlerCard).player;
+		const s = this.setScene(bowler);
+		clock.scale = 1;
+		this.mood();
+		this.ballsSeen++;
+		let cam = this.batCam;
+		stage.camera.cut(this.playShotCamera(s.side));
+
+		const plan = await this.preBall(s);
+		if (!plan) return undefined;
+
+		// ---- run-up
+		stage.record();
+		const b = s.bowlerActor;
+		const speed = s.spin ? (b.infoOf("jog").speed as number) : (b.infoOf("bowl_run").speed as number);
+		const release = b.infoOf(s.clip).events.release as number;
+		const total = (s.clipZ - s.runZ) / speed + release;
+		b.play(s.spin ? "jog" : "bowl_run", { fade: 0.25 });
+		let pressed: number | undefined;
+		if (this.humanBowls) {
+			this.onAction = (a) => {
+				if (a === "ground" && t > 0.35) pressed ??= t / total;
+			};
+		}
+		for (const f of s.fielders)
+			if (f.role === "field" && f.z <= STUMPS_Z) stage.fielder(f.player.id).play("walk", { fade: 0.4 });
+		let t = 0;
+		let released = false;
+		await clock.each((gdt) => {
+			t += gdt;
+			this.runup = clamp(t / total, 0, 1);
+			if (b.clip !== s.clip) {
+				b.group.position.z += speed * gdt;
+				if (b.group.position.z >= s.clipZ) {
+					b.group.position.z = s.clipZ;
+					b.play(s.clip, { fade: 0.12, next: "bowl_follow_idle" });
+				}
+			} else if (b.time >= release) released = true;
+			for (const f of s.fielders) {
+				if (f.role !== "field" || f.z > STUMPS_Z) continue;
+				const a = stage.fielder(f.player.id);
+				const k = clamp(1 - t / (total * 0.92), 0, 1) * 2.4;
+				const h = a.heading;
+				a.group.position.set(f.x - Math.sin(h) * k, 0, f.z - Math.cos(h) * k);
+				if (k === 0) a.play("ready", { fade: 0.3 });
+			}
+			if (t > total - 0.35 && s.batActor.clip === "bat_stance") s.batActor.play("bat_trigger", { fade: 0.15 });
+			if (this.humanBowls) hud.meter(pressed ?? t / total, IDEAL);
+			if (this.humanBats) this.showAim(s);
+			if (cam !== this.batCam) {
+				cam = this.batCam;
+				stage.camera.cut(this.playShotCamera(s.side));
+			}
+			return released;
+		});
+		this.onAction = undefined;
+
+		// ---- delivery
+		if (this.humanBowls) {
+			const p = pressed ?? 0;
+			const off = Math.max(0, Math.abs(p - IDEAL) - 0.03);
+			plan.release = pressed === undefined ? 0.35 : clamp(1 - off / 0.17, 0.05, 1);
+			plan.noball = p > 0.955 || (p > 0.925 && this.rng.chance(0.5));
+			hud.timing(
+				plan.noball
+					? "Overstepped"
+					: plan.release > 0.95
+						? "Perfect release"
+						: pressed === undefined
+							? "No release"
+							: p < IDEAL
+								? "Early"
+								: "Late",
+				plan.release > 0.95 && !plan.noball ? "perfect" : plan.release > 0.6 ? "good" : "bad",
+			);
+			this.clock.wait(0.7).then(
+				() => hud.meter(undefined),
+				() => {},
+			);
+		}
+		const d = bowl(this.rng, s.bowler, plan, VENUES[this.o.venue], s.from);
+		stage.recorder.mark("release");
+		hud.speed(d.kmh, d.variation.label);
+		return this.flight(s, d);
+	}
+
+	/** Choose the ball. Returns undefined if the player asked to simulate instead. */
+	private async preBall(s: BallScene): Promise<DeliveryPlan | undefined> {
+		const { hud, stage, clock, match: m, rng } = this;
+		const venue = VENUES[this.o.venue];
+		if (!this.humanBowls) {
+			const plan = aiPlan(rng, m, s.bowler, s.side, this.tune, venue, s.from);
+			if (this.humanBats) {
+				if (this.ballsSeen <= 12)
+					hud.hints([
+						["← ↑ ↓ →", "Aim"],
+						["Space", "Hit along the ground"],
+						["K", "Loft"],
+						["L", "Defend"],
+						["R", "Run"],
+						["F", "Send back"],
+					]); // prettier-ignore
+				else hud.hints(undefined);
+				this.radar(s, true);
+			}
+			const end = clock.real + (this.humanBats ? 1.15 : 0.7);
+			await clock.each(() => {
+				if (this.humanBats) this.showAim(s);
+				return clock.real > end || this.simTo !== undefined;
+			});
+			return this.simTo ? undefined : plan;
+		}
+
+		const menu = variationsFor(s.bowler.bowl as NonNullable<Player["bowl"]>);
+		let go = false;
+		const draw = () => hud.bowlMenu(menu, this.variation, this.preset);
+		draw();
+		if (this.ballsSeen <= 10)
+			hud.hints([
+				["← ↑ ↓ →", "Move the landing spot"],
+				["Space", "Start the run-up"],
+				["Space", "Press again on the gold band"],
+			]);
+		else hud.hints(undefined);
+		this.radar(s, true);
+		this.onAction = (a) => {
+			if (a.startsWith("pick")) {
+				const k = Number(a.slice(4)) - 1;
+				if (k < menu.length) this.variation = k;
+				draw();
+			} else if (a === "field") {
+				const order: FieldPreset[] = ["attack", "balanced", "defend"];
+				this.preset = order[(order.indexOf(this.preset) + 1) % 3] as FieldPreset;
+				Object.assign(s, this.setScene(s.bowler));
+				this.radar(s, true);
+				draw();
+			} else if (a === "ground" || a === "loft") go = true;
+		};
+		await clock.each((_, dt) => {
+			const aim = this.worldAim();
+			this.marker.x = clamp(this.marker.x + aim.x * dt * 1.5, -1.2, 1.2);
+			this.marker.z = clamp(this.marker.z + aim.z * dt * 5, CREASE_Z - 10.5, CREASE_Z + 0.3);
+			const plan = this.humanPlan(menu[this.variation]?.id ?? "stock");
+			stage.guides.showMarker(this.marker);
+			const at = expectedLine(s.bowler, plan, venue, s.from);
+			stage.guides.showLine(this.marker, { x: at.x, z: CREASE_Z - 0.55 });
+			return go || this.simTo !== undefined;
+		});
+		this.onAction = undefined;
+		stage.guides.hideAll();
+		hud.bowlMenu(undefined);
+		hud.hints(undefined);
+		return this.simTo ? undefined : this.humanPlan(menu[this.variation]?.id ?? "stock");
+	}
+	private humanPlan(variation: DeliveryPlan["variation"]): DeliveryPlan {
+		return { variation, target: { ...this.marker }, release: 1, noball: false, effort: 0.3 };
+	}
+
+	/** Aim input turned from screen directions into the ground plane. */
+	private worldAim(): { x: number; z: number; on: boolean } {
+		const a = this.input.aim();
+		const e = this.stage.world.camera.matrixWorld.elements;
+		const fl = Math.hypot(e[8] as number, e[10] as number) || 1;
+		const rl = Math.hypot(e[0] as number, e[2] as number) || 1;
+		return {
+			x: (a.x * (e[0] as number)) / rl - (a.y * (e[8] as number)) / fl,
+			z: (a.x * (e[2] as number)) / rl - (a.y * (e[10] as number)) / fl,
+			on: Math.hypot(a.x, a.y) > 0.3,
+		};
+	}
+	private showAim(s: BallScene) {
+		const a = this.worldAim();
+		const at = { x: 0, z: STANCE_Z - 0.2 };
+		this.stage.guides.showAim(at, a.on ? Math.atan2(a.x, a.z) : Math.PI, a.on);
+		this.radar(s, true, a.on ? Math.atan2(a.x, a.z) : undefined);
+	}
+	private radar(s: BallScene, on: boolean, aim?: number, ball?: { x: number; z: number }) {
+		if (this.input.touch) return;
+		this.hud.drawRadar(
+			on ? { fielders: s.fielders, aim, ball, flip: this.humanBats && this.batCam === "batter" } : undefined,
+		);
+	}
+
+	/** Bat meets ball, or does not. */
+	private async flight(s: BallScene, d: Delivery): Promise<RecordOutcome> {
+		const { stage, hud, clock, match: m, rng, audio } = this;
+		const scale = this.humanBats ? this.tune.ballTime : 0.86;
+		clock.scale = scale;
+		const wide = isWide(d, s.side);
+		const settled = settledness(m.striker.balls);
+		const path = this.extend(d, s.keeperAt.z);
+		const drawn = stage.ball.position.clone();
+		const offset = drawn.sub(V(s.from));
+		stage.ballHolder = undefined;
+		stage.ball.spin = s.spin ? 60 : 38;
+		stage.ball.clearTrail();
+
+		const lead = SWING * scale;
+		const ideal = d.atBat.t - lead;
+		let contact: Contact | undefined;
+		let meets = d.atBat.t;
+		let hitAt = V(d.atBat.p);
+		let nudge = new THREE.Vector3();
+		let swingStart = 0;
+		let swingEnd = 1;
+		let nudged = 0;
+		let t = 0;
+
+		const decide = (intent: ShotIntent, timing: number, window: number) => {
+			contact = playShot(rng, d, intent, timing, { batter: s.striker, side: s.side, window, settled });
+			const a = s.batActor;
+			const info = a.infoOf(contact.shot);
+			const cp = info.contactPoint as [number, number, number];
+			const when = info.events.contact as number;
+			const at = rootAt(info, when);
+			// Meet the ball at the depth this stroke is played, not at one fixed plane.
+			const reach = cp[2] + at.z;
+			const z = clamp(STANCE_Z - reach, CREASE_Z - 1.05, CREASE_Z + 0.35);
+			let k = path.findIndex((p) => p.z >= z);
+			if (k < 0) k = path.length - 1;
+			hitAt = V(path[k] as Vec3);
+			meets = k / 480;
+			const hit = contact.v !== undefined || contact.playedOn;
+			const remaining = Math.max(0.03, hit ? meets - t : lead);
+			const from = 0.1;
+			a.play(contact.shot, {
+				from,
+				fade: Math.min(0.09, remaining * 0.5),
+				speed: clamp((when - from) / remaining, 0.4, 7),
+				next: "bat_idle",
+			});
+			const root = a.group.position;
+			const want = a.toWorld([cp[0] + at.x, 0, cp[2] + at.z], Math.PI, { x: 0, z: 0 });
+			nudge = new THREE.Vector3(
+				clamp(hitAt.x - want.x - root.x, -0.5, 0.5),
+				0,
+				clamp(hitAt.z - want.z - root.z, -0.3, 0.3),
+			);
+			if (contact.shot === "leave") nudge.set(0, 0, 0);
+			swingStart = t;
+			swingEnd = t + remaining;
+			nudged = 0;
+			if (contact.shot !== "leave") audio.sfx("whoosh", 0.35);
+		};
+
+		if (this.humanBats) {
+			this.onAction = (a) => {
+				if (contact || (a !== "ground" && a !== "loft" && a !== "defend")) return;
+				const timing = (t - ideal) / scale;
+				decide(this.humanIntent(a, d, s.side), timing, this.tune.window);
+				this.feedback(contact as unknown as Contact);
+			};
+		}
+		const ai = this.humanBats ? undefined : aiShot(rng, d, m, s.side, wide, s.spots);
+		const aiOff = ai ? aiTiming(rng, d, s.striker, settled, this.tune) : 0;
+		const aiAt = ideal + clamp(aiOff, -0.12, 0.1) * scale;
+
+		const showSpot = this.humanBats && this.o.difficulty !== "hard" && d.pitched;
+		let bounced = false;
+		let keeperReady = false;
+		const place = (time: number) => {
+			const k = Math.min(path.length - 1, Math.max(0, Math.round(time * 480)));
+			const p = path[k] as Vec3;
+			offset.multiplyScalar(0.7);
+			stage.ball.position.set(p.x + offset.x, p.y + offset.y, p.z + offset.z);
+			// Ease on to the bat over the last instants, so contact is exact.
+			return p;
+		};
+		const common = () => {
+			if (d.pitched && !bounced && t >= d.pitched.t) {
+				bounced = true;
+				audio.sfx("bounce", 0.7);
+				stage.recorder.mark("bounce");
+			}
+			// Slide into position as the bat comes down.
+			if (contact) {
+				const k = smoothstep(swingStart, swingEnd, t);
+				s.batActor.group.position.addScaledVector(nudge, k - nudged);
+				nudged = k;
+			}
+		};
+		await clock.each((gdt) => {
+			t += gdt;
+			if (showSpot && d.pitched && t < d.pitched.t) stage.guides.showMarker(d.pitched, 0xff4d3d);
+			else stage.guides.showMarker(undefined);
+			if (this.humanBats) {
+				this.showAim(s);
+				if (!contact && t > ideal + 0.2 * scale) decide({ kind: "leave", angle: 0 }, 0, 1);
+			} else if (!contact && t >= aiAt) decide(ai as ShotIntent, aiOff, 1);
+			place(t);
+			common();
+			return contact !== undefined && t >= meets;
+		});
+		this.onAction = undefined;
+		stage.guides.hideAll();
+		hud.hints(undefined);
+		stage.recorder.mark("contact");
+		const c = contact as unknown as Contact;
+
+		if (c.v) return this.livePlay(s, d, c, hitAt);
+		return this.missed(s, d, c, wide, path, t, () => {
+			place(t);
+			common();
+			if (!keeperReady) keeperReady = true;
+		});
+	}
+
+	/** Continue the delivery past the bat to the keeper's gloves. */
+	private extend(d: Delivery, keeperZ: number): Vec3[] {
+		const path = d.path.slice();
+		const last = path.at(-1) as Vec3;
+		const prev = path.at(-2) as Vec3;
+		const b = newBall(last, { x: (last.x - prev.x) * 480, y: (last.y - prev.y) * 480, z: (last.z - prev.z) * 480 });
+		while (b.p.z < keeperZ - 0.6 && path.length < 2400) {
+			stepAir(b, 1 / 480);
+			if (b.p.y < BALL_R) {
+				b.p.y = BALL_R;
+				b.v.y = Math.abs(b.v.y) * 0.45;
+			}
+			path.push({ ...b.p });
+		}
+		return path;
+	}
+
+	private humanIntent(a: "ground" | "loft" | "defend", d: Delivery, side: 1 | -1): ShotIntent {
+		const aim = this.worldAim();
+		const ball = readBall(d, side);
+		if (a === "defend") return { kind: "defend", angle: ball.x > 0.1 ? 18 : -12 };
+		if (aim.on) return { kind: a, angle: (Math.atan2(aim.x * side, -aim.z) * 180) / Math.PI };
+		// No direction held: play the natural stroke for the ball.
+		const options = a === "loft" ? [0, -38, 40, -70, 88] : [0, 38, -30, -62, 80, 125];
+		const angle = options.reduce((best, x) => {
+			const fits = (v: number) => suitability(chooseShot({ kind: a, angle: v }, ball), ball);
+			return fits(x) > fits(best) + 0.04 ? x : best;
+		});
+		return { kind: a, angle };
+	}
+	private feedback(c: Contact) {
+		const late = c.timing > 0;
+		if (c.quality === "perfect") this.hud.timing("Perfect", "perfect");
+		else if (c.quality === "good")
+			this.hud.timing(Math.abs(c.timing) < 0.03 ? "Good" : late ? "Good, a touch late" : "Good, a touch early", "good");
+		else if (Math.abs(c.timing) > 0.05) this.hud.timing(late ? "Late" : "Early", "bad");
+		else this.hud.timing("Wrong shot for that ball", "bad");
+	}
+
+	// ---------------------------------------------------------------- ball in play
+
+	private async livePlay(s: BallScene, d: Delivery, c: Contact, at: THREE.Vector3): Promise<RecordOutcome> {
+		const { stage, hud, clock, match: m, rng, audio } = this;
+		const extra = d.noball ? ("noball" as const) : undefined;
+		const human = this.humanBats;
+		const play = new Play({
+			rng,
+			from: { x: at.x, y: Math.max(at.y, BALL_R + 0.02), z: at.z },
+			v: c.v as Vec3,
+			fielders: s.fielders,
+			catchNotOut: !m.canBeOut("caught", extra),
+			autoRun: human ? (this.o.autoRun ? 0.3 : undefined) : aiRunMargin(rng, m),
+		});
+		const live = new LivePlay(stage, play, s.striker, s.nonStriker, s.bowler.id, stage.ball.position);
+		const speed = Math.hypot(c.v?.x ?? 0, c.v?.z ?? 0);
+		if (c.quality === "edge") audio.sfx("bat_edge", 1);
+		else if (speed > 21) audio.sfx("bat_hard", clamp(speed / 34, 0.55, 1));
+		else audio.sfx("bat_soft", 0.8);
+		if (speed > 26 && c.quality !== "mistimed") stage.camera.shake(0.35);
+
+		// Straight hits come at the main camera, so cut to the other end for those.
+		const land = live.landing();
+		const behindBatter = human && this.batCam === "batter";
+		const ballAt = () => stage.ball.position;
+		const near = () => {
+			const f = play.interceptor;
+			if (!f || (play.interceptAt ?? 99) - play.t > 1.6) return undefined;
+			return new THREE.Vector3(f.x, 1, f.z);
+		};
+		let second: { at: number; pos: [number, number, number] } | undefined;
+		if (behindBatter) {
+			stage.camera.blend(shots.follow(land.z > 6 ? this.gantry.S : [1.4 * s.side, 4.6, 21], ballAt, near));
+			if (land.z > 6) stage.camera.cut(shots.follow(this.gantry.S, ballAt, near));
+		} else {
+			stage.camera.blend(shots.follow(this.gantry.S, ballAt, near));
+			if (land.z < -26) second = { at: 0.5, pos: this.gantry.N };
+			else if (Math.abs(land.x) > 45 && c.elevation > 20)
+				second = { at: 0.75, pos: land.x > 0 ? this.gantry.W : this.gantry.E };
+		}
+
+		if (human) {
+			this.onAction = (a) => {
+				if (a === "run") play.call();
+				if (a === "back") play.sendBack();
+			};
+			if (this.ballsSeen <= 12)
+				hud.hints([
+					["R", "Run"],
+					["F", "Send back"],
+				]);
+		}
+		if (c.elevation > 24 && speed > 20) this.excite(0.55, 3);
+
+		await clock.each((gdt, dt) => {
+			clock.scale = damp(clock.scale, 1, 9, dt);
+			if (second && play.t > second.at) {
+				stage.camera.cut(shots.follow(second.pos, ballAt, near));
+				second = undefined;
+			}
+			for (const e of live.update(gdt)) this.onPlayEvent(e, play, s);
+			const p = stage.ball.position;
+			stage.world.setFocus(clamp(p.x, -74, 74), clamp(p.z, -76, 76), 16);
+			this.radar(s, true, undefined, p);
+			audio.footsteps(play.running ? 0.8 : play.interceptor && play.interceptor.speed > 4 ? 0.35 : 0);
+			return play.dead;
+		});
+		this.onAction = undefined;
+		audio.footsteps(0);
+		live.settle();
+		hud.hints(undefined);
+		this.radar(s, false);
+
+		const result = scorePlay(play, c, d);
+		return this.finishBall(s, result, {
+			contact: c,
+			dropped: play.dropped,
+			edgeBehind: play.caught?.role === "keeper",
+			catcher: play.caught?.player,
+			land,
+		});
+	}
+
+	private onPlayEvent(e: ReturnType<Play["drain"]>[number], play: Play, s: BallScene) {
+		const { audio, stage, hud } = this;
+		const pan = clamp(-stage.ball.position.x / 60, -0.7, 0.7);
+		switch (e.type) {
+			case "bounce":
+				if (e.speed > 9) audio.sfx("bounce", 0.18, pan);
+				break;
+			case "grab":
+				audio.sfx("catch", e.clean ? 0.45 : 0.3, pan);
+				break;
+			case "catch":
+				audio.sfx("catch", 1, pan);
+				stage.recorder.mark("moment");
+				this.excite(this.crowdFor(s.i.bowling), 5);
+				break;
+			case "drop":
+				audio.sfx("ooh", 1);
+				audio.say("dropped", 3);
+				stage.recorder.mark("moment");
+				break;
+			case "arrive": {
+				const w = e.end === 1 ? stage.wickets.striker : stage.wickets.bowler;
+				if (e.direct || play.runout) {
+					audio.sfx("stumps", 1);
+					w.hit({ x: 0, z: e.end }, 0.02, e.direct ? 0.7 : 0.35);
+					stage.recorder.mark("moment");
+				} else audio.sfx("catch", 0.5, pan);
+				break;
+			}
+			case "boundary": {
+				stage.recorder.mark("moment");
+				const six = e.runs === 6;
+				const team = s.i.batting;
+				const home = this.crowdFor(team);
+				this.excite(six ? home : home * 0.8, six ? 7 : 4.5);
+				audio.sfx(six ? "roar" : "cheer", 0.5 + home * 0.5);
+				audio.say(six ? "six" : "four", 2);
+				void audio.music(six ? "sting_six" : "sting_four");
+				stage.stadium.flash(six ? "#ffb42e" : TEAMS[team].primary);
+				drawScreens(stage, this.match, {
+					text: six ? "SIX" : "FOUR",
+					color: six ? "#ffb42e" : TEAMS[team].primary,
+					ink: six ? "#07130d" : "#ffffff",
+				});
+				hud.event(six ? "Six" : "Four", s.striker.name, six ? "six" : "four", team);
+				if (six) stage.camera.shake(0.5);
+				break;
+			}
+		}
+	}
+	/** The home crowd roars louder for its own side. */
+	private crowdFor(team: TeamId) {
+		const home: TeamId = this.o.venue === "marine" ? "ind" : "pak";
+		return team === home ? 1 : 0.55;
+	}
+
+	/** The ball beat the bat. */
+	private async missed(
+		s: BallScene,
+		d: Delivery,
+		c: Contact,
+		wide: boolean,
+		path: Vec3[],
+		t0: number,
+		move: () => void,
+	): Promise<RecordOutcome> {
+		const { stage, clock, match: m, rng, audio } = this;
+		const extra = d.noball ? ("noball" as const) : undefined;
+		let how: Miss = c.playedOn ? "playedOn" : resolveMiss(rng, d, c.shot, s.side, s.spin);
+		if (how === "stumped" && (!m.canBeOut("stumped", extra) || !s.spin)) how = "keeper";
+		let t = t0;
+		const zAt = (z: number) =>
+			Math.max(
+				0,
+				path.findIndex((p) => p.z >= z),
+			) / 480;
+		const step = (until: number) =>
+			clock.each((gdt) => {
+				t += gdt;
+				const k = Math.min(path.length - 1, Math.round(t * 480));
+				const p = path[k] as Vec3;
+				stage.ball.position.set(p.x, p.y, p.z);
+				return t >= until;
+			});
+		move();
+
+		if (how === "bowled" || how === "playedOn") {
+			const end = path[Math.round(zAt(STUMPS_Z - 0.04) * 480)] as Vec3;
+			if (how === "playedOn") {
+				audio.sfx("bat_edge", 0.9);
+				// Bend the last metre on to the stumps.
+				const k0 = Math.round(t * 480);
+				const k1 = Math.round(zAt(STUMPS_Z - 0.04) * 480);
+				const dx = this.rng.range(-0.08, 0.08) - end.x;
+				for (let k = k0; k <= k1; k++) {
+					const p = path[k] as Vec3;
+					const f = (k - k0) / Math.max(1, k1 - k0);
+					path[k] = { x: p.x + dx * f, y: p.y + (0.35 - end.y) * f, z: p.z };
+				}
+			}
+			await step(zAt(STUMPS_Z - 0.04));
+			const p = stage.ball.position;
+			stage.recorder.mark("moment");
+			stage.wickets.striker.hit({ x: 0, z: 1 }, p.x, clamp(d.kmh / 140, 0.5, 1));
+			audio.sfx("stumps", 1);
+			stage.camera.shake(0.6);
+			const loose = newBall(p, { x: rng.gauss() * 1.5, y: 1.6, z: d.kmh * 0.055 });
+			this.roll(loose, 2.4);
+			if (m.canBeOut("bowled", extra)) {
+				s.batActor.play("bat_bowled", { fade: 0.2 });
+				this.excite(this.crowdFor(s.i.bowling), 6);
+				await clock.wait(0.55);
+				return this.finishBall(s, { runs: 0, extra, wicket: { how: "bowled", who: "striker" } }, { contact: c });
+			}
+			audio.sfx("ooh", 0.9);
+			await clock.wait(0.9);
+			return this.finishBall(s, { runs: 0, extra }, { contact: c });
+		}
+
+		if (how === "pads") {
+			await step(Math.min(t + 0.05, zAt(STANCE_Z - 0.15)));
+			const p = stage.ball.position.clone();
+			audio.sfx("pad", 1);
+			stage.recorder.mark("moment");
+			this.roll(newBall(p, { x: rng.gauss() * 1.2, y: 0.8, z: -1.4 }), 2.5);
+			clock.scale = 1;
+			return this.lbw(s, d, c, path, p.z);
+		}
+
+		// Through to the keeper.
+		const keeper = s.keeper;
+		const info = keeper.infoOf("keep_take");
+		const grab = info.events.grab as number;
+		const reach = info.grabPoint as [number, number, number];
+		const target = path.at(-1) as Vec3;
+		const arrive = zAt(s.keeperAt.z - reach[2]) || (path.length - 1) / 480;
+		const lateral = target.x - keeper.group.position.x;
+		const start = keeper.group.position.x;
+		const clip = "keep_take";
+		const began = t;
+		const lead = Math.max(0.02, arrive - t);
+		keeper.play(clip, { from: Math.max(0, grab - lead), fade: Math.min(0.15, lead / 2), travel: false });
+		await clock.each((gdt, dt) => {
+			t += gdt;
+			clock.scale = damp(clock.scale, 1, 3, dt);
+			const p = path[Math.min(path.length - 1, Math.round(t * 480))] as Vec3;
+			keeper.group.position.x = start + clamp(lateral, -1.6, 1.6) * smoothstep(began, arrive, t);
+			const k = smoothstep(arrive - 0.06, arrive, t);
+			stage.ball.position.set(p.x, p.y, p.z).lerp(keeper.handPosition(), k);
+			return t >= arrive;
+		});
+		audio.sfx("catch", 0.7);
+		stage.ballHolder = keeper;
+		clock.scale = 1;
+
+		if (how === "stumped") {
+			keeper.play("keep_stump", { fade: 0.1, travel: false });
+			await clock.wait(0.34);
+			stage.recorder.mark("moment");
+			stage.wickets.striker.hit({ x: 0, z: -1 }, 0.1, 0.35);
+			audio.sfx("stumps", 0.9);
+			this.excite(this.crowdFor(s.i.bowling), 6);
+			await clock.wait(0.5);
+			return this.finishBall(
+				s,
+				{
+					runs: 0,
+					extra,
+					wicket: { how: "stumped", who: "striker", fielder: (s.fielders[0] as Fielder).player.short },
+				},
+				{ contact: c },
+			);
+		}
+		if (wide) {
+			await clock.wait(0.35);
+			return this.finishBall(s, { runs: 0, extra: extra ?? "wide" }, { contact: c });
+		}
+		const close = c.shot !== "leave" && c.error < 2.6;
+		if (close) {
+			audio.sfx("ooh", 0.8);
+			audio.say("beaten", 1, 0.6);
+		}
+		await clock.wait(0.7);
+		return this.finishBall(s, { runs: 0, extra }, { contact: c, beaten: close });
+	}
+
+	/** Let a loose ball bounce around in the background. */
+	private roll(b: Ball, seconds: number) {
+		const end = this.clock.now + seconds;
+		this.clock
+			.each((gdt) => {
+				if (this.stage.replayAt !== undefined || this.stage.ballHolder) return true;
+				for (let i = 0; i < 4; i++) stepStruck(b, gdt / 4);
+				this.stage.ball.position.set(b.p.x, b.p.y, b.p.z);
+				return this.clock.now > end;
+			})
+			.catch(() => {});
+	}
+
+	private async lbw(s: BallScene, d: Delivery, c: Contact, path: Vec3[], impactZ: number): Promise<RecordOutcome> {
+		const { stage, hud, clock, match: m, rng, audio } = this;
+		const extra = d.noball ? ("noball" as const) : undefined;
+		const check = lbwCheck(d, s.side, c.shot !== "leave");
+		const line =
+			check.pitching !== "outside leg" &&
+			(check.impact === "in line" || (check.impact === "outside off" && c.shot === "leave"));
+		const possible = m.canBeOut("lbw", extra);
+		const interest = possible && (check.out || (line && check.wickets !== "missing") || rng.chance(0.22));
+		if (!interest) {
+			await clock.wait(0.8);
+			return this.finishBall(s, { runs: 0, extra }, { contact: c });
+		}
+		s.bowlerActor.play("appeal", { fade: 0.2 });
+		s.keeper.play("appeal", { fade: 0.2 });
+		for (const f of s.fielders)
+			if (f.role === "field" && Math.hypot(f.x, f.z - STUMPS_Z) < 26)
+				stage.fielder(f.player.id).play("appeal", { fade: 0.25 });
+		audio.sfx("appeal", 1);
+		await clock.wait(0.5);
+		const ump = stage.umpires.main;
+		stage.camera.cut(shots.track(() => s.bowlerActor.group.position, [1.5, 1.7, 4.6], 34));
+		await clock.wait(1.3);
+		let given = check.out
+			? rng.chance(0.9)
+			: line && check.wickets === "umpire's call"
+				? rng.chance(0.35)
+				: rng.chance(0.05);
+		stage.camera.cut(shots.close(this.face(ump), this.heading(ump), { dist: 4, angle: 0.2, drop: 0.3, fov: 26 }));
+		await clock.wait(0.6);
+		if (given) {
+			ump.play("ump_out", { fade: 0.25 });
+			this.excite(this.crowdFor(s.i.bowling), 4);
+		} else audio.sfx("ooh", 0.7);
+		await clock.wait(1.4);
+
+		// Either side may ask for ball-tracking.
+		const aggrieved = given ? s.i.batting : s.i.bowling;
+		let review = false;
+		if (this.reviews[aggrieved] > 0) {
+			if (this.o.human === aggrieved) {
+				const ask = hud.review(
+					given ? "The umpire has given you out leg before wicket." : "The umpire has turned the appeal down.",
+					6,
+				);
+				this.onAction = (a) => a === "review" && ask.close();
+				review = await ask.answer;
+				this.onAction = undefined;
+			} else review = given ? !check.out && rng.chance(0.75) : check.out && rng.chance(0.6);
+		}
+		if (review) {
+			const technical = line ? check.wickets : "missing";
+			const upheld = technical === "umpire's call" ? given : check.out;
+			hud.lower(aggrieved, `${TEAMS[aggrieved].name} review`, `On-field decision: ${given ? "out" : "not out"}`, [], 3);
+			ump.play("ump_tv", { fade: 0.25 });
+			await clock.wait(2);
+			hud.clearLower();
+			hud.wipe(aggrieved);
+			await clock.wait(0.36);
+			const impact = Math.max(
+				4,
+				path.findIndex((p) => p.z >= impactZ),
+			);
+			const stop = path.findIndex((p) => p.z >= STUMPS_Z);
+			stage.guides.showTrack(path.slice(0, stop), impact, check.wickets !== "missing");
+			hud.visible(false);
+			for (const a of stage.allActors) a.hidden = true;
+			stage.ball.object.visible = false;
+			let k = 0;
+			stage.guides.revealTrack(0);
+			stage.camera.cut(() => {
+				const e = smoothstep(0, 1, k);
+				return {
+					pos: new THREE.Vector3(
+						THREE.MathUtils.lerp(0.5, 0.12, e),
+						THREE.MathUtils.lerp(2.6, 1.05, e),
+						THREE.MathUtils.lerp(-13, 5.4, e),
+					),
+					look: new THREE.Vector3(0, 0.45, 11),
+					fov: 30,
+					stiff: 1e5,
+				};
+			});
+			const tone = (v: string, good: string) =>
+				(v === good ? "r" : v === "umpire's call" ? "a" : "g") as "r" | "g" | "a";
+			const cap = (v: string) => v[0]?.toUpperCase() + v.slice(1);
+			const rows = [
+				{
+					label: "Pitching",
+					value: cap(check.pitching),
+					tone: check.pitching === "outside leg" ? ("g" as const) : ("r" as const),
+				},
+				{ label: "Impact", value: cap(check.impact), tone: tone(check.impact, "in line") },
+				{ label: "Wickets", value: cap(check.wickets), tone: tone(check.wickets, "hitting") },
+			];
+			hud.drs(rows, 0);
+			await clock.each((_, dt) => {
+				k = Math.min(1, k + dt / 3.4);
+				stage.guides.revealTrack(k);
+				return k >= 1;
+			});
+			for (let n = 1; n <= 3; n++) {
+				hud.drs(rows, n);
+				await clock.wait(0.75);
+			}
+			hud.drs(rows, 3, upheld ? "Out" : "Not out");
+			audio.sfx(upheld ? "roar" : "ooh", 0.9);
+			await clock.wait(2);
+			hud.drs(undefined);
+			hud.wipe(aggrieved);
+			await clock.wait(0.36);
+			for (const a of stage.allActors) a.hidden = false;
+			stage.ball.object.visible = true;
+			stage.guides.clearTrack();
+			hud.visible(true);
+			if (upheld === given && technical !== "umpire's call") this.reviews[aggrieved]--;
+			given = upheld;
+			stage.camera.cut(shots.close(this.face(ump), this.heading(ump), { dist: 4, angle: -0.2, drop: 0.3, fov: 26 }));
+			ump.play(given ? "ump_out" : "ump_idle", { fade: 0.25 });
+			await clock.wait(1.1);
+		}
+		return this.finishBall(s, given ? { runs: 0, extra, wicket: { how: "lbw", who: "striker" } } : { runs: 0, extra }, {
+			contact: c,
+		});
+	}
+
+	// ---------------------------------------------------------------- after the ball
+
+	private async finishBall(
+		s: BallScene,
+		r: BallResult,
+		x: { contact: Contact; dropped?: boolean; beaten?: boolean; edgeBehind?: boolean; catcher?: Player; land?: Vec3 },
+	): Promise<RecordOutcome> {
+		const { stage, hud, clock, match: m, audio } = this;
+		clock.scale = 1;
+		hud.meter(undefined);
+		const strikerCard = m.striker;
+		const outCard = r.wicket?.who === "nonStriker" ? m.nonStriker : strikerCard;
+		const out = m.record(r);
+		hud.score(m);
+		const ump = stage.umpires.main;
+
+		if (r.wicket) await this.wicket(s, r, outCard, x);
+		else {
+			drawScreens(stage, m);
+			if (r.extra) {
+				audio.say(r.extra === "wide" ? "wide" : "noball", 2);
+				ump.play(r.extra === "wide" ? "ump_wide" : "ump_noball", { fade: 0.2, next: "ump_idle" });
+				stage.camera.cut(
+					shots.close(this.face(ump), this.heading(ump), { dist: 4.4, angle: 0.25, drop: 0.35, fov: 28 }),
+				);
+				hud.lower(
+					s.i.batting,
+					r.extra === "wide" ? "Wide" : "No-ball",
+					r.extra === "wide" ? "One run, ball to be bowled again" : "One run and a free hit",
+					[],
+					1.8,
+				);
+				await this.beat(1.6);
+			} else if (r.boundary) {
+				hud.skippable(true);
+				const six = r.boundary === 6;
+				const bat = s.batActor;
+				stage.camera.cut(shots.close(this.face(bat), this.heading(bat), { dist: 3.1, angle: 0.5 * s.side, fov: 24 }));
+				hud.batterCard(s.i.batting, strikerCard, 3);
+				await this.beat(2);
+				if (six || this.rng.chance(0.45))
+					await this.replay(this.replayShot(s, x.land), s.i.batting, six ? "contact" : "contact", six ? 2.6 : 1.7);
+				ump.play(six ? "ump_six" : "ump_four", { fade: 0 });
+			} else if (x.dropped) {
+				hud.skippable(true);
+				await this.beat(0.6);
+				await this.replay(this.replayShot(s, x.land), s.i.bowling, "moment", 1);
+			} else {
+				if (r.runs === 1) audio.say("single", 0, 0.16);
+				else if (r.runs === 2) audio.say("two", 0, 0.35);
+				else if (!r.runs && !x.beaten)
+					audio.say(x.contact.quality === "edge" ? "edge" : "dot", 0, x.contact.quality === "edge" ? 0.8 : 0.2);
+				if (r.runs >= 2) audio.sfx("applause", 0.5);
+				if (this.rng.chance(0.3)) {
+					const who = this.rng.chance(0.5) ? s.bowlerActor : s.batActor;
+					stage.camera.cut(
+						shots.close(this.face(who), this.heading(who), { dist: 3.6, angle: this.rng.range(-0.5, 0.5), fov: 24 }),
+					);
+					await this.beat(1.7);
+				} else await this.beat(0.65);
+			}
+		}
+		if (out.milestone) await this.milestone(s, strikerCard, out.milestone);
+		if (out.hatTrick) {
+			hud.event("Hat-trick", s.bowler.name, "out");
+			audio.sfx("roar", 1);
+			await this.beat(2.4);
+		}
+		stage.recorder.stop();
+		if (!out.inningsComplete) this.syncBatters();
+		drawScreens(stage, m);
+		return out;
+	}
+
+	private replayShot(s: BallScene, land?: Vec3): Shot {
+		const { ball } = this.stage;
+		const x = 5.2 * s.side;
+		if (land && land.z < -20)
+			return shots.fixed([1.6 * s.side, 1.5, -3.5], () => s.batActor.group.position.clone().setY(1), 26, true);
+		return this.rng.chance(0.5)
+			? shots.fixed([x, 1.1, 4.4], () => s.batActor.group.position.clone().setY(0.95), 30, true)
+			: shots.follow([-1.8 * s.side, 2.1, 15.5], () =>
+					ball.position.clone().lerp(s.batActor.group.position.clone().setY(1), 0.5),
+				);
+	}
+
+	/** Slow motion around a marked moment, between two wipes. */
+	private async replay(shot: Shot, team: TeamId, mark: string, after: number) {
+		const { stage, hud, clock } = this;
+		if (this.skipped) return;
+		const { recorder } = stage;
+		const at = recorder.at(mark) ?? recorder.at("contact");
+		if (at === undefined) return;
+		recorder.stop();
+		hud.wipe(team);
+		await clock.wait(0.36);
+		const holder = stage.ballHolder;
+		stage.ballHolder = undefined;
+		const lead = mark === "contact" ? 0.75 : 0.9;
+		const start = Math.max(0, at - lead);
+		const end = Math.min(recorder.duration, at + after);
+		stage.replayAt = start;
+		stage.ball.streak = false;
+		stage.camera.cut(shot);
+		hud.visible(false);
+		hud.replay(true);
+		hud.clearLower();
+		this.canSkip = true;
+		await clock.each((_, dt) => {
+			const t = stage.replayAt as number;
+			const near = Math.abs(t - at);
+			stage.replayAt = t + dt * (near < 0.22 ? 0.16 : near < 0.6 ? 0.34 : 0.62);
+			const p = s2(stage);
+			stage.world.setFocus(p.x, p.z, 12);
+			return this.skipped || (stage.replayAt as number) >= end;
+		});
+		this.canSkip = false;
+		hud.wipe(team);
+		await clock.wait(0.36);
+		stage.replayAt = undefined;
+		stage.ballHolder = holder;
+		stage.ball.streak = true;
+		hud.replay(false);
+		hud.visible(true);
+	}
+
+	private async wicket(
+		s: BallScene,
+		r: BallResult,
+		card: BatterCard,
+		x: { edgeBehind?: boolean; catcher?: Player; land?: Vec3 },
+	) {
+		const { stage, hud, audio, match: m, clock } = this;
+		const how = r.wicket?.how;
+		const team = s.i.bowling;
+		hud.skippable(true);
+		void audio.music("sting_wicket");
+		audio.sfx("roar", 0.4 + this.crowdFor(team) * 0.6);
+		audio.say(
+			how === "caught"
+				? x.edgeBehind
+					? "caughtbehind"
+					: "caught"
+				: how === "runout"
+					? "runout"
+					: how === "bowled"
+						? "bowled"
+						: how === "lbw"
+							? "lbw"
+							: "stumped",
+			3,
+		);
+		this.excite(this.crowdFor(team), 6);
+		stage.stadium.flash("#ff4d3d");
+		drawScreens(stage, m, { text: "OUT", color: "#c92a1c", ink: "#ffffff" });
+		const label =
+			{ caught: "Caught", bowled: "Bowled", lbw: "Leg before", runout: "Run out", stumped: "Stumped" }[how as string] ??
+			"";
+		hud.event("Out", `${card.player.name}. ${label}`, "out");
+
+		// Celebration: the bowler wheels away and teammates run in.
+		const hero =
+			how === "caught" && x.catcher && x.catcher.role !== "wk" && !x.edgeBehind
+				? stage.fielder(x.catcher.id)
+				: s.bowlerActor;
+		const hx = hero.group.position.x;
+		const hz = hero.group.position.z;
+		hero.play(this.rng.pick(["celebrate_fist", "celebrate_jump"]), {
+			fade: 0.2,
+			travel: false,
+			next: "celebrate_fist",
+		});
+		const mates = stage.fieldingSide
+			.filter((a) => a !== hero)
+			.sort(
+				(a, b) =>
+					Math.hypot(a.group.position.x - hx, a.group.position.z - hz) -
+					Math.hypot(b.group.position.x - hx, b.group.position.z - hz),
+			)
+			.slice(0, 5);
+		clock
+			.each((gdt) => {
+				if (stage.replayAt !== undefined) return true;
+				let moving = false;
+				mates.forEach((a, k) => {
+					const p = a.group.position;
+					const ring = (k / mates.length) * Math.PI * 2;
+					const gx = hx + Math.sin(ring) * 1.25;
+					const gz = hz + Math.cos(ring) * 1.25;
+					const d = Math.hypot(gx - p.x, gz - p.z);
+					a.heading = Math.atan2(hx - p.x, hz - p.z);
+					if (d > 0.3) {
+						moving = true;
+						a.play("celebrate_run", { fade: 0.2 });
+						p.x += ((gx - p.x) / d) * Math.min(d, 5.2 * gdt);
+						p.z += ((gz - p.z) / d) * Math.min(d, 5.2 * gdt);
+					} else if (a.clip === "celebrate_run")
+						a.play(k % 2 ? "high_five" : "celebrate_fist", { fade: 0.2, next: "clap" });
+				});
+				return !moving || this.skipped;
+			})
+			.catch(() => {});
+		await this.beat(0.5);
+		stage.camera.cut(shots.close(this.face(hero), this.heading(hero), { dist: 4.6, angle: 0.35, drop: 0.35, fov: 30 }));
+		await this.beat(2.6);
+		stage.camera.cut(shots.glide([hx + 6, 1.4, hz + 6], [hx + 4.4, 1.7, hz + 5], [hx, 1.2, hz], [hx, 1.25, hz], 32, 3));
+		await this.beat(1.4);
+
+		const shot: Shot =
+			how === "caught" && x.catcher && !x.edgeBehind
+				? shots.close(this.face(stage.fielder(x.catcher.id)), this.heading(stage.fielder(x.catcher.id)), {
+						dist: 7,
+						angle: 0.4,
+						drop: 0.4,
+						fov: 30,
+					})
+				: how === "runout"
+					? shots.fixed(
+							[7.5, 1.4, (this.stage.wickets.striker.broken ? 1 : -1) * 9],
+							[0, 0.6, (this.stage.wickets.striker.broken ? 1 : -1) * 9.4],
+							34,
+						)
+					: how === "bowled"
+						? shots.fixed([0.95 * s.side, 0.75, 12.6], [0, 0.55, 9.4], 34)
+						: shots.fixed([-1.4 * s.side, 1.25, 14.6], [0.1, 0.8, 8.6], 32);
+		await this.replay(shot, team, "moment", 1.1);
+
+		// The long walk.
+		if (!this.skipped) {
+			const gone = stage.batter(card.player.id);
+			gone.place(8, 6, Math.PI / 2);
+			gone.play("bat_dejected", { fade: 0 });
+			stage.camera.cut(shots.track(() => gone.group.position, [3.6, 1.3, 1.6], 30));
+			hud.lower(
+				s.i.batting,
+				card.player.name,
+				howOut(card),
+				[
+					{ label: "Runs", value: card.runs },
+					{ label: "Balls", value: card.balls },
+					{ label: "Fours", value: card.fours },
+					{ label: "Sixes", value: card.sixes },
+				],
+				3.8,
+			); // prettier-ignore
+			clock
+				.each((gdt) => {
+					gone.group.position.x += gdt * 1.28;
+					return this.skipped || gone.group.position.x > 20;
+				})
+				.catch(() => {});
+			await this.beat(3.4);
+		}
+		hud.clearLower();
+		const i = m.current;
+		if (!i.complete) {
+			this.syncBatters();
+			const fresh = [m.striker, m.nonStriker].find((b) => b.balls === 0 && b.runs === 0 && b !== card);
+			if (fresh) {
+				const a = stage.batter(fresh.player.id);
+				a.place(-14, 4, Math.PI / 2);
+				a.play("walk", { fade: 0 });
+				stage.camera.cut(shots.track(() => a.group.position, [3.4, 1.2, 1.3], 30));
+				hud.lower(
+					i.batting,
+					fresh.player.name,
+					`Number ${i.batters.indexOf(fresh) + 1}. ${fresh.player.hand === "R" ? "Right" : "Left"}-hand bat`,
+					[],
+					2.8,
+				);
+				clock
+					.each((gdt) => {
+						if (a.clip !== "walk") return true;
+						a.group.position.x += gdt * 1.55;
+						return this.skipped;
+					})
+					.catch(() => {});
+				await this.beat(2.6);
+				hud.clearLower();
+			}
+		}
+	}
+
+	private async milestone(s: BallScene, card: BatterCard, n: 50 | 100) {
+		const { stage, hud, audio } = this;
+		hud.skippable(true);
+		const a = s.batActor;
+		a.place(0.6, 6, Math.PI);
+		a.play("bat_fifty", { fade: 0, next: "bat_idle" });
+		audio.say(n === 50 ? "fifty" : "hundred", 3);
+		audio.sfx("applause", 1);
+		this.excite(this.crowdFor(s.i.batting), 6);
+		stage.camera.cut(shots.close(this.face(a), this.heading(a), { dist: 4.8, angle: 0.3, drop: 0.2, fov: 30 }));
+		hud.batterCard(s.i.batting, card, 4.4);
+		await this.beat(4.2);
+		hud.clearLower();
+	}
+
+	private async inningsBreak() {
+		const { stage, hud, audio, match: m } = this;
+		const i = m.current;
+		this.endSkip();
+		const tied = m.innings.length % 2 === 0;
+		void audio.music("theme", true);
+		if (tied) audio.say("tie", 3);
+		else audio.say("innings", 3);
+		audio.sfx("applause", 0.9);
+		stage.camera.cut(shots.glide([-60, 40, 40], [-20, 34, 66], [0, 4, 0], [0, 4, 0], 48, 30));
+		hud.visible(false);
+		const next = TEAMS[otherTeam(i.batting)];
+		await hud.scorecard(m, {
+			title: `${TEAMS[i.batting].name}`,
+			button: tied ? "Play the super over" : "Start the chase",
+			extra: tied
+				? { label: "Scores are level", value: "one over each will decide it" }
+				: { label: "Target", value: `${next.name} need ${i.runs + 1} from ${i.maxOvers} overs` },
+		});
+		void audio.music(undefined);
+		hud.visible(true);
+	}
+
+	private async finish(result: MatchResult) {
+		const { stage, hud, audio, match: m } = this;
+		const w = result.winner as TeamId;
+		this.endSkip();
+		void audio.music("sting_win");
+		audio.say(`win_${w}`, 4);
+		this.excite(this.crowdFor(w), 14);
+		audio.sfx("roar", 1);
+		stage.stadium.flash(TEAMS[w].primary);
+		stage.stadium.crowd.startWave();
+		drawScreens(stage, m, { text: `${TEAMS[w].code} WIN`, color: TEAMS[w].primary, ink: "#ffffff" });
+		hud.event(TEAMS[w].name, result.text, "plain", w);
+		// The winners gather in the middle.
+		stage.setFielding(w);
+		stage.setBatters(otherTeam(w), []);
+		stage.wickets.striker.reset();
+		stage.wickets.bowler.reset();
+		stage.ball.object.visible = false;
+		stage.ballHolder = undefined;
+		stage.fieldingSide.forEach((a, k, all) => {
+			const r = (k / all.length) * Math.PI * 2;
+			a.place(6 + Math.sin(r) * 2.1, Math.cos(r) * 2.1, r + Math.PI);
+			a.play((["celebrate_jump", "celebrate_fist", "high_five"] as const)[k % 3] as string, {
+				fade: 0,
+				from: (k * 0.17) % 1,
+				travel: false,
+				next: k % 2 ? "clap" : "huddle",
+			});
+		});
+		stage.world.setFocus(6, 0, 12);
+		stage.camera.cut(shots.glide([15, 2.6, 9], [13, 1.7, -4], [6, 1.2, 0], [6, 1.25, 0], 36, 8));
+		hud.skippable(true);
+		await this.beat(7);
+		this.endSkip();
+		hud.visible(false);
+		void audio.music("theme", true);
+		stage.camera.cut(shots.glide([-60, 40, 40], [-20, 34, 66], [0, 4, 0], [0, 4, 0], 48, 40));
+		await hud.scorecard(m, {
+			title: result.text,
+			button: "Main menu",
+			extra: result.playerOfMatch && { label: "Player of the match", value: result.playerOfMatch.name },
+		});
+	}
+
+	/** Name of the length the ball landed on, for tests and debugging. */
+	static lengthOf(d: Delivery) {
+		return d.pitched ? lengthName(d.pitched.z) : "fulltoss";
+	}
+}
+
+const s2 = (stage: Stage) => {
+	const p = stage.ball.position;
+	return { x: clamp(p.x, -70, 70), z: clamp(p.z, -72, 72) };
+};

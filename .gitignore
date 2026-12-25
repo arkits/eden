@@ -11,3 +11,4 @@ tools/out/
 test-results/
 .DS_Store
 *.blend1
+__pycache__/

@@ -1,0 +1,23 @@
+{
+  "width": 2048,
+  "height": 2048,
+  "columns": 8,
+  "rows": 4,
+  "cellWidth": 256,
+  "cellHeight": 512,
+  "poses": [
+    "sitting",
+    "clapping",
+    "cheering",
+    "waving"
+  ],
+  "origin": "top-left",
+  "billboard": [
+    1.2,
+    2.4
+  ],
+  "anchorFromBottom": [
+    0.5,
+    0.2
+  ]
+}
