@@ -1,7 +1,7 @@
 """What happens after the body moves: bat path, hands, loops, events. Frames are at 30 fps from the start of the clip.
 Batting space: +Z towards the bowler, off side -X. A bat key is (frame, handle-to-toe, face normal)."""
 import numpy as np
-KEEP = dict(walk=1, celebrate_run=1, jog=1, ready=2, idle=1)
+KEEP = dict(bowl_fast=2, walk=1, celebrate_run=1, jog=1, ready=2, idle=1)
 def yaw(rows, deg):
     a = np.radians(deg); R = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
     return [(f, tuple(R @ np.array(x, float)), tuple(R @ np.array(z, float))) for f, x, z in rows]

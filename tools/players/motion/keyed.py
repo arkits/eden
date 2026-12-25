@@ -128,13 +128,13 @@ def build():
     g = pose("bowl2"); g = move(g, y=1.06 - g[1][1]); g = (g[0], g[1])
     pin = lambda n, j, z, x=0: pose(n, j, (x, z))
     ffz = 1.52
-    clip("bowl_fast", 78, "A person sprints, leaps up, and bowls a cricket ball overarm with a straight right arm, then follows through, jogs on and slows to a stop.",
-        [(0, zz(run0, -4.35)), (12, zz(g, -2.32)), (18, pin("bowl3", RF, -ffz)), (21, pin("bowl4", RF, -ffz)), (24, pin("bowl5", RT, -ffz + .14)), (27, pin("bowl6", RT, -ffz + .2)), (38, pin("bowl8", RT, 1.25, -.05))], samples=4, event=("release", 27))
+    clip("bowl_fast", 98, "A person sprints, leaps up, and bowls a cricket ball overarm with a straight right arm, then follows through, jogs on and slows to a stop.",
+        [(0, zz(run0, -4.35)), (12, zz(g, -2.32)), (18, pin("bowl3", RF, -ffz)), (21, pin("bowl4", RF, -ffz)), (24, pin("bowl5", RT, -ffz + .14)), (27, pin("bowl6", RT, -ffz + .2)), (38, pin("bowl8", RT, 1.25, -.05)), (97, move(stand, x=.45, z=5.7))], samples=4, event=("release", 27))
     jog0 = still("jog", KEEP.get("jog", 0), phase("jog"))
     short = lambda n, dz, lean=0: edit(pin(n, RF if n == "bowl3" else RT, -1.05), LeftFoot=J(pin(n, RF if n == "bowl3" else RT, -1.05), "LeftFoot") + [0, 0, dz])
     gs = pose("bowl2"); gs = edit(gs, free=("RightFoot", "RightToeBase"), LeftShin=J(gs, "LeftShin")); gs = move(gs, y=1.0 - gs[1][1])
-    clip("bowl_spin", 84, "A person jogs up, takes a small skip, turns side-on, pivots on the front foot and bowls a slow cricket ball overarm with a straight right arm, then follows through and stops.",
-        [(0, zz(jog0, -2.75)), (14, zz(gs, -1.42)), (21, short("bowl3", -.42)), (26, short("bowl4", -.45)), (30, short("bowl5", -.42)), (34, short("bowl6", -.40)), (47, turn(pin("bowl8", RT, .85, -.02), 20, RT))], samples=4, event=("release", 34))
+    clip("bowl_spin", 92, "A person jogs up, takes a small skip, turns side-on, pivots on the front foot and bowls a slow cricket ball overarm with a straight right arm, then follows through and stops.",
+        [(0, zz(jog0, -2.75)), (14, zz(gs, -1.42)), (21, short("bowl3", -.42)), (26, short("bowl4", -.45)), (30, short("bowl5", -.42)), (34, short("bowl6", -.40)), (47, turn(pin("bowl8", RT, .85, -.02), 20, RT)), (91, move(stand, x=.2, z=3.3))], samples=4, event=("release", 34))
     # In the field.
     rd = still("ready", KEEP.get("ready", 0), 20)
     kn = blend(stand, rd, .62); kx = [J(kn, a + "Shin") + [0, .09, .07] for a in ("Left", "Right")]; kz = (kx[0][2] + kx[1][2]) / 2; kn = edit(kn, hips=[0, .80, kz - .40], LeftHand=kx[0], RightHand=kx[1], LeftArm=(.17, 1.13, kz - .02), RightArm=(-.17, 1.13, kz - .02), it=500)
@@ -143,10 +143,10 @@ def build():
     ld = pose("field2"); ld = turn(ld, 72); ld = move(ld, x=1.40 - ld[1][0], y=.16 - ld[1][1], z=.16 - ld[1][2])
     push = edit(rd, hips=rd[1] + [.22, -.10, .05], free=("RightFoot",), LeftHand=(.62, .62, .42), RightHand=(.18, .60, .55))
     DIVE = "A person dives sideways to the left at full stretch to catch a ball with both hands, lands on the chest, slides on the ground, then gets up on to the feet."
-    clip("dive_L", 84, DIVE, [(0, rd), (7, push), (15, dv), (21, ld), (30, move(ld, x=.18))], samples=4, event=("grab", 15))
+    clip("dive_L", 84, DIVE, [(0, rd), (7, push), (15, dv), (21, ld), (30, move(ld, x=.18)), (83, move(rd, x=2.0, z=.1))], samples=4, event=("grab", 15))
     kc = pose("field8"); kc = move(kc, *(-kc[1] * [1, 0, 1]))
     clip("keep_crouch", 100, "A person squats low on both feet with both hands together near the ground in front, watching, swaying slightly.", sway(kc, 100, 11, hips=(.02, -.012, .0), hand=(0, .0, 0)), samples=2)
-    clip("keep_take_L", 84, DIVE, [(0, kc), (7, edit(kc, hips=kc[1] + [.25, .1, .05], LeftHand=(.6, .5, .4), RightHand=(.25, .5, .5))), (15, dv), (21, ld), (30, move(ld, x=.15))], samples=4, event=("grab", 15))
+    clip("keep_take_L", 84, DIVE, [(0, kc), (7, edit(kc, hips=kc[1] + [.25, .1, .05], LeftHand=(.6, .5, .4), RightHand=(.25, .5, .5))), (15, dv), (21, ld), (30, move(ld, x=.15)), (83, move(rd, x=1.9, z=.1))], samples=4, event=("grab", 15))
     rise = edit(kc, hips=kc[1] + [0, .22, .02], LeftHand=(.075, .80, .58), RightHand=(-.075, .80, .58)); soft = hands(rise, by=(0, .04, -.22))
     clip("keep_take", 50, "A person rises from a squat and catches a ball with both hands in front of the waist, drawing it in to the body.", [(0, kc), (13, rise), (16, rise), (24, soft), (49, still("idle", 0, 20))], event=("grab", 16), samples=3)
     st = edit(soft, hips=soft[1] + [.12, -.02, -.04], LeftHand=(.62, .60, -.10), RightHand=(.50, .60, -.06))

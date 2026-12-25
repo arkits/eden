@@ -91,7 +91,7 @@ describe("clips", () => {
 			const end = rootAt(c, c.duration);
 			if (c.loop && !c.speed) expect(end.length(), n).toBeLessThan(0.01);
 			if (c.speed) expect(c.speed, n).toBeGreaterThan(0.9);
-			expect(Math.hypot(end.x, end.z), n).toBeLessThan(12);
+			expect(Math.hypot(end.x, end.z), n).toBeLessThan(13);
 		}
 	});
 });
