@@ -38,10 +38,10 @@ add("bat_fifty", bat=[(0, *REST), (12, (-.05, -.4, .91), (0, .91, .4)), (24, (.1
 # wrist decides where the blade points, so those keys pull lightly.
 UP = ((.22, .97, -.08), (.1, .1, -1), (1, .15)); LOOSE = (.12, .02); LOW = (.6, .1)
 def fist(on, off, end): return dict(left=[(0, 0), (on, 0), (on + 6, 1), (off, 1), (end - 3, 0), (end, 0)], fingers=[(0, "bat", "bat"), (on, "bat", "bat"), (on + 6, "bat", "fist"), (off, "bat", "fist"), (end - 3, "bat", "bat")])
-add("bat_roar", bat=[(0, *REST), (8, (.05, .1, .99), (0, .99, -.1), LOOSE), (15, *UP), (20, *UP), (29, (.2, -.6, .77), (.1, .77, .6), LOW), (62, (.2, -.6, .77), (.1, .77, .6), LOW), (70, *UP), (84, *UP), (95, (0, -.3, .95), (0, .95, .3), LOOSE), (109, *REST)], **fist(3, 92, 109))
-add("bat_pump", bat=[(0, *REST), (8, (.1, -.85, .5), (.1, .5, .85), LOW), (22, (.1, -.85, .5), (.1, .5, .85), LOW), (36, (.1, -.85, .5), (.1, .5, .85), LOW), (53, *REST)], **fist(3, 36, 53))
+add("bat_roar", bat=[(0, *REST), (11, (.05, .1, .99), (0, .99, -.1), LOOSE), (19, *UP), (44, *UP), (56, (.2, -.6, .77), (.1, .77, .6), LOW), (66, (.2, -.6, .77), (.1, .77, .6), LOW), (87, *REST)], **fist(1, 62, 87))
+add("bat_pump", bat=[(0, *REST), (12, (.1, -.85, .5), (.1, .5, .85), LOW), (32, (.1, -.85, .5), (.1, .5, .85), LOW), (54, (.1, -.85, .5), (.1, .5, .85), LOW), (75, *REST)], **fist(4, 54, 75))
 add("bat_leap", bat=[(0, *REST), (14, (.1, -.2, .97), (0, .97, .2), LOOSE), (25, *UP), (72, *UP), (88, (0, -.3, .95), (0, .95, .3), LOOSE), (107, *REST)], still=.9, **fist(4, 86, 107))
-add("bat_punch", event=("touch", 23), carry=1, tilt=.8, aim=(.05, -.92, .38, .6), choke=.05, fingers=[(0, "bat", "relaxed"), (8, "bat", "fist"), (30, "bat", "fist"), (42, "bat", "relaxed")])
+add("bat_punch", event=("touch", 40), carry=1, tilt=.8, aim=(.05, -.92, .38, .6), choke=.05, fingers=[(0, "bat", "relaxed"), (14, "bat", "fist"), (52, "bat", "fist"), (70, "bat", "relaxed")])
 add("bat_walk", src="walk", loop=(0, 0), gait=1, erect=(0, -20), carry=1, tilt=.8, aim=(.05, -.92, .38, .6), choke=.05, fingers=[(0, "bat", "relaxed")])
 add("bat_bowled", bat=[(0, *TOP), (4, (-.1, .4, -.91), (-.3, -.85, -.3)), (7, (-.05, -.75, -.66), (0, -.66, .75)), (9, (0, -.94, .34), (0, .34, .94)), (13, (.02, -.35, .94), (0, .94, .35)), (22, (-.15, -.75, .64), (0, .64, .75)), (32, *SET), (80, *SET)], fingers=G)
 add("bat_run", loop=(0, 0), gait=1, erect=(0, -7), carry=1, tilt=.35, aim=(-.30, -.10, 1, .7), choke=.10, still=1.6, fingers=[(0, "bat", "run")])

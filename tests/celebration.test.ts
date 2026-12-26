@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Rng } from "../src/core/math.ts";
-import { celebration, occasion } from "../src/game/celebration.ts";
+import { celebration, type Gesture, occasion, winners } from "../src/game/celebration.ts";
 import { type BallResult, Match } from "../src/sim/rules.ts";
 
 const FOUR: BallResult = { runs: 4, boundary: 4 };
@@ -70,31 +70,57 @@ describe("reading the match", () => {
 
 describe("choosing a celebration", () => {
 	const rng = new Rng(7);
-	const many = (...args: Parameters<typeof celebration> extends [unknown, ...infer A] ? A : never) =>
-		Array.from({ length: 300 }, () => celebration(rng, ...args));
-	const solos = (list: ReturnType<typeof many>) => new Set(list.map((c) => c.solo));
+	type Args = Parameters<typeof celebration>;
+	const many = (when: Args[1], boundary: Args[2], o: Partial<Args[3]> = {}) =>
+		Array.from({ length: 300 }, () => celebration(rng, when, boundary, { perfect: true, ...o }));
+	const seen = (list: Gesture[][]) => new Set(list.flat());
+	const share = (list: Gesture[][]) => list.filter((g) => g.length).length / list.length;
 
-	it("always does something, with clips that ship", () => {
-		const clips = JSON.parse(readFileSync("public/models/players/anims.json", "utf8"));
-		for (const when of ["big", "routine", "flat", "lost"] as const)
-			for (const b of [4, 6] as const)
-				for (const c of many(when, b)) {
-					expect(c.solo || c.together).toBeTruthy();
-					if (c.solo) expect(clips).toHaveProperty(c.solo);
-				}
+	it("only celebrates a perfect shot", () => {
+		for (const when of ["big", "routine"] as const)
+			for (const b of [4, 6] as const) expect(share(many(when, b, { perfect: false }))).toBe(0);
+		expect(share(many("routine", 6))).toBe(1);
+		expect(share(many("big", 4))).toBe(1);
 	});
-	it("keeps the leap and the roar for moments that earn them", () => {
-		expect(solos(many("routine", 4))).toEqual(new Set(["bat_walk", "bat_pump", undefined]));
-		expect(solos(many("flat", 6))).toEqual(new Set(["bat_walk"]));
-		expect(solos(many("lost", 6))).toEqual(new Set(["bat_dejected"]));
-		expect(solos(many("big", 6))).toEqual(new Set(["bat_leap", "bat_roar"]));
+	it("lets most perfect fours go, and leaves an over between routine celebrations", () => {
+		expect(share(many("routine", 4))).toBeGreaterThan(0.2);
+		expect(share(many("routine", 4))).toBeLessThan(0.5);
+		expect(share(many("routine", 6, { since: 5 }))).toBe(0);
+		expect(share(many("routine", 6, { since: 6 }))).toBe(1);
+		expect(share(many("big", 6, { since: 1 }))).toBe(1);
 	});
-	it("does not repeat itself when there is a choice", () => {
-		expect(solos(many("big", 6, { last: "bat_leap" }))).toEqual(new Set(["bat_roar"]));
-		expect(solos(many("routine", 4, { last: "bat_walk" }))).not.toContain("bat_walk");
+	it("does not celebrate a lost cause", () => {
+		expect(share(many("flat", 6))).toBe(0);
+		expect(seen(many("lost", 6))).toEqual(new Set(["bat_dejected"]));
+	});
+	it("never shows the same gesture twice running", () => {
+		let last: Gesture[] = [];
+		let shown = 0;
+		for (let i = 0; i < 2000; i++) {
+			const gestures = celebration(rng, rng.pick(["big", "routine"]), rng.pick([4, 6]), { perfect: true, last });
+			if (!gestures.length) continue;
+			for (const g of gestures) expect(last).not.toContain(g);
+			last = gestures;
+			shown++;
+		}
+		expect(shown).toBeGreaterThan(1000);
+		for (const g of ["bat_leap", "bat_roar", "bat_pump"] as const) {
+			const [one, two] = winners([g]);
+			expect(new Set([g, one, two]).size).toBe(3);
+		}
 	});
 	it("leaves a milestone to its own salute", () => {
-		for (const c of many("routine", 4, { milestone: true })) expect(c).toEqual({ solo: undefined, together: false });
-		for (const c of many("big", 6, { milestone: true })) expect(c.together).toBe(false);
+		expect(share(many("routine", 4, { milestone: true }))).toBe(0);
+		expect(seen(many("big", 6, { milestone: true }))).toEqual(new Set(["bat_leap", "bat_roar"]));
+	});
+	it("uses clips that ship, at a pace people move", () => {
+		const clips = JSON.parse(readFileSync("public/models/players/anims.json", "utf8"));
+		for (const g of ["bat_leap", "bat_roar", "bat_pump", "bat_punch", "bat_dejected"]) expect(clips).toHaveProperty(g);
+		// A stroll up to a team-mate, not a jog.
+		const path = clips.bat_punch.rootMotion as number[][];
+		for (let i = 12; i < path.length; i++) {
+			const [a, b] = [path[i - 12], path[i]] as [number[], number[]];
+			expect(Math.hypot(b[1] - a[1], b[3] - a[3]) / (b[0] - a[0])).toBeLessThan(1.7);
+		}
 	});
 });

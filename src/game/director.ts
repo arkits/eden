@@ -55,7 +55,7 @@ import {
 import type { Reviews } from "../sim/savegame.ts";
 import { type Hud, howOut } from "../ui/hud.ts";
 import { type Shot, shots } from "./camera.ts";
-import { celebration, occasion, type Solo } from "./celebration.ts";
+import { celebration, type Gesture, occasion, type Solo, winners } from "./celebration.ts";
 import { Clock } from "./clock.ts";
 import type { Action, Input } from "./input.ts";
 import { LivePlay } from "./liveplay.ts";
@@ -144,8 +144,8 @@ export class Director {
 	private ballsSeen = 0;
 	/** Balls the player has taken part in, rather than simulated. */
 	private played = 0;
-	/** How a batter last celebrated, so that the next one differs. */
-	private savoured?: Solo;
+	/** The last celebration and the delivery it followed, so that the next one differs and leaves a gap. */
+	private savoured?: { gestures: Gesture[]; ball: number };
 	private midOver = false;
 	private onAction?: (a: Action) => void;
 	private runup = 0;
@@ -1537,9 +1537,17 @@ export class Director {
 				hud.batterCard(s.i.batting, strikerCard, 3);
 				if (when === "won") await this.victory(s);
 				else {
-					const plan = celebration(this.rng, when, six ? 6 : 4, { milestone: !!out.milestone, last: this.savoured });
-					if (plan.solo) await this.savour(s, plan.solo);
-					if (plan.together) await this.punchGloves(s);
+					const ball = m.innings.reduce((n, i) => n + i.log.length, 0);
+					const gestures = celebration(this.rng, when, six ? 6 : 4, {
+						perfect: x.contact.quality === "perfect",
+						milestone: !!out.milestone,
+						last: this.savoured?.gestures,
+						since: this.savoured && ball - this.savoured.ball,
+					});
+					if (gestures.length) this.savoured = { gestures, ball };
+					// Let the ball reach the rope before the replay.
+					else await this.beat(0.9);
+					for (const g of gestures) await (g === "bat_punch" ? this.punchGloves(s) : this.savour(s, g));
 				}
 				if (six || this.rng.chance(0.45))
 					await this.replay(this.replayShot(s, x.land), s.i.batting, six ? "contact" : "contact", six ? 2.6 : 1.7);
@@ -1590,9 +1598,8 @@ export class Director {
 			.reduce((best, at) => (room(at) > room(best) + 0.05 ? at : best));
 	}
 
-	/** The batter alone after a boundary: a celebration, or a walk down the pitch when there is little to celebrate. */
+	/** The batter alone after a boundary: a celebration, or a slow walk when the match has gone. */
 	private async savour(s: BallScene, clip: Solo) {
-		this.savoured = clip;
 		const a = s.batActor;
 		const x = 0.9 * s.side;
 		const speed = a.infoOf(clip).speed;
@@ -1638,8 +1645,10 @@ export class Director {
 		// The striker's card covers the left of the picture.
 		s.batActor.place(x - 0.95, z, Math.PI);
 		partner.place(x + 0.95, z - 0.9, Math.PI);
-		s.batActor.play("bat_leap", { fade: 0, from: 0.3, next: "bat_idle" });
-		partner.play("bat_roar", { fade: 0, from: 0.1, next: "bat_idle" });
+		const last = this.savoured?.gestures;
+		const [one, two] = winners(last);
+		s.batActor.play(one, { fade: 0, from: 0.3, next: "bat_idle" });
+		partner.play(two, { fade: 0, from: 0.1, next: "bat_idle" });
 		const mid = { x, z: z - 1 };
 		const dist = 7.5;
 		const angle = Math.PI + this.clearAngle(mid, Math.PI, dist, [0.2, -0.2, 0.5, -0.5, 0.9, -0.9], s.batActor, partner);
@@ -1651,28 +1660,27 @@ export class Director {
 		stage.camera.cut(
 			shots.handheld(shots.glide(from(dist), from(dist - 0.8), [x, 1.45, mid.z], [x, 1.45, mid.z - 0.6], 30, 3.2)),
 		);
-		await this.beat(2.6);
-		await this.punchGloves(s);
+		await this.beat(2.5);
+		if (!last?.includes("bat_punch")) await this.punchGloves(s);
 	}
 
 	/** The two batters walk up to each other in the middle and punch gloves. */
 	private async punchGloves(s: BallScene) {
 		if (this.skipped) return;
-		const { stage, clock } = this;
+		const { stage } = this;
 		const pair = [s.batActor, stage.batter(s.nonStriker.id)] as const;
 		const [mx, mz] = this.clearest([0, 1.8, -1.8], [1, 4, -2.5], ...pair);
-		const lead = 0.45;
-		const pace = 1.6;
 		pair.forEach((a, k) => {
 			const heading = k ? 0 : Math.PI;
-			const ahead = k ? 1 : -1;
 			const info = a.infoOf("bat_punch");
 			const p = info.touchPoint as [number, number, number];
 			const root = rootAt(info, info.events.touch as number);
 			const to = a.toWorld([p[0] + root.x, p[1], p[2] + root.z], heading, { x: 0, z: 0 });
-			a.place(mx - to.x, mz - to.z - lead * pace * ahead, heading);
-			// The strides line up with the first step of the punch.
-			a.play("bat_walk", { fade: 0, from: 0.1, focus: pair[1 - k]?.headPosition() });
+			a.place(mx - to.x, mz - to.z, heading);
+		});
+		// Once both are in place, each can look at the other.
+		pair.forEach((a, k) => {
+			a.play("bat_punch", { fade: 0, next: "bat_idle", focus: pair[1 - k]?.headPosition() });
 		});
 		const side = Math.sign(this.clearest([mx + 3, mx - 3], [mz + 0.8], ...pair)[0] - mx);
 		stage.camera.cut(
@@ -1687,21 +1695,7 @@ export class Director {
 				),
 			),
 		);
-		let t = 0;
-		clock
-			.each((gdt) => {
-				if (this.skipped || stage.replayAt !== undefined) return true;
-				const step = Math.min(gdt, lead - t);
-				t += gdt;
-				pair.forEach((a, k) => {
-					a.group.position.z += (k ? step : -step) * pace;
-					if (t >= lead)
-						a.play("bat_punch", { fade: 0.15, from: t - lead, next: "bat_idle", focus: pair[1 - k]?.headPosition() });
-				});
-				return t >= lead;
-			})
-			.catch(() => {});
-		await this.beat(lead + 1.6);
+		await this.beat(2.4);
 	}
 
 	private replayShot(s: BallScene, land?: Vec3): Shot {

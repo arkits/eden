@@ -21,6 +21,7 @@ FILES = {
 }
 ARM = {s: [i for i, n in enumerate(SN) if n.startswith(s) and not any(k in n for k in ("Leg", "Shin", "Foot", "Toe"))]
        for s in ("Left", "Right")}
+SUBJECT_79 = 2  # CMU's index lists 79 at 60 fps. The conversion says 120, which plays it twice as fast.
 APEX = 142  # top of the leap in 142_09, at 60 Hz
 
 
@@ -86,6 +87,18 @@ def splice(G, X, parts, fade):
     return g, pose(x, g)
 
 
+def paced(G, X, stretch):
+    """Play a take slower: `stretch` is how much longer each frame lasts."""
+    at = np.concatenate([[0], np.cumsum(np.broadcast_to(stretch, len(G))[:-1])])
+    u = np.interp(np.arange(int(at[-1]) + 1), at, np.arange(len(G)))
+    i = np.minimum(u.astype(int), len(G) - 2)
+    w = (u - i)[:, None]
+    g = slerp(G[i], G[i + 1], np.repeat(w, G.shape[1], 1))
+    x = np.zeros((len(u), *X.shape[1:]))
+    x[:, 0] = X[i, 0] * (1 - w) + X[i + 1, 0] * w
+    return g, pose(x, g)
+
+
 def arms(G, X, like, weight, sides=("Left", "Right"), mirrored=()):
     """Bring the arms towards a pose held relative to the chest."""
     chest = SI["Chest"]
@@ -111,21 +124,22 @@ def grip(G, X, before, after):
 
 
 def roar():
-    # Flings both arms up, drags them down and holds the tension, throws a punch and goes up again.
+    # Flings both arms up, holds them there and drags them down again.
     G, X = face(*convert("79_69"), 0)
-    G, X = splice(G, X, [(44, 122), (138, 236), (340, 384)], 15)
-    grip(G, X, .22, .45)
+    G, X = paced(G[44:132], X[44:132], SUBJECT_79)
+    grip(G, X, .22, .6)
     return G, X
 
 
 def pump():
-    # The shorter burst from the same take: wind up, then one punch from the hip.
-    # The other arm swings as hard in the capture. With a bat in the hand it stays closer to the side.
+    # Two pumps of the right arm with a dip at the knees, then back to the stance before them.
+    # The other arm stays low in the capture too. With a bat in the hand it hangs a little closer to the side.
     G, X = face(*convert("79_69"), 0)
     rest = G[0].copy()
-    G, X = splice(G, X, [(246, 302), (340, 392)], 15)
-    arms(G, X, rest, .72, sides=("Left",))
-    grip(G, X, .2, .55)
+    G, X = splice(G, X, [(132, 184), (104, 128)], 12)
+    G, X = paced(G, X, SUBJECT_79)
+    arms(G, X, rest, .6, sides=("Left",))
+    grip(G, X, .3, .6)
     return G, X
 
 
@@ -158,7 +172,8 @@ def punch():
     G[:, ARM["Right"]] = Q.from_matrix(gaussian_filter1d(G[:, ARM["Right"]], 5, axis=0).reshape(-1, 3, 3)).as_matrix().reshape(len(G), -1, 3, 3)
     pose(X, G)
     arms(G, X, G[88].copy(), ease((t - 44) / 16), sides=("Right",))
-    return G, X
+    # The performer hurries in at 2.3 m/s. Two batters stroll.
+    return paced(G, X, 1.8 - .3 * ease((t - 25) / 20))
 
 
 CLIPS = dict(bat_roar=roar, bat_pump=pump, bat_leap=leap, bat_punch=punch)
