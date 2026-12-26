@@ -1,7 +1,8 @@
 // Hand edits on top of the last full bake: node tools/players/motion/touchup.mjs [out/]
 // The bake needs a motion model and a cache that are not in the repo, so these edits start from the clips it shipped at
 // BASE, read from git, and write public/models/players. Every run starts there again, so edits never stack up and two
-// runs give the same bytes. After a new full bake, commit its clips, point BASE at that commit and run this again.
+// runs give the same bytes. It undoes swing.py, so run that again afterwards (step 7 in PLAYER_SPEC.md). After a new full
+// bake, commit its clips, point BASE at that commit and run this again.
 import { carry, cut, hook, pull, slogMid, slogSweep, stride } from "./touch/bat.mjs";
 import { vec } from "./touch/body.mjs";
 import { pace, spin } from "./touch/bowl.mjs";

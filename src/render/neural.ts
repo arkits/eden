@@ -75,6 +75,73 @@ interface AmpPolicyRuntime {
 	outBuf: Float32Array;
 }
 
+interface QuantMatrix {
+	rows: number;
+	cols: number;
+	wOffset: number;
+	scaleOffset: number;
+}
+
+interface LayerNormSpec {
+	gammaOffset: number;
+	betaOffset: number;
+}
+
+interface TransformerBlockSpec {
+	ln1: LayerNormSpec;
+	qkv: QuantLinear;
+	proj: QuantLinear;
+	ln2: LayerNormSpec;
+	fc1: QuantLinear;
+	fc2: QuantLinear;
+}
+
+interface LifeSpec {
+	dofs: string[];
+	maxDelta: number[];
+	vocab: number;
+	patchFrames: number;
+	fps: number;
+	dModel: number;
+	nHeads: number;
+	nLayers: number;
+	ffnDim: number;
+	ctxLen: number;
+	nRoles: number;
+	roleStarts: number[];
+	codebook: QuantMatrix;
+	tokEmb: QuantMatrix;
+	posEmbOffset: number;
+	condProj: QuantLinear;
+	blocks: TransformerBlockSpec[];
+	lnF: LayerNormSpec;
+	head: QuantLinear;
+}
+
+export interface LifeConfig {
+	readonly dofs: readonly string[];
+	readonly maxDelta: Float32Array;
+	readonly vocab: number;
+	readonly patchFrames: number;
+	readonly fps: number;
+	readonly ctxLen: number;
+	readonly nRoles: number;
+	readonly roleStarts: Uint16Array;
+}
+
+interface LifeRuntime {
+	spec: LifeSpec;
+	condIn: Float32Array;
+	condVec: Float32Array;
+	x: Float32Array;
+	lnBuf: Float32Array;
+	qkv: Float32Array;
+	attOut: Float32Array;
+	attScores: Float32Array;
+	projBuf: Float32Array;
+	ffnBuf: Float32Array;
+}
+
 interface NeuralManifest {
 	version: number;
 	activeBones: string[];
@@ -86,6 +153,7 @@ interface NeuralManifest {
 	batting: DomainSpec;
 	fielding: DomainSpec;
 	amp?: AmpSpec;
+	life?: LifeSpec;
 }
 
 export interface BattingQuery {
@@ -166,6 +234,7 @@ export class NeuralMotion {
 	readonly battingClips: readonly string[];
 	readonly fieldingClips: readonly string[];
 	readonly amp?: AmpConfig;
+	readonly life?: LifeConfig;
 	private readonly rig: Rig;
 	private readonly f32: Float32Array;
 	private readonly i8: Int8Array;
@@ -173,6 +242,7 @@ export class NeuralMotion {
 	private readonly fielding: DomainRuntime;
 	private readonly ampBat?: AmpPolicyRuntime;
 	private readonly ampDive?: AmpPolicyRuntime;
+	private readonly lifeRt?: LifeRuntime;
 	private readonly transSlots: Int8Array;
 	private readonly isLowerOrBat: Uint8Array;
 
@@ -216,6 +286,20 @@ export class NeuralMotion {
 			};
 			this.ampBat = makeAmpPolicy(manifest.amp.batting);
 			this.ampDive = makeAmpPolicy(manifest.amp.diving);
+		}
+		if (manifest.life) {
+			const ls = manifest.life;
+			this.life = {
+				dofs: ls.dofs,
+				maxDelta: Float32Array.from(ls.maxDelta),
+				vocab: ls.vocab,
+				patchFrames: ls.patchFrames,
+				fps: ls.fps,
+				ctxLen: ls.ctxLen,
+				nRoles: ls.nRoles,
+				roleStarts: Uint16Array.from(ls.roleStarts),
+			};
+			this.lifeRt = makeLifeRuntime(ls);
 		}
 
 		const idx = (names: string[]) => names.map((n) => rig.names.indexOf(n));
@@ -392,6 +476,116 @@ export class NeuralMotion {
 		return true;
 	}
 
+	/**
+	 * Decode one discrete Motion VQ-VAE codebook token into a `(patchFrames x 12)` physical micro-motion patch.
+	 * Zero-allocation; reads row-wise symmetric INT8 codebook directly from `neural.bin`.
+	 */
+	decodeLifePatch(token: number, outPatch: Float32Array): boolean {
+		const rt = this.lifeRt;
+		if (!rt) return false;
+		const cb = rt.spec.codebook;
+		const idx = ((token % cb.rows) + cb.rows) % cb.rows;
+		const scale = this.f32[cb.scaleOffset + idx] as number;
+		const base = cb.wOffset + idx * cb.cols;
+		const { i8 } = this;
+		for (let c = 0; c < cb.cols; c++) outPatch[c] = (i8[base + c] as number) * scale;
+		return true;
+	}
+
+	/**
+	 * Run the Phase 4 Causal Micro-Transformer on the recent token history `tokens[0..len-1]`
+	 * conditioned on `(role, mood)` and write next-token logits (`vocab` floats) into `outLogits`.
+	 * Zero-allocation; called once per 0.267 s patch (~0.05 ms/call).
+	 */
+	predictLifeLogits(tokens: Uint16Array, len: number, role: number, mood: number, outLogits: Float32Array): boolean {
+		const rt = this.lifeRt;
+		if (!rt || len <= 0) return false;
+		const { spec } = rt;
+		const { f32, i8 } = this;
+		const T = Math.min(len, spec.ctxLen);
+		const D = spec.dModel;
+		const nHeads = spec.nHeads;
+		const headDim = D / nHeads;
+		const invSqrt = 1 / Math.sqrt(headDim);
+
+		// 1. Condition embedding: one-hot(role) + mood -> D
+		rt.condIn.fill(0);
+		rt.condIn[clamp(role, 0, spec.nRoles - 1)] = 1;
+		rt.condIn[spec.nRoles] = clamp(mood, 0, 1);
+		matvecI8(f32, i8, spec.condProj, rt.condIn, rt.condVec, false);
+
+		// 2. Token + positional + condition embeddings -> rt.x[T, D]
+		const emb = spec.tokEmb;
+		for (let t = 0; t < T; t++) {
+			const tok = (((tokens[t] as number) % emb.rows) + emb.rows) % emb.rows;
+			const scale = f32[emb.scaleOffset + tok] as number;
+			const wBase = emb.wOffset + tok * D;
+			const pBase = spec.posEmbOffset + t * D;
+			const xBase = t * D;
+			for (let c = 0; c < D; c++) {
+				rt.x[xBase + c] = (i8[wBase + c] as number) * scale + (f32[pBase + c] as number) + (rt.condVec[c] as number);
+			}
+		}
+
+		// 3. Causal Transformer blocks
+		for (let b = 0; b < spec.blocks.length; b++) {
+			const blk = spec.blocks[b] as TransformerBlockSpec;
+
+			// Pre-norm + QKV projection for every position t = 0..T-1
+			for (let t = 0; t < T; t++) {
+				layerNorm(rt.x, t * D, f32, blk.ln1, D, rt.lnBuf);
+				matvecI8Offset(f32, i8, blk.qkv, rt.lnBuf, rt.qkv, t * D * 3, false);
+			}
+
+			// Causal multi-head self-attention
+			for (let t = 0; t < T; t++) {
+				const qBase = t * D * 3;
+				for (let hd = 0; hd < nHeads; hd++) {
+					const hOff = hd * headDim;
+					let mx = Number.NEGATIVE_INFINITY;
+					for (let s = 0; s <= t; s++) {
+						const kBase = s * D * 3 + D + hOff;
+						let dot = 0;
+						for (let d = 0; d < headDim; d++) {
+							dot += (rt.qkv[qBase + hOff + d] as number) * (rt.qkv[kBase + d] as number);
+						}
+						const sc = dot * invSqrt;
+						rt.attScores[s] = sc;
+						if (sc > mx) mx = sc;
+					}
+					let sum = 0;
+					for (let s = 0; s <= t; s++) {
+						const e = Math.exp((rt.attScores[s] as number) - mx);
+						rt.attScores[s] = e;
+						sum += e;
+					}
+					const inv = 1 / (sum || 1);
+					for (let d = 0; d < headDim; d++) {
+						let acc = 0;
+						for (let s = 0; s <= t; s++) {
+							acc += (rt.attScores[s] as number) * inv * (rt.qkv[s * D * 3 + D * 2 + hOff + d] as number);
+						}
+						rt.attOut[hOff + d] = acc;
+					}
+				}
+				matvecI8(f32, i8, blk.proj, rt.attOut, rt.projBuf, false);
+				const xBase = t * D;
+				for (let c = 0; c < D; c++) rt.x[xBase + c] = (rt.x[xBase + c] as number) + (rt.projBuf[c] as number);
+
+				// Pre-norm + GELU FFN + residual
+				layerNorm(rt.x, xBase, f32, blk.ln2, D, rt.lnBuf);
+				matvecI8Gelu(f32, i8, blk.fc1, rt.lnBuf, rt.ffnBuf);
+				matvecI8(f32, i8, blk.fc2, rt.ffnBuf, rt.projBuf, false);
+				for (let c = 0; c < D; c++) rt.x[xBase + c] = (rt.x[xBase + c] as number) + (rt.projBuf[c] as number);
+			}
+		}
+
+		// 4. Final LayerNorm + vocabulary head at the newest token position (T - 1)
+		layerNorm(rt.x, (T - 1) * D, f32, spec.lnF, D, rt.lnBuf);
+		matvecI8(f32, i8, spec.head, rt.lnBuf, outLogits, false);
+		return true;
+	}
+
 	/** Blend a predicted neural pose smoothly into `dst` over the 23 active body/limb/bat bones. */
 	blendInto(dst: Pose, neural: Pose, weight: number, upperOnly = false) {
 		if (weight <= 1e-4) return;
@@ -559,6 +753,21 @@ export class NeuralMotion {
 	}
 }
 
+function makeLifeRuntime(spec: LifeSpec): LifeRuntime {
+	return {
+		spec,
+		condIn: new Float32Array(spec.nRoles + 1),
+		condVec: new Float32Array(spec.dModel),
+		x: new Float32Array(spec.ctxLen * spec.dModel),
+		lnBuf: new Float32Array(spec.dModel),
+		qkv: new Float32Array(spec.ctxLen * spec.dModel * 3),
+		attOut: new Float32Array(spec.dModel),
+		attScores: new Float32Array(spec.ctxLen),
+		projBuf: new Float32Array(spec.dModel),
+		ffnBuf: new Float32Array(spec.ffnDim),
+	};
+}
+
 function makeAmpPolicy(spec: AmpPolicySpec): AmpPolicyRuntime {
 	return {
 		spec,
@@ -584,6 +793,80 @@ function makeDomain(spec: DomainSpec, phaseDim: number): DomainRuntime {
 		phaseBuf: new Float32Array(phaseDim),
 		phaseDelta: new Float32Array(phaseDim),
 	};
+}
+
+const SQRT_2_OVER_PI = Math.sqrt(2 / Math.PI);
+const gelu = (x: number) => 0.5 * x * (1 + Math.tanh(SQRT_2_OVER_PI * (x + 0.044715 * x * x * x)));
+
+function layerNorm(
+	src: Float32Array,
+	srcOff: number,
+	f32: Float32Array,
+	ln: LayerNormSpec,
+	dim: number,
+	dst: Float32Array,
+) {
+	let mean = 0;
+	for (let i = 0; i < dim; i++) mean += src[srcOff + i] as number;
+	mean /= dim;
+	let varSum = 0;
+	for (let i = 0; i < dim; i++) {
+		const d = (src[srcOff + i] as number) - mean;
+		varSum += d * d;
+	}
+	const invStd = 1 / Math.sqrt(varSum / dim + 1e-5);
+	for (let i = 0; i < dim; i++) {
+		dst[i] =
+			((src[srcOff + i] as number) - mean) * invStd * (f32[ln.gammaOffset + i] as number) +
+			(f32[ln.betaOffset + i] as number);
+	}
+}
+
+function matvecI8Offset(
+	f32: Float32Array,
+	i8: Int8Array,
+	layer: QuantLinear,
+	src: Float32Array,
+	dst: Float32Array,
+	dstOff: number,
+	activate: boolean,
+) {
+	const { rows, cols, wOffset, scaleOffset, biasOffset } = layer;
+	const cols4 = cols & ~3;
+	for (let r = 0; r < rows; r++) {
+		const base = wOffset + r * cols;
+		let acc = 0;
+		let c = 0;
+		for (; c < cols4; c += 4) {
+			acc +=
+				(i8[base + c] as number) * (src[c] as number) +
+				(i8[base + c + 1] as number) * (src[c + 1] as number) +
+				(i8[base + c + 2] as number) * (src[c + 2] as number) +
+				(i8[base + c + 3] as number) * (src[c + 3] as number);
+		}
+		for (; c < cols; c++) acc += (i8[base + c] as number) * (src[c] as number);
+		const v = acc * (f32[scaleOffset + r] as number) + (f32[biasOffset + r] as number);
+		dst[dstOff + r] = activate ? elu(v) : v;
+	}
+}
+
+function matvecI8Gelu(f32: Float32Array, i8: Int8Array, layer: QuantLinear, src: Float32Array, dst: Float32Array) {
+	const { rows, cols, wOffset, scaleOffset, biasOffset } = layer;
+	const cols4 = cols & ~3;
+	for (let r = 0; r < rows; r++) {
+		const base = wOffset + r * cols;
+		let acc = 0;
+		let c = 0;
+		for (; c < cols4; c += 4) {
+			acc +=
+				(i8[base + c] as number) * (src[c] as number) +
+				(i8[base + c + 1] as number) * (src[c + 1] as number) +
+				(i8[base + c + 2] as number) * (src[c + 2] as number) +
+				(i8[base + c + 3] as number) * (src[c + 3] as number);
+		}
+		for (; c < cols; c++) acc += (i8[base + c] as number) * (src[c] as number);
+		dst[r] = gelu(acc * (f32[scaleOffset + r] as number) + (f32[biasOffset + r] as number));
+	}
 }
 
 function matvecI8(

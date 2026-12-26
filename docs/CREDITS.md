@@ -43,6 +43,8 @@ The sideways push-off for diving catches uses the median lateral displacement me
 
 Batting follow-throughs use median wrist and elbow paths measured from [Mujtaba Junaid’s cricket pose files](https://github.com/MujtabaJunaid/Cricket-Shot-Pose-Estimation/tree/13dfd6db475fcf4f398d9cebd86c6450099b4d8c/data/processed) ([MIT license](https://github.com/MujtabaJunaid/Cricket-Shot-Pose-Estimation/blob/13dfd6db475fcf4f398d9cebd86c6450099b4d8c/LICENSE)). The offline tool keeps aggregate measurements only.
 
+The batters' arms and hands follow measurements taken from slow-motion film of Virat Kohli, Suryakumar Yadav and a coaching lesson on YouTube, listed in the [player spec](PLAYER_SPEC.md#arms-and-hands-from-film). Only a table of rounded directions and distances is kept. The films, their owners and the players have no part in this game.
+
 The remaining base motion was generated with [NVIDIA Kimodo](https://github.com/nv-tlabs/kimodo) (Kimodo-SOMA-RP v1.2, NVIDIA Open Model License) from key poses posed for each stroke, delivery and catch, then retargeted, planted and fitted with a bat by `tools/players/motion/`. Its text encoder is Built with Meta Llama 3. Meta Llama 3 is licensed under the Meta Llama 3 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved. The key poses were measured from reference sheets with RTMW3D through [rtmlib](https://github.com/Tau-J/rtmlib) (Apache 2.0). None of these models ship with the game.
 
 ## Sound

@@ -23,6 +23,7 @@ from clear import between, parts, skinned, twists
 from rigmath import BI, BP, HAND, REST, Q, T, ease, mv, two_bone, unit, yn
 
 WAYS = np.radians(np.arange(-180, 180, 10))
+STIFF = 400  # price of moving an elbow, per square metre in one frame at 60 a second
 # How far a glove may turn round the handle. Small turns are cheap. Large ones are for letting go after the stroke.
 ROLLS = np.radians(np.arange(-90, 91, 18))
 BAT = BI["socket_bat"]
@@ -108,8 +109,8 @@ def comfort(r, p, side, clothes, near=None):
     chest = T(r[:, BI["chest"]])[:, None]
     u, f = mv(chest, upper) * [k, 1, 1], mv(chest, fore) * [k, 1, 1]
     cost += 26 * over(-u[..., 0], .3) + 8 * over(-u[..., 2], .35) + .25 * u[..., 1]
-    # The top hand leads with a high elbow. The bottom hand's hangs below the shoulder.
-    cost += 5 * over(u[..., 1], .3) if side == "L" else 12 * over(u[..., 1], -.15)
+    # Batters lift either elbow to the shoulder: the back one at the top of the backlift, the front one as they hit.
+    cost += 5 * over(u[..., 1], .3)
     hang = mv(T(between(np.broadcast_to([0., -1, 0], u.shape), u)), f)
     turn = np.degrees(np.arctan2(hang[..., 0], hang[..., 2]))
     # A straight arm shows no turn.
@@ -233,6 +234,23 @@ def path(cost, rolled, axis, pole, fps, loop, quick=4):
     return x[n - 1:2 * n - 1] if loop else x
 
 
+def route(price, spots, stiff, facing=None, flip=0):
+    """Which spot an elbow should take in each frame, from what each costs and how far it has to move between them.
+    `flip` is the price of the unit vectors in `facing` turning round from one frame to the next."""
+    n, ways = price.shape
+    best, back = price[0].copy(), np.zeros((n, ways), int)
+    for t in range(1, n):
+        reach = best[:, None] + stiff * ((spots[t][None] - spots[t - 1][:, None]) ** 2).sum(-1)
+        if facing is not None:
+            reach = reach + flip * ((facing[t][None] - facing[t - 1][:, None]) ** 2).sum(-1) / 2
+        back[t] = reach.argmin(0)
+        best = reach.min(0) + price[t]
+    out = np.full(n, best.argmin())
+    for t in range(n - 1, 0, -1):
+        out[t - 1] = back[t, out[t]]
+    return out
+
+
 def wrung(r, p, side):
     """How far an elbow is from folding along its own hinge, on average while it is clearly bent."""
     a, b, h = bones(side)
@@ -250,7 +268,7 @@ def crease(r, p, side, fps, loop):
     hinge = unit(np.cross(upper, lower))
     axis, fore = unit(p[:, b] - p[:, a]), unit(p[:, h] - p[:, b])
     fold = np.cross(axis, fore)
-    sure = np.clip((np.linalg.norm(fold, axis=1) - .1) / .3, 0, 1) ** 2 + 1e-3
+    sure = np.clip((np.linalg.norm(fold, axis=1) - .22) / .28, 0, 1) ** 2 + 1e-3
     fold = unit(fold)
     now = mv(r[:, a], hinge)
     need = np.arctan2((np.cross(now, fold) * axis).sum(1), (now * fold).sum(1))
@@ -287,6 +305,41 @@ def fold(local, r, p, fps, loop, sides="LR"):
             local[:, i] = T(r[:, BP[i]]) @ r[:, i]
 
 
+def align_creases(loc: np.ndarray, off: np.ndarray, fps: float, smooth: float = 0.025, allow: float = 0) -> None:
+    """Eliminate residual elbow-crease twist on high overhead wraps where swing-twist clamps at 116 deg.
+
+    Rotates only axially around the upper-arm vector `el - sh`, leaving shoulder, elbow, wrist,
+    hand orientation, cloth clearance, and bat contact point 100% unchanged. `smooth` is in seconds. `allow`
+    (radians) leaves that much of the error alone.
+    """
+    r, p = world(loc, off)
+    for side in "LR":
+        a, b, h = bones(side)
+        upper, lower = unit(REST[b] - REST[a]), unit(REST[h] - REST[b])
+        hinge = unit(np.cross(upper, lower))
+        axis = unit(p[:, b] - p[:, a])
+        fore = unit(p[:, h] - p[:, b])
+        cr = np.cross(axis, fore)
+        mag = np.linalg.norm(cr, axis=1)
+        weight = np.clip((mag - 0.30) / 0.22, 0.0, 1.0) ** 2
+        fold_u = unit(cr)
+        now = mv(r[:, a], hinge)
+        need = np.arctan2((np.cross(now, fold_u) * axis).sum(1), (now * fold_u).sum(1))
+        need = np.sign(need) * np.maximum(np.abs(need) - allow, 0)
+        # Smooth in 2D phasor space so straight-arm frames (weight=0 -> (0, 1)) never wind by 2*pi!
+        sig = max(smooth * fps, 1e-3)
+        sin_s = gaussian_filter1d(weight * np.sin(need), sigma=sig, mode="nearest")
+        cos_s = gaussian_filter1d(weight * np.cos(need) + (1.0 - weight), sigma=sig, mode="nearest")
+        corr = np.arctan2(sin_s, cos_s)
+        if np.abs(corr).max() < np.radians(5.0):
+            continue
+        turn = Q.from_rotvec(corr[:, None] * axis).as_matrix()
+        r[:, a] = turn @ r[:, a]
+        r[:, b] = between(mv(r[:, a], lower), fore) @ r[:, a]
+        for i in (a, b, h):
+            loc[:, i] = T(r[:, BP[i]]) @ r[:, i]
+
+
 def astray(r, p, side, fps):
     """Frames where an elbow lies across the chest, or leaps round the arm while the hand hardly moves."""
     a, b, h = bones(side)
@@ -310,7 +363,15 @@ def relax(r, p, side, fps, spot):
     cost, rolled, axis, pole = comfort(r, p, side, cloth(r, p), spot and (300 * last, spot))
     cost = cost * free[:, None] + 60 * (1 - free[:, None]) * (1 - np.cos(WAYS))
     share = np.minimum(free * 4, 1)
-    m = Q.from_rotvec(axis * (wrap(path(cost, rolled, axis, pole, fps, False, 2)) * share)[:, None]).as_matrix()
+    # Go by where the elbow is from the chest. It then takes the short way and never winds round the arm.
+    m = pole[:, None] * np.cos(WAYS)[None, :, None] + np.cross(axis, pole)[:, None] * np.sin(WAYS)[None, :, None]
+    chest = T(r[:, BI["chest"]])
+    spots = mv(chest[:, None], m)
+    way = spots[np.arange(len(r)), route(cost, spots, STIFF * (fps / 60) ** 2)]
+    way = mv(T(chest), gaussian_filter1d(way, .05 * fps, axis=0, mode="nearest"))
+    way = way - (way * axis).sum(1, keepdims=True) * axis
+    turn = np.arctan2((np.cross(pole, way) * axis).sum(1), (pole * way).sum(1))
+    m = Q.from_rotvec(axis * (turn * share)[:, None]).as_matrix()
     p[:, b] = p[:, a] + mv(m, p[:, b] - p[:, a])
     r[:, a], r[:, b] = m @ r[:, a], m @ r[:, b]
     # Both bones follow the crease. A straighter arm says less about where that is.
@@ -390,7 +451,7 @@ def load(path, info):
             else:
                 off[:, bone] = y
                 keep.append(bone)
-        clips[a["name"]] = local, off, sorted(keep), dict(info[a["name"]], fps=float(np.round((n - 1) / times[-1], 3)))
+        clips[a["name"]] = local, off, sorted(keep), dict(info.get(a["name"], {}), fps=float(np.round((n - 1) / times[-1], 3)))
     return clips
 
 
@@ -445,5 +506,5 @@ def settle_all(clips, names=()):
 if __name__ == "__main__":
     from retarget import OUT, glb
     clips = load(OUT / "anims.glb", json.loads((OUT / "anims.json").read_text()))
-    settle_all(clips, sys.argv[1:])
+    settle_all(clips, sys.argv[1:] or [n for n in clips if "__" not in n])
     glb(clips, OUT / "anims.glb")
