@@ -62,6 +62,8 @@ const SHADED = Object.fromEntries(
 		.flat()
 		.map((k) => [k, true]),
 );
+/** Taken at full stretch, down on the ground, with the ball gathered into both hands. */
+const LYING = /^(dive_|catch_prone|keep_take_[LR])/;
 const STRIDES = /^(walk|jog|sprint|bowl_run|bat_run|bat_walk|celebrate_run)$/;
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -584,6 +586,10 @@ function lodProp(scene: THREE.Object3D): THREE.Object3D {
 	return lod;
 }
 
+/** Seconds a hard follow-through runs fast, then hangs at the top. */
+const THROUGH = 0.2;
+const HANG = 0.35;
+
 export interface Handshake {
 	/** Where the palms meet, in the world. */
 	at: THREE.Vector3;
@@ -603,6 +609,8 @@ export interface PlayOptions {
 	travel?: boolean;
 	/** Clip time after which `speed` eases back to normal, so a rushed swing still finishes gracefully. */
 	until?: number;
+	/** Rate straight after `until`, for a follow-through that comes up fast, hangs, then settles at normal speed. */
+	through?: number;
 	/** Delivery height, optional clip-space line, and how far the feet have stepped across the crease. */
 	stroke?: { height: number; line?: number; step: THREE.Vector3 };
 	/** World position of a planned catch and its time within the clip. */
@@ -684,6 +692,8 @@ export class Actor {
 	private readonly blendClips: Motion[] = [];
 	private readonly cpScratch: [number, number, number] = [0, 0, 0];
 	private speed = 1;
+	/** Seconds since `until`. */
+	private after = 0;
 	private cue?: number;
 	private stride = 1;
 	private chaseTime = Infinity;
@@ -830,6 +840,7 @@ export class Actor {
 		this.time = from;
 		this.cue = undefined;
 		this.speed = o.speed ?? 1;
+		this.after = 0;
 		this.options = { travel: !info.loop, ...o };
 		this.blend = undefined;
 		this.blendClips.length = 0;
@@ -871,6 +882,11 @@ export class Actor {
 	/** The ball is out of the hands: they go after it for a moment, always a little behind. Pass its live position. */
 	grasp(ball: THREE.Vector3, seconds: number) {
 		this.snatch = { ball, at: ball.clone(), t: 0, seconds };
+	}
+	/** Take over the clip's own travel from whoever was placing the player. */
+	carryOn() {
+		this.options.travel = true;
+		rootAt(this.infoOf(this.clip), this.time, this.lastRoot, this.blend);
 	}
 	setSpeed(v: number) {
 		this.speed = v;
@@ -921,7 +937,7 @@ export class Actor {
 		const info = this.infoOf(clip);
 		let time = info.events.grab;
 		const point = new THREE.Vector3(...(info.grabPoint as [number, number, number]));
-		if (/^(dive_|keep_take_[LR])/.test(clip)) {
+		if (LYING.test(clip)) {
 			const motion = this.kit.motions.get(clip) as Motion;
 			const sample = new Pose(this.bones.length);
 			let best = Infinity;
@@ -965,8 +981,15 @@ export class Actor {
 		const { motion } = this;
 		if (!motion) return;
 		const info = this.infoOf(this.clip);
-		if (this.options.until !== undefined && this.time > this.options.until)
-			this.speed += (1 - this.speed) * (1 - Math.exp(-9 * dt * Math.max(1, this.speed)));
+		const { until, through } = this.options;
+		if (until !== undefined && this.time > until) {
+			this.after += dt;
+			if (through && this.after < THROUGH) this.speed = through;
+			else {
+				const to = through && this.after < THROUGH + HANG ? 0.45 : 1;
+				this.speed += (to - this.speed) * (1 - Math.exp(-9 * dt * Math.max(1, this.speed)));
+			}
+		}
 		let rate = this.speed;
 		// Feet turn over at the pace the body actually covers the ground, so they never skate. Going faster
 		// lengthens the stride and shortens the time each foot is down; time in the air stays the same.
@@ -1141,14 +1164,12 @@ export class Actor {
 		if (this.clip === "catch_high" && point.y < height) {
 			kit.legs.stretch(pose, 1, Math.min(0.18, (height - point.y) * 0.55) * weight);
 		}
-		const both = this.clip !== "pickup_run" && this.clip !== "slide_stop";
+		const both = !/^(pickup_run|slide_stop|catch_leap)$/.test(this.clip);
 		// Curl the ball up off the grass as the hand closes.
 		const floor = (0.042 + (chase > 0 ? 0 : 0.12 * smoothstep(0, 0.3, t))) / this.stature;
 		if (chase > 0)
 			point.lerp(this.toClip(v2.copy((this.snatch as { at: THREE.Vector3 }).at)), chase / (chase + weight));
-		const hold = /^(dive_|keep_take_[LR])/.test(this.clip)
-			? smoothstep(-0.14, 0, t) * (1 - smoothstep(0.48, 0.75, t))
-			: 0;
+		const hold = LYING.test(this.clip) ? smoothstep(-0.14, 0, t) * (1 - smoothstep(0.48, 0.75, t)) : 0;
 		kit.arms.receive(pose, lefty, point, Math.max(weight, chase), both, floor, hold);
 		this.inertia.remember(pose);
 	}
@@ -1203,7 +1224,7 @@ export class Actor {
 		if (
 			watch &&
 			(this.costume !== "umpire" || this.clip === "ump_idle" || this.options.focus) &&
-			!/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_|celebrate_|bat_(roar|leap|pump)|high_five|clap/.test(
+			!/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_|celebrate_|bat_(roar|leap|pump|gloves|helmet|look|rehearse|ground)|high_five|clap|catch_(leap|scoop|prone)|bowl_wipe|talk/.test(
 				this.clip,
 			)
 		) {
@@ -1286,7 +1307,7 @@ export class Actor {
 		if (!meshes[0]?.visible && !meshes.at(-1)?.visible) return;
 		const { mood, clip } = this;
 		const strain =
-			/^(appeal|bowl_(fast|spin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_take_|throw|slide|sprint|bat_run|bat_slide)/;
+			/^(appeal|bowl_(fast|spin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_take_|catch_(leap|scoop|prone)|throw|slide|sprint|bat_(run|slide|ground))/;
 		const want = {
 			smile: /celebrate_(run|fist|jump)|high_five|bat_(fifty|leap|punch)|clap|idle_3|huddle/.test(clip) ? 0.85 : 0,
 			jawOpen: /celebrate_roar|bat_(roar|pump)/.test(clip)
@@ -1396,6 +1417,13 @@ export class Actor {
 				{ a: at(`shin_${s}`), b: at(`foot_${s}`), r: pad },
 			]),
 		];
+	}
+	/** Z of the boot nearest the stumps at `end`, for a line decision: all of it, or the toe that stays down. */
+	backFoot(end: 1 | -1, toe = false) {
+		const z = (toe ? ["toe_L", "toe_R"] : ["foot_L", "toe_L", "foot_R", "toe_R"]).map(
+			(n) => (this.bones[this.at[n] as number] as THREE.Object3D).getWorldPosition(v1).z * end,
+		);
+		return Math.max(...z) * end;
 	}
 	headPosition(out = V()) {
 		return this.head.localToWorld(out.set(0, 0.07, 0.03));

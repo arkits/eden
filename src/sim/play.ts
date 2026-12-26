@@ -67,6 +67,16 @@ export interface Lob {
 	over: { x: number; z: number };
 }
 
+/** A batter running in against a throw. */
+export interface Race {
+	end: 1 | -1;
+	who: "striker" | "nonStriker";
+	/** Play time at which the bails come off. */
+	at: number;
+	/** Seconds the batter is home by. Below zero they are short, and out. */
+	spare: number;
+}
+
 export type PlayEvent =
 	| { type: "bounce"; speed: number }
 	| { type: "grab"; fielder: Fielder }
@@ -101,6 +111,8 @@ export interface PlayOptions {
 
 export const RUN_TIME = 3.05;
 const TURN_TIME = 0.32;
+/** Share of the run at which the bat is over the crease. */
+const HOME = 0.985;
 const THROW_SPEED = 29;
 
 /** Flat-out speed of the best fielder, and how long it takes to wind up to it. */
@@ -191,6 +203,8 @@ export class Play {
 	runs = 0;
 	/** 0-1 progress along the current run. */
 	progress = 0;
+	/** The last throw to arrive at an end with a batter still running in, and how that race went. */
+	race?: Race;
 	running = false;
 	private back = false;
 	private turn = 0;
@@ -666,15 +680,29 @@ export class Play {
 		return this.running ? near : 1;
 	}
 
+	/** Seconds from a throw arriving to the bails coming off: none for a direct hit, or the time it takes to sweep them. */
+	private sweepTime(h: NonNullable<Play["thrown"]>) {
+		return h.direct ? 0 : 0.2 + Math.max(0, Math.hypot(h.to.x, h.to.z - h.end * STUMPS_Z) - 0.6) / 5;
+	}
+	/** The race on now, if there is one. The batters lose or win it by this much unless they turn back. */
+	get racing(): Race | undefined {
+		const h = this.thrown;
+		if (!h || !this.running || this.back || this.turn > 0) return undefined;
+		const at = Math.max(h.start + h.time, this.t) + this.sweepTime(h);
+		const covered = this.progress + (at - this.t) / RUN_TIME;
+		if (covered < 0.5) return undefined;
+		const who = this.runnerEnds().striker === h.end ? "striker" : "nonStriker";
+		return { end: h.end, who, at, spare: (covered - HOME) * RUN_TIME };
+	}
+
 	private arrive() {
 		const h = this.thrown as NonNullable<typeof this.thrown>;
+		this.race = this.racing;
 		const taker = this.fielders.find((x) => x.role === (h.end === 1 ? "keeper" : "bowler")) as Fielder;
 		this.thrown = undefined;
 		this.events.push({ type: "arrive", end: h.end, direct: h.direct });
-		// A gathered throw costs the time it takes to sweep the bails off.
-		const need = h.direct ? 0 : 0.2 + Math.max(0, Math.hypot(h.to.x, h.to.z - h.end * STUMPS_Z) - 0.6) / 5;
-		const covered = this.progress + (need / RUN_TIME) * (this.back ? -1 : 1);
-		if (this.running && covered > 0.02 && covered < 0.985) {
+		const covered = this.progress + (this.sweepTime(h) / RUN_TIME) * (this.back ? -1 : 1);
+		if (this.running && covered > 0.02 && covered < HOME) {
 			// The batter nearer the broken wicket is out.
 			const heading = this.back ? covered < 0.5 : covered >= 0.5;
 			const toEnd = this.runnerEnds();
@@ -736,11 +764,15 @@ export class Play {
 		if (!this.running && this.holder && !this.thrown) this.deadAt = Math.min(this.deadAt, this.t + 0.4);
 	}
 
-	/** World Z of each batter, for drawing them. */
-	runnerZ(): { striker: number; nonStriker: number; dir: number } {
+	/** World Z of each batter, for drawing them: now, or so many seconds further into this run. */
+	runnerZ(ahead = 0): { striker: number; nonStriker: number; dir: number } {
 		const base = this.runs % 2 === 0 ? 1 : -1;
-		const z = CREASE_Z - stride(this.progress) * 2 * CREASE_Z;
+		const z = CREASE_Z - stride(clamp(this.progress + ahead / RUN_TIME, 0, 1)) * 2 * CREASE_Z;
 		return { striker: base * z, nonStriker: -base * z, dir: this.back ? -base : base };
+	}
+	/** They mean to turn for another when this run is done. */
+	get wantsMore() {
+		return this.wanted > this.runs + 1;
 	}
 	get turningBack() {
 		return this.back;
