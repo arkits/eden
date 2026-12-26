@@ -6,7 +6,10 @@ import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import {
 	Arms,
+	type BlendWeights,
+	blendMotions,
 	type ClipInfo,
+	contactAt,
 	Footing,
 	Inertia,
 	Legs,
@@ -14,6 +17,7 @@ import {
 	mirror,
 	Pose,
 	type Rig,
+	resolveBlend,
 	rigOf,
 	rootAt,
 	rotateBy,
@@ -24,7 +28,7 @@ import type { Quality } from "./quality.ts";
 import { cloth, eye, type FoldBones, hair, SHADOW_ONLY, skin, teamTint } from "./shading.ts";
 import { canvas, canvasTexture } from "./textures.ts";
 
-export { type ClipInfo, rootAt };
+export { type BlendWeights, type ClipInfo, contactAt, rootAt };
 export type Costume = "batter" | "fielder" | "keeper" | "umpire";
 type Side = TeamId | "ump";
 
@@ -598,8 +602,8 @@ export interface PlayOptions {
 	travel?: boolean;
 	/** Clip time after which `speed` eases back to normal, so a rushed swing still finishes gracefully. */
 	until?: number;
-	/** Delivery height and how far the feet have stepped across the crease. */
-	stroke?: { height: number; step: THREE.Vector3 };
+	/** Delivery height, optional clip-space line, and how far the feet have stepped across the crease. */
+	stroke?: { height: number; line?: number; step: THREE.Vector3 };
 	/** World position of a planned catch and its time within the clip. */
 	receive?: { point: THREE.Vector3; grab: number };
 	/** Look at a specific point instead of tracking the ball. */
@@ -675,6 +679,9 @@ export class Actor {
 	private readonly at: Record<string, number>;
 	private readonly axes: Record<string, THREE.Vector3>;
 	private motion?: Motion;
+	private blend?: BlendWeights;
+	private readonly blendClips: Motion[] = [];
+	private readonly cpScratch: [number, number, number] = [0, 0, 0];
 	private speed = 1;
 	private cue?: number;
 	private stride = 1;
@@ -820,9 +827,25 @@ export class Actor {
 		this.cue = undefined;
 		this.speed = o.speed ?? 1;
 		this.options = { travel: !info.loop, ...o };
+		this.blend = undefined;
+		this.blendClips.length = 0;
+		if (info.blendSpace && o.stroke) {
+			const clipX = o.stroke.line ?? info.blendSpace.lines[1];
+			const clipY = o.stroke.height / this.stature;
+			const resolved = resolveBlend(info.blendSpace, clipX, clipY);
+			const clips: Motion[] = [];
+			for (let k = 0; k < resolved.count; k++) {
+				const m = this.kit.motions.get(resolved.nodes[k].clip);
+				if (m) clips.push(m);
+			}
+			if (clips.length === resolved.count) {
+				this.blend = resolved;
+				this.blendClips.push(...clips);
+			}
+		}
 		this.finished = false;
 		this.startHeading = this.heading;
-		rootAt(info, from, this.lastRoot);
+		rootAt(info, from, this.lastRoot, this.blend);
 		return this;
 	}
 	/** Step round on the spot rather than swivel. `by` is the angle still to turn. */
@@ -870,6 +893,23 @@ export class Actor {
 		v.x += at?.x ?? this.group.position.x;
 		v.z += at?.z ?? this.group.position.z;
 		return v;
+	}
+
+	/** Convert a world ball impact point into clip-space lateral line X (inverse of `toWorld`). */
+	clipLine(worldPoint: Vec3, heading = this.heading): number {
+		v1.set(worldPoint.x - this.group.position.x, 0, worldPoint.z - this.group.position.z).applyAxisAngle(UP, -heading);
+		return (this.lefty ? -v1.x : v1.x) / this.width;
+	}
+
+	/** Resolve 2D (line x height) blend-space weights for a batting stroke aimed at `(clipX, worldHeight)`. */
+	blendFor(name: string, clipX: number, worldHeight: number): BlendWeights | undefined {
+		const bs = this.infoOf(name).blendSpace;
+		if (!bs) return undefined;
+		const resolved = resolveBlend(bs, clipX, worldHeight / this.stature);
+		for (let k = 0; k < resolved.count; k++) {
+			if (!this.kit.motions.get(resolved.nodes[k].clip)) return undefined;
+		}
+		return resolved;
 	}
 
 	/** A low diving take happens later on the descent than a chest-high one. */
@@ -964,7 +1004,7 @@ export class Actor {
 			this.heading = this.startHeading + (this.lefty ? -yaw : yaw);
 		}
 		if (this.options.travel && !info.loop) {
-			const now = rootAt(info, this.time, v1);
+			const now = rootAt(info, this.time, v1, this.blend);
 			v2.copy(now).sub(this.lastRoot);
 			this.lastRoot.copy(now);
 			if (this.lefty) v2.x *= -1;
@@ -973,7 +1013,9 @@ export class Actor {
 			this.group.position.z += v2.z;
 		}
 		this.group.rotation.y = this.heading;
-		motion.sample(this.time, this.pose);
+		if (this.blend && this.blendClips.length > 0)
+			blendMotions(this.blendClips, this.blend.weights, this.blend.count, this.time, this.pose);
+		else motion.sample(this.time, this.pose);
 		if (info.speed && Math.abs(this.stride - 1) > 0.015) this.kit.legs.stretch(this.pose, this.stride);
 		if (this.lefty) mirror(this.pose, this.kit.rig);
 		this.inertia.apply(this.pose, dt);
@@ -1045,13 +1087,12 @@ export class Actor {
 		) {
 			let lift = 0;
 			if (options.stroke && info.contactPoint) {
+				const cp = contactAt(info, this.blend, this.cpScratch);
 				const t = time - info.events.contact;
 				const on = smoothstep(-0.28, 0, t) * (1 - smoothstep(0, 0.38, t));
-				// Share the change of height between the knees and the hands. Protect
-				// the toe of a vertical bat on a yorker.
+				// Share any residual change of height beyond the 2D blend-space between knees and hands.
 				const height = options.stroke.height / this.stature;
-				const shift =
-					clamp(height - info.contactPoint[1], -Math.min(0.24, Math.max(0, info.contactPoint[1] - 0.17)), 0.2) * on;
+				const shift = clamp(height - cp[1], -Math.min(0.24, Math.max(0, cp[1] - 0.17)), 0.2) * on;
 				const sink = Math.max(0, -shift * 0.55);
 				lift = shift + sink;
 				const plant = v1

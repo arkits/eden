@@ -129,6 +129,28 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
 6. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
+### Flow-matching stroke model and 2D blend-spaces
+
+Each of the 14 active hitting strokes ships a `3x3` (`line` x `height`) 2D blend-space in `anims.glb` and `anims.json`
+(`ClipInfo.blendSpace`), keeping the canonical clip at `[1][1]` and surrounding it with eight baked line-and-bounce
+nodes (`<shot>__{l,c,r}_{d,m,u}`). At run time `src/render/motion.ts` blends the active quadrant's `Motion` tables and
+planar `rootMotion` before running the final `Arms.grip` and residual `Legs.stretch` contact passes.
+
+To rebuild the corpus, retrain the conditional Flow-Matching model, and bake the blend-spaces into `public/models/players`:
+
+1. `node tools/players/motion/skin.mjs` and `node tools/players/install.mjs unpack` unpack the collision meshes and
+   current base clips into `tools/out/`.
+2. `python tools/players/motion/extract.py corpus` extracts 3D gravity-view trajectories from the pinned cricket pose
+   archive and public-domain DVIDS footage (with `Wholebody3d`, oriented bat-blade edge detection, pitch homography /
+   foot-contact de-projection, and PyTorch spacetime IK onto `rig.json`), writing `~/.cache/eden-motion/cricket_corpus.npz`.
+   To ingest a new monocular `.mp4` clip directly onto `rig.json`, run
+   `python tools/players/motion/extract.py video <clip.mp4> --start <f0> --end <f1> --out <track.npz>`.
+3. `python tools/players/motion/flow.py train` trains the Temporal DiT Optimal-Transport Flow-Matching network
+   (`~/.cache/eden-motion/cricket_flow.pt`) with differentiable forward-kinematics bat-contact and dual-glove grip losses.
+4. `python tools/players/motion/blendspace.py` samples the `3x3` grids, upsamples to 60 Hz, runs `clear_bat`,
+   `refine`, `recovery` and `shoulder.settle` across all 112 variant clips, and writes `tools/out/motion/anims.{glb,json}`.
+5. `node tools/players/install.mjs anims` packs the Meshopt-compressed `anims.glb` and `anims.json` into `public/models/players/`.
+
 `node tools/players/studio/strip.mjs <out> <costume> <clip>` draws a film strip of a clip on the finished model, with the dev server running on port 5199.
 `hands.mjs` in the same folder films close-ups of the arms and hands.
 

@@ -5,7 +5,7 @@ import { clamp, damp, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math
 import { isSpin, type Player, type Sides, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
 import { crowdSides, VENUES, type VenueId } from "../data/venues.ts";
 import type { BallReport } from "../profile.ts";
-import { type Actor, rootAt } from "../render/players.ts";
+import { type Actor, contactAt, rootAt } from "../render/players.ts";
 import {
 	aiField,
 	aiPickBowler,
@@ -847,28 +847,38 @@ export class Director {
 			contact = playShot(rng, d, intent, timing, { batter: s.striker, side: s.side, window, settled });
 			const a = s.batActor;
 			const info = a.infoOf(contact.shot);
-			const cp = info.contactPoint as [number, number, number];
+			const cp0 = info.contactPoint as [number, number, number];
 			const when = info.events.contact as number;
-			const at = rootAt(info, when);
+			const at0 = rootAt(info, when);
 			// Meet the ball at the depth this stroke is played, not at one fixed plane.
-			const reach = (cp[2] + at.z) * a.width;
-			const z = clamp(STANCE_Z - reach, CREASE_Z - 1.05, CREASE_Z + 0.35);
-			let k = path.findIndex((p) => p.z >= z);
+			const reach0 = (cp0[2] + at0.z) * a.width;
+			const z0 = clamp(STANCE_Z - reach0, CREASE_Z - 1.05, CREASE_Z + 0.35);
+			let k = path.findIndex((p) => p.z >= z0);
 			if (k < 0) k = path.length - 1;
 			hitAt = V(path[k] as Vec3);
-			meets = k / 480;
 			const hit = contact.v !== undefined || contact.playedOn;
+			const line = a.clipLine(hitAt, Math.PI);
+			const blend = hit ? a.blendFor(contact.shot, line, hitAt.y) : undefined;
+			const cp = contactAt(info, blend);
+			const at = rootAt(info, when, undefined, blend);
+			if (blend) {
+				const z = clamp(STANCE_Z - (cp[2] + at.z) * a.width, CREASE_Z - 1.05, CREASE_Z + 0.35);
+				k = path.findIndex((p) => p.z >= z);
+				if (k < 0) k = path.length - 1;
+				hitAt = V(path[k] as Vec3);
+			}
+			meets = k / 480;
 			const remaining = Math.max(0.03, hit ? meets - t : lead);
 			// A late stroke shortens the backlift. Keep the downswing near the
 			// captured tempo rather than fast-forwarding the entire body.
 			swingContact = when;
 			swingFrom = Math.max(0, when - remaining * clamp(0.3 / remaining, 0.85, 1.55));
-			at.sub(rootAt(info, swingFrom));
+			at.sub(rootAt(info, swingFrom, undefined, blend));
 			a.play(contact.shot, {
 				from: swingFrom,
 				fade: Math.min(0.13, remaining * 0.52),
 				speed: (when - swingFrom) / remaining,
-				stroke: hit ? { height: hitAt.y, step } : undefined,
+				stroke: hit ? { height: hitAt.y, line: a.clipLine(hitAt, Math.PI), step } : undefined,
 				until: when,
 				next: "bat_idle",
 			});
