@@ -13,6 +13,8 @@ export interface View {
 	focus?: THREE.Vector3;
 	/** Carried on a shoulder rather than a tripod. 1 is a slight, natural wobble. */
 	handheld?: number;
+	/** Radians the picture leans, positive when the horizon climbs to the right. */
+	roll?: number;
 }
 export type Shot = (t: number, dt: number) => View;
 
@@ -80,6 +82,7 @@ export class CameraRig {
 		aim.x += Math.sin(c * 0.9) * sway + Math.sin(c * 61) * sh;
 		aim.y += Math.sin(c * 1.27 + 2) * sway * 0.7 + Math.sin(c * 73 + 1) * sh;
 		cam.lookAt(aim);
+		if (w.roll) cam.rotateZ(-w.roll);
 		if (w.handheld && !this.steady && !this.tripod) {
 			// Breathing and weight shifts, with a faint tremor on top. In radians for a 34 degree lens,
 			// so that a longer lens wobbles by the same amount in the picture.
@@ -176,6 +179,26 @@ export const shots = {
 				focus: dof ? s : undefined,
 				handheld: 1,
 			};
+		};
+	},
+	/**
+	 * Players coming out: a wide lens at thigh height, carried backwards in front of them, with the boards and
+	 * the stands climbing behind. `from` is where they set off and `heading` the way they walk.
+	 */
+	walkOut(
+		from: { x: number; z: number },
+		heading: number,
+		o: { dist: number; pace: number; tilt?: number; fov?: number; roll?: number },
+	): Shot {
+		const { dist, pace, tilt = 0.12, fov = 46, roll = 0 } = o;
+		const ahead = v(Math.sin(heading), 0, Math.cos(heading));
+		return (t) => {
+			const pos = v(from.x, 0.85, from.z).addScaledVector(ahead, dist + pace * t);
+			const look = pos
+				.clone()
+				.addScaledVector(ahead, -10)
+				.setY(pos.y + tilt * 10);
+			return { pos, look, fov, stiff: 1e5, handheld: 0.7, roll };
 		};
 	},
 	/** The same shot from an operator holding the camera. */

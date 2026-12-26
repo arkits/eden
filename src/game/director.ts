@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { AudioDesk } from "../audio/audio.ts";
-import { clamp, damp, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
+import { clamp, DEG, damp, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import { isSpin, type Player, type Sides, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
 import { crowdSides, VENUES, type VenueId } from "../data/venues.ts";
 import type { BallReport } from "../profile.ts";
@@ -15,7 +15,7 @@ import {
 	DIFFICULTY,
 	type Difficulty,
 } from "../sim/ai.ts";
-import { BALL_R, CREASE_Z, newBall, STUMPS_Z, stepAir } from "../sim/ballistics.ts";
+import { BALL_R, CREASE_Z, newBall, ROPE_X, ROPE_Z, STUMPS_Z, stepAir } from "../sim/ballistics.ts";
 import {
 	type Contact,
 	chooseShot,
@@ -338,15 +338,8 @@ export class Director {
 		stage.camera.cut(shots.glide([26, 3.2, -6], [15, 2.1, 5], [0, 1.4, 0], [0, 1.2, 5], 40, 6));
 		await this.beat(4.6);
 		hud.clearVersus();
+		await this.umpiresOut();
 		// The openers.
-		const [a, b] = [stage.batter(this.match.striker.player.id), stage.batter(this.match.nonStriker.player.id)];
-		a.place(-0.45, -5, 0);
-		b.place(0.85, -5.3, 0);
-		a.play("walk", { fade: 0 });
-		b.play("walk", { fade: 0, from: 0.4 });
-		stage.camera.cut(
-			shots.track(() => a.headPosition().add(b.headPosition()).multiplyScalar(0.5), [0.4, 1.25, 5.2], 32),
-		);
 		const team = TEAMS[i.batting];
 		hud.lower(
 			i.batting,
@@ -355,15 +348,83 @@ export class Director {
 			[],
 			4.4,
 		);
-		const stop = this.clock.each((gdt) => {
-			for (const x of [a, b]) x.group.position.z += gdt * 1.55;
-			return this.skipped || a.group.position.z > 7;
-		});
-		await Promise.all([this.beat(4.4), stop]);
+		await this.openersOut();
 		hud.clearLower();
 		this.endSkip();
 		hud.visible(true);
 		void audio.music(undefined);
+	}
+
+	/** Where everyone comes on to the field: beside the big screen, `inside` metres in from the rope. */
+	private gate(inside: number) {
+		const a = 225 * DEG;
+		const at = { x: Math.cos(a) * (ROPE_X - inside), z: Math.sin(a) * (ROPE_Z - inside) };
+		const heading = Math.atan2(-Math.cos(a) * ROPE_Z, -Math.sin(a) * ROPE_X);
+		const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
+		/** Stand someone `right` of the middle of the picture and `back` towards the boards. */
+		const place = (who: Actor, right: number, back: number) =>
+			who.place(at.x + cos * right - sin * back, at.z - sin * right - cos * back, heading);
+		return { at, heading, place };
+	}
+	/** Keep people walking the way they face until the next cut. */
+	private async stroll(seconds: number, walkers: Actor[], step?: (t: number) => void) {
+		let t = 0;
+		let over = false;
+		const walk = this.clock.each((gdt) => {
+			if (over) return true;
+			t += gdt;
+			for (const { group, heading, clip } of walkers) {
+				if (clip !== "walk") continue;
+				group.position.x += Math.sin(heading) * gdt * 1.55;
+				group.position.z += Math.cos(heading) * gdt * 1.55;
+			}
+			step?.(t);
+			return false;
+		});
+		const cut = this.beat(seconds).finally(() => {
+			over = true;
+		});
+		await Promise.all([cut, walk]);
+	}
+	/** The umpires lead the way, deep in conversation. */
+	private async umpiresOut() {
+		if (this.skipped) return;
+		const { main, leg } = this.stage.umpires;
+		const { at, heading, place } = this.gate(9);
+		place(leg, -0.42, 0.15);
+		place(main, 0.42, 0);
+		const eyes = [main.headPosition(), leg.headPosition()] as const;
+		leg.play("walk", { fade: 0, from: 0.4, focus: eyes[0] });
+		main.play("walk", { fade: 0, focus: eyes[1] });
+		this.stage.camera.cut(shots.walkOut(at, heading, { dist: 3, pace: 1.7, tilt: 0.1, roll: 0.045 }));
+		try {
+			await this.stroll(2.6, [main, leg], () => {
+				main.headPosition(eyes[0]);
+				leg.headPosition(eyes[1]);
+			});
+		} finally {
+			main.place(-0.35, -12.9, 0);
+			leg.place(-21, 9, Math.PI / 2);
+			for (const u of [main, leg]) u.play("ump_idle", { fade: 0 });
+		}
+	}
+	/** Then the opening batters, one of them playing a shot at nothing on the way. */
+	private async openersOut() {
+		if (this.skipped) return;
+		const { stage, match: m } = this;
+		const [a, b] = [stage.batter(m.striker.player.id), stage.batter(m.nonStriker.player.id)];
+		const { at, heading, place } = this.gate(12);
+		place(a, 0.95, 0);
+		place(b, -1.3, 3);
+		a.play("walk", { fade: 0 });
+		b.play("walk", { fade: 0, from: 0.4 });
+		stage.camera.cut(shots.walkOut(at, heading, { dist: 4.8, pace: 0.7, tilt: 0.12 }));
+		let swung = false;
+		await this.stroll(4.6, [a, b], (t) => {
+			if (swung || t < 0.35) return;
+			swung = true;
+			a.play("loft_straight", { fade: 0.35, next: "walk" });
+		});
 	}
 
 	/** Picking up a saved match: straight to the ground, with the state of play. */

@@ -365,6 +365,12 @@ button {
 	border-left: calc(var(--u) * 0.9) solid var(--t2, var(--gold));
 	animation: slide-l 0.5s var(--ease);
 }
+/* With no score bar to clear, sit where it would be. */
+@media (min-width: 761px) {
+	.hud.off ~ .lower {
+		bottom: calc(var(--u) * 3);
+	}
+}
 .lower header {
 	background: var(--t, var(--ink-2));
 	padding: calc(var(--u) * 0.8) calc(var(--u) * 1.8);
@@ -1670,6 +1676,9 @@ kbd.face {
 		right: 8px;
 		bottom: calc(var(--u) * 38);
 		min-width: 0;
+	}
+	.hud.off ~ .lower {
+		bottom: calc(var(--u) * 21);
 	}
 	.skip {
 		bottom: calc(var(--u) * 33);
