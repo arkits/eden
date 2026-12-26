@@ -181,7 +181,7 @@ export class Greeting {
 		this.from = [{ ...at }, standWith(host, guest.actor, clip, at)];
 		guest.actor.play(clip, { from, fade, travel: false, next: "clap" });
 		if (!this.beside) host.play(clip, { from, fade, travel: false, next: "idle" });
-		else if (host.clip !== "idle") host.play("idle", { fade });
+		else host.play("clap", { fade: fade && 0.3 });
 	}
 	/** Bring each of them `k` of the way to where the clip has them by now. */
 	private stand(k: number) {
@@ -267,7 +267,9 @@ export class Rejoicing {
 			new Walker(a, jog * rng.range(0.92, 1.08), k % 2 && kind !== "clap" ? "celebrate_run" : undefined);
 		const right = mates[0] ? wrapAngle(this.bearing(mates[0]) - this.away) > 0 : true;
 		mates.slice(0, 2).forEach((a, k) => {
-			const greeting = new Greeting(hero, walker(a, k), rng.pick(GREETINGS[kind]));
+			// The first is the one the camera cuts to, so both of them have something to do.
+			const ways = GREETINGS[kind].filter((clip) => k || !ONE_SIDED.test(clip));
+			const greeting = new Greeting(hero, walker(a, k), rng.pick(ways));
 			this.fans.push({ greeting, side: right === (k === 0) ? 1 : -1 });
 		});
 		const rest = mates.slice(2);
