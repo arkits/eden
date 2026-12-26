@@ -1,5 +1,6 @@
 """What the crowd does: loops for the spectators, written as public/models/crowd/moves.bin + moves.json.
 Seated loops are built here from the rig; standing ones are captured motion, trimmed to loop.
+The last four are for the crew, substitutes and ball kids beyond the rope (src/render/sidelines.ts).
 The origin is the middle of the seat, facing +Z, with the step SEAT metres below. Run: python tools/crowd/moves.py"""
 import sys, json, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "players/motion"))
@@ -21,7 +22,7 @@ def track(p, keys, wrap=True):
     i = np.clip(np.searchsorted(ts, p, "right") - 1, 0, len(ts) - 2); u = ease((p - ts[i]) / np.maximum(ts[i + 1] - ts[i], 1e-6))[:, None]; return vs[i] * (1 - u) + vs[i + 1] * u
 def hand(fingers, palm, s): f = unit(fingers); return np.stack([np.cross(f, unit(palm - (palm * f).sum(-1, keepdims=True) * f)), f, unit(palm - (palm * f).sum(-1, keepdims=True) * f)], -1) @ HAND[s].T
 def act(name, secs, build, stand=False, seed=0):
-    n = int(secs * FPS); w = Wave(n, seed or len(CLIPS) + 3); p = np.arange(n) / n; d = dict(lean=0, yaw=0, roll=0, slump=0, nod=0, look=0, tilt=0, hop=0, sway=0, knees=.10, feet=0.0, shrug=0); d.update(build(p, w, n)); v = {k: np.broadcast_to(np.asarray(a, float), (n,)) if not isinstance(a, (dict, tuple)) else a for k, a in d.items()}
+    n = int(secs * FPS); w = Wave(n, seed or len(CLIPS) + 3); p = np.arange(n) / n; d = dict(lean=0, yaw=0, roll=0, slump=0, nod=0, look=0, tilt=0, hop=0, sway=0, knees=.10, feet=0.0, shrug=0, floor=SEAT, reach=.40); d.update(build(p, w, n)); v = {k: np.broadcast_to(np.asarray(a, float), (n,)) if not isinstance(a, (dict, tuple)) else a for k, a in d.items()}
     B = rt.Body(n); o = np.zeros(n); lean = v["lean"] + w(.6)
     if stand: hips = np.stack([v["sway"], .93 - SEAT + v["hop"] - np.abs(v["lean"]) * .001, o + .27 - v["lean"] * .002], -1); R0 = rot(Y, v["yaw"] * .35) @ rot(X, v["lean"] * .3)
     else: hips = np.stack([v["sway"], o + .105 + v["hop"], o + .0], -1); R0 = rot(Y, v["yaw"] * .25) @ rot(X, lean * .35 - 6) @ rot(Z, v["roll"] * .3)
@@ -32,7 +33,7 @@ def act(name, secs, build, stand=False, seed=0):
     for s, k in (("L", 1), ("R", -1)):
         B.set(f"clavicle_{s}", ch @ rot(Z, k * v["shrug"])); f = rt.FR[s]
         if stand: a = np.stack([o + k * (.13 + v["feet"]), o - SEAT + .105, o + .27 + k * .03], -1); pole = hips + [k * .25, -.4, 1.2]
-        else: a = np.stack([o + k * v["knees"] * 1.15, o - SEAT + .105, o + .40 + k * .05], -1); pole = hips + [k * v["knees"][0] * 2.2, .5, .9]
+        else: a = np.stack([o + k * v["knees"] * 1.15, .105 - v["floor"], v["reach"] + k * .05], -1); pole = hips + [k * v["knees"][0] * 2.2, .5, .9]
         B.set(f"thigh_{s}"); h = B.p(f"thigh_{s}"); kn, an = two_bone(h, a, pole, *f["l"][2:]); bend = np.cross(unit(kn - h), unit(an - kn)); hinge = unit(bend)
         B.set(f"thigh_{s}", yn(kn - h, hinge) @ f["th"].T); B.set(f"shin_{s}", yn(an - kn, hinge) @ f["sh"].T, kn); B.set(f"foot_{s}", np.tile(ry(k * 9), (n, 1, 1)), an)
         at, fingers, palm, elbow, space = v[s]
@@ -95,6 +96,17 @@ def captured(name, src, lo, hi, tail=.35):
     for i in range(1, len(BN)): V.P[:, i] = V.P[:, BP[i]] + mv(R[:, BP[i]], REST[i] - REST[BP[i]])
     CLIPS[name] = (V.R, V.P, True)
 captured("stand_roar", "celebrate_roar", 14, 70); captured("stand_fist", "celebrate_fist", 20, 74); captured("stand_jump", "celebrate_jump", 14, 62); captured("stand_applaud", "clap", 30, 84); captured("stand_head", "hands_on_head", 40, 110)
+# --- Working beyond the rope ---------------------------------------------------------------------------------------
+def ground_sit(p, w, n):  # on the grass, arms round the knees
+    return dict(floor=0, reach=.45, lean=24 + w(2), slump=7, look=w(26, (1, 2)), nod=-14 + w(4), yaw=w(4), knees=.10, L=(A(.015 + w(.005), .34, .50), (-.95, -.15, .1), (-.1, .1, -1), (.8, -.3, .1), "w"), R=(A(-.015 + w(.005), .30, .52), (.95, -.1, .1), (.1, .1, -1), (-.8, -.3, .1), "w"))
+def sit_shoot(p, w, n):  # one eye to a long lens on a monopod
+    return dict(lean=17 + w(.8), yaw=w(3, (1,)), look=0, nod=-9, knees=.22, L=(A(.0, .69 + w(.004), .56), (-.35, .15, .9), (-.2, 1, 0), (.55, -.9, .1), "w"), R=(A(-.115, .74 + w(.004), .33), (.45, .4, .8), (.9, .1, .1), (-.75, -.7, 0), "w"))
+def stand_operate(p, w, n):  # hands on the pan bars, eye on the viewfinder
+    t = w(.012, (1, 2)); return dict(lean=5 + w(.6), look=w(2), nod=9 + w(1), sway=t, knees=.1, L=(A(.22 + t, .85, .47), (-.25, -.1, .95), (0, -1, 0), (.6, -.8, -.2), "w"), R=(A(-.22 + t, .85, .47), (.25, -.1, .95), (0, -1, 0), (-.6, -.8, -.2), "w"))
+def stand_easy(p, w, n):  # hands folded low in front, watching
+    return dict(lean=w(1), look=w(32, (1, 2)), nod=3 + w(3), sway=w(.018, (1,)), roll=w(1.2, (1,)), feet=.02, L=((.03, -.36, .19), (-.75, -.6, .15), (-.1, .1, -1), (.7, -.6, -.3), "chest"), R=((-.02, -.37, .215), (.75, -.6, .15), (.1, .1, -1), (-.7, -.6, -.3), "chest"))
+for f, s in ((ground_sit, 9), (sit_shoot, 6)): act(f.__name__, s, f)
+for f, s in ((stand_operate, 8), (stand_easy, 9)): act(f.__name__, s, f, True)
 if __name__ == "__main__":
     ix = [BI[b] for b in BONES]; rows = []; info = []; off = np.zeros((len(ix), 3)); at = 0
     for name, (R, P, stand) in CLIPS.items():

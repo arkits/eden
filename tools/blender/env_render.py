@@ -184,9 +184,7 @@ def venue(city):
 def props():
     for name, h, size in [
         ("stumps", 0.355, 0.71),
-        ("camera_op", 0.89, 1.8),
-        ("drinks_cart", 0.48, 1.28),
-        ("boundary_cone", 0.089, 0.295),
+        ("sidelines", 0.89, 4.5),
     ]:
         base()
         bpy.ops.import_scene.gltf(filepath=str(OUT / (name + ".glb")))

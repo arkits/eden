@@ -1,11 +1,9 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { batAlpha } from "../src/render/batblur.ts";
-import { STEWARDS } from "../src/render/crowd.ts";
 import { STRIPS } from "../src/render/field.ts";
 import { JETS } from "../src/render/pyro.ts";
 import { softShadowEdges } from "../src/render/shading.ts";
-import { CREWS } from "../src/render/stadium.ts";
 import { whip } from "../src/render/temporal.ts";
 
 describe("shutter blur", () => {
@@ -21,14 +19,8 @@ describe("shutter blur", () => {
 	});
 });
 
-describe("round the boundary", () => {
-	it("keeps props away from both ends, where the main cameras and sight screens are", () => {
-		for (const deg of [...STEWARDS, ...CREWS, ...JETS])
-			expect(Math.abs(Math.sin((deg * Math.PI) / 180)) * 74, `${deg}`).toBeGreaterThan(16);
-	});
-	it("does not stand a steward in front of a camera crew", () => {
-		for (const s of STEWARDS) for (const c of CREWS) expect(Math.abs(s - c), `${s} ${c}`).toBeGreaterThan(3);
-	});
+it("keeps the flame jets away from both ends, where the main cameras and sight screens are", () => {
+	for (const deg of JETS) expect(Math.abs(Math.sin((deg * Math.PI) / 180)) * 74, `${deg}`).toBeGreaterThan(16);
 });
 
 describe("the square", () => {

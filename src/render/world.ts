@@ -206,7 +206,13 @@ export class World {
 				this.key(p.clone().normalize(), new THREE.Color(1, 0.985, 0.95), 5.28 / towers.length, casts);
 			});
 		} else {
-			this.standSun = new StandSun(this.renderer, stadium.architecture, field, s, this.quality);
+			this.standSun = new StandSun(
+				this.renderer,
+				stadium.architecture,
+				[field, stadium.sidelines.group],
+				s,
+				this.quality,
+			);
 			const studio = new THREE.Scene();
 			studio.add(
 				dome,
