@@ -90,12 +90,19 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
 2. `score.py` lists every clip the game uses: which sample to keep, the bat's path, finger poses, loops and events such as ball release.
 3. `node tools/players/motion/skin.mjs` unpacks the arms, clothes and head that the next step checks against. Run it again whenever `body.glb` or `heads.glb` changes.
 4. `retarget.py` turns the raw clips into the game's skeleton and writes `tools/out/motion`.
+   - The plant solver tracks heel and forefoot drift separately as the shoe rolls. Running pickups also correct pelvis roll
+     and knee direction before planting. `gather` shapes the scoop or two-handed catch relative to the grab marker.
    - Arms stay human: elbows bend 9-138 degrees, forearms roll at most 78 degrees either way from thumb-up, wrists bend 62
      and tilt 30, and fast arms may not flip. `hang` in `score.py` sets where the arms rest when a player stands at ease.
    - `grip.py` finds the bat, elbows and wrists together, with both gloves fixed on the handle.
    - `clear.py` then moves hands, fingers and forearms out of the clothes, neck and head, frame by frame, on the finished meshes.
      It prints how far the hands had to move.
+   - `refine.py` filters elbow swivel around the reach axis and seats both gloves on the handle. Its shot-specific timing
+     curve moves the skeleton, bat and root travel together while keeping the impact frame fixed. Elbow keys use the
+     same 30 fps clock as `score.py`. Check the follow-through again when replacing a take or changing gear.
 5. `node tools/players/install.mjs anims` compresses the result into `public/models/players`.
+6. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
+   batting from both sides, footwork, bat and ball contact, pickup height, throws and replay poses.
 
 `node tools/players/studio/strip.mjs <out> <costume> <clip>` draws a film strip of a clip on the finished model, with the dev server running on port 5199.
 `hands.mjs` in the same folder films close-ups of the arms and hands.

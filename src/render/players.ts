@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { clamp, type Vec3 } from "../core/math.ts";
+import { clamp, smoothstep, type Vec3 } from "../core/math.ts";
 import { type Player, TEAMS, type TeamId } from "../data/teams.ts";
 import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import {
+	Arms,
 	type ClipInfo,
+	Footing,
 	Inertia,
 	Legs,
 	Motion,
@@ -59,6 +61,7 @@ export class PlayerKit {
 	readonly motions = new Map<string, Motion>();
 	readonly rig: Rig;
 	readonly legs: Legs;
+	readonly arms: Arms;
 	private readonly contact = new Map<string, Float32Array>();
 	readonly bat: THREE.Object3D;
 	readonly ball: THREE.Object3D;
@@ -108,6 +111,7 @@ export class PlayerKit {
 		if (!skeleton) throw new Error("No skeleton in the player models");
 		this.rig = rigOf(skeleton.bones);
 		this.legs = new Legs(this.rig);
+		this.arms = new Arms(this.rig);
 		this.parents = skeleton.bones.map((b) => b.parent?.name ?? "");
 		this.inverses = skeleton.boneInverses;
 		this.bones = skeleton.bones[0] as THREE.Object3D;
@@ -543,6 +547,10 @@ export interface PlayOptions {
 	travel?: boolean;
 	/** Clip time after which `speed` eases back to normal, so a rushed swing still finishes gracefully. */
 	until?: number;
+	/** Delivery height and how far the feet have stepped across the crease. */
+	stroke?: { height: number; step: THREE.Vector3 };
+	/** World position of a planned catch and its time within the clip. */
+	receive?: { point: THREE.Vector3; grab: number };
 	/** Clip to settle into afterwards. */
 	next?: string;
 }
@@ -591,6 +599,7 @@ export class Actor {
 	readonly lefty: boolean;
 	/** Size against the 1.80 m model. */
 	readonly stature: number;
+	readonly width: number;
 	heading = 0;
 	hidden = false;
 	/** Current clip and its local time. */
@@ -602,12 +611,14 @@ export class Actor {
 	private readonly seed: number;
 	private readonly parts: ActorParts;
 	private readonly pose: Pose;
+	private readonly feet = new Footing();
 	private readonly inertia: Inertia;
 	private readonly flaps: Flap[];
 	private readonly at: Record<string, number>;
 	private readonly axes: Record<string, THREE.Vector3>;
 	private motion?: Motion;
 	private speed = 1;
+	private cue?: number;
 	private stride = 1;
 	private options: PlayOptions = {};
 	private readonly lastRoot = V();
@@ -637,7 +648,8 @@ export class Actor {
 		this.seed = seed;
 		this.stature = parts.player ? 0.972 + ((seed % 101) / 101) * 0.056 : 0.98;
 		const build = 0.975 + (((seed >>> 7) % 101) / 101) * 0.055;
-		model.scale.set(this.stature * build, this.stature, this.stature * build);
+		this.width = this.stature * build;
+		model.scale.set(this.width, this.stature, this.width);
 		this.life = (seed % 1000) / 100;
 		this.blinkAt = this.life + 1;
 		this.group.add(model);
@@ -681,6 +693,7 @@ export class Actor {
 		this.socketBall = bones[this.at.socket_ball as number] as THREE.Object3D;
 		this.head = bones[this.at.head as number] as THREE.Object3D;
 		this.socketBat = new THREE.Object3D();
+		this.socketBat.name = "batGrip";
 		(bones[this.at[this.lefty ? "hand_R" : "hand_L"] as number] as THREE.Object3D).add(this.socketBat);
 		this.blob = new THREE.Mesh(
 			new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2),
@@ -734,6 +747,7 @@ export class Actor {
 		this.motion = motion;
 		this.clip = name;
 		this.time = from;
+		this.cue = undefined;
 		this.speed = o.speed ?? 1;
 		this.options = { travel: !info.loop, ...o };
 		this.finished = false;
@@ -751,6 +765,11 @@ export class Actor {
 		const name = ["idle", "idle_2", "idle"][n % 3] as string;
 		return this.play(name, { from: ((n % 97) / 97) * this.infoOf(name).duration, ...o });
 	}
+	/** Sample a precise clip time on the next update, including the frame
+	 * that starts the action. The game clock runs before the skeletons. */
+	sync(time: number) {
+		this.cue = time;
+	}
 	setSpeed(v: number) {
 		this.speed = v;
 	}
@@ -762,16 +781,42 @@ export class Actor {
 		this.was.copy(this.group.position);
 		this.velocity.set(0, 0, 0);
 		this.lean.set(0, 0, 0);
+		this.feet.reset();
 	}
 
 	/** A clip-space point (contact, release, grab) in world space, given where the root will be. */
 	toWorld(p: readonly [number, number, number], heading = this.heading, at?: { x: number; z: number }): THREE.Vector3 {
-		const v = new THREE.Vector3(this.lefty ? -p[0] : p[0], p[1], p[2])
-			.multiplyScalar(this.stature)
-			.applyAxisAngle(UP, heading);
+		const v = new THREE.Vector3(
+			(this.lefty ? -p[0] : p[0]) * this.width,
+			p[1] * this.stature,
+			p[2] * this.width,
+		).applyAxisAngle(UP, heading);
 		v.x += at?.x ?? this.group.position.x;
 		v.z += at?.z ?? this.group.position.z;
 		return v;
+	}
+
+	/** A low diving take happens later on the descent than a chest-high one. */
+	grabPose(clip: string, height: number) {
+		const info = this.infoOf(clip);
+		let time = info.events.grab;
+		const point = new THREE.Vector3(...(info.grabPoint as [number, number, number]));
+		if (/^(dive_|keep_take_[LR])/.test(clip)) {
+			const motion = this.kit.motions.get(clip) as Motion;
+			const sample = new Pose(this.bones.length);
+			let best = Math.abs(point.y * this.stature - height);
+			for (let frame = 13; frame <= 22; frame++) {
+				motion.sample(frame / 30, sample);
+				this.kit.arms.pocket(sample, v1);
+				const error = Math.abs(v1.y * this.stature - height);
+				if (error < best) {
+					best = error;
+					time = frame / 30;
+					point.copy(v1);
+				}
+			}
+		}
+		return { time, point };
 	}
 
 	/** Pick a locomotion clip for this ground speed. */
@@ -809,7 +854,8 @@ export class Actor {
 			}
 		}
 		this.stride += (stride - this.stride) * Math.min(1, dt * 8);
-		this.time += dt * rate;
+		this.time = this.cue ?? this.time + dt * rate;
+		this.cue = undefined;
 		if (info.loop) this.time %= info.duration;
 		else this.time = Math.min(this.time, info.duration);
 		if (this.options.travel && !info.loop) {
@@ -817,13 +863,13 @@ export class Actor {
 			v2.copy(now).sub(this.lastRoot);
 			this.lastRoot.copy(now);
 			if (this.lefty) v2.x *= -1;
-			v2.applyAxisAngle(UP, this.heading);
+			v2.multiplyScalar(this.width).applyAxisAngle(UP, this.heading);
 			this.group.position.x += v2.x;
 			this.group.position.z += v2.z;
 		}
 		this.group.rotation.y = this.heading;
 		motion.sample(this.time, this.pose);
-		if (Math.abs(this.stride - 1) > 0.015) this.kit.legs.stretch(this.pose, this.stride);
+		if (info.speed && Math.abs(this.stride - 1) > 0.015) this.kit.legs.stretch(this.pose, this.stride);
 		if (this.lefty) mirror(this.pose, this.kit.rig);
 		this.inertia.apply(this.pose, dt);
 		this.settle(dt);
@@ -844,6 +890,10 @@ export class Actor {
 		turn(q, at.chest as number, X, breath);
 		turn(q, at.neck as number, X, -breath * 0.8);
 		this.gaze(dt);
+		this.contacts();
+		if (STRIDES.test(this.clip) || /^(pickup_run|catch_run|run_stop)$/.test(this.clip)) {
+			this.kit.legs.plant(pose, this.feet, this.group.position, this.heading, this.width);
+		} else this.feet.reset();
 
 		for (const [twist, bone, axis] of [
 			["upperarm_twist_L", "upperarm_L", "armL"],
@@ -852,20 +902,74 @@ export class Actor {
 			["thigh_twist_R", "thigh_R", "thighR"],
 		] as const) {
 			const a = this.axes[axis] as THREE.Vector3;
-			setTurn(q, at[twist] as number, a, -twistAbout(q, (at[bone] as number) * 4, a) / 2);
+			setTurn(q, at[twist] as number, a, -sharedTwist(q, at[bone] as number, a));
 		}
 		for (const s of ["L", "R"] as const) {
 			const a = this.axes[`fore${s}`] as THREE.Vector3;
-			setTurn(q, at[`forearm_twist_${s}`] as number, a, twistAbout(q, (at[`hand_${s}`] as number) * 4, a) / 2);
+			setTurn(q, at[`forearm_twist_${s}`] as number, a, sharedTwist(q, at[`hand_${s}`] as number, a));
 		}
 		if (dt > 0) for (const f of this.flaps) this.flutter(f, Math.min(dt, 1 / 30));
 
 		for (let i = 0; i < bones.length; i++) (bones[i] as THREE.Bone).quaternion.fromArray(q, i * 4);
 		(bones[0] as THREE.Bone).position.fromArray(pose.hips);
+		this.kit.rig.clavicles.forEach((b, i) => {
+			(bones[b] as THREE.Bone).position.fromArray(pose.shoulders, i * 3);
+		});
 		const bat = this.kit.rig.bat;
 		this.socketBat.position.fromArray(pose.bat);
 		this.socketBat.quaternion.fromArray(q, ((this.lefty ? this.at.socket_bat : bat) as number) * 4);
 		this.express(dt);
+	}
+
+	private contacts() {
+		const { kit, pose, time, options, lefty } = this;
+		const info = this.infoOf(this.clip);
+		if (this.costume === "batter" && (info.contactPoint || /^(bat_stance|bat_trigger|bat_bowled)$/.test(this.clip))) {
+			let lift = 0;
+			if (options.stroke && info.contactPoint) {
+				const t = time - info.events.contact;
+				const on = smoothstep(-0.28, 0, t) * (1 - smoothstep(0, 0.38, t));
+				// Share the change of height between the knees and the hands. Protect
+				// the toe of a vertical bat on a yorker.
+				const height = options.stroke.height / this.stature;
+				const shift =
+					clamp(height - info.contactPoint[1], -Math.min(0.24, Math.max(0, info.contactPoint[1] - 0.17)), 0.2) * on;
+				const sink = Math.max(0, -shift * 0.55);
+				lift = shift + sink;
+				const plant = v1
+					.copy(options.stroke.step)
+					.applyAxisAngle(UP, -this.heading)
+					.multiplyScalar(-(1 - smoothstep(0.03, 0.48, t)) / this.width)
+					.clampLength(0, 0.22);
+				kit.legs.stretch(pose, 1, sink, plant, lefty);
+			}
+			kit.arms.grip(pose, lefty, lift);
+		}
+		const take = options.receive;
+		if (!take) return;
+		const t = time - take.grab;
+		const weight = smoothstep(-0.21, 0, t) * (1 - smoothstep(0, 0.15, t));
+		const point = v1.copy(take.point).sub(this.group.position).applyAxisAngle(UP, -this.heading);
+		point.set(point.x / this.width, point.y / this.stature, point.z / this.width);
+		const height = info.grabPoint?.[1] ?? point.y;
+		if (this.clip === "catch_high") {
+			// A high chance needs a jump. Use a ballistic arc centred on the catch.
+			const jump = clamp(point.y - height - 0.12, 0, 0.69);
+			const edge = Math.abs(t) - Math.sqrt(jump / 4.905);
+			if (jump > 0 && edge > 0 && edge < 0.2) {
+				const cushion = Math.sin((Math.PI * edge) / 0.2) * Math.min(0.095, jump * 0.4);
+				kit.legs.stretch(pose, 1, cushion);
+			}
+			pose.hips[1] += Math.max(0, jump - 4.905 * t * t);
+		}
+		if (this.clip === "catch_high" && point.y < height) {
+			kit.legs.stretch(pose, 1, Math.min(0.18, (height - point.y) * 0.55) * weight);
+		}
+		const both = this.clip !== "pickup_run" && this.clip !== "slide_stop";
+		// Curl the ball up off the grass as the hand closes.
+		const floor = (0.042 + 0.12 * smoothstep(0, 0.3, t)) / this.stature;
+		kit.arms.receive(pose, lefty, point, weight, both, floor);
+		this.inertia.remember(pose);
 	}
 
 	/** Lean into a change of pace or direction. */
@@ -881,11 +985,14 @@ export class Actor {
 		const on = STRIDES.test(this.clip) ? 0.016 : 0;
 		v2.multiplyScalar(on).applyAxisAngle(UP, -this.heading);
 		this.lean.lerp(v2, 1 - Math.exp(-6 * dt));
-		const hips = this.at.hips as number;
+		const spine = this.at.spine as number;
 		const { q } = this.pose;
 		if (Math.abs(this.lean.x) + Math.abs(this.lean.z) < 1e-4) return;
-		pre(q, hips, X, this.lean.z);
-		pre(q, hips, Z, -this.lean.x);
+		// Lean above the pelvis so the planted leg stays fixed. Convert from
+		// the facing direction into the moving hips' local frame.
+		v2.set(this.lean.z, 0, -this.lean.x).applyQuaternion(q1.fromArray(q, this.kit.rig.hips * 4).invert());
+		const angle = v2.length();
+		pre(q, spine, v2.normalize(), angle);
 	}
 
 	/** Neck, head and eyes share the work of following the ball. */
@@ -1012,7 +1119,7 @@ export class Actor {
 
 	/** Everything a replay needs to redraw this moment. */
 	get poseSize() {
-		return 10 + this.bones.length * 4 + 4;
+		return 20 + this.bones.length * 4;
 	}
 	savePose(f: Float32Array, i: number) {
 		this.group.position.toArray(f, i);
@@ -1020,7 +1127,10 @@ export class Actor {
 		(this.bones[0] as THREE.Bone).position.toArray(f, i + 4);
 		this.socketBat.position.toArray(f, i + 7);
 		this.socketBat.quaternion.toArray(f, i + 10);
-		for (let b = 0; b < this.bones.length; b++) (this.bones[b] as THREE.Bone).quaternion.toArray(f, i + 14 + b * 4);
+		this.kit.rig.clavicles.forEach((b, j) => {
+			(this.bones[b] as THREE.Bone).position.toArray(f, i + 14 + j * 3);
+		});
+		for (let b = 0; b < this.bones.length; b++) (this.bones[b] as THREE.Bone).quaternion.toArray(f, i + 20 + b * 4);
 	}
 	/** Redraw a moment `k` of the way between two saved frames. */
 	loadPose(a: Float32Array, b: Float32Array, i: number, k: number) {
@@ -1031,8 +1141,12 @@ export class Actor {
 		(this.bones[0] as THREE.Bone).position.set(L(4), L(5), L(6));
 		this.socketBat.position.set(L(7), L(8), L(9));
 		this.socketBat.quaternion.fromArray(a, i + 10).slerp(q1.fromArray(b, i + 10), k);
+		this.kit.rig.clavicles.forEach((bone, j) => {
+			const at = i + 14 + j * 3;
+			(this.bones[bone] as THREE.Bone).position.set(L(at), L(at + 1), L(at + 2));
+		});
 		for (let n = 0; n < this.bones.length; n++)
-			(this.bones[n] as THREE.Bone).quaternion.fromArray(a, i + 14 + n * 4).slerp(q1.fromArray(b, i + 14 + n * 4), k);
+			(this.bones[n] as THREE.Bone).quaternion.fromArray(a, i + 20 + n * 4).slerp(q1.fromArray(b, i + 20 + n * 4), k);
 	}
 
 	handPosition(out = V()) {
@@ -1070,9 +1184,20 @@ export class Actor {
 }
 
 const X = new THREE.Vector3(1, 0, 0);
-const Z = new THREE.Vector3(0, 0, 1);
 const DOWN = new THREE.Vector3(0, -1, 0);
 const SPHERE = new THREE.Sphere();
+/** Splitting a signed twist in half directly gives opposite skin rotations
+ * at +π and -π. Fade the helper through neutral at that ambiguous pose. */
+function sharedTwist(q: Float32Array, bone: number, axis: THREE.Vector3) {
+	const i = bone * 4;
+	const along = q[i] * axis.x + q[i + 1] * axis.y + q[i + 2] * axis.z;
+	const w = q[i + 3];
+	// Also avoid extracting twist when a swing points back along its rest axis.
+	const strength = smoothstep(0, 0.35, along * along + w * w);
+	const angle = twistAbout(q, i, axis);
+	return angle * 0.5 * strength * (1 - smoothstep(Math.PI / 2, Math.PI, Math.abs(angle)));
+}
+
 /** q = q * turn(axis, a): about the bone's own axes. */
 function turn(q: Float32Array, bone: number, axis: THREE.Vector3, a: number) {
 	q1.fromArray(q, bone * 4)

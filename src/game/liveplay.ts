@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { clamp, dist2d, type Vec3, wrapAngle } from "../core/math.ts";
 import type { Player } from "../data/teams.ts";
 import { type Actor, rootAt } from "../render/players.ts";
-import { ropeRatio, STUMPS_Z } from "../sim/ballistics.ts";
+import { STUMPS_Z } from "../sim/ballistics.ts";
 import type { Fielder, Play, PlayEvent } from "../sim/play.ts";
 import { Follower, type Stage } from "./stage.ts";
 
@@ -10,6 +10,11 @@ interface Act {
 	clip: string;
 	/** Clip time of the grab. */
 	grab: number;
+	rate: number;
+	/** Carry unspent approach speed into a landing. */
+	carry: THREE.Vector3;
+	landed?: number;
+	dropped?: boolean;
 	/** Play time at which the hands meet the ball. */
 	at: number;
 	from: THREE.Vector3;
@@ -43,7 +48,8 @@ export class LivePlay {
 	private readonly runners: { striker: Follower; nonStriker: Follower };
 	private readonly ballOffset = new THREE.Vector3();
 	private inHand?: State;
-	private grip = 0;
+	private released = false;
+
 	/** The physics engine has the ball. */
 	private wild = false;
 	private runningNow = false;
@@ -57,7 +63,7 @@ export class LivePlay {
 		stage.ballHolder = undefined;
 		this.states = play.fielders.map((f) => {
 			const actor = stage.fielder(f.player.id);
-			return { f, actor, throwing: false, busy: f.player.id === bowlerId && !actor.done };
+			return { f, actor, throwing: false, busy: f.player.id === bowlerId && /^bowl_(fast|spin)$/.test(actor.clip) };
 		});
 		const s = new Follower(stage.batter(striker.id));
 		const n = new Follower(stage.batter(nonStriker.id));
@@ -70,6 +76,15 @@ export class LivePlay {
 	update(gdt: number): PlayEvent[] {
 		const { play } = this;
 		this.struck += gdt;
+		// Keep the ball attached through the actual release pose. Only now is
+		// that frame's hand position available to start the throw.
+		if (this.released) {
+			const p = this.stage.ball.position;
+			const from = play.thrown?.from ?? play.ball.p;
+			this.ballOffset.set(p.x - from.x, p.y - from.y, p.z - from.z);
+			this.inHand = undefined;
+			this.released = false;
+		}
 		play.update(gdt);
 		const events = play.drain();
 		for (const e of events) this.react(e);
@@ -88,9 +103,11 @@ export class LivePlay {
 			if (e.type === "grab" && !e.clean) return;
 			this.inHand = this.state(e.fielder);
 		} else if (e.type === "throw") {
-			const p = this.stage.ball.position;
-			this.inHand = undefined;
-			this.ballOffset.set(p.x - this.play.ball.p.x, p.y - this.play.ball.p.y, p.z - this.play.ball.p.z);
+			if (this.inHand?.throwing) {
+				const actor = this.inHand.actor;
+				actor.sync(actor.infoOf(actor.clip).events.release);
+			}
+			this.released = true;
 		} else if (e.type === "boundary") {
 			// Over the rope, and out of anyone's hands.
 			this.stage.freeBall(e.v);
@@ -105,7 +122,10 @@ export class LivePlay {
 			const taker = this.states.find((s) => s.f.role === (e.end === 1 ? "keeper" : "bowler"));
 			if (!e.direct && taker) this.inHand = taker;
 		} else if (e.type === "drop") {
-			this.state(e.fielder).actor.play("drop", { fade: 0.2, travel: false });
+			// Let the hands actually meet the ball before reacting to the spill.
+			const s = this.state(e.fielder);
+			if (s.act) s.act.dropped = true;
+			else s.actor.play("drop", { fade: 0.2, travel: false });
 		}
 	}
 
@@ -114,57 +134,66 @@ export class LivePlay {
 		const { f, actor } = s;
 		const plan = f.plan as NonNullable<Fielder["plan"]>;
 		const pos = actor.group.position;
-		const moving = f.speed > 3.4 && f.role === "field";
+		const T = Math.max(0.001, plan.at - play.t);
+		const moving = f.speed > 2.7;
 		const toBall = Math.atan2(play.ball.p.x - pos.x, play.ball.p.z - pos.z);
-		let heading = moving && plan.act !== "dive" ? f.heading : toBall;
-		// Where the ball will be in the fielder's own frame: +x is their left.
 		const dx = plan.x - pos.x;
 		const dz = plan.z - pos.z;
-		const left = dx * Math.cos(heading) - dz * Math.sin(heading);
-		const high = plan.height > 1.5;
+		const line = Math.atan2(dx, dz);
+		const left = dx * Math.cos(toBall) - dz * Math.sin(toBall);
 		const keeper = f.role === "keeper";
+		const high = plan.height > 1.58;
+		let heading = moving ? line : toBall;
 		let clip: string;
-		if (plan.act === "take") clip = keeper || plan.height < 1.4 ? "keep_take" : "catch_high";
-		else if (plan.act === "dive") {
-			let toLeft = left > 0;
-			if (moving) {
-				// At a run, throw the body the way it is already going.
-				const by = wrapAngle(f.heading - toBall);
-				toLeft = by > 0;
-				heading = f.heading - (toLeft ? 1 : -1) * 1.15;
-			}
-			const slide = plan.height < 0.35 && ropeRatio(plan) > 0.7 && moving;
-			if (slide) heading = f.heading;
-			clip = slide ? "slide_stop" : `${keeper ? "keep_take" : "dive"}_${toLeft ? "L" : "R"}`;
-		} else if (keeper && Math.abs(left) > 1.1) clip = left > 0 ? "keep_take_L" : "keep_take_R";
-		else if (keeper && !high) clip = "keep_take";
-		else if (plan.act.startsWith("pickup")) clip = moving ? "pickup_run" : "pickup_still";
-		else if (moving && plan.height > 0.9) clip = high ? "catch_high" : "catch_run";
-		else clip = high ? "catch_high" : plan.height < 1.15 ? "catch_low" : "catch_high";
+		if (plan.act === "dive" && moving && plan.height < 0.32) {
+			clip = "slide_stop";
+		} else if (plan.act === "dive" && plan.height < 1.22) {
+			const toLeft = left > 0;
+			// The clips are mirrored a second time on a left-arm player.
+			clip = `${keeper ? "keep_take" : "dive"}_${toLeft !== actor.lefty ? "L" : "R"}`;
+			if (moving) heading = line - (toLeft ? 1 : -1) * 1.12;
+		} else if (plan.act.startsWith("pickup") && plan.height < 0.27) {
+			clip = moving ? "pickup_run" : "pickup_still";
+			if (!moving && Math.hypot(dx, dz) > 0.5) heading = line;
+		} else if (high) clip = "catch_high";
+		else if (plan.height > 1.09 && moving) clip = "catch_run";
+		else if (plan.height > 1.28) clip = "catch_high";
+		else if (plan.height > 0.6 || plan.act === "take") clip = "keep_take";
+		else clip = "catch_low";
+
 		const info = actor.infoOf(clip);
-		const grab = info.events.grab as number;
-		const from = Math.max(0, grab - Math.max(0.02, plan.at - play.t));
-		actor.play(clip, { from, fade: 0.14, travel: false });
+		const { time: grab, point: reach } = actor.grabPose(clip, plan.height);
+		// Turn only as far as the athlete can in the available time.
+		heading = actor.heading + clamp(wrapAngle(heading - actor.heading), -8 * T, 8 * T);
 		const turned = (v: THREE.Vector3) => {
 			if (actor.lefty) v.x *= -1;
-			return v.setY(0).applyAxisAngle(UP, heading);
+			return v.setY(0).multiplyScalar(actor.width).applyAxisAngle(UP, heading);
 		};
-		const root = turned(rootAt(info, grab, new THREE.Vector3()));
-		const reach = info.grabPoint as [number, number, number];
-		const local = turned(new THREE.Vector3(reach[0], 0, reach[2]));
-		const v1 = turned(
-			rootAt(info, grab + 0.05, new THREE.Vector3()).sub(rootAt(info, grab - 0.05, new THREE.Vector3())),
-		).multiplyScalar(10);
-		// Nobody can be dragged to the ball faster than they can move. What is left over, the arms make up.
-		const T = Math.max(0.02, plan.at - play.t);
-		const to = new THREE.Vector3(plan.x, 0, plan.z).sub(local);
+		const root = turned(rootAt(info, grab));
+		const to = new THREE.Vector3(plan.x, 0, plan.z).sub(turned(reach));
+		const running = clip === "pickup_run" || clip === "catch_run";
+		const rate = Math.min(grab / T, running ? clamp((f.speed * grab) / Math.max(0.1, root.length()), 0.8, 1.42) : 1);
+		const from = Math.max(0, grab - T * rate);
+		const point = new THREE.Vector3(plan.x, plan.height, plan.z);
+		actor.play(clip, { from, fade: Math.min(0.16, T * 0.52), travel: false, receive: { point, grab } });
+		const v1 = turned(rootAt(info, grab + 0.05).sub(rootAt(info, grab - 0.05))).multiplyScalar(10 * rate);
 		const v0 = new THREE.Vector3(f.vx, 0, f.vz);
-		const most = T * clamp(v0.length() + 5 * T + (plan.act === "dive" ? 1.5 : 0), 1.2, 7.8);
+		// A planted clip cannot absorb an entire sprint in one footfall.
+		// Keep horizontal momentum through the leap and brake on landing.
+		const carry = new THREE.Vector3();
+		if (!running && moving) {
+			const speed = Math.max(0, v0.length() - v1.length() - T * 3);
+			carry.copy(v0).setLength(speed);
+			v1.add(carry);
+		}
+		const most = T * clamp(v0.length() + 7 * T + (plan.act === "dive" ? 2.5 : 0), 1.6, 8.6);
 		const gap = to.clone().sub(pos);
 		if (gap.length() > most) to.copy(pos).addScaledVector(gap.normalize(), most);
 		s.act = {
 			clip,
 			grab,
+			rate,
+			carry,
 			at: plan.at,
 			from: pos.clone(),
 			v0,
@@ -198,7 +227,7 @@ export class LivePlay {
 		const pos = actor.group.position;
 		if (s.busy) {
 			// A bowler finishes the follow-through unless the ball is theirs to field.
-			f.led = !(actor.done || (f.plan && play.t > 0.25));
+			f.led = !(actor.done || actor.clip === "bowl_follow_idle" || f.plan);
 			if (!f.led) {
 				s.busy = false;
 				[f.vx, f.vz] = [Math.sin(actor.heading) * 1.5, Math.cos(actor.heading) * 1.5];
@@ -208,19 +237,28 @@ export class LivePlay {
 			f.heading = actor.heading;
 			if (s.busy) return;
 		}
-		if (f.plan && !s.act && s.planned !== f.plan.at && f.plan.at - play.t < 0.52) this.begin(s);
+		if (f.plan && !s.act && s.planned !== f.plan.at) {
+			// Keep sprinting until the final stride. A slide needs more lead-in.
+			const lead = f.plan.act === "dive" ? 0.57 : clamp(2.05 / Math.max(f.speed, 1), 0.33, 0.51);
+			if (f.plan.at - play.t <= lead) this.begin(s);
+		}
 		const act = s.act;
 		if (act) {
 			const was = pos.clone();
 			this.turn(actor, act.heading, dt, 8);
-			if (actor.clip !== act.clip) {
-				// Fumbled: the move is over where it stands.
-			} else if (play.t < act.at) {
-				hermite(pos, act.from, act.v0, act.to, act.v1, act.at - act.began, play.t - act.began);
-			} else {
-				const m = rootAt(actor.infoOf(act.clip), actor.time, new THREE.Vector3());
-				if (actor.lefty) m.x *= -1;
-				pos.copy(m.setY(0).applyAxisAngle(UP, act.heading)).sub(act.root).add(act.to);
+			if (actor.clip === act.clip) {
+				if (play.t >= act.at) act.landed ??= play.t;
+				const elapsed = play.t - (act.landed ?? act.at);
+				const time = clamp(act.grab + elapsed * act.rate, 0, actor.infoOf(act.clip).duration);
+				actor.sync(time);
+				if (elapsed < 0) {
+					hermite(pos, act.from, act.v0, act.to, act.v1, act.at - act.began, play.t - act.began);
+				} else {
+					const m = rootAt(actor.infoOf(act.clip), time);
+					if (actor.lefty) m.x *= -1;
+					pos.copy(m.setY(0).multiplyScalar(actor.width).applyAxisAngle(UP, act.heading)).sub(act.root).add(act.to);
+					pos.addScaledVector(act.carry, (1 - Math.exp(-5 * elapsed)) / 5);
+				}
 			}
 			f.x = pos.x;
 			f.z = pos.z;
@@ -231,10 +269,11 @@ export class LivePlay {
 				actor.done ||
 				actor.clip !== act.clip ||
 				(missed && !/dive|keep_take_|slide/.test(act.clip)) ||
-				(release !== undefined && release - play.t < 0.52)
+				(release !== undefined && release - play.t < 0.47 && play.t - act.at > 0.16)
 			)
 				this.release(s, dt, was);
 			if (s.act) return;
+			if (act.dropped && !f.plan && !actor.done) actor.play("drop", { fade: 0.2, travel: false });
 		}
 		// Throwing in: start the action so it lets go when the simulation does.
 		const release = this.inHand === s ? play.releaseAt : undefined;
@@ -245,12 +284,16 @@ export class LivePlay {
 			const left = release - play.t;
 			if ((d > 3 || play.running) && left < 0.6) {
 				s.throwing = true;
-				actor.play(d < 24 ? "throw_under" : "throw_over", {
-					speed: clamp(0.567 / Math.max(0.1, left), 0.8, 2.2),
+				const clip = d < 24 ? "throw_under" : "throw_over";
+				const releaseTime = actor.infoOf(clip).events.release;
+				actor.play(clip, {
+					speed: clamp(releaseTime / Math.max(0.1, left), 0.8, 2.2),
+					until: releaseTime,
 					// Up off the turf takes longer than turning to throw.
 					fade: /dive|keep_take_|slide/.test(actor.clip) ? 0.3 : 0.16,
 					travel: false,
 				});
+				actor.sync(0);
 				s.aim = Math.atan2(-f.x, end * STUMPS_Z - f.z);
 			}
 		}
@@ -304,15 +347,9 @@ export class LivePlay {
 		const { ball } = this.stage;
 		const p = this.play.ball.p;
 		if (this.wild) return;
-		if (this.inHand) {
-			const hand = this.inHand.actor.handPosition();
-			// Close the last few centimetres quickly, then the hand carries it.
-			this.grip = Math.min(1, this.grip + dt * 9);
-			ball.position.lerp(hand, this.grip);
-			if (this.grip === 1) ball.clearTrail();
-			return;
-		}
-		this.grip = 0;
+		// Stage attaches the ball after this frame's skeleton update, before replay capture.
+		this.stage.ballHolder = this.inHand?.actor;
+		if (this.inHand) return;
 		this.ballOffset.multiplyScalar(Math.exp(-14 * dt));
 		ball.position.set(p.x + this.ballOffset.x, p.y + this.ballOffset.y, p.z + this.ballOffset.z);
 	}

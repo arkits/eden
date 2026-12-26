@@ -568,8 +568,8 @@ export class Director {
 		const rp = info.releasePoint as [number, number, number];
 		const at = rootAt(info, info.events.release as number);
 		const from = { x: 0.46 * arm, y: rp[1], z: -STUMPS_Z + (spin ? 1.15 : 1.55) };
-		const startX = from.x - (rp[0] + at.x) * arm;
-		const clipZ = from.z - rp[2] - at.z;
+		const startX = from.x - (rp[0] + at.x) * arm * bowlerActor.width;
+		const clipZ = from.z - (rp[2] + at.z) * bowlerActor.width;
 		const runZ = clipZ - (spin ? RUNUP.spin : RUNUP.pace);
 		bowlerActor.place(startX, runZ, 0);
 		bowlerActor.play("idle", { fade: 0 });
@@ -825,6 +825,9 @@ export class Director {
 		let swingStart = 0;
 		let swingEnd = 1;
 		let nudged = 0;
+		let swingFrom = 0;
+		let swingContact = 0;
+		const step = new THREE.Vector3();
 		let t = 0;
 
 		const decide = (intent: ShotIntent, timing: number, window: number) => {
@@ -835,7 +838,7 @@ export class Director {
 			const when = info.events.contact as number;
 			const at = rootAt(info, when);
 			// Meet the ball at the depth this stroke is played, not at one fixed plane.
-			const reach = cp[2] + at.z;
+			const reach = (cp[2] + at.z) * a.width;
 			const z = clamp(STANCE_Z - reach, CREASE_Z - 1.05, CREASE_Z + 0.35);
 			let k = path.findIndex((p) => p.z >= z);
 			if (k < 0) k = path.length - 1;
@@ -843,11 +846,16 @@ export class Director {
 			meets = k / 480;
 			const hit = contact.v !== undefined || contact.playedOn;
 			const remaining = Math.max(0.03, hit ? meets - t : lead);
-			const from = 0.1;
+			// A late stroke shortens the backlift. Keep the downswing near the
+			// captured tempo rather than fast-forwarding the entire body.
+			swingContact = when;
+			swingFrom = Math.max(0, when - remaining * clamp(0.3 / remaining, 0.85, 1.55));
+			at.sub(rootAt(info, swingFrom));
 			a.play(contact.shot, {
-				from,
-				fade: Math.min(0.09, remaining * 0.5),
-				speed: clamp((when - from) / remaining, 0.4, 7),
+				from: swingFrom,
+				fade: Math.min(0.13, remaining * 0.52),
+				speed: (when - swingFrom) / remaining,
+				stroke: hit ? { height: hitAt.y, step } : undefined,
 				until: when,
 				next: "bat_idle",
 			});
@@ -885,8 +893,6 @@ export class Director {
 			const p = path[k] as Vec3;
 			offset.multiplyScalar(0.7);
 			stage.ball.position.set(p.x + offset.x, p.y + offset.y, p.z + offset.z);
-			// Ease on to the bat over the last instants, so contact is exact.
-			return p;
 		};
 		const common = () => {
 			if (d.pitched && !bounced && t >= d.pitched.t) {
@@ -894,11 +900,15 @@ export class Director {
 				audio.sfx("bounce", 0.7);
 				stage.recorder.mark("bounce");
 			}
-			// Slide into position as the bat comes down.
-			if (contact) {
-				const k = smoothstep(swingStart, swingEnd, t);
+			if (contact && swingContact > 0) {
+				const u = clamp((t - swingStart) / (swingEnd - swingStart), 0, 1);
+				s.batActor.sync(swingFrom + (swingContact - swingFrom) * u);
+				// Complete the step before impact so the front foot can take the weight.
+				const k = smoothstep(0, 0.88, u);
+				step.copy(nudge).multiplyScalar(k);
 				s.batActor.group.position.addScaledVector(nudge, k - nudged);
 				nudged = k;
+				if (u >= 1) swingContact = 0;
 			}
 		};
 		await clock.each((gdt) => {
@@ -909,7 +919,7 @@ export class Director {
 				this.showAim(s);
 				if (!contact && t > ideal + 0.2 * scale) decide({ kind: "leave", angle: 0 }, 0, 1);
 			} else if (!contact && t >= aiAt) decide(ai as ShotIntent, aiOff, 1);
-			place(t);
+			place(contact?.v || contact?.playedOn ? Math.min(t, meets) : t);
 			common();
 			return contact !== undefined && t >= meets;
 		});
@@ -1210,28 +1220,33 @@ export class Director {
 
 		// Through to the keeper.
 		const keeper = s.keeper;
-		const info = keeper.infoOf("keep_take");
-		const grab = info.events.grab as number;
-		const reach = info.grabPoint as [number, number, number];
 		const target = path.at(-1) as Vec3;
-		const arrive = zAt(s.keeperAt.z - reach[2]) || (path.length - 1) / 480;
-		const lateral = target.x - keeper.group.position.x;
-		const start = keeper.group.position.x;
-		const clip = "keep_take";
+		const clip =
+			target.y < 0.24 ? "pickup_still" : target.y < 0.57 ? "catch_low" : target.y > 1.25 ? "catch_high" : "keep_take";
+		const { point: reach, time: grab } = keeper.grabPose(clip, target.y);
+		const arrive = zAt(s.keeperAt.z - reach.z * keeper.width) || (path.length - 1) / 480;
+		const point = V(path[Math.round(arrive * 480)] as Vec3);
+		const start = keeper.group.position.clone();
+		const shuffle = point.clone().sub(keeper.toWorld(reach.toArray())).setY(0).clampLength(0, 1.6);
 		const began = t;
 		const lead = Math.max(0.02, arrive - t);
-		keeper.play(clip, { from: Math.max(0, grab - lead), fade: Math.min(0.15, lead / 2), travel: false });
+		keeper.play(clip, {
+			from: Math.max(0, grab - lead),
+			fade: Math.min(0.15, lead / 2),
+			travel: false,
+			receive: { point, grab },
+		});
 		await clock.each((gdt, dt) => {
 			t += gdt;
 			clock.scale = damp(clock.scale, 1, 3, dt);
 			const p = path[Math.min(path.length - 1, Math.round(t * 480))] as Vec3;
-			keeper.group.position.x = start + clamp(lateral, -1.6, 1.6) * smoothstep(began, arrive, t);
-			const k = smoothstep(arrive - 0.06, arrive, t);
-			stage.ball.position.set(p.x, p.y, p.z).lerp(keeper.handPosition(), k);
+			keeper.group.position.copy(start).addScaledVector(shuffle, smoothstep(began, arrive, t));
+			keeper.sync(clamp(grab + t - arrive, 0, grab));
+			stage.ball.position.set(p.x, p.y, p.z);
+			if (t >= arrive) stage.ballHolder = keeper;
 			return t >= arrive;
 		});
 		audio.sfx("catch", 0.7);
-		stage.ballHolder = keeper;
 		clock.scale = 1;
 
 		if (how === "stumped") {

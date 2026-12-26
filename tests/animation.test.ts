@@ -1,0 +1,260 @@
+import { readFileSync } from "node:fs";
+import * as THREE from "three";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { expect, it } from "vitest";
+import { Rng } from "../src/core/math.ts";
+import { type Player, TEAMS } from "../src/data/teams.ts";
+import { LivePlay } from "../src/game/liveplay.ts";
+import type { Stage } from "../src/game/stage.ts";
+import { Arms, type ClipInfo, Legs, Motion, rigOf } from "../src/render/motion.ts";
+import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
+import { keeperSpot, placeField } from "../src/sim/field.ts";
+import { makeFielders, Play } from "../src/sim/play.ts";
+
+// Exercise the shipped animation data and the same skeleton update used during
+// play, without loading any meshes, textures, or WebGL resources.
+const bytes = readFileSync("public/models/players/anims.glb");
+const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(new Uint8Array(bytes).buffer, "");
+const info = JSON.parse(readFileSync("public/models/players/anims.json", "utf8")) as Record<string, ClipInfo>;
+const names = (JSON.parse(readFileSync("tools/players/rig.json", "utf8")) as { bones: { name: string }[] }).bones.map(
+	(b) => b.name,
+);
+const joints = (root: THREE.Object3D) => names.map((name) => root.getObjectByName(name) as THREE.Bone);
+const rig = rigOf(joints(gltf.scene));
+const kit: PlayerKit = Object.assign(Object.create(PlayerKit.prototype), {
+	rig,
+	info,
+	arms: new Arms(rig),
+	legs: new Legs(rig),
+	contact: new Map(),
+	motions: new Map(gltf.animations.map((c) => [c.name, new Motion(c, rig)])),
+});
+const players = TEAMS.ind.players;
+
+function actor(costume: Costume, player: Player) {
+	const model = gltf.scene.clone();
+	const a = new Actor(kit, model, joints(model), {
+		player,
+		costume,
+		side: "ind",
+		details: [{ always: [], bare: [], hat: [], face: [] }],
+		shadows: [],
+		own: [],
+		blob: new THREE.Texture(),
+	});
+	a.play(costume === "batter" ? "bat_stance" : "ready");
+	a.update(1 / 60);
+	return a;
+}
+
+it.each(["R", "L"])("keeps both gloves on the handle through the backlift, stroke and follow-through (%s)", (hand) => {
+	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+
+	const bone = (name: string) => a.bones[names.indexOf(name)];
+	const hands = ["L", "R"].map((side) => {
+		const rest = (n: string) => rig.rest[names.indexOf(`${n}_01_${side}`)];
+		const fingers = rest("middle").clone().normalize();
+		const palm = rest("pinky").clone().sub(rest("index")).cross(fingers).normalize();
+		const grip = fingers.multiplyScalar(0.094).addScaledVector(palm, side === "L" ? 0.036 : -0.036);
+		return { bone: bone(`hand_${side}`), grip, seat: side === hand ? 0.166 : 0.07 };
+	});
+	const twists = a.bones.filter((b) => b.name.includes("arm_twist"));
+	const local = new THREE.Vector3();
+	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+	for (const [name, c] of Object.entries(info)) {
+		if (!c.contactPoint) continue;
+		a.play("bat_trigger", { fade: 0, from: 0.48, travel: false });
+		a.update(1 / 60);
+		a.play(name, { from: 0.1, fade: 0.13, stroke: { height: c.contactPoint[1] - 0.05, step: new THREE.Vector3() } });
+		let slip = 0,
+			jump = 0;
+		const previousTwist = twists.map((b) => b.quaternion.clone());
+		let roll = 0;
+		const elbows = [bone("forearm_L"), bone("forearm_R")];
+		const previous = elbows.map((b) => b.getWorldPosition(new THREE.Vector3()));
+		for (let frame = 0; frame < 128; frame++) {
+			a.update(1 / 60);
+			for (const h of hands) {
+				const seat = bat.worldToLocal(h.bone.localToWorld(local.copy(h.grip)));
+				slip = Math.max(slip, Math.hypot(seat.x, seat.y - h.seat, seat.z));
+			}
+			for (const [i, b] of twists.entries()) {
+				roll = Math.max(roll, b.quaternion.angleTo(previousTwist[i]));
+				previousTwist[i].copy(b.quaternion);
+			}
+			for (const [i, b] of elbows.entries()) {
+				b.getWorldPosition(local);
+				jump = Math.max(jump, local.distanceTo(previous[i]));
+				previous[i].copy(local);
+			}
+		}
+		expect(slip, name).toBeLessThan(0.005);
+		expect(jump, name).toBeLessThan(0.18);
+		expect(roll, name).toBeLessThan(Math.PI / 3);
+	}
+});
+
+it("replays the animated shoulders and bat at the original positions", () => {
+	const a = actor("batter", players[0]);
+	a.play("drive_straight", { fade: 0, from: 0.4 });
+	a.update(0);
+	const point = a.batTip();
+	const frame = new Float32Array(a.poseSize);
+	a.savePose(frame, 0);
+	a.play("bat_run", { fade: 0 });
+	a.update(1 / 30);
+	a.loadPose(frame, frame, 0, 0);
+	expect(a.batTip().distanceTo(point)).toBeLessThan(1e-5);
+});
+
+it.each([
+	[10.31, 1.64, -7.37, "pickup_run", 30],
+	[-14.54, 3.39, -23.21, "slide_stop", 60],
+	[-0.92, 14.67, -22.61, "catch_run", 30],
+	[14.49, 9.67, -7.1, "catch_high", 60],
+] as const)("meets a live ball (%d, %d, %d) with %s at %d fps", (x, y, z, clip, fps) => {
+	const bowler = players.find((p) => p.bowl?.style === "legspin") as Player;
+	const fielders = makeFielders(players, bowler.id, placeField("balanced", false, 1), keeperSpot(true, 1));
+	const from = new THREE.Vector3(-0.2, 0.5, 8.7);
+	const play = new Play({ rng: new Rng(10), from, v: { x, y, z }, fielders });
+	const cast = new Map(
+		fielders.map((f) => {
+			const a = actor(f.role === "keeper" ? "keeper" : "fielder", f.player);
+			a.place(f.x, f.z, f.heading);
+			return [f.player.id, a];
+		}),
+	);
+	const stage = {
+		fielder: (id: string) => cast.get(id),
+		batter: () => actor("batter", players[0]),
+		ball: { position: from.clone() },
+	} as unknown as Stage;
+	const live = new LivePlay(stage, play, players[0], players[1], bowler.id, from);
+	const f = play.interceptor;
+	if (!f?.plan) throw Error("Expected a fielding chance");
+	const point = new THREE.Vector3(f.plan.x, f.plan.height, f.plan.z);
+	const a = stage.fielder(f.player.id);
+	const dt = 1 / fps;
+	let peak = 0;
+	for (let i = 0; i < fps * 6 && !play.holder; i++) {
+		const was = a.group.position.clone();
+		live.update(dt);
+		a.update(dt);
+		peak = Math.max(peak, a.group.position.distanceTo(was) / dt);
+	}
+	expect(stage.ballHolder).toBe(a);
+	expect(a.clip).toBe(clip);
+	expect(a.handPosition().distanceTo(point)).toBeLessThan(0.04);
+	expect(peak).toBeLessThan(10);
+	if (play.caught) return;
+	for (let i = 0; i < 2 * fps && !play.thrown; i++) {
+		live.update(dt);
+		a.update(dt);
+		expect(a.handPosition().y).toBeGreaterThan(0.025);
+	}
+	expect(play.thrown?.by).toBe(f);
+	expect(a.time).toBeCloseTo(a.infoOf(a.clip).events.release, 4);
+	live.update(dt);
+	expect(stage.ballHolder).toBeUndefined();
+});
+
+it("keeps the planted forefoot steady at a sprint", () => {
+	const a = actor("fielder", players[0]);
+	const foot = a.bones[names.indexOf("foot_L")];
+	const sole = new THREE.Vector3(0.018, -0.1, 0.135);
+	const last = new THREE.Vector3();
+	let distance = 0,
+		frames = 0;
+	for (let i = 0; i < 240; i++) {
+		a.locomote(7.8);
+		a.group.position.z += 7.8 / 60;
+		a.update(1 / 60);
+		const now = foot.localToWorld(sole.clone());
+		if (i > 60 && now.y < 0.045 && last.y < 0.045) {
+			distance += now.distanceTo(last);
+			frames++;
+		}
+		last.copy(now);
+	}
+	expect(frames).toBeGreaterThan(20);
+	expect(distance / frames).toBeLessThan(0.018);
+});
+
+// Inspect the exported keys directly. Live IK can otherwise conceal a bad
+// bake until a replay, a transition or a change of player proportions.
+function recorded(name: string) {
+	const model = gltf.scene.clone();
+	const mixer = new THREE.AnimationMixer(model);
+	const clip = THREE.AnimationClip.findByName(gltf.animations, name);
+	if (!clip) throw Error(`Missing animation ${name}`);
+	const action = mixer.clipAction(clip);
+	action.setLoop(THREE.LoopOnce, 1);
+	action.clampWhenFinished = true;
+	action.play();
+	return {
+		frame(i: number) {
+			const [t, x, y, z] = info[name].rootMotion[i];
+			mixer.setTime(t);
+			model.position.set(x, y, z);
+		},
+		point(bone: string, offset = new THREE.Vector3()) {
+			const joint = model.getObjectByName(bone);
+			if (!joint) throw Error(`Missing joint ${bone}`);
+			return joint.localToWorld(offset);
+		},
+	};
+}
+
+it("bakes continuous footwork and retains the blade contact marker on each stroke", () => {
+	for (const [name, c] of Object.entries(info)) {
+		if (!c.contactPoint) continue;
+		const { frame, point } = recorded(name);
+		const hit = c.rootMotion.findIndex(([t]) => t === c.events.contact);
+		expect(hit, name).toBeGreaterThan(0);
+		const tip = () => point("socket_bat", new THREE.Vector3(0, 0.69, 0.018));
+		frame(hit);
+		const [, x, y, z] = c.rootMotion[hit];
+		const contact = new THREE.Vector3(...c.contactPoint).add(new THREE.Vector3(x, y, z));
+		expect(tip().distanceTo(contact), name).toBeLessThan(0.002);
+		if (name.startsWith("drive_") || name.startsWith("loft_")) {
+			frame(hit - 1);
+			const before = tip();
+			frame(hit + 1);
+			const dt = c.rootMotion[hit + 1][0] - c.rootMotion[hit - 1][0];
+			expect(before.distanceTo(tip()) / dt, name).toBeGreaterThan(10);
+		}
+		frame(0);
+		const feet = ["foot_L", "foot_R"];
+		const last = feet.map((b) => point(b));
+		let peak = 0;
+		for (let i = 1; i < c.rootMotion.length; i++) {
+			frame(i);
+			for (const [j, b] of feet.entries()) {
+				const p = point(b);
+				peak = Math.max(peak, p.distanceTo(last[j]));
+				last[j].copy(p);
+			}
+		}
+		expect(peak, name).toBeLessThan(0.14);
+	}
+});
+
+it.each(["pickup_run", "pickup_still", "slide_stop"])("bakes a grounded scoop and lift into %s", (name) => {
+	const { frame, point } = recorded(name);
+	const c = info[name];
+	const hit = c.rootMotion.findIndex(([t]) => t === c.events.grab);
+	expect(hit).toBeGreaterThan(0);
+	frame(hit);
+	const low = point("socket_ball").y;
+	expect(low).toBeGreaterThan(0.035);
+	expect(low).toBeLessThan(0.07);
+	for (let i = hit - 2; i <= hit + 9; i++) {
+		frame(i);
+		expect(point("socket_ball").y).toBeGreaterThan(0.035);
+		if (name === "pickup_run" && i <= hit + 3) {
+			expect(point("foot_L").x - point("foot_R").x).toBeGreaterThan(0.1);
+		}
+	}
+	expect(point("socket_ball").y - low).toBeGreaterThan(name === "slide_stop" ? 0.07 : 0.2);
+});

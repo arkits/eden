@@ -6,8 +6,9 @@ from rigmath import *
 from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.ndimage import gaussian_filter1d
 from score import CLIPS, KEEP
+from refine import refine
 import grip
-from clear import clear, clear_bat
+from clear import bend, clear, clear_bat
 RAW = pathlib.Path.home() / ".cache/eden-motion/raw"; ROOT = pathlib.Path(__file__).resolve().parents[3]; OUT = ROOT / "tools/out/motion"; OUT.mkdir(parents=True, exist_ok=True)
 SN = json.loads((pathlib.Path(__file__).parent / "soma77.json").read_text()); SI = {n: i for i, n in enumerate(SN)}
 SOLE = .062; ANK = .1066
@@ -34,16 +35,25 @@ class Body:
         i = BI[b]; j = BP[i]
         if R is not None: s.R[:, i] = R
         s.P[:, i] = P if P is not None else s.P[:, j] + mv(s.R[:, j], REST[i] - REST[j])
-def plant(P, on, ramp):
-    """Correction which holds a point still while it is on the ground, faded either side."""
-    n = len(P); c = np.zeros((n, 3)); w = np.zeros(n); i = 0
+def plant(heel, ball, on_h, on_b, ramp):
+    """Cancel slip, letting the boot roll from heel strike to toe-off.
+
+    Integrate the drift of the same landmark across each pair of frames.
+    Switching the anchor position outright would move the ankle by a shoe
+    length when the heel lifts. At a flat plant prefer the forefoot so the
+    back foot of a batter can pivot around it.
+    """
+    on = on_h | on_b
+    toe = (on_b[1:] & on_b[:-1]) | ~(on_h[1:] & on_h[:-1])
+    drift = np.where(toe[:, None], np.diff(ball, axis=0), np.diff(heel, axis=0))
+    P = np.vstack((np.zeros(3), np.cumsum(drift, axis=0)))
+    n = len(P); c = np.zeros((n, 3)); i = 0
     while i < n:
         if not on[i]: i += 1; continue
         j = i
         while j < n and on[j]: j += 1
         if j - i > 2:
-            a = P[i:j].mean(0) if j - i < 14 else None
-            fix = (P[i:j].mean(0) if a is not None else np.stack([gaussian_filter1d(P[i:j, k], 1e3) for k in range(3)], -1)) - P[i:j]
+            fix = P[i:j].mean(0) - P[i:j]
             c[i:j] = fix
             for q in range(1, ramp + 1):
                 e = 1 - ease(q / (ramp + 1))
@@ -69,6 +79,24 @@ def body(name, c):
     if "hang" in c: hang(G, X, c["hang"])
     g = lambda j: G[:, SI[j]]; x = lambda j: X[:, SI[j]]
     B = Body(n); B.fps = fps; hip = x("Hips") + [0, -.018 + c.get("lift", 0), 0]
+    if name == "pickup_run":
+        # The generated crouch rolls the pelvis almost 50 degrees, putting
+        # each boot across the opposite knee. Keep the upper-body lean, but
+        # carry the pelvis over two separate footfalls in the running lane.
+        t = np.arange(n) / fps * 30
+        gather_weight = ease((t - 5) / 8) * (1 - ease((t - 25) / 10))
+        # Sink into the loaded leg so the palm can reach the grass.
+        hip[:, 1] -= .058 * np.exp(-((t - c["event"][1]) / 4.2)**2)
+        roll = np.arcsin(np.clip(g("Hips")[:, 1, 0], -1, 1))
+        G[:, SI["Hips"]] = Q.from_rotvec(np.outer(-.72 * roll * gather_weight, [0, 0, 1])).as_matrix() @ g("Hips")
+        for S, sign in (("Left", 1), ("Right", -1)):
+            foot_x = x(S + "Foot")[:, 0]
+            stride = sign * (foot_x - hip[:, 0])
+            move = sign * gaussian_filter1d(np.maximum(.10 - stride, 0) * gather_weight, .045 * fps)
+            for point in ("Foot", "ToeBase"):
+                X[:, SI[S + point], 0] += move
+            knee = x(S + "Shin")[:, 0]
+            knee += gather_weight * (hip[:, 0] + sign * .135 - knee)
     # Heels and toes: work out what is planted before anything moves.
     ankle, foot = {}, {}
     for s, S, _ in KEYSIDE:
@@ -77,7 +105,7 @@ def body(name, c):
         lim = c.get("still", .45); on_h, on_b = (sp(heel) < lim) & (up(heel) < .055), (sp(ball) < lim) & (up(ball) < .05)
         low = np.minimum(np.minimum(heel[:, 1], ball[:, 1]), 0); on = on_h | on_b
         if c.get("free"): on[:] = False
-        tgt = np.where(on_b[:, None], ball, heel); fix = plant(np.where(on[:, None], tgt, 0), on, 4 * fps // 30)
+        fix = plant(heel, ball, on_h & on, on_b & on, 4 * fps // 30)
         fix[:, 1] = -np.where(on, np.minimum(heel[:, 1], ball[:, 1]), 0); fix[:, 1] = gaussian_filter1d(np.where(on, fix[:, 1], -low), 1.2 * fps / 30)
         ankle[s] = sole + fix + A[:, :, 1] * ANK; foot[s] = A
         after = ankle[s] - A[:, :, 1] * ANK; under = np.minimum(np.minimum((after - A[:, :, 2] * .06)[:, 1], (after + A[:, :, 2] * .19)[:, 1]), 0); ankle[s][:, 1] -= under * .9
@@ -228,8 +256,57 @@ def finger_poses(c, ts):
             m = (ts >= r0[0]) | (r0 is rows[0]); w = ease((ts - r0[0]) / max(r1[0] - r0[0], 1e-6)) if r1 is not r0 else np.zeros(len(ts)); a, b = fingers(r0[1 + h], s), fingers(r1[1 + h], s)
             for bone in a: out.setdefault(bone, np.zeros((len(ts), 3, 3)))[m] = slerp(np.tile(a[bone], (len(ts), 1, 1)), np.tile(b[bone], (len(ts), 1, 1)), w)[m]
     return out
+def gather(B, name, c, t):
+    """Shape the gather before checking the skinned arms against the clothes.
+    Keep the hand orientation as the elbow folds. All times here are relative
+    to the grab, in seconds, regardless of the output sampling rate.
+    """
+    dt = (t - c["event"][1]) / 30
+    pocket = rest("socket_ball") - rest("hand_R")
+    if name in ("pickup_still", "pickup_run", "slide_stop"):
+        # Sweep the ball off the surface and back towards the throwing side.
+        # A sliding player's shoulder stays low as the rest of the body lands.
+        slide = name == "slide_stop"
+        lift = ease(dt / (.25 if slide else .34))
+        floor = .048 + (.09 if slide else .27) * lift
+        ball = B.p("hand_R") + mv(B.r("hand_R"), pocket)
+        # Smooth the entry and exit of the height constraint, not the impact.
+        rise = floor - ball[:, 1]
+        delta = np.zeros_like(ball)
+        delta[:, 1] = .5 * (rise + np.hypot(rise, .016))
+        pull = lift * (1 - ease((dt - .28) / .32))
+        delta[:, 2] = -.07 * pull
+        delta[:, 0] = (.06 if name == "pickup_run" else -.035) * pull
+        if name == "pickup_still":
+            # Draw both hands up between the knees before moving them
+            # back. Folding the elbows out here would hit the trousers.
+            centre = ease((dt + .28) / .32) * (1 - ease((dt - .34) / .4))
+            delta[:, 0] = .085 * centre
+            delta[:, 2] = .035 * centre
+            for side, sign in (("R", 1), ("L", -1)):
+                pole = centre[:, None] * [sign * .043, 0, -.16]
+                bend(B, B.R, B.P, side, B.p("hand_" + side) + delta, out=pole, hand=True)
+        else:
+            bend(B, B.R, B.P, "R", B.p("hand_R") + delta, hand=True)
+    elif name in ("catch_low", "catch_high", "catch_run", "keep_take"):
+        # Cushion the ball into the chest. Resist the original hands drifting
+        # apart as the runner takes another stride, then allow the transfer.
+        high = name == "catch_high"
+        give = ease(dt / .16) * (1 - ease((dt - .22) / .32))
+        hold = ease((dt + .11) / .11) * (1 - ease((dt - .26) / .22))
+        palms = [B.p("hand_" + s) + mv(B.r("hand_" + s) @ HAND[s],
+                 np.array([0, .11, .045])) for s in "LR"]
+        centre = (palms[0] + palms[1]) * .5
+        travel = unit(B.p("chest") - centre) * give[:, None] * (.13 if high else .085)
+        for side, palm, sign in zip("LR", palms, (1, -1)):
+            offset = B.r("chest")[:, :, 0] * (sign * .032)
+            delta = travel + (centre + offset - palm) * hold[:, None]
+            bend(B, B.R, B.P, side, B.p("hand_" + side) + delta, hand=True)
+
+
 def finish(name, c):
     B = body(name, c); t = np.arange(B.n) / B.fps * 30 - B.cut[0] * 30 / B.fps; digits = finger_poses(c, t)
+    if c.get("event", (None,))[0] == "grab": gather(B, name, c, t)
     if "bat" in c: hold_bat(B, c, t); moved = clear_bat(B, digits, np.interp(t, *zip(*c.get("left", [(0, 0)]))))
     else: moved = clear(B, digits, touch=bool(c.get("touch")))
     if moved > .003: print(f"   {name}: hands moved {moved * 100:.1f} cm clear of the clothes")
@@ -259,7 +336,9 @@ def finish(name, c):
             cup = lambda: sum(q[BI[f"hand_{s}"]] + r[BI[f"hand_{s}"]] @ HAND[s] @ np.array([0, .11, .045]) for s in "LR") / 2; ball = lambda: q[BI["socket_ball"]]
             q[BI["socket_ball"]] = q[BI["hand_R"]] + r[BI["hand_R"]] @ (rest("socket_ball") - rest("hand_R"))
             info[ev + "Point"] = [round(float(v), 5) for v in (k("socket_bat", (0, c.get("sweet", .69), .018)) if ev == "contact" else cup() if c.get("cup") else ball())]
-    info["duration"] = round((n - 1) / B.fps, 5); info["fps"] = B.fps; return local, off, sorted(keep), info
+    info["duration"] = round((n - 1) / B.fps, 5); info["fps"] = B.fps
+    if "bat" in c: refine(name, local, off, info)
+    return local, off, sorted(keep), info
 def strides(P):
     """Frames at which the right foot passes the left, going forward: one full cycle apart."""
     f = gaussian_filter1d(P[:, BI["foot_R"], 2] - P[:, BI["foot_L"], 2], 1.0); return [i + 1 for i in range(len(f) - 1) if f[i] < 0 <= f[i + 1]]
@@ -271,7 +350,7 @@ def loop(local, off, hip, fps, c, P=None):
     elif c.get("gait"):
         z = strides(P); m = np.median(np.diff(z)); print("   strides", z)
         for i, j in zip(z, z[1:]):
-            if i < 2 or j > n - 3 or abs(j - i - m) > 2 * fps / 30: continue
+            if i < 2 or j > n - 2 or abs(j - i - m) > 2 * fps / 30: continue
             d = dist(i, j) + 40 * abs(np.hypot(*(hip[j] - hip[i])[[0, 2]]) / (j - i) - np.hypot(*(hip[-1] - hip[0])[[0, 2]]) / n)
             if d < best[0]: best = (d, i, j)
         _, a, b = best

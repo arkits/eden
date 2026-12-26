@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { clamp } from "../core/math.ts";
+import { clamp, smoothstep } from "../core/math.ts";
 
 export interface ClipInfo {
 	duration: number;
@@ -25,11 +25,13 @@ export function rootAt(c: ClipInfo, t: number, out = new THREE.Vector3()): THREE
 	return out.set(a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k);
 }
 
-/** One skeleton pose: local rotations, then where the hips and the bat are. */
+/** One skeleton pose: local rotations, then the animated local positions. */
 export class Pose {
 	readonly q: Float32Array;
 	readonly hips = new Float32Array(3);
 	readonly bat = new Float32Array(3);
+	readonly shoulders = new Float32Array(6);
+	readonly positions = [this.hips, this.bat, this.shoulders.subarray(0, 3), this.shoulders.subarray(3)];
 	constructor(bones: number) {
 		this.q = new Float32Array(bones * 4);
 		for (let i = 3; i < this.q.length; i += 4) this.q[i] = 1;
@@ -38,6 +40,7 @@ export class Pose {
 		this.q.set(p.q);
 		this.hips.set(p.hips);
 		this.bat.set(p.bat);
+		this.shoulders.set(p.shoulders);
 	}
 }
 
@@ -51,6 +54,7 @@ export interface Rig {
 	bat: number;
 	handL: number;
 	handR: number;
+	clavicles: [number, number];
 }
 export function rigOf(bones: THREE.Object3D[]): Rig {
 	const names = bones.map((b) => b.name);
@@ -66,6 +70,7 @@ export function rigOf(bones: THREE.Object3D[]): Rig {
 		bat: at("socket_bat"),
 		handL: at("hand_L"),
 		handR: at("hand_R"),
+		clavicles: [at("clavicle_L"), at("clavicle_R")],
 	};
 }
 
@@ -74,8 +79,7 @@ export class Motion {
 	private readonly n: number;
 	private readonly rate: number;
 	private readonly rot: Float32Array;
-	private readonly hips: Float32Array;
-	private readonly bat: Float32Array;
+	private readonly positions: Float32Array[];
 
 	constructor(clip: THREE.AnimationClip, rig: Rig) {
 		const longest = clip.tracks.reduce<ArrayLike<number>>((a, t) => (t.times.length > a.length ? t.times : a), [0]);
@@ -84,24 +88,21 @@ export class Motion {
 		const stride = rig.names.length * 4;
 		this.rot = new Float32Array(this.n * stride);
 		for (let i = 3; i < this.rot.length; i += 4) this.rot[i] = 1;
-		this.hips = new Float32Array(this.n * 3);
-		this.bat = new Float32Array(this.n * 3);
-		const rest = rig.rest[rig.bat] as THREE.Vector3;
-		for (let f = 0; f < this.n; f++) rest.toArray(this.bat, f * 3);
+		const moving = [rig.hips, rig.bat, ...rig.clavicles];
+		this.positions = moving.map((id) => {
+			const table = new Float32Array(this.n * 3);
+			const rest = rig.rest[id] as THREE.Vector3;
+			for (let f = 0; f < this.n; f++) rest.toArray(table, f * 3);
+			return table;
+		});
 		for (const t of clip.tracks) {
 			const dot = t.name.lastIndexOf(".");
 			const bone = rig.names.indexOf(t.name.slice(0, dot));
 			if (bone < 0) continue;
-			const kind = t.name.slice(dot + 1);
-			const [dst, size, width, offset] =
-				kind === "quaternion"
-					? [this.rot, 4, stride, bone * 4]
-					: bone === rig.hips
-						? [this.hips, 3, 3, 0]
-						: bone === rig.bat
-							? [this.bat, 3, 3, 0]
-							: [undefined, 0, 0, 0];
+			const rotation = t.name.slice(dot + 1) === "quaternion";
+			const dst = rotation ? this.rot : this.positions[moving.indexOf(bone)];
 			if (!dst) continue;
+			const [size, width, offset] = rotation ? [4, stride, bone * 4] : [3, 3, 0];
 			const last = t.times.length - 1;
 			for (let f = 0; f < this.n; f++) {
 				const src = Math.min(f, last) * size;
@@ -136,9 +137,10 @@ export class Motion {
 			len = 1 / Math.sqrt(len);
 			for (let c = 0; c < 4; c++) (out.q[b + c] as number) *= len;
 		}
-		for (let c = 0; c < 3; c++) {
-			out.hips[c] = (this.hips[i * 3 + c] as number) * (1 - k) + (this.hips[j * 3 + c] as number) * k;
-			out.bat[c] = (this.bat[i * 3 + c] as number) * (1 - k) + (this.bat[j * 3 + c] as number) * k;
+		for (let n = 0; n < this.positions.length; n++) {
+			const a = this.positions[n] as Float32Array;
+			const v = out.positions[n] as Float32Array;
+			for (let c = 0; c < 3; c++) v[c] = (a[i * 3 + c] as number) * (1 - k) + (a[j * 3 + c] as number) * k;
 		}
 	}
 }
@@ -162,6 +164,12 @@ export function mirror(p: Pose, rig: Rig) {
 	}
 	p.hips[0] = -(p.hips[0] as number);
 	p.bat[0] = -(p.bat[0] as number);
+	for (let c = 0; c < 3; c++) {
+		const sign = c === 0 ? -1 : 1;
+		const a = p.shoulders[c] as number;
+		p.shoulders[c] = sign * (p.shoulders[c + 3] as number);
+		p.shoulders[c + 3] = sign * a;
+	}
 }
 
 /** Decay of an offset with a starting speed: no kink when one move cuts to another (Bollo, GDC 2018). */
@@ -184,9 +192,9 @@ export class Inertia {
 	private readonly axis: Float32Array;
 	private readonly x: Float32Array;
 	private readonly v: Float32Array;
-	private readonly dir = new Float32Array(6);
-	private readonly dx = new Float32Array(2);
-	private readonly dv = new Float32Array(2);
+	private readonly dir = new Float32Array(12);
+	private readonly dx = new Float32Array(4);
+	private readonly dv = new Float32Array(4);
 	private readonly last: Pose;
 	private readonly before: Pose;
 	private step = 1 / 60;
@@ -229,7 +237,7 @@ export class Inertia {
 					Math.cos(a / 2),
 				);
 			}
-			for (const [k, at] of [p.hips, p.bat].entries()) {
+			for (const [k, at] of p.positions.entries()) {
 				const a = quintic(this.dx[k] as number, this.dv[k] as number, this.duration, this.t);
 				for (let c = 0; c < 3; c++) (at[c] as number) += (this.dir[k * 3 + c] as number) * a;
 			}
@@ -238,6 +246,11 @@ export class Inertia {
 			this.before.copy(this.last);
 			this.step = dt;
 		}
+		this.remember(p);
+	}
+
+	/** A contact constraint also changes the starting pose of the next move. */
+	remember(p: Pose) {
 		this.last.copy(p);
 	}
 
@@ -261,12 +274,9 @@ export class Inertia {
 			this.x[b] = x0;
 			this.v[b] = clamp((x0 - was) / this.step, -14, 14);
 		}
-		for (const [k, [a, b, to]] of (
-			[
-				[this.last.hips, this.before.hips, p.hips],
-				[this.last.bat, this.before.bat, p.bat],
-			] as const
-		).entries()) {
+		for (const [k, to] of p.positions.entries()) {
+			const a = this.last.positions[k] as Float32Array;
+			const b = this.before.positions[k] as Float32Array;
 			const d = [0, 1, 2].map((c) => (a[c] as number) - (to[c] as number));
 			const len = Math.hypot(...d);
 			this.dx[k] = len;
@@ -310,105 +320,258 @@ export function twistAbout(q: Float32Array, i: number, axis: THREE.Vector3) {
 const V = () => new THREE.Vector3();
 const R = () => new THREE.Quaternion();
 
-/** Lengthens or shortens a stride by moving the ankles and bending the knees to suit. */
+/** Two rigid links. Keep the bend plane from the clip and preserve the world
+ * rotation of the hand or boot when moving the wrist or ankle. */
+class Chain {
+	readonly start = V();
+	readonly end = V();
+	readonly rotation = R();
+	private readonly base = R();
+	private readonly a = R();
+	private readonly b = R();
+	private readonly upper: number;
+	private readonly lower: number;
+	private readonly tip: number;
+	private readonly first: THREE.Vector3;
+	private readonly second: THREE.Vector3;
+	private readonly l1: number;
+	private readonly l2: number;
+	private readonly elbow = V();
+	private readonly axis = V();
+	private readonly bend = V();
+	private readonly v = V();
+	private readonly r = R();
+
+	constructor(rig: Rig, side: string, names: string[]) {
+		[this.upper, this.lower, this.tip] = names.map((n) => rig.names.indexOf(`${n}_${side}`));
+		this.first = rig.rest[this.lower];
+		this.second = rig.rest[this.tip];
+		this.l1 = this.first.length();
+		this.l2 = this.second.length();
+	}
+
+	read(p: Pose, parent: THREE.Quaternion, rig: Rig, origin: THREE.Vector3) {
+		this.base.copy(parent);
+		this.start.copy(rig.rest[this.upper]).applyQuaternion(parent).add(origin);
+		this.a.fromArray(p.q, 4 * this.upper).premultiply(parent);
+		this.b.fromArray(p.q, 4 * this.lower).premultiply(this.a);
+		this.rotation.fromArray(p.q, 4 * this.tip).premultiply(this.b);
+		this.elbow.copy(this.first).applyQuaternion(this.a);
+		this.end.copy(this.second).applyQuaternion(this.b).add(this.elbow).add(this.start);
+	}
+
+	/** Project an intended displacement into this limb's reach. */
+	limit(delta: THREE.Vector3) {
+		const d = this.v.subVectors(this.end, this.start).add(delta);
+		const length = d.length();
+		const reach = clamp(length, Math.abs(this.l1 - this.l2) + 0.01, this.l1 + this.l2 - 0.001);
+		if (length > 1e-6) delta.addScaledVector(d, reach / length - 1);
+	}
+
+	move(p: Pose, delta: THREE.Vector3) {
+		if (delta.lengthSq() < 1e-9) return;
+		this.limit(delta);
+		const { axis, bend, v, r, elbow, l1, l2 } = this;
+		axis.subVectors(this.end, this.start);
+		const reach = v.copy(axis).add(delta).length();
+		if (reach < 1e-6) return;
+		// Carry the old bend round with the reach vector. Projecting the old
+		// elbow straight onto the new plane can reverse a nearly straight knee.
+		bend.copy(elbow).addScaledVector(axis, -elbow.dot(axis) / axis.lengthSq());
+		if (bend.lengthSq() < 1e-9) return;
+		r.setFromUnitVectors(axis.normalize(), v.normalize());
+		bend.normalize().applyQuaternion(r);
+		axis.copy(v);
+		const along = (reach * reach + l1 * l1 - l2 * l2) / (2 * reach);
+		bend.multiplyScalar(Math.sqrt(Math.max(0, l1 * l1 - along * along))).addScaledVector(axis, along);
+		axis.multiplyScalar(reach).sub(bend).normalize();
+		this.a.premultiply(r.setFromUnitVectors(v.copy(elbow).normalize(), bend.normalize()));
+		this.b.premultiply(r.setFromUnitVectors(v.copy(this.second).applyQuaternion(this.b).normalize(), axis));
+		r.copy(this.base)
+			.invert()
+			.multiply(this.a)
+			.toArray(p.q, 4 * this.upper);
+		r.copy(this.a)
+			.invert()
+			.multiply(this.b)
+			.toArray(p.q, 4 * this.lower);
+		r.copy(this.b)
+			.invert()
+			.multiply(this.rotation)
+			.toArray(p.q, 4 * this.tip);
+	}
+}
+
+/** Per-player foot contacts. A shared solver can pose every athlete. */
+export class Footing {
+	readonly marks = [V(), V()];
+	readonly planted = [false, false];
+	reset() {
+		this.planted.fill(false);
+	}
+}
+
 export class Legs {
 	private readonly rig: Rig;
-	private readonly sides: { thigh: number; shin: number; foot: number; upper: number; lower: number }[];
-	private readonly v = Array.from({ length: 8 }, V);
-	private readonly q = Array.from({ length: 6 }, R);
+	private readonly sides: Chain[];
+	private readonly hips = V();
+	private readonly toe = V();
+	private readonly soles: THREE.Vector3[];
+	private readonly body = R();
+	private readonly delta = V();
 
 	constructor(rig: Rig) {
 		this.rig = rig;
-		this.sides = ["L", "R"].map((s) => {
-			const [thigh, shin, foot] = ["thigh", "shin", "foot"].map((b) => rig.names.indexOf(`${b}_${s}`)) as [
-				number,
-				number,
-				number,
-			];
-			const len = (i: number) => (rig.rest[i] as THREE.Vector3).length();
-			return { thigh, shin, foot, upper: len(shin), lower: len(foot) };
+		this.sides = ["L", "R"].map((s) => new Chain(rig, s, ["thigh", "shin", "foot"]));
+		this.soles = ["L", "R"].map((s) => {
+			const sole = rig.rest[rig.names.indexOf(`toe_${s}`)].clone();
+			sole.y -= 0.026;
+			return sole;
 		});
 	}
 
-	/** Hip joint, knee and ankle of one leg in the actor's space. */
-	private solve(p: Pose, s: (typeof this.sides)[number]) {
-		const [hip, knee, ankle] = this.v as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
-		const [body, thigh, shin] = this.q as [THREE.Quaternion, THREE.Quaternion, THREE.Quaternion];
-		const rest = (i: number, out: THREE.Vector3) => out.copy(this.rig.rest[i] as THREE.Vector3);
-		body.fromArray(p.q, this.rig.hips * 4);
-		rest(s.thigh, hip).applyQuaternion(body);
-		hip.x += p.hips[0] as number;
-		hip.y += p.hips[1] as number;
-		hip.z += p.hips[2] as number;
-		thigh.fromArray(p.q, s.thigh * 4).premultiply(body);
-		rest(s.shin, knee).applyQuaternion(thigh).add(hip);
-		shin.fromArray(p.q, s.shin * 4).premultiply(thigh);
-		rest(s.foot, ankle).applyQuaternion(shin).add(knee);
-		return { hip, knee, ankle, body, thigh, shin };
+	private read(p: Pose) {
+		this.body.fromArray(p.q, this.rig.hips * 4);
+		this.hips.fromArray(p.hips);
+		for (const leg of this.sides) leg.read(p, this.body, this.rig, this.hips);
 	}
 
-	/** Height of the lower ankle. */
 	lowest(p: Pose) {
-		return Math.min(...this.sides.map((s) => this.solve(p, s).ankle.y));
+		this.read(p);
+		return Math.min(this.sides[0].end.y, this.sides[1].end.y);
 	}
 
-	stretch(p: Pose, by: number) {
-		// A longer stride sinks the hips a little.
-		p.hips[1] = (p.hips[1] as number) - Math.max(0, by - 1) * 0.12;
-		for (const s of this.sides) {
-			const { hip, knee, ankle, body, thigh, shin } = this.solve(p, s);
-			const [, , , to, bend, a, b, u] = this.v as THREE.Vector3[] as [
-				THREE.Vector3,
-				THREE.Vector3,
-				THREE.Vector3,
-				THREE.Vector3,
-				THREE.Vector3,
-				THREE.Vector3,
-				THREE.Vector3,
-				THREE.Vector3,
-			];
-			const [, , , foot, r1, r2] = this.q as [
-				THREE.Quaternion,
-				THREE.Quaternion,
-				THREE.Quaternion,
-				THREE.Quaternion,
-				THREE.Quaternion,
-				THREE.Quaternion,
-			];
-			foot.fromArray(p.q, s.foot * 4).premultiply(shin);
-			to.copy(ankle);
-			to.z = hip.z + (ankle.z - hip.z) * by;
-			a.subVectors(to, hip);
-			const reach = clamp(a.length(), Math.abs(s.upper - s.lower) + 0.01, s.upper + s.lower - 0.002);
-			u.copy(a).normalize();
-			// Keep the knee pointing the way it did.
-			bend.subVectors(knee, hip);
-			bend.addScaledVector(u, -bend.dot(u));
-			if (bend.lengthSq() < 1e-6) bend.set(0, 0, 1).addScaledVector(u, -u.z);
-			bend.normalize();
-			const along = (reach * reach + s.upper * s.upper - s.lower * s.lower) / (2 * reach);
-			const out = Math.sqrt(Math.max(0, s.upper * s.upper - along * along));
-			b.copy(u).multiplyScalar(along).addScaledVector(bend, out);
-			// Turn each bone from where it pointed to where it now points.
-			a.subVectors(knee, hip).normalize();
-			r1.setFromUnitVectors(a, to.copy(b).normalize());
-			a.subVectors(ankle, knee).normalize();
-			u.multiplyScalar(reach).sub(b).normalize();
-			r2.setFromUnitVectors(a, u);
-			thigh.premultiply(r1);
-			shin.premultiply(r2);
-			r1.copy(body)
-				.invert()
-				.multiply(thigh)
-				.toArray(p.q, s.thigh * 4);
-			r1.copy(thigh)
-				.invert()
-				.multiply(shin)
-				.toArray(p.q, s.shin * 4);
-			r1.copy(shin)
-				.invert()
-				.multiply(foot)
-				.toArray(p.q, s.foot * 4);
+	/** Lock the ball of the foot, allowing the heel to roll up. A short
+	 * correction limit lets the shoe slide in a hard change of direction. */
+	plant(p: Pose, feet: Footing, position: THREE.Vector3, heading: number, width: number) {
+		this.read(p);
+		const sin = Math.sin(heading),
+			cos = Math.cos(heading);
+		for (const [i, leg] of this.sides.entries()) {
+			const toe = this.toe.copy(this.soles[i]).applyQuaternion(leg.rotation).add(leg.end);
+			if (toe.y > 0.085) feet.planted[i] = false;
+			const x = position.x + width * (cos * toe.x + sin * toe.z);
+			const z = position.z + width * (cos * toe.z - sin * toe.x);
+			const mark = feet.marks[i];
+			if (!feet.planted[i]) {
+				if (toe.y < 0.035) {
+					feet.planted[i] = true;
+					mark.set(x, 0, z);
+				}
+				continue;
+			}
+			const d = this.delta.set(mark.x - x, 0, mark.z - z).clampLength(0, 0.11);
+			mark.set(x + d.x, 0, z + d.z);
+			d.set(cos * d.x - sin * d.z, 0, sin * d.x + cos * d.z).multiplyScalar(
+				(1 - smoothstep(0.028, 0.085, toe.y)) / width,
+			);
+			leg.move(p, d);
+		}
+	}
+
+	/** Bend the knees as the hips sink, leaving planted soles at turf level. */
+	stretch(p: Pose, by: number, sink = Math.max(0, by - 1) * 0.12, backFoot?: THREE.Vector3, lefty = false) {
+		this.read(p);
+		p.hips[1] -= sink;
+		for (const [i, leg] of this.sides.entries()) {
+			this.delta.set(0, sink, (leg.end.z - leg.start.z) * (by - 1));
+			if (backFoot && i === (lefty ? 0 : 1)) this.delta.add(backFoot);
+			leg.move(p, this.delta);
+		}
+	}
+}
+
+/** Final contact pass, in model space, after blending and mirroring. */
+export class Arms {
+	private readonly rig: Rig;
+	private readonly spine: number[];
+	private readonly arms: Chain[];
+	private readonly palm: THREE.Vector3[];
+	private readonly socket: THREE.Vector3;
+	private readonly chest = V();
+	private readonly body = R();
+	private readonly q = R();
+	private readonly v = V();
+	private readonly delta = V();
+	private readonly other = V();
+
+	constructor(rig: Rig) {
+		this.rig = rig;
+		this.spine = ["spine", "spine2", "chest"].map((n) => rig.names.indexOf(n));
+		this.arms = ["L", "R"].map((s) => new Chain(rig, s, ["upperarm", "forearm", "hand"]));
+		this.socket = rig.rest[rig.names.indexOf("socket_ball")];
+		// Match the palm frame and handle positions in tools/players/motion/grip.py.
+		this.palm = ["L", "R"].map((s, i) => {
+			const at = (n: string) => rig.rest[rig.names.indexOf(`${n}_01_${s}`)];
+			const y = at("middle").clone().normalize();
+			const z = V().subVectors(at("pinky"), at("index")).cross(y).normalize();
+			return y.multiplyScalar(0.094).addScaledVector(z, i ? -0.036 : 0.036);
+		});
+	}
+
+	private read(p: Pose) {
+		const { rig, chest, body, q, v } = this;
+		chest.fromArray(p.hips);
+		body.fromArray(p.q, rig.hips * 4);
+		for (const b of this.spine) {
+			chest.add(v.copy(rig.rest[b]).applyQuaternion(body));
+			body.multiply(q.fromArray(p.q, b * 4));
+		}
+		for (const [i, arm] of this.arms.entries()) {
+			v.fromArray(p.shoulders, 3 * i)
+				.applyQuaternion(body)
+				.add(chest);
+			q.fromArray(p.q, 4 * rig.clavicles[i]).premultiply(body);
+			arm.read(p, q, rig, v);
+		}
+	}
+
+	/** The bat rides in the top hand. Close any gap introduced by blending
+	 * rotations independently, sharing the reach between both elbows. */
+	grip(p: Pose, lefty: boolean, lift: number) {
+		this.read(p);
+		const top = this.arms[lefty ? 1 : 0],
+			bottom = this.arms[lefty ? 0 : 1];
+		const { q, delta, other, v } = this;
+		q.fromArray(p.q, this.rig.bat * 4).premultiply(top.rotation);
+		other
+			.fromArray(p.bat)
+			.applyQuaternion(top.rotation)
+			.add(top.end)
+			.add(v.set(0, 0.166, 0).applyQuaternion(q))
+			.sub(v.copy(this.palm[lefty ? 0 : 1]).applyQuaternion(bottom.rotation))
+			.sub(bottom.end);
+		delta.set(0, lift, 0);
+		// Project the shared handle into the intersection of both reach spheres.
+		for (let i = 0; i < 3; i++) {
+			delta.add(other);
+			bottom.limit(delta);
+			delta.sub(other);
+			top.limit(delta);
+		}
+		top.move(p, delta);
+		bottom.move(p, delta.add(other));
+	}
+
+	/** Throwing hand socket before any live correction, for matching a dive to height. */
+	pocket(p: Pose, out: THREE.Vector3) {
+		this.read(p);
+		const arm = this.arms[1];
+		return out.copy(this.socket).applyQuaternion(arm.rotation).add(arm.end);
+	}
+
+	/** Bring the catching pocket to the ball, then lift it clear of the turf. */
+	receive(p: Pose, lefty: boolean, target: THREE.Vector3, weight: number, twoHands: boolean, floor: number) {
+		this.read(p);
+		for (const [i, arm] of this.arms.entries()) {
+			const lead = i === (lefty ? 0 : 1);
+			if (!lead && !twoHands) continue;
+			const pocket = this.v.copy(this.socket);
+			if (i === 0) pocket.x *= -1;
+			pocket.applyQuaternion(arm.rotation).add(arm.end);
+			const d = this.delta.subVectors(target, pocket).clampLength(0, 0.32).multiplyScalar(weight);
+			d.y = Math.max(d.y, floor - pocket.y);
+			arm.move(p, d);
 		}
 	}
 }
