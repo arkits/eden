@@ -1,5 +1,6 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { ALL_LINES, linesFor, takes, versus } from "../src/audio/lines.ts";
 import { TEAMS, type TeamId } from "../src/data/teams.ts";
@@ -29,15 +30,19 @@ describe("sound files", () => {
 		expect(lines).not.toContain("intro_lords_day");
 		expect(lines).not.toContain("versus_aus_ind");
 	});
-	it.runIf(ffmpeg)("has something to hear in every file", { timeout: 60_000 }, () => {
-		const quiet = files.filter((f) => {
-			const { stderr } = spawnSync(
-				"ffmpeg",
-				["-hide_banner", "-nostats", "-i", dir + f, "-af", "volumedetect", "-f", "null", "-"],
-				{ encoding: "utf8" },
-			);
-			return Number(/max_volume: ([-\d.]+)/.exec(stderr)?.[1] ?? -99) < -12;
-		});
+	it.runIf(ffmpeg)("has something to hear in every file", { timeout: 60_000 }, async () => {
+		const run = promisify(execFile);
+		const waiting = [...files];
+		const quiet: string[] = [];
+		// One at a time is too slow for this many files on a busy machine.
+		const work = async () => {
+			for (let f = waiting.pop(); f; f = waiting.pop()) {
+				const args = ["-hide_banner", "-nostats", "-i", dir + f, "-af", "volumedetect", "-f", "null", "-"];
+				const { stderr } = await run("ffmpeg", args);
+				if (!(Number(/max_volume: ([-\d.]+)/.exec(stderr)?.[1] ?? -99) >= -12)) quiet.push(f);
+			}
+		};
+		await Promise.all(Array.from({ length: 8 }, work));
 		expect(quiet).toEqual([]);
 	});
 });
