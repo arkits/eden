@@ -416,22 +416,47 @@ button {
 	position: absolute;
 	top: -10%;
 	bottom: -10%;
-	width: 60%;
-	left: -75%;
-	transform: skewX(-16deg);
-	animation: wipe 0.72s linear forwards;
-}
-.wipe i:nth-child(1) {
-	background: var(--ink);
+	width: 34%;
+	left: -60%;
+	background: linear-gradient(90deg, transparent, #fff9, transparent);
+	transform: skewX(-24deg);
+	animation: streak 0.34s ease-in forwards;
 }
 .wipe i:nth-child(2) {
-	background: var(--t, var(--gold));
+	top: 30%;
+	bottom: 48%;
 	animation-delay: 0.05s;
 }
 .wipe i:nth-child(3) {
-	background: var(--ivory);
-	animation-delay: 0.1s;
-	width: 42%;
+	background: linear-gradient(90deg, transparent, var(--t, var(--gold)), transparent);
+	animation-delay: 0.08s;
+}
+.wipe div {
+	position: absolute;
+	inset: 0 -45%;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	background: linear-gradient(100deg, var(--ink) 34%, color-mix(in srgb, var(--t, var(--gold)) 70%, var(--ink)));
+	border: solid var(--gold);
+	border-width: 0 calc(var(--u) * 0.8);
+	color: var(--ivory);
+	transform: translateX(-125%) skewX(-16deg);
+	animation: wipe 0.92s linear forwards;
+}
+.wipe b {
+	font-size: calc(var(--u) * 13);
+	font-style: italic;
+	font-weight: 800;
+	line-height: 0.9;
+	text-transform: uppercase;
+	transform: skewX(16deg);
+}
+.wipe span {
+	font-size: calc(var(--u) * 3);
+	font-weight: 600;
+	transform: skewX(16deg);
 }
 .replay {
 	position: absolute;
@@ -1586,9 +1611,36 @@ kbd.face {
 		background-position: 400px 0;
 	}
 }
-@keyframes wipe {
+@keyframes streak {
 	to {
-		left: 125%;
+		left: 130%;
+	}
+}
+/* Covers the picture from 0.3 to 0.6 seconds, still moving a little. */
+@keyframes wipe {
+	10% {
+		transform: translateX(-125%) skewX(-16deg);
+		animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+	}
+	33% {
+		transform: translateX(-1%) skewX(-16deg);
+	}
+	66% {
+		transform: translateX(1%) skewX(-16deg);
+		animation-timing-function: cubic-bezier(0.7, 0, 0.8, 0.3);
+	}
+	100% {
+		transform: translateX(125%) skewX(-16deg);
+	}
+}
+@keyframes hold {
+	0%,
+	100% {
+		opacity: 0;
+	}
+	33%,
+	66% {
+		opacity: 1;
 	}
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1596,6 +1648,10 @@ kbd.face {
 	.event .slab::before,
 	.wipe i {
 		animation-duration: 0.01s;
+	}
+	.wipe div {
+		transform: skewX(-16deg);
+		animation-name: hold;
 	}
 	.reel {
 		scroll-behavior: auto;

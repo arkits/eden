@@ -214,8 +214,10 @@ export class Hud {
 		this.show("lower", undefined);
 	}
 
+	/** Streaks of light, then a card that fills the picture from 0.3 to 0.6 seconds. Cut behind it. */
 	wipe(team: TeamId) {
-		this.show("wipe", h("div", { class: `wipe team-${team}` }, h("i"), h("i"), h("i")), 0.95);
+		const card = h("div", null, h("b", null, "Eden"), h("span", null, TEAMS[team].name));
+		this.show("wipe", h("div", { class: `wipe team-${team}` }, h("i"), h("i"), h("i"), card), 1);
 	}
 	/** The commentator's words, for anyone playing with captions on. */
 	caption(text: string | undefined, seconds = 3) {
