@@ -129,16 +129,23 @@ export class Match {
 	get maxOversPerBowler() {
 		return this.current.superOver ? 1 : Math.max(1, Math.ceil(this.overs / 5));
 	}
-	/** Powerplay is 6 of 20 overs, scaled for shorter games. */
+	/** One-day cricket, with its own powerplay and field limits. Anything up to 20 overs plays by T20 rules. */
+	get oneDay() {
+		return this.overs > 20 && !this.current.superOver;
+	}
+	/** Powerplay is 6 of 20 overs, scaled for shorter games, or 10 of 50. */
 	get powerplayOvers() {
-		return this.current.superOver ? 1 : Math.max(1, Math.round(this.overs * 0.3));
+		if (this.current.superOver) return 1;
+		return Math.max(1, Math.round(this.overs * (this.oneDay ? 0.2 : 0.3)));
 	}
 	get inPowerplay() {
 		return this.current.balls < this.powerplayOvers * 6;
 	}
 	/** Fielders allowed outside the 30-yard circle. */
-	get maxOutside() {
-		return this.inPowerplay ? 2 : 5;
+	get maxOutside(): 2 | 4 | 5 {
+		if (this.inPowerplay) return 2;
+		// One-day sides only get the fifth for the last ten overs of fifty.
+		return this.oneDay && this.current.balls < this.overs * 0.8 * 6 ? 4 : 5;
 	}
 	get runsNeeded(): number | undefined {
 		const i = this.current;

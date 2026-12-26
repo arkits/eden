@@ -8,7 +8,7 @@ A T20 cricket game for the browser and desktop, presented like a TV broadcast. I
 
 ![A batter lifting the ball over the leg side under lights at Marine Bay Stadium](docs/screenshot.jpg)
 
-- Full T20 matches, or 2, 5 and 10 over games
+- Full T20 matches, 50-over one-day matches, or 2, 5 and 10 over games
 - Two grounds: Marine Bay Stadium in Mumbai at night, and Shalimar Gardens Ground in Lahore in the afternoon
 - Batting on timing and direction, with 14 strokes that depend on the ball you get
 - Bowling with a choice of ball, a landing marker and a release meter

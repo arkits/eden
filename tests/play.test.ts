@@ -11,7 +11,7 @@ function first(vx: number, vy: number, vz: number, seed = 1) {
 	const fielders = makeFielders(
 		players,
 		bowler?.id as string,
-		placeField("balanced", false, 1),
+		placeField("balanced", 5, 1),
 		keeperSpot(true, 1) as { x: number; z: number; name: string },
 	);
 	const play = new Play({

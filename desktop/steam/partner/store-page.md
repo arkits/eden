@@ -23,9 +23,9 @@ With the ball, pick from seam, swing, cutters, slower balls and spin, choose whe
 [h2]Shown like the real thing[/h2]
 TV cameras, slow-motion replays, a scorebug, a speed gun and commentary. Lbw reviews play out with ball tracking. The crowd gets up for a six.
 
-[h2]Real T20 rules[/h2]
+[h2]Real T20 and one-day rules[/h2]
 [list]
-[*]2, 5, 10 or 20 overs a side
+[*]2, 5, 10, 20 or 50 overs a side
 [*]Powerplays, free hits, wides, bowling limits and super overs
 [*]Three fields to choose from, and three levels of difficulty
 [*]Marine Bay Stadium in Mumbai at night, Shalimar Gardens Ground in Lahore in the afternoon

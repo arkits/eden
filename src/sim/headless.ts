@@ -44,7 +44,7 @@ export function simulateBall(rng: Rng, m: Match, venue: Venue, difficulty: Diffi
 	const batter = m.striker.player;
 	const side = sideOf(batter);
 	const spin = isSpin(bowler.bowl as NonNullable<Player["bowl"]>);
-	const spots = placeField(aiField(rng, m), m.inPowerplay, side);
+	const spots = placeField(aiField(rng, m), m.maxOutside, side);
 	const d = bowl(
 		rng,
 		bowler,

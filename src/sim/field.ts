@@ -83,16 +83,44 @@ const OPEN: Record<FieldPreset, Spot[]> = {
 	],
 }; // prettier-ignore
 
+/** Overs 11 to 40 of a one-day innings: four out. The attacking field only has three out to begin with. */
+const MIDDLE: Record<FieldPreset, Spot[]> = {
+	attack: OPEN.attack,
+	balanced: [
+		s("Short third", 142, 25),
+		s("Point", 84, 26),
+		s("Cover", 44, 27),
+		s("Mid off", 14, 28),
+		s("Midwicket", -44, 26),
+		s("Long on", -17, 75),
+		s("Deep midwicket", -58, 67),
+		s("Deep square leg", -100, 60),
+		s("Deep cover", 66, 63),
+	],
+	defend: [
+		s("Short third", 138, 25),
+		s("Backward point", 98, 26),
+		s("Extra cover", 34, 27),
+		s("Midwicket", -42, 27),
+		s("Short fine leg", -140, 25),
+		s("Long off", 16, 75),
+		s("Long on", -17, 76),
+		s("Deep square leg", -80, 62),
+		s("Deep cover", 66, 64),
+	],
+}; // prettier-ignore
+
 export interface Position {
 	name: string;
 	x: number;
 	z: number;
 }
 
-export const fieldSpots = (preset: FieldPreset, powerplay: boolean) => (powerplay ? POWERPLAY : OPEN)[preset];
+/** Fields by how many may stand outside the circle. */
+const FIELDS = { 2: POWERPLAY, 4: MIDDLE, 5: OPEN };
 
-export function placeField(preset: FieldPreset, powerplay: boolean, side: 1 | -1): Position[] {
-	return fieldSpots(preset, powerplay).map(({ name, angle, r }) => {
+export function placeField(preset: FieldPreset, outside: keyof typeof FIELDS, side: 1 | -1): Position[] {
+	return FIELDS[outside][preset].map(({ name, angle, r }) => {
 		let x = Math.sin(angle * DEG) * r;
 		let z = STUMPS_Z - Math.cos(angle * DEG) * r;
 		// Keep boundary riders just inside the rope.

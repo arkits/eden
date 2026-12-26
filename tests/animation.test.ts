@@ -150,7 +150,7 @@ it.each([
 	[14.49, 9.67, -7.1, "catch_high", 60],
 ] as const)("meets a live ball (%d, %d, %d) with %s at %d fps", (x, y, z, clip, fps) => {
 	const bowler = players.find((p) => p.bowl?.style === "legspin") as Player;
-	const fielders = makeFielders(players, bowler.id, placeField("balanced", false, 1), keeperSpot(true, 1));
+	const fielders = makeFielders(players, bowler.id, placeField("balanced", 5, 1), keeperSpot(true, 1));
 	const from = new THREE.Vector3(-0.2, 0.5, 8.7);
 	const play = new Play({ rng: new Rng(10), from, v: { x, y, z }, fielders });
 	const cast = new Map(

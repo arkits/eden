@@ -57,3 +57,33 @@ test("AI versus AI matches look like T20 cricket", () => {
 	expect(fours / N).toBeLessThan(22);
 	for (const h of ["bowled", "caught", "lbw", "runout", "stumped"]) expect(how[h] ?? 0).toBeGreaterThan(0);
 }, 120_000);
+
+test("AI versus AI matches over fifty overs look like one-day cricket", () => {
+	const N = 14;
+	let runs = 0;
+	let wickets = 0;
+	let balls = 0;
+	let chases = 0;
+	for (let k = 0; k < N; k++) {
+		const rng = new Rng(1000 + k);
+		const m = new Match(50, k % 2 ? "ind" : "pak");
+		while (!m.result) {
+			while (!m.current.complete) simulateBall(rng, m, k % 4 < 2 ? VENUES.marine : VENUES.shalimar);
+			if (!m.result) m.nextInnings();
+		}
+		const first = m.innings[0];
+		if (!first) continue;
+		runs += first.runs;
+		wickets += first.wickets;
+		balls += first.balls;
+		if (m.result.winner !== first.batting) chases++;
+	}
+	expect(runs / N).toBeGreaterThan(240);
+	expect(runs / N).toBeLessThan(330);
+	expect(wickets / N).toBeGreaterThan(4.5);
+	expect(wickets / N).toBeLessThan(9);
+	// Sides bat their overs out more often than not, and both ways of winning happen.
+	expect(balls / N).toBeGreaterThan(280);
+	expect(chases).toBeGreaterThan(0);
+	expect(chases).toBeLessThan(N);
+}, 120_000);

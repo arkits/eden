@@ -24,8 +24,24 @@ export const DIFFICULTY: Record<Difficulty, Tuning> = {
 	hard: { window: 0.95, aiError: 0.86, aiControl: 0.9, ballTime: 0.78 },
 };
 
+/** Fifty overs: see off the new ball, build through the middle and leave wickets for the last ten. */
+function oneDayAggression(m: Match): number {
+	const i = m.current;
+	const phase = i.balls / (i.maxOvers * 6);
+	const wicketsLeft = i.maxWickets - i.wickets;
+	const rr = m.requiredRate;
+	let a = m.inPowerplay ? 0.22 : 0.12 + phase * 0.2;
+	if (phase > 0.8) a = 0.4 + (phase - 0.8) * 1.6;
+	if (rr !== undefined) a = 0.18 + (rr - 4) * 0.06;
+	// Par is five wickets in hand with ten overs to go. Behind that, rebuild; ahead of it, push on.
+	const par = phase < 0.8 ? 10 - phase * 6.25 : 5 - (phase - 0.8) * 20;
+	a += clamp((wicketsLeft - par) * 0.03, -0.16, 0.12);
+	return clamp(a, 0.08, 1);
+}
+
 /** 0 (block) to 1 (swing at everything), from the state of the game. */
 export function aggression(m: Match): number {
+	if (m.oneDay) return oneDayAggression(m);
 	const i = m.current;
 	const wicketsLeft = i.maxWickets - i.wickets;
 	const phase = i.balls / (i.maxOvers * 6);

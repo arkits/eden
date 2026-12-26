@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { type FieldPreset, outsideCircle, placeField } from "../src/sim/field.ts";
 import { type BallResult, Match, oversText } from "../src/sim/rules.ts";
 
 /** Bowl balls, changing the bowler whenever the laws require it. */
@@ -123,6 +124,34 @@ describe("playing conditions", () => {
 		expect([m.powerplayOvers, m.maxOutside]).toEqual([6, 2]);
 		play(m, ...Array<number>(36).fill(0));
 		expect([m.inPowerplay, m.maxOutside]).toEqual([false, 5]);
+	});
+	it("plays fifty overs by one-day rules", () => {
+		const m = new Match(50, "ind");
+		expect([m.maxOversPerBowler, m.powerplayOvers, m.maxOutside]).toEqual([10, 10, 2]);
+		play(m, ...Array<number>(60).fill(0));
+		expect([m.inPowerplay, m.maxOutside]).toEqual([false, 4]);
+		play(m, ...Array<number>(179).fill(0));
+		expect(m.maxOutside).toBe(4);
+		play(m, 0);
+		expect([oversText(m.current.balls), m.maxOutside]).toEqual(["40.0", 5]);
+		expect(play(m, ...Array<number>(60).fill(0)).inningsComplete).toBe(true);
+	});
+	it("goes back to one-over rules for a super over after fifty", () => {
+		const m = new Match(50, "ind");
+		play(m, ...Array<number>(300).fill(0));
+		m.nextInnings();
+		play(m, ...Array<number>(300).fill(0));
+		m.nextInnings();
+		expect([m.oneDay, m.maxOversPerBowler, m.powerplayOvers, m.maxOutside]).toEqual([false, 1, 1, 2]);
+	});
+	it("never sets a field with too many outside the circle", () => {
+		for (const max of [2, 4, 5] as const)
+			for (const preset of ["attack", "balanced", "defend"] satisfies FieldPreset[])
+				for (const side of [1, -1] as const) {
+					const field = placeField(preset, max, side);
+					expect(field).toHaveLength(9);
+					expect(field.filter(outsideCircle).length, `${preset}, ${max} out`).toBeLessThanOrEqual(max);
+				}
 	});
 });
 

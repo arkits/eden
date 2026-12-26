@@ -371,7 +371,7 @@ export class Director {
 		const m = this.match;
 		const wk = TEAMS[m.current.bowling].players.find((p) => p.role === "wk") as Player;
 		const others = TEAMS[m.current.bowling].players.filter((p) => p !== wk);
-		const spots = placeField("balanced", true, 1);
+		const spots = placeField("balanced", 2, 1);
 		others.forEach((p, k) => {
 			const s = spots[k] ?? { x: 4, z: -16 };
 			const a = this.stage.fielder(p.id);
@@ -528,7 +528,7 @@ export class Director {
 		const spin = isSpin(bowler.bowl as NonNullable<Player["bowl"]>);
 		const arm = bowler.bowl?.arm === "L" ? -1 : 1;
 		const preset = this.humanBowls ? this.preset : this.aiPreset;
-		const spots = placeField(preset, m.inPowerplay, side);
+		const spots = placeField(preset, m.maxOutside, side);
 		const keeperAt = keeperSpot(spin, side);
 		const fielders = makeFielders(TEAMS[i.bowling].players, bowler.id, spots, keeperAt);
 		stage.wickets.striker.reset();
