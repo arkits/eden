@@ -904,7 +904,12 @@ export class Director {
 				const u = clamp((t - swingStart) / (swingEnd - swingStart), 0, 1);
 				s.batActor.sync(swingFrom + (swingContact - swingFrom) * u);
 				// Complete the step before impact so the front foot can take the weight.
-				const k = smoothstep(0, 0.88, u);
+				// Match the 70 ms lead-foot plant in the drive and loft clips.
+				// Use clip time so changes to the game clock keep the foot still.
+				const plant = /^(drive_|loft_)/.test(s.batActor.clip)
+					? Math.max(0.55, 1 - 0.07 / (swingContact - swingFrom))
+					: 0.88;
+				const k = smoothstep(0, plant, u);
 				step.copy(nudge).multiplyScalar(k);
 				s.batActor.group.position.addScaledVector(nudge, k - nudged);
 				nudged = k;

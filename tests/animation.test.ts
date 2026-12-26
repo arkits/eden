@@ -266,6 +266,101 @@ it("bakes continuous footwork and retains the blade contact marker on each strok
 	}
 });
 
+// Compare the baked follow-through with the markerless medians. These
+// strokes fit the measured curves to the ball height and the player's reach.
+it.each([
+	["drive_straight", "straight", 20],
+	["cut", "square_cut", 22],
+	["hook", "hook", 27],
+	["flick", "flick", 26],
+	["late_cut", "late_cut", 26],
+] as const)("keeps the captured wrist and elbow rise on %s", (name, family, apex) => {
+	const profiles = JSON.parse(readFileSync("tools/players/motion/follow.json", "utf8")) as Record<
+		string,
+		{ wrists: number[]; elbows: number[] }
+	>;
+	const { frame, point } = recorded(name);
+	const c = info[name];
+	const hit = c.rootMotion.findIndex(([t]) => t === c.events.contact);
+	const end = c.rootMotion.findIndex(([t]) => Math.abs(t - apex / 30) < 1e-4);
+	expect(end).toBeGreaterThan(hit);
+	for (const [part, samples] of [
+		["hand", profiles[family].wrists],
+		["forearm", profiles[family].elbows],
+	] as const) {
+		const heights = samples.map((_, i) => {
+			frame(Math.round(hit + ((end - hit) * i) / (samples.length - 1)));
+			return (point(`${part}_L`).y + point(`${part}_R`).y) / 2 - point("hips").y;
+		});
+		const last = samples.length - 1;
+		const scale = (heights[last] - heights[0]) / (samples[last] - samples[0]);
+		expect(heights[last] - heights[0]).toBeGreaterThan(part === "hand" ? 0.12 : 0.04);
+		// Allow the contact blend to finish before checking the rise.
+		const errors = samples.map((v, i) => Math.abs(heights[i] - heights[0] - (v - samples[0]) * scale)).slice(6);
+		expect(errors.reduce((a, b) => a + b) / errors.length, part).toBeLessThan(part === "hand" ? 0.025 : 0.035);
+	}
+});
+
+it.each(["bowl_fast", "bowl_spin", "throw_over", "throw_under"])(
+	"releases from the hand and follows through on %s",
+	(name) => {
+		const { frame, point } = recorded(name);
+		const c = info[name];
+		const release = c.rootMotion.findIndex(([t]) => t === c.events.release);
+		expect(release).toBeGreaterThan(0);
+		frame(release);
+		const [, x, y, z] = c.rootMotion[release];
+		const origin = new THREE.Vector3(...(c.releasePoint as [number, number, number])).add(new THREE.Vector3(x, y, z));
+		expect(point("socket_ball").distanceTo(origin)).toBeLessThan(0.002);
+
+		// Track the arm relative to the moving shoulder. A good delivery
+		// carries on over the top, and an underarm return rises through release.
+		const arm = () => point("hand_R").sub(point("upperarm_R"));
+		const at = arm();
+		frame(release - 6);
+		const before = arm();
+		frame(release + 6);
+		const after = arm();
+		if (name.startsWith("bowl_")) {
+			expect(at.y).toBeGreaterThan(0.48);
+			expect(before.z).toBeLessThan(-0.35);
+			expect(after.z).toBeGreaterThan(0.34);
+			expect(after.y).toBeLessThan(0.1);
+		} else {
+			const rise = name === "throw_under" ? 1 : -1;
+			expect((after.y - at.y) * rise).toBeGreaterThan(0.25);
+			expect(after.z).toBeGreaterThan(0.3);
+		}
+	},
+);
+
+it.each(["pickup_run", "pickup_still"])("recovers from %s without folding past horizontal", (name) => {
+	const { frame, point } = recorded(name);
+	const c = info[name];
+	const grab = c.rootMotion.findIndex(([t]) => t === c.events.grab);
+	for (let i = grab; i <= grab + 18; i++) {
+		frame(i);
+		const shoulders = point("upperarm_L").lerp(point("upperarm_R"), 0.5);
+		const height = shoulders.y - point("hips").y;
+		expect(height).toBeGreaterThan(0.07);
+		if (i === grab + 18) expect(height).toBeGreaterThan(0.22);
+	}
+});
+
+it.each(["catch_low", "catch_high", "catch_run", "keep_take"])("cushions %s into the body", (name) => {
+	const { frame, point } = recorded(name);
+	const c = info[name];
+	const grab = c.rootMotion.findIndex(([t]) => t === c.events.grab);
+	const reach = (i: number) => {
+		frame(i);
+		const wrists = point("hand_L").lerp(point("hand_R"), 0.5);
+		return wrists.distanceTo(point("upperarm_L").lerp(point("upperarm_R"), 0.5));
+	};
+	const give = reach(grab) - reach(grab + 5);
+	expect(give).toBeGreaterThan(0.025);
+	expect(give).toBeLessThan(0.17);
+});
+
 it.each(["pickup_run", "pickup_still", "slide_stop"])("bakes a grounded scoop and lift into %s", (name) => {
 	const { frame, point } = recorded(name);
 	const c = info[name];
@@ -283,4 +378,72 @@ it.each(["pickup_run", "pickup_still", "slide_stop"])("bakes a grounded scoop an
 		}
 	}
 	expect(point("socket_ball").y - low).toBeGreaterThan(name === "slide_stop" ? 0.07 : 0.2);
+});
+
+it.each(["drive_straight", "drive_cover", "drive_on", "loft_straight", "loft_cover"])(
+	"matches the measured pre-impact speed and front-foot plant on %s",
+	(name) => {
+		const { frame, point } = recorded(name);
+		const c = info[name];
+		const hit = c.rootMotion.findIndex(([t]) => t === c.events.contact);
+		const loft = name.startsWith("loft_");
+		const elbow = (side: string) => {
+			const joint = point(`forearm_${side}`);
+			return THREE.MathUtils.radToDeg(
+				point(`upperarm_${side}`)
+					.sub(joint)
+					.angleTo(point(`hand_${side}`).sub(joint)),
+			);
+		};
+		frame(hit - 12);
+		const loaded = elbow("L");
+		// Match the research's distal end-point speed, measured at the toe.
+		const toe = () => point("socket_bat", new THREE.Vector3(0, 0.86, 0));
+		let last = toe(),
+			peak = 0;
+		for (let i = hit - 11; i <= hit; i++) {
+			frame(i);
+			const now = toe();
+			peak = Math.max(peak, now.distanceTo(last) / (c.rootMotion[i][0] - c.rootMotion[i - 1][0]));
+			last = now;
+		}
+		const target = loft ? 28.4 : 20.4;
+		expect(Math.abs(peak - target)).toBeLessThan(loft ? 2.5 : 1.8);
+		if (loft) {
+			expect(Math.abs(elbow("L") - loaded - 29.7)).toBeLessThan(12);
+			expect(Math.abs(elbow("R") - 126.3)).toBeLessThan(12.5);
+		}
+		const planted = point("foot_L");
+		for (let i = hit - 4; i <= hit + 5; i++) {
+			frame(i);
+			expect(point("foot_L").distanceTo(planted)).toBeLessThan(0.005);
+		}
+	},
+);
+
+it.each([30, 60, 120])("launches a long chase in two alternating steps at %d fps", (fps) => {
+	const a = actor("fielder", players[0]);
+	const contacts: { side: string; time: number }[] = [];
+	const down = new Set(["L", "R"]);
+	let speed = 0;
+	for (let i = 0; i < 0.8 * fps; i++) {
+		speed += (8.3 - speed) / (0.6 * fps);
+		a.group.position.z += speed / fps;
+		a.locomote(speed, "ready", true);
+		a.update(1 / fps);
+		for (const side of ["L", "R"]) {
+			const foot = a.bones[names.indexOf(`foot_${side}`)];
+			const toe = foot.localToWorld(new THREE.Vector3(side === "L" ? 0.018 : -0.018, -0.1, 0.135));
+			if (toe.y > 0.06) down.delete(side);
+			if (toe.y < 0.045 && !down.has(side)) {
+				contacts.push({ side, time: i / fps });
+				down.add(side);
+			}
+		}
+	}
+	expect(contacts.map((c) => c.side)).toEqual(["R", "L", "R"]);
+	for (const i of [1, 2]) {
+		const step = contacts[i].time - contacts[i - 1].time;
+		expect(Math.abs(step - 1 / (i === 1 ? 4.05 : 4.16))).toBeLessThan(0.04);
+	}
 });

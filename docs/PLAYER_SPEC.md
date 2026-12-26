@@ -106,3 +106,56 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
 
 `node tools/players/studio/strip.mjs <out> <costume> <clip>` draws a film strip of a clip on the finished model, with the dev server running on port 5199.
 `hands.mjs` in the same folder films close-ups of the arms and hands.
+
+### Markerless cricket capture
+
+The bake reads `tools/players/motion/follow.json` offline. To refresh the measurements, run
+`python tools/players/motion/capture.py` with NumPy and SciPy installed, then
+`npx biome format --write tools/players/motion/follow.json`. The tool pins the archive revision and checksum.
+See [CREDITS](CREDITS.md#animation) for the source and license. No footage or individual tracks ship with the game.
+
+Of 3,000 MediaPipe files, 161 contribute to eight shot families. The tool skips duplicates, splits at tracking
+jumps and rejects windows with separated gloves, an inverted body or too little upward travel. It requires
+six distinct files per family. Sweep and defense fall below that threshold and retain their authored motion.
+
+Each profile gives median wrist and elbow heights above the hips in projected torso lengths at 13 equally
+spaced phases from low hands to the top of the stroke. The files have no reliable clock or camera calibration.
+`refine.py` aligns the curves to Eden's impact and follow-through keys, fits both arms to a common handle
+and eases back into the recovery. The on-drive shares the straight-drive profile. Both lofts and the slog
+share the lofted profile. The rig supplies depth, bat orientation, foot plants and the timing of contact.
+
+### Bowling and fielding capture
+
+The bake reads `field.json` offline. Regenerate it from the repository root with
+`python tools/players/motion/measure_field.py` and `npx biome format --write tools/players/motion/field.json`.
+This uses the same Python environment and raw walk skeleton as `cmu.py`, plus OpenCV and the RTMW3D
+checkpoint cached by `refkp.py`. The script checks the video and BVH file hashes. See [CREDITS](CREDITS.md#animation).
+
+- One side-on delivery from Fairford supplies torso lean and shoulder-to-wrist angles for both pace and spin.
+  Frames 1455–1503 span the gather and recovery. The right wrist blurs near release, so interpolate across
+  frames 1477–1481 with a vertical reference at 1479. Each clip retains its own release, footwork and wrist action.
+- CMU 26_09 supplies the bend and recovery after a ground pickup. The solver pivots the spine above the hips
+  to keep the feet planted. The running and standing pickups share this recovery.
+- CMU 33_01, 34_01 and 141_11 supply 15 two-handed receptions. Use median wrist travel towards the torso
+  through the first quarter second of a catch, adjusted for the height of the chance.
+- The underarm and overarm returns use elevation and elbow flexion from 33_01 and 141_11. The shoulder
+  carries the release pose through the arc. All changes run before the final clothing clearance pass.
+
+### Cricket motion calibration
+
+Eden uses published group measurements to tune its own poses and timings. No third-party animation files are
+included in this calibration. An individual stroke can differ from the group mean.
+
+- [Peploe et al. (2014), sections 3.2 and 3.4](https://doi.org/10.1016/j.proeng.2014.06.039) measured elite batters
+  facing a bowler. For front-foot drives, tune the peak pre-impact speed of the 0.86 m bat toe toward 20.4 m/s.
+  The front foot finishes its stride about 70 ms before contact. The live adjustment for the line of the ball
+  finishes at that same point on the clip clock.
+- [McErlain-Naylor et al. (2021), Table 1 and Figures 2–4](https://doi.org/10.1080/02640414.2021.1934289)
+  reported a 28.4 m/s mean peak for the male power-hitting group, which included university, county and international
+  batters. For lofts, the solver targets 29.7° of lead elbow extension and a 126.3° rear elbow angle at contact.
+  It uses the pose 200 ms before contact as an estimate of downswing onset. The cover loft adapts these
+  straight-hitting measurements to the off side.
+- [Lockie et al. (2014), Table 1](https://www.jssm.org/mobile/ShowTable.php?TableId=table001&jid=jssm-13-128.xml)
+  measured first and second step frequencies of 4.05 and 4.16 Hz in experienced club cricketers. For long chases,
+  the sprint cycle starts at that cadence and shortens the stride to fit simulated travel. The animation leaves
+  the simulated running speed and interception time unchanged.

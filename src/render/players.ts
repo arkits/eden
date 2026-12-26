@@ -620,6 +620,7 @@ export class Actor {
 	private speed = 1;
 	private cue?: number;
 	private stride = 1;
+	private chaseTime = Infinity;
 	private options: PlayOptions = {};
 	private readonly lastRoot = V();
 	private readonly socketBat: THREE.Object3D;
@@ -743,6 +744,7 @@ export class Actor {
 		// Every gait starts on the same foot, so changing pace keeps the feet in step.
 		if (o.from === undefined && STRIDES.test(name) && STRIDES.test(this.clip))
 			from = (this.time / this.infoOf(this.clip).duration) * info.duration;
+		this.chaseTime = Infinity;
 		this.inertia.begin(this.motion ? (o.fade ?? 0.25) * 1.35 : 0);
 		this.motion = motion;
 		this.clip = name;
@@ -781,6 +783,7 @@ export class Actor {
 		this.was.copy(this.group.position);
 		this.velocity.set(0, 0, 0);
 		this.lean.set(0, 0, 0);
+		this.chaseTime = Infinity;
 		this.feet.reset();
 	}
 
@@ -820,7 +823,14 @@ export class Actor {
 	}
 
 	/** Pick a locomotion clip for this ground speed. */
-	locomote(speed: number, idle = "ready") {
+	locomote(speed: number, idle = "ready", chasing = false) {
+		// A committed chase starts with two short, quick pushes. Waiting
+		// for top speed here would take the fielder through a walking cycle.
+		if (chasing && speed >= 0.35 && /^(ready|idle|keep_crouch)/.test(this.clip)) {
+			this.play("sprint", { fade: 0.12 });
+			this.chaseTime = 0;
+		}
+		if (this.chaseTime < 0.65 && speed >= 0.35) return;
 		// Let a pivot or a skid to a halt play out unless the player has to set off again.
 		if (!this.finished && speed < 1.4 && /^(run_stop|turn_)/.test(this.clip)) return;
 		if (speed < 0.35) {
@@ -853,7 +863,20 @@ export class Actor {
 				if (rate > 1) rate = 1 + (rate - 1) * (0.35 + 0.65 * this.kit.grounded(this.clip, this.time / info.duration));
 			}
 		}
-		this.stride += (stride - this.stride) * Math.min(1, dt * 8);
+		if (this.chaseTime < 0.65) {
+			// Lockie et al. (2014), Table 1. Two steps per loop. Scale
+			// the stride to the actual ground travel, then blend into pace.
+			const t = this.chaseTime;
+			const hz = 4.05 + 0.11 * smoothstep(0.18, 0.3, t);
+			const cadence = (hz * info.duration) / 2;
+			const distance = this.group.position.distanceTo(this.was);
+			const scale = dt > 0 ? distance / (dt * cadence * this.width * (info.speed ?? 1)) : stride;
+			const mix = 1 - smoothstep(0.46, 0.65, t);
+			rate += (cadence - rate) * mix;
+			stride += (clamp(scale, 0.42, 1.05) - stride) * mix;
+			this.chaseTime += dt;
+		}
+		this.stride += (stride - this.stride) * Math.min(1, dt * (this.chaseTime < 0.65 ? 22 : 8));
 		this.time = this.cue ?? this.time + dt * rate;
 		this.cue = undefined;
 		if (info.loop) this.time %= info.duration;

@@ -7,6 +7,7 @@ from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.ndimage import gaussian_filter1d
 from score import CLIPS, KEEP
 from refine import refine
+import field
 import grip
 from clear import bend, clear, clear_bat
 RAW = pathlib.Path.home() / ".cache/eden-motion/raw"; ROOT = pathlib.Path(__file__).resolve().parents[3]; OUT = ROOT / "tools/out/motion"; OUT.mkdir(parents=True, exist_ok=True)
@@ -292,12 +293,12 @@ def gather(B, name, c, t):
         # Cushion the ball into the chest. Resist the original hands drifting
         # apart as the runner takes another stride, then allow the transfer.
         high = name == "catch_high"
-        give = ease(dt / .16) * (1 - ease((dt - .22) / .32))
+        give = field.cushion(dt)
         hold = ease((dt + .11) / .11) * (1 - ease((dt - .26) / .22))
         palms = [B.p("hand_" + s) + mv(B.r("hand_" + s) @ HAND[s],
                  np.array([0, .11, .045])) for s in "LR"]
         centre = (palms[0] + palms[1]) * .5
-        travel = unit(B.p("chest") - centre) * give[:, None] * (.13 if high else .085)
+        travel = unit(B.p("chest") - centre) * give[:, None] * (1.1 if high else .85)
         for side, palm, sign in zip("LR", palms, (1, -1)):
             offset = B.r("chest")[:, :, 0] * (sign * .032)
             delta = travel + (centre + offset - palm) * hold[:, None]
@@ -306,7 +307,9 @@ def gather(B, name, c, t):
 
 def finish(name, c):
     B = body(name, c); t = np.arange(B.n) / B.fps * 30 - B.cut[0] * 30 / B.fps; digits = finger_poses(c, t)
-    if c.get("event", (None,))[0] == "grab": gather(B, name, c, t)
+    if "event" in c:
+        field.apply(B, name, (t - c["event"][1]) / 30)
+        if c["event"][0] == "grab": gather(B, name, c, t)
     if "bat" in c: hold_bat(B, c, t); moved = clear_bat(B, digits, np.interp(t, *zip(*c.get("left", [(0, 0)]))))
     else: moved = clear(B, digits, touch=bool(c.get("touch")))
     if moved > .003: print(f"   {name}: hands moved {moved * 100:.1f} cm clear of the clothes")

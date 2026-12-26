@@ -307,7 +307,8 @@ export class LivePlay {
 		if (f.speed < 0.6) actor.pivot(wrapAngle(f.heading - actor.heading));
 		this.turn(actor, f.heading, dt, actor.clip.startsWith("turn_") ? 4.2 : 9);
 		if (actor.clip === "drop" && !actor.done) return;
-		actor.locomote(f.speed, this.inHand === s ? "idle" : "ready");
+		const chasing = !!f.plan && dist2d(f, f.plan) > 3 && f.plan.at - play.t > 0.65;
+		actor.locomote(f.speed, this.inHand === s ? "idle" : "ready", chasing);
 	}
 
 	private turn(actor: Actor, to: number, dt: number, rate: number) {
