@@ -58,6 +58,9 @@ export function aggression(m: Match): number {
 	return clamp(a, 0.12, 1);
 }
 
+/** Quicker than this, in km/h, and nobody goes down on one knee to it. */
+const SWEEPABLE = 115;
+
 const LINES = [-150, -120, -92, -72, -50, -32, -14, 0, 14, 32, 48, 64, 84, 104, 135];
 
 export function aiShot(rng: Rng, d: Delivery, m: Match, side: 1 | -1, wide: boolean, field: Position[]): ShotIntent {
@@ -69,9 +72,11 @@ export function aiShot(rng: Rng, d: Delivery, m: Match, side: 1 | -1, wide: bool
 
 	const loftChance = clamp((a - 0.36) * 0.55 * (0.4 + batter.power / 130), 0.015, 0.75);
 	const loft = rng.chance(loftChance);
+	const kind = loft ? "loft" : "ground";
+	const reckless = (angle: number) => d.kmh > SWEEPABLE && chooseShot({ kind, angle }, ball) === "sweep";
 	let best: { angle: number; v: number } = { angle: 0, v: -9 };
 	for (const angle of LINES) {
-		const kind = loft ? "loft" : "ground";
+		if (reckless(angle)) continue;
 		const fit = suitability(chooseShot({ kind, angle }, ball), ball);
 		// Look for the gap: how far is the nearest fielder from this line?
 		const rad = (angle * Math.PI) / 180;
@@ -88,11 +93,12 @@ export function aiShot(rng: Rng, d: Delivery, m: Match, side: 1 | -1, wide: bool
 		const v = fit * 1.5 + gap * 0.5 * (batter.bat / 90) + rng.next() * 0.35;
 		if (v > best.v) best = { angle, v };
 	}
-	const angle = best.angle + rng.gauss() * 6;
-	const fit = suitability(chooseShot({ kind: loft ? "loft" : "ground", angle }, ball), ball);
+	let angle = best.angle + rng.gauss() * 6;
+	if (reckless(angle)) angle = best.angle;
+	const fit = suitability(chooseShot({ kind, angle }, ball), ball);
 	const block = clamp(0.7 - a * 0.75 + (d.hittingStumps ? 0.1 : -0.05) + (0.8 - fit) * 0.7, 0.02, 0.92);
 	if (rng.chance(block)) return { kind: "defend", angle: ball.x > 0.1 ? 18 : -12 };
-	return { kind: loft ? "loft" : "ground", angle };
+	return { kind, angle };
 }
 
 export function aiTiming(rng: Rng, d: Delivery, batter: Player, settled: number, t: Tuning): number {

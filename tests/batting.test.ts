@@ -2,10 +2,13 @@ import { expect, test } from "vitest";
 import { Rng } from "../src/core/math.ts";
 import { type Player, TEAMS } from "../src/data/teams.ts";
 import { VENUES } from "../src/data/venues.ts";
-import { DIFFICULTY } from "../src/sim/ai.ts";
+import { aiPlan, aiShot, DIFFICULTY } from "../src/sim/ai.ts";
 import { STUMPS_Z } from "../src/sim/ballistics.ts";
-import { playShot, timingCue, timingSpread } from "../src/sim/batting.ts";
+import { chooseShot, playShot, readBall, timingCue, timingSpread } from "../src/sim/batting.ts";
 import { bowl, LENGTHS } from "../src/sim/delivery.ts";
+import { placeField } from "../src/sim/field.ts";
+import { releasePoint } from "../src/sim/headless.ts";
+import { Match } from "../src/sim/rules.ts";
 
 const batter = TEAMS.ind.players[0] as Player;
 const ctx = { batter, side: 1 as const, window: DIFFICULTY.easy.window, settled: 0 };
@@ -46,4 +49,25 @@ test("playing on green meets the ball, and playing on red mostly does not come o
 	expect(clean(edge)).toBeGreaterThan(0.8);
 	expect(clean(-edge)).toBeGreaterThan(0.8);
 	expect(clean(-edge - 0.26)).toBeLessThan(0.2);
+});
+
+/** Every stroke the AI picks over many balls from one bowler, with the speed of the ball. */
+function strokes(bowler: Player, balls: number) {
+	const rng = new Rng(11);
+	const m = new Match(20, "ind", "aus");
+	const from = releasePoint(bowler);
+	const field = placeField("balanced", 5, 1);
+	return Array.from({ length: balls }, () => {
+		const plan = aiPlan(rng, m, bowler, 1, DIFFICULTY.medium, VENUES.marine, from);
+		const d = bowl(rng, bowler, plan, VENUES.marine, from);
+		return { shot: chooseShot(aiShot(rng, d, m, 1, false, field), readBall(d, 1)), kmh: d.kmh };
+	});
+}
+
+test("the AI sweeps slow bowling but never pace", () => {
+	const by = (style: string) => TEAMS.aus.players.find((p) => p.bowl?.style === style) as Player;
+	const quick = strokes(by("fast"), 3000).filter((s) => s.kmh > 115);
+	expect(quick.length).toBeGreaterThan(2000);
+	expect(quick.filter((s) => s.shot.includes("sweep"))).toHaveLength(0);
+	expect(strokes(by("legspin"), 1000).some((s) => s.shot.includes("sweep"))).toBe(true);
 });
