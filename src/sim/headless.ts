@@ -15,7 +15,7 @@ export const sideOf = (p: Player): 1 | -1 => (p.hand === "R" ? 1 : -1);
 export const settledness = (balls: number) => Math.min(1, balls / 24);
 
 /** Metres in front of the stumps where the ball is let go. This lands the heel of the front foot on the crease. */
-export const releaseReach = (spin: boolean) => (spin ? 1.15 : 0.85);
+export const releaseReach = (spin: boolean) => (spin ? 1.15 : 0.95);
 
 /** Where the ball leaves the hand when the bowling animation does not say otherwise. */
 export function releasePoint(p: Player): Vec3 {

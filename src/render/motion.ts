@@ -1,6 +1,29 @@
 import * as THREE from "three";
 import { clamp, smoothstep } from "../core/math.ts";
 
+export interface BlendNode {
+	clip: string;
+	contactPoint: [number, number, number];
+	xz: [number, number][];
+}
+
+export interface BlendSpace {
+	/** Total clip-space X (contactPoint[0] + rootAt(contact).x) across the 3 line columns. */
+	lines: [number, number, number];
+	/** Clip-space Y (contactPoint[1]) across the 3 height rows. */
+	heights: [number, number, number];
+	/** Time step in seconds between `xz` samples on each grid node. */
+	step: number;
+	/** 3x3 (line x height) grid; [1][1] is the canonical clip. */
+	grid: [[BlendNode, BlendNode, BlendNode], [BlendNode, BlendNode, BlendNode], [BlendNode, BlendNode, BlendNode]];
+}
+
+export interface BlendWeights {
+	nodes: [BlendNode, BlendNode, BlendNode, BlendNode];
+	weights: [number, number, number, number];
+	count: 1 | 2 | 3 | 4;
+}
+
 export interface ClipInfo {
 	duration: number;
 	loop: boolean;
@@ -12,11 +35,60 @@ export interface ClipInfo {
 	touchPoint?: [number, number, number];
 	rootMotion: [number, number, number, number][];
 	rootRotation?: [number, number][];
+	blendSpace?: BlendSpace;
 }
 
-/** Travel of the body at time t, interpolated from the exported table. */
-export function rootAt(c: ClipInfo, t: number, out = new THREE.Vector3()): THREE.Vector3 {
-	const rm = c.rootMotion;
+/** Resolve bilinear weights across the active quadrant of a 2D (line x height) stroke blend-space. */
+export function resolveBlend(bs: BlendSpace, clipX: number, clipY: number): BlendWeights {
+	const ix = clipX <= bs.lines[1] ? 0 : 1;
+	const iy = clipY <= bs.heights[1] ? 0 : 1;
+	const tx = clamp((clipX - bs.lines[ix]) / Math.max(1e-5, bs.lines[ix + 1] - bs.lines[ix]), 0, 1);
+	const ty = clamp((clipY - bs.heights[iy]) / Math.max(1e-5, bs.heights[iy + 1] - bs.heights[iy]), 0, 1);
+	const raw: [BlendNode, number][] = [
+		[bs.grid[ix][iy], (1 - tx) * (1 - ty)],
+		[bs.grid[ix + 1][iy], tx * (1 - ty)],
+		[bs.grid[ix][iy + 1], (1 - tx) * ty],
+		[bs.grid[ix + 1][iy + 1], tx * ty],
+	];
+	const active = raw.filter(([, w]) => w > 1e-5);
+	const sum = active.reduce((s, [, w]) => s + w, 0) || 1;
+	const fallback = bs.grid[1][1];
+	const nodes: [BlendNode, BlendNode, BlendNode, BlendNode] = [fallback, fallback, fallback, fallback];
+	const weights: [number, number, number, number] = [1, 0, 0, 0];
+	active.forEach(([node, w], idx) => {
+		nodes[idx] = node;
+		weights[idx] = w / sum;
+	});
+	return { nodes, weights, count: (active.length || 1) as 1 | 2 | 3 | 4 };
+}
+
+/** Contact point of a stroke, interpolated across its 2D blend-space when active. */
+export function contactAt(
+	c: ClipInfo,
+	blend?: BlendWeights,
+	out: [number, number, number] = [0, 0, 0],
+): [number, number, number] {
+	if (!blend || !c.blendSpace) {
+		const cp = c.contactPoint as [number, number, number];
+		out[0] = cp[0];
+		out[1] = cp[1];
+		out[2] = cp[2];
+		return out;
+	}
+	out[0] = 0;
+	out[1] = 0;
+	out[2] = 0;
+	for (let k = 0; k < blend.count; k++) {
+		const w = blend.weights[k] as number;
+		const cp = blend.nodes[k]?.contactPoint as [number, number, number];
+		out[0] += cp[0] * w;
+		out[1] += cp[1] * w;
+		out[2] += cp[2] * w;
+	}
+	return out;
+}
+
+function sampleRawRoot(rm: [number, number, number, number][], t: number, out: THREE.Vector3): THREE.Vector3 {
 	if (rm.length < 2) return out.set(0, 0, 0);
 	const step = (rm[1] as number[])[0] as number;
 	const f = clamp(t / step, 0, rm.length - 1);
@@ -25,6 +97,38 @@ export function rootAt(c: ClipInfo, t: number, out = new THREE.Vector3()): THREE
 	const b = rm[i + 1] as [number, number, number, number];
 	const k = f - i;
 	return out.set(a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k);
+}
+
+/** Travel of the body at time t, interpolated from the exported table or active 2D blend-space. */
+export function rootAt(c: ClipInfo, t: number, out = new THREE.Vector3(), blend?: BlendWeights): THREE.Vector3 {
+	const bs = c.blendSpace;
+	if (!blend || !bs) return sampleRawRoot(c.rootMotion, t, out);
+	const center = bs.grid[1][1];
+	if (blend.count === 1 && blend.nodes[0] === center) return sampleRawRoot(c.rootMotion, t, out);
+	let rx = 0,
+		ry = 0,
+		rz = 0;
+	for (let n = 0; n < blend.count; n++) {
+		const w = blend.weights[n] as number;
+		const node = blend.nodes[n] as BlendNode;
+		if (node === center) {
+			sampleRawRoot(c.rootMotion, t, out);
+			rx += out.x * w;
+			ry += out.y * w;
+			rz += out.z * w;
+			continue;
+		}
+		const xz = node.xz;
+		if (xz.length < 2) continue;
+		const f = clamp(t / bs.step, 0, xz.length - 1);
+		const i = Math.min(Math.floor(f), xz.length - 2);
+		const a = xz[i] as [number, number];
+		const b = xz[i + 1] as [number, number];
+		const k = f - i;
+		rx += (a[0] + (b[0] - a[0]) * k) * w;
+		rz += (a[1] + (b[1] - a[1]) * k) * w;
+	}
+	return out.set(rx, ry, rz);
 }
 
 /** One skeleton pose: local rotations, then the animated local positions. */
@@ -144,6 +248,59 @@ export class Motion {
 			const v = out.positions[n] as Float32Array;
 			for (let c = 0; c < 3; c++) v[c] = (a[i * 3 + c] as number) * (1 - k) + (a[j * 3 + c] as number) * k;
 		}
+	}
+}
+
+let blendScratch: Pose | undefined;
+let blendRef = new Float32Array(0);
+
+/** Sample and blend up to 4 phase-aligned Motion tables in a 2D blend-space with zero allocations. */
+export function blendMotions(
+	motions: readonly Motion[],
+	weights: readonly number[],
+	count: number,
+	t: number,
+	out: Pose,
+) {
+	const first = motions[0] as Motion;
+	first.sample(t, out);
+	if (count <= 1) return;
+	const qLen = out.q.length;
+	const bones = qLen >> 2;
+	if (!blendScratch || blendScratch.q.length !== qLen) {
+		blendScratch = new Pose(bones);
+		blendRef = new Float32Array(qLen);
+	}
+	blendRef.set(out.q);
+	const w0 = weights[0] as number;
+	for (let i = 0; i < qLen; i++) (out.q[i] as number) *= w0;
+	for (const pos of out.positions) for (let c = 0; c < 3; c++) (pos[c] as number) *= w0;
+
+	for (let k = 1; k < count; k++) {
+		const m = motions[k];
+		if (!m) continue;
+		const wk = weights[k] as number;
+		m.sample(t, blendScratch);
+		const sq = blendScratch.q;
+		for (let b = 0; b < qLen; b += 4) {
+			const dot =
+				(blendRef[b] as number) * (sq[b] as number) +
+				(blendRef[b + 1] as number) * (sq[b + 1] as number) +
+				(blendRef[b + 2] as number) * (sq[b + 2] as number) +
+				(blendRef[b + 3] as number) * (sq[b + 3] as number);
+			const s = dot < 0 ? -wk : wk;
+			for (let c = 0; c < 4; c++) (out.q[b + c] as number) += (sq[b + c] as number) * s;
+		}
+		for (let n = 0; n < out.positions.length; n++) {
+			const dst = out.positions[n] as Float32Array;
+			const src = blendScratch.positions[n] as Float32Array;
+			for (let c = 0; c < 3; c++) (dst[c] as number) += (src[c] as number) * wk;
+		}
+	}
+	for (let b = 0; b < qLen; b += 4) {
+		const len =
+			1 / Math.hypot(out.q[b] as number, out.q[b + 1] as number, out.q[b + 2] as number, out.q[b + 3] as number);
+		for (let c = 0; c < 4; c++) (out.q[b + c] as number) *= len;
 	}
 }
 

@@ -14,8 +14,103 @@ const io = new NodeIO()
 	.registerDependencies({ "meshopt.decoder": MeshoptDecoder, "meshopt.encoder": MeshoptEncoder });
 const dir = "public/models/players/";
 const only = process.argv.slice(2);
-const wants = (n) => !only.length || only.includes(n);
+const wants = (n) => (n === "unpack" ? only.includes(n) : !only.length || only.includes(n));
 const size = (f) => console.log(f, (statSync(f).size / 1e6).toFixed(2), "MB");
+
+if (wants("unpack")) {
+	const { mkdirSync, readFileSync, writeFileSync } = await import("node:fs");
+	mkdirSync("tools/out/motion", { recursive: true });
+	const d = await io.read(`${dir}anims.glb`);
+	const rig = JSON.parse(readFileSync("tools/players/rig.json", "utf8")).bones;
+	const index = new Map(rig.map((b, i) => [b.name, i]));
+	const nodes = rig.map((b) => {
+		const p = b.parent ? rig[index.get(b.parent)].pos : [0, 0, 0];
+		const children = rig.map((c, j) => (c.parent === b.name ? j : -1)).filter((j) => j >= 0);
+		return {
+			name: b.name,
+			translation: b.pos.map((v, k) => v - p[k]),
+			...(children.length ? { children } : {}),
+		};
+	});
+	const bufferViews = [];
+	const accessors = [];
+	const chunks = [];
+	let byteLength = 0;
+	const put = (acc, mm = false) => {
+		const arr = acc.getArray();
+		const f32 = arr instanceof Float32Array ? arr : Float32Array.from(arr);
+		const buf = Buffer.from(f32.buffer, f32.byteOffset, f32.byteLength);
+		bufferViews.push({ buffer: 0, byteOffset: byteLength, byteLength: buf.byteLength });
+		chunks.push(buf);
+		byteLength += buf.byteLength;
+		const entry = {
+			bufferView: bufferViews.length - 1,
+			componentType: 5126,
+			count: acc.getCount(),
+			type: acc.getType(),
+		};
+		if (mm) {
+			entry.min = [Math.min(...f32)];
+			entry.max = [Math.max(...f32)];
+		}
+		accessors.push(entry);
+		return accessors.length - 1;
+	};
+	const animations = d
+		.getRoot()
+		.listAnimations()
+		.map((a) => {
+			const seen = new Map();
+			const slot = (acc, mm) => {
+				if (!seen.has(acc)) seen.set(acc, put(acc, mm));
+				return seen.get(acc);
+			};
+			const samplers = [];
+			const channels = [];
+			for (const ch of a.listChannels()) {
+				const s = ch.getSampler();
+				const node = index.get(ch.getTargetNode().getName());
+				if (node === undefined) continue;
+				samplers.push({
+					input: slot(s.getInput(), true),
+					output: put(s.getOutput(), false),
+					interpolation: s.getInterpolation(),
+				});
+				channels.push({ sampler: samplers.length - 1, target: { node, path: ch.getTargetPath() } });
+			}
+			return { name: a.getName(), channels, samplers };
+		});
+	while (byteLength % 4) {
+		chunks.push(Buffer.from([0]));
+		byteLength++;
+	}
+	const json = Buffer.from(
+		JSON.stringify({
+			asset: { version: "2.0", generator: "eden motion" },
+			scene: 0,
+			scenes: [{ nodes: [0] }],
+			nodes,
+			animations,
+			accessors,
+			bufferViews,
+			buffers: [{ byteLength }],
+		}),
+	);
+	const pad = (4 - (json.byteLength % 4)) % 4;
+	const jsonChunk = pad ? Buffer.concat([json, Buffer.alloc(pad, 0x20)]) : json;
+	const header = Buffer.alloc(20);
+	header.writeUInt32LE(0x46546c67, 0);
+	header.writeUInt32LE(2, 4);
+	header.writeUInt32LE(28 + jsonChunk.byteLength + byteLength, 8);
+	header.writeUInt32LE(jsonChunk.byteLength, 12);
+	header.writeUInt32LE(0x4e4f534a, 16);
+	const binHeader = Buffer.alloc(8);
+	binHeader.writeUInt32LE(byteLength, 0);
+	binHeader.writeUInt32LE(0x004e4942, 4);
+	writeFileSync("tools/out/motion/anims.glb", Buffer.concat([header, jsonChunk, binHeader, ...chunks]));
+	copyFileSync(`${dir}anims.json`, "tools/out/motion/anims.json");
+	size("tools/out/motion/anims.glb");
+}
 
 if (wants("body")) {
 	const d = await io.read(`${dir}body.glb`);

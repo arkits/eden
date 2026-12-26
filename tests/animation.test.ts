@@ -1255,3 +1255,110 @@ it("keeps two walking umpires' palms together through a handshake", () => {
 		if (t > 0.6) expect((palms[0] as THREE.Vector3).distanceTo(palms[1] as THREE.Vector3)).toBeLessThan(0.06);
 	}
 });
+
+it.each(["R", "L"])(
+	"adapts footwork and swing plane across 2D (line x height) blend-spaces without glove slip (%s)",
+	(hand) => {
+		const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+		const bone = (name: string) => a.bones[names.indexOf(name)];
+		const hands = ["L", "R"].map((side) => {
+			const rest = (n: string) => rig.rest[names.indexOf(`${n}_01_${side}`)];
+			const fingers = rest("middle").clone().normalize();
+			const palmVec = rest("pinky").clone().sub(rest("index")).cross(fingers).normalize();
+			const grip = fingers.multiplyScalar(0.094).addScaledVector(palmVec, side === "L" ? 0.036 : -0.036);
+			return { bone: bone(`hand_${side}`), grip, seat: side === hand ? 0.166 : 0.07 };
+		});
+		const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+		const local = new THREE.Vector3();
+
+		for (const shot of ["drive_cover", "drive_straight", "cut", "pull", "flick", "loft_cover"] as const) {
+			const c = info[shot];
+			const bs = c.blendSpace;
+			expect(bs, shot).toBeDefined();
+			if (!bs) continue;
+			const sweetX: number[] = [];
+			const sweetY: number[] = [];
+
+			for (const [lx, hy] of [
+				[bs.lines[0], bs.heights[0]],
+				[0.5 * (bs.lines[0] + bs.lines[1]), 0.5 * (bs.heights[1] + bs.heights[2])],
+				[bs.lines[2], bs.heights[2]],
+			] as const) {
+				a.place(0, 0, Math.PI);
+				a.play("bat_trigger", { fade: 0, from: 0.48, travel: false });
+				a.update(1 / 60);
+				a.play(shot, {
+					from: 0,
+					fade: 0.1,
+					stroke: { height: hy * a.stature, line: lx, step: new THREE.Vector3() },
+				});
+				let slip = 0;
+				for (let f = 0; f < 96; f++) {
+					a.update(1 / 60);
+					a.group.updateMatrixWorld(true);
+					for (const h of hands) {
+						const seat = bat.worldToLocal(h.bone.localToWorld(local.copy(h.grip)));
+						slip = Math.max(slip, Math.hypot(seat.x, seat.y - h.seat, seat.z));
+					}
+					if (f === 23) {
+						const sweet = bat.localToWorld(new THREE.Vector3(0, 0.69, 0.018));
+						sweetX.push(sweet.x);
+						sweetY.push(sweet.y);
+					}
+				}
+				expect(slip, `${shot} (${lx}, ${hy})`).toBeLessThan(0.005);
+			}
+			expect(Math.max(...sweetX) - Math.min(...sweetX), `${shot} lateral span`).toBeGreaterThan(0.2);
+			expect(Math.max(...sweetY) - Math.min(...sweetY), `${shot} vertical span`).toBeGreaterThan(0.18);
+		}
+	},
+);
+
+it("keeps elbow creases aligned and contact markers exact across all baked blend-space nodes", () => {
+	const at = (n: string) => rig.rest[names.indexOf(n)].clone().normalize();
+	for (const [shot, c] of Object.entries(info)) {
+		if (!c.blendSpace) continue;
+		for (const col of c.blendSpace.grid) {
+			for (const node of col) {
+				if (node.clip === shot) continue;
+				const model = gltf.scene.clone();
+				const mixer = new THREE.AnimationMixer(model);
+				const clip = THREE.AnimationClip.findByName(gltf.animations, node.clip);
+				expect(clip, node.clip).toBeDefined();
+				if (!clip) continue;
+				const action = mixer.clipAction(clip);
+				action.setLoop(THREE.LoopOnce, 1);
+				action.clampWhenFinished = true;
+				action.play();
+
+				// Verify sweet-spot contactPoint matches t = 0.40 s in the node's xz root table.
+				mixer.setTime(c.events.contact);
+				const hitIdx = Math.round(c.events.contact / (c.blendSpace?.step ?? 0.05));
+				const [rx, rz] = node.xz[hitIdx] as [number, number];
+				model.position.set(rx, 0, rz);
+				const batJoint = model.getObjectByName("socket_bat") as THREE.Object3D;
+				const tip = batJoint.localToWorld(new THREE.Vector3(0, 0.69, 0.018));
+				const want = new THREE.Vector3(...node.contactPoint).add(new THREE.Vector3(rx, 0, rz));
+				expect(tip.distanceTo(want), node.clip).toBeLessThan(0.003);
+
+				// Check elbow fold crease across every frame of the baked 30 Hz clip (< 45 deg strict bound).
+				for (const s of ["L", "R"]) {
+					const axis = at(`forearm_${s}`)
+						.cross(at(`hand_${s}`))
+						.normalize();
+					for (let fi = 0; fi < 70; fi += 2) {
+						mixer.setTime(fi / 30);
+						model.position.set(0, 0, 0);
+						const pt = (b: string, off = new THREE.Vector3()) =>
+							(model.getObjectByName(b) as THREE.Object3D).localToWorld(off);
+						const [sh, el, wr] = ["upperarm", "forearm", "hand"].map((b) => pt(`${b}_${s}`));
+						const crease = el.clone().sub(sh).normalize().cross(wr.sub(el).normalize());
+						if (crease.length() < 0.5) continue;
+						const deg = THREE.MathUtils.radToDeg(pt(`upperarm_${s}`, axis.clone()).sub(sh).angleTo(crease));
+						expect(deg, `${node.clip} ${s} frame ${fi}`).toBeLessThan(45);
+					}
+				}
+			}
+		}
+	}
+});
