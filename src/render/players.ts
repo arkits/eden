@@ -571,9 +571,18 @@ function partName(mesh: THREE.Object3D): string {
 	throw new Error(`Unknown player part ${mesh.name}`);
 }
 
-/** The bat and ball come with three levels of detail side by side; keep them switched by distance. */
+/** Switches by apparent size, so that a long lens gets the detail it can see. */
+class PropLod extends THREE.LOD {
+	override update(camera: THREE.PerspectiveCamera) {
+		const { zoom } = camera;
+		camera.zoom = 0.22 / Math.tan((camera.fov * Math.PI) / 360);
+		super.update(camera);
+		camera.zoom = zoom;
+	}
+}
+/** The bat and ball come with three levels of detail side by side. The distances are for a 25 degree lens. */
 function lodProp(scene: THREE.Object3D): THREE.Object3D {
-	const lod = new THREE.LOD();
+	const lod = new PropLod();
 	const meshes: THREE.Object3D[] = [];
 	scene.traverse((o) => {
 		if ((o as THREE.Mesh).isMesh) meshes.push(o);
