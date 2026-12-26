@@ -129,7 +129,12 @@ export class Stadium {
 					break;
 				case "M_Boards":
 				case "M_Ribbon":
-					mesh.material = this.ledMaterial(strip, src.name === "M_Ribbon" ? -0.6 : 1, night ? 1.15 : 0.85);
+					mesh.material = this.ledMaterial(
+						strip,
+						src.name === "M_Ribbon" ? -0.6 : 1,
+						night ? 1.15 : 0.85,
+						mesh.geometry,
+					);
 					break;
 				case "M_Lamps":
 					mesh.material = this.floodlights(night);
@@ -318,25 +323,35 @@ export class Stadium {
 		};
 	}
 
-	private ledMaterial(map: THREE.Texture, speed: number, gain: number) {
+	private ledMaterial(map: THREE.Texture, speed: number, gain: number, geometry: THREE.BufferGeometry) {
+		// A whole number of strips to a lap, so that no advert is cut where the ends of the ring meet.
+		const uv = geometry.getAttribute("uv");
+		let lap = 0;
+		for (let i = 0; i < uv.count; i++) lap = Math.max(lap, uv.getX(i));
+		const repeat = Math.max(1, Math.round(lap / 4)) / lap;
 		const m = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide });
 		m.onBeforeCompile = (s) => {
-			Object.assign(s.uniforms, this.led, { uSpeed: { value: speed }, uGain: { value: gain } });
+			Object.assign(s.uniforms, this.led, {
+				uSpeed: { value: speed },
+				uGain: { value: gain },
+				uRepeat: { value: repeat },
+			});
 			s.fragmentShader = s.fragmentShader
 				.replace(
 					"#include <common>",
-					"#include <common>\nuniform float uOffset, uFlash, uSpeed, uGain; uniform vec3 uFlashColor;",
+					"#include <common>\nuniform float uOffset, uFlash, uSpeed, uGain, uRepeat; uniform vec3 uFlashColor;",
 				)
 				.replace(
 					"#include <map_fragment>",
 					/* glsl */ `
-					vec2 q = vec2(vMapUv.x * 0.25 + uOffset * uSpeed, vMapUv.y);
+					float along = vMapUv.x * uRepeat;
+					vec2 q = vec2(along + uOffset * uSpeed, vMapUv.y);
 					vec4 ad = texture2D(map, q);
 					// Diode grid, visible only up close.
 					vec2 g = fract(vMapUv * vec2(640.0, 72.0)) - 0.5;
 					float px = fwidth(vMapUv.y) * 72.0;
 					float dot_ = mix(smoothstep(0.55, 0.2, length(g)) * 1.7, 1.0, smoothstep(0.25, 0.9, px));
-					float bars = step(0.5, fract(vMapUv.x * 1.5 - uOffset * 60.0 * sign(uSpeed)));
+					float bars = step(0.5, fract(along * 6.0 - uOffset * 60.0 * sign(uSpeed)));
 					vec3 flash = uFlashColor * (0.25 + bars);
 					diffuseColor.rgb = mix(ad.rgb, flash, uFlash) * dot_ * uGain;`,
 				);
