@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { clamp, damp, lerp, smoothstep } from "../core/math.ts";
+import { clamp, DEG, damp, lerp, smoothstep } from "../core/math.ts";
 import type { World } from "../render/world.ts";
+import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 
 export interface View {
 	pos: THREE.Vector3;
@@ -11,6 +12,8 @@ export interface View {
 	stiff?: number;
 	/** Focus here with a shallow depth of field. */
 	focus?: THREE.Vector3;
+	/** How soft everything out of focus goes. */
+	blur?: number;
 	/** Carried on a shoulder rather than a tripod. 1 is a slight, natural wobble. */
 	handheld?: number;
 	/** Radians the picture leans, positive when the horizon climbs to the right. */
@@ -35,7 +38,7 @@ const ZOOM = [
 	[0, 4.8, 3],
 ] as const;
 
-/** The main camera behind the bowler's arm at one moment of a delivery. Hold a fixed moment for a still frame. */
+/** The main camera behind the bowler's arm at one moment of a delivery. */
 export function mainView(pos: [number, number, number], { toRelease, flight }: Moment, tight = TIGHT.watching): View {
 	const i = clamp(ZOOM.findIndex(([t]) => toRelease >= t) - 1, 0, ZOOM.length - 2);
 	const [a, b] = [ZOOM[i], ZOOM[i + 1]] as [(typeof ZOOM)[number], (typeof ZOOM)[number]];
@@ -59,6 +62,7 @@ export class CameraRig {
 	private fresh = true;
 	private readonly look = v(0, 0, 0);
 	private fov = 20;
+	private focus?: THREE.Vector3;
 	private shakeLevel = 0;
 	private clock = 0;
 	private next?: { shot: Shot; at: number };
@@ -98,6 +102,9 @@ export class CameraRig {
 		const cam = this.world.camera;
 		const w = this.shot(this.t, dt);
 		const k = this.fresh ? 1e6 : (w.stiff ?? 7);
+		// Focus is pulled from one subject to the next over a third of a second or so.
+		if (this.fresh || !w.focus || !this.focus) this.focus = w.focus?.clone();
+		else this.focus.lerp(w.focus, 1 - Math.exp(-8 * dt));
 		this.fresh = false;
 		cam.position.set(
 			damp(cam.position.x, w.pos.x, k, dt || 1),
@@ -135,7 +142,7 @@ export class CameraRig {
 		cam.fov = (2 * Math.atan(Math.tan((this.fov * Math.PI) / 360) * wide) * 180) / Math.PI;
 		cam.updateProjectionMatrix();
 		cam.updateMatrixWorld();
-		this.world.setDof(w.focus, 3.4);
+		this.world.setDof(this.focus, w.blur ?? 3.4);
 	}
 }
 
@@ -148,6 +155,10 @@ export const shots = {
 	/** The classic gantry shot from behind the bowler's arm, zooming in with the ball. */
 	end(pos: [number, number, number], moment: () => Moment, tight?: number): Shot {
 		return () => mainView(pos, moment(), tight);
+	},
+	/** The same camera held still, with the batter's half of the pitch filling the picture. */
+	still(pos: [number, number, number]): Shot {
+		return () => mainView(pos, { toRelease: 0, flight: 1 }, TIGHT.batting);
 	},
 	/** Over the batter's shoulder. */
 	batter(side: number): Shot {
@@ -169,31 +180,59 @@ export const shots = {
 			return { pos: p, look, fov: clamp(angleOf(span, d), 5, 46), stiff: t < 0.4 ? 14 : 7.5 };
 		};
 	},
-	/** Slow, hand-held push on a face or figure with the background thrown out of focus. */
-	close(
-		subject: At,
-		facing: () => number,
-		o: { dist?: number; angle?: number; height?: number; fov?: number; drop?: number } = {},
-	): Shot {
-		const { dist = 3.4, angle = 0.35, height = 0, fov = 22, drop = 0.18 } = o;
-		let h = Number.NaN;
+	/**
+	 * A long lens on a tripod at the boundary. The background goes flat, large and soft. `span` is the height of the
+	 * picture at the subject in metres, and the subject's head sits `drop` metres above the middle.
+	 */
+	long(subject: At, from: [number, number, number], span: number, drop = 0.22 * span): Shot {
+		const pos = v(...from);
+		const pace = v(0, 0, 0);
+		const step = v(0, 0, 0);
+		let last: THREE.Vector3 | undefined;
+		const stiff = 4;
 		return (t, dt) => {
-			const s = subject();
-			const f = facing();
-			h = Number.isNaN(h) ? f : h + Math.atan2(Math.sin(f - h), Math.cos(f - h)) * (1 - Math.exp(-1.6 * dt));
-			const a = h + angle + t * 0.035;
-			const d = dist * (1 - Math.min(t, 5) * 0.022);
-			const look = s.clone();
-			look.y -= drop;
-			return {
-				pos: v(s.x + Math.sin(a) * d, Math.max(0.35, s.y + height), s.z + Math.cos(a) * d),
-				look,
-				fov,
-				stiff: 6,
-				focus: s,
-				handheld: 0.8,
-			};
+			const s = subject().clone();
+			step.subVectors(s, last ?? s).divideScalar(dt || 1);
+			// Anything faster is a jump to another place, not a run.
+			if (step.lengthSq() < 144) pace.lerp(step, 1 - Math.exp(-6 * dt));
+			last = s;
+			// Lead a moving subject by as much as the operator lags, and drift across slowly.
+			const look = s.clone().addScaledVector(pace, 1 / stiff);
+			const d = pos.distanceTo(s);
+			const drift = (span * 0.022 * (t - 1.2)) / d;
+			look.x += (pos.z - s.z) * drift;
+			look.z -= (pos.x - s.x) * drift;
+			look.y = s.y - drop;
+			return { pos, look, fov: angleOf(span * (1 - Math.min(t, 4) * 0.012), d), stiff, focus: s, blur: 6 };
 		};
+	},
+	/** The same shot, with the focus pulled through the subject to the background after `at` seconds. */
+	pullFocus(shot: Shot, at: number): Shot {
+		return (t, dt) => {
+			const w = shot(t, dt);
+			return t < at ? w : { ...w, focus: w.look.clone().sub(w.pos).multiplyScalar(2.2).add(w.pos) };
+		};
+	},
+	/**
+	 * End-on replay on an extreme long lens beside the main camera: rides the ball from hand to bat, then tilts up to
+	 * the batter's face. `since` counts seconds of recorded time from when the ball is dead or away.
+	 */
+	endOn(pos: [number, number, number], ball: At, face: At, since: () => number): Shot {
+		const held = ball().clone();
+		return () => {
+			const t = since();
+			if (t <= 0) held.copy(ball());
+			const k = smoothstep(0.1, 0.42, t);
+			const look = held.clone().lerp(face().setY(face().y - 0.2), k);
+			return { pos: v(...pos), look, fov: lerp(0.9, 1.3, k), stiff: 16, focus: look };
+		};
+	},
+	/** Along the rows of the crowd, from across the rope. `deg` is the way round the ground. */
+	crowd(deg: number, turn: 1 | -1): Shot {
+		const at = (a: number, r: number, y: number) =>
+			v(Math.cos(a * DEG) * (ROPE_X + r), y, Math.sin(a * DEG) * (ROPE_Z + r));
+		const pos = at(deg, -36, 2.4);
+		return (t) => ({ pos, look: at(deg + turn * (t - 1) * 0.55, 14, 4), fov: 4.8, stiff: 1e5 });
 	},
 	/** Low hand-held tracking shot alongside a moving subject. */
 	track(subject: At, offset: [number, number, number], fov = 30, dof = true): Shot {
@@ -231,10 +270,6 @@ export const shots = {
 				.setY(pos.y + tilt * 10);
 			return { pos, look, fov, stiff: 1e5, handheld: 0.7, roll };
 		};
-	},
-	/** The same shot from an operator holding the camera. */
-	handheld(shot: Shot, amount = 1): Shot {
-		return (t, dt) => ({ ...shot(t, dt), handheld: amount });
 	},
 	fixed(pos: [number, number, number], look: At | [number, number, number], fov: number, dof = false): Shot {
 		return () => {

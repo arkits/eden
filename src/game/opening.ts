@@ -76,7 +76,7 @@ export interface Desk {
 	/** Hold for a moment, unless the player skips. */
 	beat(seconds: number): Promise<void>;
 	skipped(): boolean;
-	closeUp(a: Actor, o: { dist: number; angle: number; height?: number; fov: number; drop?: number }): Shot;
+	closeUp(a: Actor, o: { span: number; angle: number; drop?: number }): Shot;
 	/** Put the fielders back in their places. */
 	layout(): void;
 }
@@ -428,7 +428,7 @@ export class Opening {
 			partner.play("bat_idle", { fade: 0 });
 			this.d.stage.world.setFocus(0, 8, 10);
 			const angle = this.rng.pick([0.4, -0.4]);
-			const shot = this.d.closeUp(striker, { dist: 4.6, angle, height: -0.7, drop: 0.35, fov: 30 });
+			const shot = this.d.closeUp(striker, { span: 2.4, angle, drop: 0.75 });
 			return this.film(shot, seconds, [], (t) => {
 				if (t > 1.5) striker.play("bat_stance", { fade: 0.45 });
 			});
