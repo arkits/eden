@@ -1804,9 +1804,18 @@ kbd.face {
 	.speed {
 		top: calc(max(calc(var(--u) * 2), env(safe-area-inset-top)) + max(32px, calc(var(--u) * 3.4)) + var(--u) * 5);
 	}
+	.hints,
 	.menu-balls ~ .hints {
 		left: calc(var(--u) * 2.4);
-		top: 48%;
+		top: auto;
+		bottom: calc(var(--u) * 21.5);
+	}
+	.radar {
+		right: 8px;
+		bottom: calc(var(--u) * 20.5);
+	}
+	:has(> .meter) .radar {
+		display: none;
 	}
 	.drs {
 		right: 8px;
