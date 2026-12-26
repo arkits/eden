@@ -18,6 +18,10 @@ export type ShotName =
 	| "loft_cover"
 	| "slog_mid"
 	| "slog_sweep"
+	| "scoop"
+	| "ramp"
+	| "reverse_sweep"
+	| "switch_hit"
 	| "defend_front"
 	| "defend_back"
 	| "leave";
@@ -29,6 +33,8 @@ export interface ShotIntent {
 	 * off side, negative the leg side, for either hand. ±90 is square, 180 is behind the keeper.
 	 */
 	angle: number;
+	/** Ready to scoop, ramp, reverse sweep or switch hands when that is what the ball asks for. */
+	bold?: boolean;
 }
 
 /** What each stroke wants from the ball. `x` is metres outside off stump's line, `y` height at the bat. */
@@ -53,6 +59,10 @@ const NEEDS: Record<ShotName, ShotNeeds> = {
 	loft_cover: { x: [0, 0.8], y: [0, 0.85], len: [-0.6, 5.6], power: 1.01 },
 	slog_mid: { x: [-0.55, 0.35], y: [0, 1.15], len: [-0.4, 7.5], power: 1.06 },
 	slog_sweep: { x: [-0.5, 0.4], y: [0, 0.8], len: [-0.4, 5.2], power: 1.05 },
+	scoop: { x: [-0.45, 0.4], y: [0.35, 1.05], len: [-1, 7], power: 0.85 },
+	ramp: { x: [0, 0.85], y: [0.95, 1.75], len: [5, 14], power: 0.8 },
+	reverse_sweep: { x: [-0.45, 0.4], y: [0, 0.75], len: [-0.5, 4.6], power: 0.86 },
+	switch_hit: { x: [-0.5, 0.35], y: [0, 0.95], len: [-0.5, 5.6], power: 1 },
 	defend_front: { x: [-0.5, 0.6], y: [0, 0.85], len: [-1, 6.4], power: 0.2 },
 	defend_back: { x: [-0.5, 0.6], y: [0.3, 1.5], len: [5, 14], power: 0.2 },
 	leave: { x: [-9, 9], y: [0, 9], len: [-9, 30], power: 0 },
@@ -83,11 +93,19 @@ export function readBall(d: Delivery, side: 1 | -1): BallAtBat {
 	};
 }
 
+/** Strokes that take some nerve, played across or underneath the ball. */
+export const UNUSUAL = /scoop|ramp|reverse|switch/;
+/** What they add to the error of an average batter. */
+const NERVE = 0.11;
+
 /** 0-1: how well a stroke suits this ball. */
 export function suitability(shot: ShotName, b: BallAtBat): number {
 	const n = NEEDS[shot];
 	return clamp(1 - outside(b.x, n.x) * 1.5 - outside(b.y, n.y) * 1.3 - outside(b.len, n.len) * 0.16, 0, 1);
 }
+
+/** Aimed finer than this, a lofted ball is meant to go over the keeper. */
+const OVER_KEEPER = 120;
 
 /** Pick the stroke a real batter would use to send this ball in that direction. */
 export function chooseShot(intent: ShotIntent, b: BallAtBat): ShotName {
@@ -95,17 +113,21 @@ export function chooseShot(intent: ShotIntent, b: BallAtBat): ShotName {
 	if (intent.kind === "leave") return "leave";
 	if (intent.kind === "defend") return b.len > 5.6 ? "defend_back" : "defend_front";
 	const short = b.len > 5.8;
+	const slow = !short && b.kmh <= SLOW_KMH;
 	let options: ShotName[];
 	if (intent.kind === "loft") {
-		if (a < -110) options = ["hook", "pull"];
-		else if (a < -42 && !short && b.kmh <= SLOW_KMH) options = ["slog_sweep", "slog_mid"];
+		if (intent.bold && Math.abs(a) > OVER_KEEPER) options = ["scoop", "ramp", a < 0 ? "hook" : "cut"];
+		else if (a < -110) options = ["hook", "pull"];
+		else if (a < -42 && slow) options = ["slog_sweep", "slog_mid"];
 		else if (a < -22) options = short ? ["pull", "slog_mid"] : ["slog_mid"];
 		else if (a <= 22) options = ["loft_straight"];
 		else if (a <= 75) options = short ? ["cut", "loft_cover"] : ["loft_cover"];
 		else options = ["cut", "late_cut"];
-	} else if (a > 112) options = ["late_cut"];
-	else if (a > 66) options = ["cut", "drive_cover"];
-	else if (a > 14) options = short ? ["cut", "drive_cover"] : ["drive_cover"];
+		if (intent.bold && slow && a > 75 && a <= OVER_KEEPER) options.push("switch_hit");
+	} else if (a > 66) {
+		options = a > 112 ? ["late_cut"] : ["cut", "drive_cover"];
+		if (intent.bold && slow && a > 84) options.push("reverse_sweep");
+	} else if (a > 14) options = short ? ["cut", "drive_cover"] : ["drive_cover"];
 	else if (a >= -12) options = ["drive_straight"];
 	else if (a >= -42) options = ["drive_on", "flick"];
 	else if (a >= -112) options = short ? ["pull", "flick"] : ["flick", "sweep"];
@@ -113,8 +135,8 @@ export function chooseShot(intent: ShotIntent, b: BallAtBat): ShotName {
 	return options.reduce((best, s) => (suitability(s, b) > suitability(best, b) + 0.05 ? s : best));
 }
 
-/** Furthest round behind square anyone means to hit it, in degrees. Beyond this it is only a gift to the keeper. */
-const FINEST = 150;
+/** Furthest round behind square anyone means to hit it, in degrees. Beyond this it is only a gift to the keeper, unless it goes over them. */
+const FINEST = { ground: 150, loft: 165 };
 /** How far a batter will shift a ground shot to miss a fielder in the ring. */
 const NUDGE = 10;
 
@@ -130,22 +152,23 @@ export function steer(
 	side: 1 | -1,
 ): ShotIntent {
 	let angle = aimed;
-	if (Math.abs(aimed) > FINEST) {
+	const finest = FINEST[kind];
+	if (Math.abs(aimed) > finest) {
 		// Within a few degrees of dead behind there is no side to speak of.
 		const off = Math.abs(aimed) > 176 ? ball.x > 0 : aimed > 0;
-		angle = off ? FINEST : -FINEST;
+		angle = off ? finest : -finest;
 	}
-	if (kind === "loft") return { kind, angle };
+	if (kind === "loft") return { kind, angle, bold: true };
 	const ring = field
 		.filter((f) => Math.hypot(f.x, STUMPS_Z - f.z) < 45)
 		.map((f) => Math.atan2(f.x * side, STUMPS_Z - f.z) / DEG);
 	const room = (a: number) => Math.min(...ring.map((r) => Math.abs(((a - r + 540) % 360) - 180)));
 	let best = angle;
 	for (let by = -NUDGE; by <= NUDGE; by += 2) {
-		const to = clamp(angle + by, -FINEST, FINEST);
+		const to = clamp(angle + by, -finest, finest);
 		if (room(to) > room(best) + 0.5) best = to;
 	}
-	return { kind, angle: best };
+	return { kind, angle: best, bold: true };
 }
 
 export type ContactQuality = "perfect" | "good" | "mistimed" | "edge" | "miss" | "leave";
@@ -222,7 +245,8 @@ export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: numb
 		(1 - fit) * 1.15 +
 		(deviation + hurry) * (1.35 - skill) +
 		Math.abs(rng.gauss()) * 0.3 * (1.45 - skill) +
-		(loft ? 0.06 : 0);
+		(loft ? 0.06 : 0) +
+		(UNUSUAL.test(shot) ? NERVE * (1.8 - skill) : 0);
 	if (defend) error *= 0.58;
 	base.error = error;
 
@@ -233,7 +257,7 @@ export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: numb
 
 	if (error >= 1.45) {
 		// Edges. Late or drawn wide finds the outside edge; early or cramped finds the inside.
-		const top = shot === "pull" || shot === "hook" || shot === "sweep" || shot.startsWith("slog");
+		const top = /pull|hook|sweep|slog/.test(shot) || UNUSUAL.test(shot);
 		if (top && rng.chance(0.6)) {
 			const angle = rng.range(100, 260);
 			return struck(base, "edge", angle > 180 ? angle - 360 : angle, rng.range(48, 74), rng.range(15, 23), c.side);
@@ -312,6 +336,10 @@ const PAD_CHANCE: Partial<Record<ShotName, number>> = {
 	drive_cover: 0.5,
 	slog_mid: 0.4,
 	slog_sweep: 0.7,
+	scoop: 0.5,
+	ramp: 0.05,
+	reverse_sweep: 0.85,
+	switch_hit: 0.45,
 	pull: 0.15,
 	hook: 0,
 	cut: 0.05,
