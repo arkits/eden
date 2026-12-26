@@ -30,7 +30,7 @@ def visibility(p, n, tri, reach):
 
 
 def save(name, image, quality=90):
-    path = (OUT if name.startswith("arms") or name.endswith("orm") else PUBLIC) / (name + ".webp")
+    path = (OUT if name in ("arms", "arms_normal") or name.endswith("orm") else PUBLIC) / (name + ".webp")
     staging = OUT / (name + ".partial.webp")
     Image.fromarray(image).save(staging, quality=quality, method=4)
     staging.replace(path)
@@ -205,6 +205,40 @@ def drape(kind, mode, res):
         save(kind + "_fold_" + mode, normal, 90)
 
 
+def relief(size, p, uv, tri):
+    """Slope of the working muscles, tendons and veins in the arm's tangent frames, for each pixel."""
+    small = size // 2
+    n = surface(p, tri)
+    tangent = frame(p, uv, tri, n)
+    left = p * [1, 1, 1]
+    left[:, 0] = abs(left[:, 0])
+    skin = muscle.Skin(left[p[:, 0] > 0])
+    data = raster(small, uv, tri, np.column_stack([p, n, tangent[:, :3], tangent[:, 3]]), 12)
+    P, N, T = data[..., :3], unit(data[..., 3:6]), unit(data[..., 6:9])
+    q = P * np.array([1, 1, 1])
+    q[..., 0] = abs(q[..., 0])
+    height = np.zeros((small, small))
+    # Only the arm itself; the hand's own tendons are in the base relief.
+    on = (N**2).sum(-1) > 0.5
+    on &= ((q - J["hand_L"]) @ muscle.fore < 0.0) & ((q - J["forearm_L"]) @ muscle.upper > -0.13)
+    rows = np.argwhere(on)
+    for i in range(0, len(rows), 60000):
+        j, k = rows[i : i + 60000].T
+        height[j, k] = muscle.tension(q[j, k].astype(float), skin)
+    B = np.cross(N, T) * np.sign(data[..., 9:])
+    Pv, Pu = np.gradient(P, axis=(0, 1))
+    hv, hu = np.gradient(height)
+    a, b, c, d = [(x * y).sum(-1) for x, y in [(Pu, T), (Pu, B), (Pv, T), (Pv, B)]]
+    det = a * d - b * c
+    safe = on & (abs(det) > 1e-9)
+    det = np.where(safe, det, 1)
+    slope = np.stack([(hu * d - hv * b) / det, (hv * a - hu * c) / det], -1) * safe[..., None]
+    slope = 0.75 * np.tanh(slope / 0.75)
+    return np.stack(
+        [np.asarray(Image.fromarray(c.astype("f")).resize((size, size), Image.BICUBIC)) for c in slope.transpose(2, 0, 1)], -1
+    )
+
+
 def arm_texture():
     p, uv, tri, weights = arms()
     n = surface(p, tri)
@@ -326,6 +360,9 @@ def arm_texture():
     normal = norm_rgb(-dx, dy)
     save("arms", color, 93)
     save("arms_normal", normal, 87)
+    p, uv, tri, _ = arms()
+    slope = relief(size, p, uv, tri)
+    save("arms_flex", norm_rgb(-dx - slope[..., 0], dy + slope[..., 1]), 87)
     save("arms_orm", orm, 83)
 
 

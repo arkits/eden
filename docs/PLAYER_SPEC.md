@@ -82,6 +82,22 @@ cloth folds in other poses. The game blends them by joint angle, per side of the
 - `trousers_fold_bend.webp`: thigh lifted and knee bent 90 degrees (stacks behind the knee and at the hip crease).
 - `body_masks.webp`: R = left half weight of the shirt, G = right half weight, B = waist-only weight; soft edges.
 
+### Muscle and fat
+
+Linear skinning alone makes a limb behave like a hose: it thins at the joint and its outline never changes. `Arms`, `Shirt`
+and `Trousers` therefore carry shape keys, each with its own change of normals, that `src/render/muscle.ts` drives from the
+finished pose. No clip needs extra data. `garments/muscle.py` sculpts them; the names must match `FLESH` in `muscle.ts`.
+
+- `flex_*`, `straight_*`: the elbow at 120 and 8 degrees (it rests at 46.5). They restore the lost volume, flatten the forearm
+  against the upper arm, bring out the point of the elbow and move the biceps, brachioradialis and triceps.
+- `grip_*`: the forearm's flexors and extensors with a closed fist or a fast arm. `arms_flex.webp` fades in with it, adding
+  tendons, veins and the seams between muscles.
+- `biceps_*`, `shoulder_*`, `pec_*`, `quad_*`, `ham_*`, `calf_*`: the same under cloth. Padded legs leave out the calves.
+- `soft`, `belly`: body fat, fixed for each player. The belly also breathes and bounces.
+- The thigh and forearm twist bones trail the limb by up to about 10 mm, so flesh shakes on a footfall.
+
+Replays store the state of every shape. The farthest level of detail has none of them.
+
 ## Rebuilding the animation
 
 The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-motion`, which holds a Python environment with NVIDIA Kimodo, the CMU BVH files and the raw clips. None of that is in the repo.

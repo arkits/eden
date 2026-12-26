@@ -72,19 +72,28 @@ for (const part of ["Shirt", "Trousers"]) {
 	const k = part.toLowerCase();
 	mat[part] = pbr(part, pub + "kit_ind_" + k, pub + "kit_" + k + "_normal", tmp + "kit_" + k + "_orm");
 }
-const widths = { POSITION: 3, NORMAL: 3, TANGENT: 4, TEXCOORD_0: 2, JOINTS_0: 4, WEIGHTS_0: 4, padded: 3, gloved: 3 };
+const widths = { POSITION: 3, NORMAL: 3, TANGENT: 4, TEXCOORD_0: 2, JOINTS_0: 4, WEIGHTS_0: 4 };
+const wide = (k) => widths[k] ?? 3;
+/** Shape names of a set of streams, in the order they were written. */
+const shapesOf = (attrs) => Object.keys(attrs).filter((k) => /^[a-z]/.test(k) && k !== "indices" && !k.includes("."));
+/** Round offsets to a power of two finer than the eye can see, so that they compress to a third of the size. */
+const tidy = (v, steps) => Float32Array.from(v, (x) => Math.round(x * steps) / steps + 0);
 function add(name, what, attrs, indices) {
 	const prim = doc
 		.createPrimitive()
 		.setMaterial(mat[what])
 		.setIndices(acc(new Uint16Array(indices), 1));
 	const mesh = doc.createMesh(name).addPrimitive(prim);
+	// Muscles are too small to see at the farthest level.
+	const shapes = shapesOf(attrs).filter((k) => !name.endsWith("_LOD2") || !attrs[`${k}.NORMAL`]);
+	for (const k of shapes) {
+		const target = doc.createPrimitiveTarget(k).setAttribute("POSITION", acc(tidy(attrs[k], 2 ** 16), 3));
+		const turn = attrs[`${k}.NORMAL`];
+		prim.addTarget(turn ? target.setAttribute("NORMAL", acc(tidy(turn, 2 ** 8), 3)) : target);
+	}
+	if (shapes.length) mesh.setWeights(shapes.map(() => 0)).setExtras({ targetNames: shapes });
 	for (const [k, v] of Object.entries(attrs)) {
-		if (k === "indices") continue;
-		if (k === "gloved" || k === "padded") {
-			prim.addTarget(doc.createPrimitiveTarget(k).setAttribute("POSITION", acc(new Float32Array(v), 3)));
-			mesh.setWeights([0]).setExtras({ targetNames: [k] });
-		} else {
+		if (/^[A-Z]/.test(k)) {
 			const arr = k === "JOINTS_0" ? new Uint8Array(v) : new Float32Array(v);
 			if (k === "JOINTS_0") {
 				for (let i = 0; i < arr.length; i++) if (attrs.WEIGHTS_0[i] === 0) arr[i] = 0;
@@ -98,6 +107,10 @@ function add(name, what, attrs, indices) {
 // edge vertex inherits the same barycentric weights as the fabric below.
 function decal(name, suffix, data, ids, cx, cy, width, height, dir) {
 	const out = { POSITION: [], NORMAL: [], TEXCOORD_0: [], JOINTS_0: [], WEIGHTS_0: [] };
+	// The print moves with the cloth under it.
+	const extra = shapesOf(data).flatMap((k) => [k, `${k}.NORMAL`]);
+	for (const k of extra) out[k] = [];
+	const bones = 8 + rig.length;
 	const indices = [],
 		seen = new Map();
 	function sample(i) {
@@ -105,7 +118,8 @@ function decal(name, suffix, data, ids, cx, cy, width, height, dir) {
 			n = Array.from(data.NORMAL.slice(i * 3, i * 3 + 3));
 		const w = Array(rig.length).fill(0);
 		for (let k = 0; k < 4; k++) w[data.JOINTS_0[i * 4 + k]] += data.WEIGHTS_0[i * 4 + k];
-		return [0.5 + (dir * (p[0] - cx)) / width, 0.5 - (p[1] - cy) / height, ...p, ...n, ...w];
+		const moves = extra.flatMap((k) => Array.from(data[k].subarray(i * 3, i * 3 + 3)));
+		return [0.5 + (dir * (p[0] - cx)) / width, 0.5 - (p[1] - cy) / height, ...p, ...n, ...w, ...moves];
 	}
 	function emit(q) {
 		const key = q
@@ -124,8 +138,11 @@ function decal(name, suffix, data, ids, cx, cy, width, height, dir) {
 		const bias = edge ? (suffix === "_LOD2" ? 0.004 : 0.0012) : 0.0006;
 		out.POSITION.push(...q.slice(2, 5).map((x, j) => x + (n[j] * bias) / len));
 		out.TEXCOORD_0.push(...q.slice(0, 2).map((v) => Math.max(0, Math.min(1, v))));
+		extra.forEach((k, i) => {
+			out[k].push(...q.slice(bones + i * 3, bones + i * 3 + 3));
+		});
 		const w = q
-			.slice(8)
+			.slice(8, bones)
 			.map((v, i) => [v, i])
 			.sort((a, b) => b[0] - a[0])
 			.slice(0, 4);
@@ -195,6 +212,8 @@ function easeReducedShirt(p, level) {
 		}
 	}
 }
+/** Share of the triangles kept at each distance. The forearms are far denser than the cloth close up. */
+const KEEP = { Arms: [0.16, 0.0225], cloth: [0.3, 0.07] };
 for (const [part, desc] of Object.entries(schema)) {
 	const data = {};
 	for (const key of Object.keys(desc)) {
@@ -207,7 +226,7 @@ for (const [part, desc] of Object.entries(schema)) {
 		const suffix = level ? "_LOD" + level : "";
 		let inds = original.slice();
 		if (level) {
-			const target = Math.floor((inds.length / 3) * (level === 1 ? 0.3 : 0.07)) * 3;
+			const target = Math.floor((inds.length / 3) * (KEEP[part] ?? KEEP.cloth)[level - 1]) * 3;
 			const attr = new Float32Array((data.POSITION.length / 3) * 5);
 			for (let i = 0; i < data.POSITION.length / 3; i++) {
 				attr.set(data.NORMAL.subarray(3 * i, 3 * i + 3), 5 * i);
@@ -234,7 +253,7 @@ for (const [part, desc] of Object.entries(schema)) {
 		const [remap, count] = MeshoptSimplifier.compactMesh(inds);
 		const compact = {};
 		for (const [k, array] of Object.entries(data)) {
-			const w = widths[k],
+			const w = wide(k),
 				dst = new Float32Array(count * w);
 			for (let i = 0; i < remap.length; i++)
 				if (remap[i] !== 0xffffffff) dst.set(array.subarray(i * w, i * w + w), remap[i] * w);
@@ -298,16 +317,16 @@ for (const node of root.listNodes()) {
 			usage[ids[k]] = Math.max(usage[ids[k]], weights[k]);
 		}
 	}
-	const morph = name.startsWith("Arms") ? "gloved" : name.startsWith("Trousers") ? "padded" : null;
-	if (morph) {
-		assert.equal(mesh.getExtras().targetNames[0], morph);
-		assert.equal(prim.listTargets()[0].getAttribute("POSITION").getCount(), pos.getCount());
-	}
-	console.log(name, prim.getIndices().getCount() / 3, pos.getCount(), morph ?? "");
+	const fitted = name.startsWith("Arms") ? "gloved" : name.startsWith("Trousers") ? "padded" : null;
+	const morphs = mesh.getExtras().targetNames ?? [];
+	if (fitted) assert.equal(morphs[0], fitted);
+	assert.equal(prim.listTargets().length, morphs.length);
+	for (const t of prim.listTargets()) assert.equal(t.getAttribute("POSITION").getCount(), pos.getCount());
+	console.log(name, prim.getIndices().getCount() / 3, pos.getCount(), morphs.join(" "));
 	decoded[name] = {};
 	const fields = { indices: prim.getIndices() };
 	for (const key of prim.listSemantics()) fields[key] = prim.getAttribute(key);
-	if (morph) fields[morph] = prim.listTargets()[0].getAttribute("POSITION");
+	if (fitted) fields[fitted] = prim.listTargets()[0].getAttribute("POSITION");
 	for (const [k, attr] of Object.entries(fields)) {
 		decoded[name][k] = attr.getElementSize();
 		writeFileSync(tmp + "render." + name + "." + k, new Float32Array(attr.getArray()));
@@ -325,6 +344,6 @@ for (const tex of root.listTextures()) {
 }
 writeFileSync(tmp + "render.json", JSON.stringify(decoded));
 console.log("body.glb bytes", statSync(file).size);
-assert(statSync(file).size < 6000000);
+assert(statSync(file).size < 6500000);
 writeFileSync(pub + "body.tmp.glb", readFileSync(file));
 renameSync(pub + "body.tmp.glb", pub + "body.glb");

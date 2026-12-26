@@ -19,6 +19,7 @@ import {
 	rotateBy,
 	twistAbout,
 } from "./motion.ts";
+import { FLESH, fleshy, Muscles } from "./muscle.ts";
 import type { Quality } from "./quality.ts";
 import { cloth, eye, type FoldBones, hair, SHADOW_ONLY, skin, teamTint } from "./shading.ts";
 import { canvas, canvasTexture } from "./textures.ts";
@@ -50,6 +51,12 @@ const TINT: Record<Side, string> = {
 };
 /** Average colour of the arm texture, which is dyed to match each face. */
 const ARM = new THREE.Color("#a2694b");
+/** Shapes which come with their own change of shading. */
+const SHADED = Object.fromEntries(
+	Object.values(FLESH)
+		.flat()
+		.map((k) => [k, true]),
+);
 const STRIDES = /^(walk|jog|sprint|bowl_run|bat_run|celebrate_run)$/;
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -79,7 +86,7 @@ export class PlayerKit {
 	private readonly baked = new Map<string, Part[]>();
 	private readonly heads: Record<string, HeadInfo>;
 	private readonly kits = new Map<Side, { shirt: THREE.Texture; trousers: THREE.Texture }>();
-	private readonly folds: Record<"shirt" | "trousers" | "raise" | "twist" | "bend" | "masks", THREE.Texture>;
+	private readonly folds: Record<"shirt" | "trousers" | "raise" | "twist" | "bend" | "masks" | "tense", THREE.Texture>;
 	private readonly materials = new Map<string, THREE.Material>();
 	private readonly foldBones: FoldBones;
 	private readonly blob: THREE.Texture;
@@ -140,7 +147,15 @@ export class PlayerKit {
 		for (const [i, side] of [...p.sides, "ump" as const].entries()) {
 			this.kits.set(side, { shirt: tex(2 * i), trousers: tex(2 * i + 1) });
 		}
-		this.folds = { shirt: tex(6), trousers: tex(7), raise: tex(8), twist: tex(9), bend: tex(10), masks: tex(11) };
+		this.folds = {
+			shirt: tex(6),
+			trousers: tex(7),
+			raise: tex(8),
+			twist: tex(9),
+			bend: tex(10),
+			masks: tex(11),
+			tense: tex(12),
+		};
 		const [c, g] = canvas(128, 128);
 		const grd = g.createRadialGradient(64, 64, 4, 64, 64, 62);
 		grd.addColorStop(0, "rgba(0,0,0,0.62)");
@@ -170,6 +185,7 @@ export class PlayerKit {
 			image("shirt_fold_twist"),
 			image("trousers_fold_bend"),
 			image("body_masks"),
+			image("arms_flex"),
 		]);
 		return new PlayerKit({
 			models: [body.scene, heads.scene, gear.scene],
@@ -225,7 +241,7 @@ export class PlayerKit {
 		else if (n === "M_Skin") {
 			const want = new THREE.Color((this.heads[head] as HeadInfo).skin);
 			m.color.setRGB(want.r / ARM.r, want.g / ARM.g, want.b / ARM.b);
-			skin(m);
+			skin(m, { map: this.folds.tense, shapes: FLESH.Arms as string[] });
 		} else if (n.startsWith("M_Skin_")) skin(m);
 		else if (/Hair|Beard|Crop|Lash/.test(n)) hair(m);
 		else if (n.startsWith("M_Eyes")) {
@@ -312,9 +328,19 @@ export class PlayerKit {
 				}
 				g.setAttribute("position", new THREE.BufferAttribute(to, 3));
 			}
-			const used = live.map((l) => position[names.indexOf(l)]).filter((a) => a !== undefined);
-			if (used.length === live.length && used.length) g.morphAttributes.position = used;
-			return { geometry: g, source, keys: [...live] };
+			// Farther levels of detail leave out the shapes too small to see.
+			const keys = live.filter((l) => names.includes(l));
+			for (const kind of ["position", "normal"] as const) {
+				const from = geometry.morphAttributes[kind];
+				// Expressions move a face without a normal of their own.
+				if (!keys.length || !from || (kind === "normal" && !((keys[0] as string) in SHADED))) continue;
+				g.morphAttributes[kind] = keys.map((k) => {
+					const a = from[names.indexOf(k)] as THREE.BufferAttribute;
+					a.name = k;
+					return a;
+				});
+			}
+			return { geometry: g, source, keys };
 		});
 		this.baked.set(key, out);
 		return out;
@@ -380,20 +406,24 @@ export class PlayerKit {
 		const key = `decals|${lod}`;
 		const done = this.baked.get(key)?.[0];
 		if (done) return done.geometry;
-		const [first] = this.part(DECALS[0] + lod);
+		const live = FLESH.Shirt as string[];
+		const [first] = this.part(DECALS[0] + lod, [], live) as [Part];
 		const geometry = mergeGeometries(
 			DECALS.map((n) => {
-				const g = shallow((this.part(n + lod)[0] as Part).geometry);
+				const g = shallow((this.part(n + lod, [], live)[0] as Part).geometry);
 				const uv = g.getAttribute("uv").clone();
 				for (let i = 0; i < uv.count; i++)
 					if (n === "Decal_Name") uv.setY(i, uv.getY(i) / 4);
 					else uv.setXY(i, uv.getX(i) / 2, 0.25 + uv.getY(i) / 2);
 				g.setAttribute("uv", uv);
-				g.morphAttributes = {};
 				return g;
 			}),
 		);
-		this.baked.set(key, [{ ...(first as Part), geometry }]);
+		for (const list of Object.values(geometry.morphAttributes))
+			list.forEach((a, i) => {
+				a.name = first.keys[i] as string;
+			});
+		this.baked.set(key, [{ ...first, geometry }]);
 		return geometry;
 	}
 
@@ -466,7 +496,12 @@ export class PlayerKit {
 				parts.map((p) => add(list, p.geometry, this.material(p.source, side, face)));
 			const body = [
 				...BODY.flatMap((n) =>
-					this.part(n + lod, gloved ? (n === "Arms" ? ["gloved"] : n === "Trousers" ? ["padded"] : []) : []),
+					this.part(
+						n + lod,
+						gloved ? (n === "Arms" ? ["gloved"] : n === "Trousers" ? ["padded"] : []) : [],
+						// Pads hide the calves.
+						(FLESH[n] as string[]).filter((k) => !gloved || !k.startsWith("calf")),
+					),
 				),
 				...this.outfit(["Shoes"], lod),
 				...this.outfit(
@@ -623,6 +658,8 @@ export class Actor {
 	private readonly feet = new Footing();
 	private readonly inertia: Inertia;
 	private readonly flaps: Flap[];
+	private readonly muscles: Muscles;
+	private readonly flesh: ReturnType<typeof fleshy>;
 	private readonly at: Record<string, number>;
 	private readonly axes: Record<string, THREE.Vector3>;
 	private motion?: Motion;
@@ -661,6 +698,10 @@ export class Actor {
 		const build = 0.975 + (((seed >>> 7) % 101) / 101) * 0.055;
 		this.width = this.stature * build;
 		model.scale.set(this.width, this.stature, this.width);
+		// Bowlers and fielders run lean; a few carry a little extra. Heavier men are broader too.
+		const fat = clamp((build - 1) / 0.03 + ((((seed >>> 13) % 101) / 101) * 2 - 1) * 0.35, -0.8, 1);
+		this.muscles = new Muscles(kit.rig, fat, parts.costume === "batter" || parts.costume === "keeper");
+		this.flesh = parts.details.flatMap((d) => fleshy(d.always));
 		this.life = (seed % 1000) / 100;
 		this.blinkAt = this.life + 1;
 		this.group.add(model);
@@ -952,6 +993,8 @@ export class Actor {
 			setTurn(q, at[`forearm_twist_${s}`] as number, a, sharedTwist(q, at[`hand_${s}`] as number, a));
 		}
 		if (dt > 0) for (const f of this.flaps) this.flutter(f, Math.min(dt, 1 / 30));
+		this.muscles.wobble(bones, Math.min(dt, 1 / 30));
+		this.muscles.flex(q, dt, breath * 7);
 
 		for (let i = 0; i < bones.length; i++) (bones[i] as THREE.Bone).quaternion.fromArray(q, i * 4);
 		(bones[0] as THREE.Bone).position.fromArray(pose.hips);
@@ -1176,13 +1219,14 @@ export class Actor {
 			for (const m of d.bare) m.visible = on && this.bare;
 		});
 		for (const s of this.parts.shadows) s.mesh.visible = s.far === (level === 2) && s.hat !== this.bare;
+		this.muscles.apply(this.flesh, this.bones);
 		if (this.bat) this.bat.visible = seen;
 		this.blob.position.y = 0.012;
 	}
 
 	/** Everything a replay needs to redraw this moment. */
 	get poseSize() {
-		return 20 + this.bones.length * 4;
+		return 20 + this.bones.length * 4 + this.muscles.state.length;
 	}
 	savePose(f: Float32Array, i: number) {
 		this.group.position.toArray(f, i);
@@ -1194,6 +1238,7 @@ export class Actor {
 			(this.bones[b] as THREE.Bone).position.toArray(f, i + 14 + j * 3);
 		});
 		for (let b = 0; b < this.bones.length; b++) (this.bones[b] as THREE.Bone).quaternion.toArray(f, i + 20 + b * 4);
+		f.set(this.muscles.state, i + 20 + this.bones.length * 4);
 	}
 	/** Redraw a moment `k` of the way between two saved frames. */
 	loadPose(a: Float32Array, b: Float32Array, i: number, k: number) {
@@ -1210,6 +1255,8 @@ export class Actor {
 		});
 		for (let n = 0; n < this.bones.length; n++)
 			(this.bones[n] as THREE.Bone).quaternion.fromArray(a, i + 20 + n * 4).slerp(q1.fromArray(b, i + 20 + n * 4), k);
+		const { state } = this.muscles;
+		for (let n = 0; n < state.length; n++) state[n] = L(20 + this.bones.length * 4 + n);
 	}
 
 	handPosition(out = V()) {

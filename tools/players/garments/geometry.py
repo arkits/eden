@@ -5,6 +5,7 @@ import os, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(__file__))
 from skin import *
+import muscle
 
 
 def surface(p, f):
@@ -111,7 +112,7 @@ def arms():
                 0.01 if side == 1 else 0.51,
                 0.009 if hand else 0.51,
             ]
-    return p, tc, triangulate(ix.reshape(-1, 4)), weights
+    return muscle.refine(p, tc, triangulate(ix.reshape(-1, 4)), weights)
 
 
 class Assembly:
@@ -367,6 +368,9 @@ def main(res):
         if name != "Shirt":
             key, delta = morph(name, p, n)
             data[key] = delta
+        for key, (delta, turn) in muscle.shapes(name, p, n, tri, w).items():
+            data[key] = delta
+            data[key + ".NORMAL"] = turn
         schema[name] = {}
         for k, a in data.items():
             assert np.isfinite(a).all()

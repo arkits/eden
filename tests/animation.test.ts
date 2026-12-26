@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { NodeIO } from "@gltf-transform/core";
+import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import * as THREE from "three";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -8,6 +10,7 @@ import { type Player, TEAMS } from "../src/data/teams.ts";
 import { LivePlay } from "../src/game/liveplay.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf } from "../src/render/motion.ts";
+import { FLESH, Muscles } from "../src/render/muscle.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
 import { Recorder } from "../src/render/replay.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
@@ -736,4 +739,74 @@ it.each([30, 60, 120])("launches a long chase in two alternating steps at %d fps
 		const step = contacts[i].time - contacts[i - 1].time;
 		expect(Math.abs(step - 1 / (i === 1 ? 4.05 : 4.16))).toBeLessThan(0.04);
 	}
+});
+
+it("ships every muscle shape the game asks for, close up and at mid range", async () => {
+	await MeshoptDecoder.ready;
+	const io = new NodeIO()
+		.registerExtensions(ALL_EXTENSIONS)
+		.registerDependencies({ "meshopt.decoder": MeshoptDecoder });
+	const meshes = (await io.read("public/models/players/body.glb")).getRoot().listMeshes();
+	for (const [part, wanted] of Object.entries(FLESH))
+		for (const lod of ["", "_LOD1"]) {
+			const mesh = meshes.find((m) => m.getName() === part + lod);
+			expect(mesh?.getExtras().targetNames).toEqual(expect.arrayContaining(wanted));
+		}
+});
+
+it("swells and slackens the arm as the elbow bends and the hand closes", () => {
+	const muscles = new Muscles(rig);
+	const level = (n: string) => muscles.state[Object.values(FLESH).flat().indexOf(n)] as number;
+	const at = (n: string) => rig.rest[names.indexOf(n)].clone();
+	const pose = (bend: number, curl: number) => {
+		const q = new Float32Array(names.length * 4).map((_, i) => (i % 4 === 3 ? 1 : 0));
+		for (const s of ["L", "R"]) {
+			const hinge = at(`forearm_${s}`)
+				.cross(at(`hand_${s}`))
+				.normalize();
+			const turn = new THREE.Quaternion().setFromAxisAngle(hinge, (bend * Math.PI) / 180);
+			turn.toArray(q, names.indexOf(`forearm_${s}`) * 4);
+			const grip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (curl * Math.PI) / 180);
+			for (const f of ["middle_01", "middle_02"]) grip.toArray(q, names.indexOf(`${f}_${s}`) * 4);
+		}
+		return q;
+	};
+	for (const side of ["L", "R"]) {
+		muscles.flex(pose(-38, 5), 0);
+		expect(level(`straight_${side}`)).toBeGreaterThan(0.9);
+		expect(level(`flex_${side}`)).toBe(0);
+		const slack = [level(`grip_${side}`), level(`biceps_${side}`)] as const;
+		muscles.flex(pose(73, 65), 0);
+		expect(level(`straight_${side}`)).toBe(0);
+		expect(level(`flex_${side}`)).toBeGreaterThan(0.9);
+		expect(level(`grip_${side}`)).toBeGreaterThan(slack[0] + 0.3);
+		expect(level(`biceps_${side}`)).toBeGreaterThan(slack[1] + 0.5);
+	}
+});
+
+it("keeps soft tissue close to the bone and replays it as it was", () => {
+	const a = actor("fielder", players[2] as Player);
+	a.play("sprint");
+	let most = 0;
+	for (let i = 0; i < 120; i++) {
+		a.group.position.z += 7 / 60;
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		const frame = new Float32Array(a.poseSize);
+		a.savePose(frame, 0);
+		const flesh = frame.subarray(20 + names.length * 4);
+		expect(flesh.every(Number.isFinite)).toBe(true);
+		const loose = flesh.subarray(Object.values(FLESH).flat().length);
+		for (let k = 0; k < loose.length; k += 3) most = Math.max(most, Math.hypot(...loose.subarray(k, k + 3)));
+	}
+	expect(most).toBeGreaterThan(0.001);
+	expect(most).toBeLessThan(0.012);
+	const saved = new Float32Array(a.poseSize);
+	a.savePose(saved, 0);
+	a.play("idle", { fade: 0 });
+	a.update(1 / 60);
+	a.loadPose(saved, saved, 0, 0);
+	const again = new Float32Array(a.poseSize);
+	a.savePose(again, 0);
+	expect(again.subarray(20 + names.length * 4)).toEqual(saved.subarray(20 + names.length * 4));
 });

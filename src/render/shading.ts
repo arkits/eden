@@ -104,7 +104,7 @@ export function teamTint(m: THREE.MeshStandardMaterial, tint: THREE.Color) {
 }
 
 /** Light scatters under skin: red creeps past the terminator, and thin edges glow against a floodlight. */
-export function skin(m: THREE.MeshStandardMaterial) {
+export function skin(m: THREE.MeshStandardMaterial, tense?: { map: THREE.Texture; shapes: string[] }) {
 	const chunk = THREE.ShaderChunk.lights_physical_pars_fragment;
 	const line = "reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );";
 	if (!chunk.includes(line)) throw new Error("three's lighting chunk has changed");
@@ -118,8 +118,30 @@ export function skin(m: THREE.MeshStandardMaterial) {
 	);
 	m.onBeforeCompile = (s) => {
 		s.fragmentShader = s.fragmentShader.replace("#include <lights_physical_pars_fragment>", lights);
+		if (!tense) return;
+		// Tendons, veins and the edges of the muscles come up as the arm works.
+		s.uniforms.tTense = { value: tense.map };
+		const on = (name: string) => `morphTargetInfluences[${tense.shapes.indexOf(name)}]`;
+		const arm = (side: string) => `max(${on(`grip_${side}`)}, 0.55 * ${on(`flex_${side}`)})`;
+		s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying float vTense;").replace(
+			"#include <begin_vertex>",
+			`#include <begin_vertex>
+			#ifdef USE_MORPHTARGETS
+			vTense = clamp(position.x > 0.0 ? ${arm("L")} : ${arm("R")}, 0.0, 1.0);
+			#else
+			vTense = 0.0;
+			#endif`,
+		);
+		s.fragmentShader = s.fragmentShader
+			.replace("#include <common>", "#include <common>\nvarying float vTense;\nuniform sampler2D tTense;")
+			.replace(
+				"#include <normal_fragment_maps>",
+				foldedNormal(
+					"mix(texture2D(normalMap, vNormalMapUv).xyz, texture2D(tTense, vNormalMapUv).xyz, vTense) * 2.0 - 1.0",
+				),
+			);
 	};
-	m.customProgramCacheKey = () => "skin";
+	m.customProgramCacheKey = () => (tense ? "skin-tense" : "skin");
 }
 
 /** Hair: a stretched highlight along the strand, and a little light through the edges. */
