@@ -39,10 +39,11 @@ export class KeeperTake {
 			// A dive carries itself across. The standing takes stay where they are.
 			const dive = clip.startsWith("keep_take_");
 			const info = keeper.infoOf(clip);
-			if (dive) reach.add(rootAt(info, grab)).sub(rootAt(info, from));
+			const carry = dive ? rootAt(info, grab).sub(rootAt(info, from)) : new THREE.Vector3();
+			reach.add(carry);
 			const point = new THREE.Vector3().copy(path[at] as Vec3);
 			const shuffle = point.clone().sub(keeper.toWorld(reach.toArray())).setY(0);
-			return { clip, grab, arrive, lead, from, dive, point, shuffle };
+			return { clip, grab, arrive, lead, from, dive, point, shuffle, carry };
 		};
 		let take = plan(y < 0.24 ? "pickup_still" : y < 0.57 ? "catch_low" : y > 1.25 ? "catch_high" : "keep_take");
 		const across = take.shuffle.x;
@@ -57,6 +58,16 @@ export class KeeperTake {
 		this.dive = dive;
 		this.shuffle = take.shuffle.clampLength(0, 1.6);
 		keeper.play(clip, { from, fade: Math.min(0.15, lead / 2), travel: dive, receive: { point, grab } });
+		if (!dive) return;
+		const velocity = keeper.toWorld(take.carry.toArray(), keeper.heading, { x: 0, z: 0 });
+		keeper.reactToDive({
+			velocity: velocity.add(this.shuffle).setY(0).divideScalar(lead),
+			heading: keeper.heading,
+			diveSide: across < 0 ? 1 : -1,
+			catchHeight: y,
+			isKeeper: true,
+			delay: lead + 0.06,
+		});
 	}
 
 	/** Move to ball time `t`, in step with the ball. */

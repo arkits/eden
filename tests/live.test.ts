@@ -11,6 +11,7 @@ import { meeting } from "../src/game/pairs.ts";
 import { Rejoicing, Triumph } from "../src/game/rejoice.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf } from "../src/render/motion.ts";
+import { NeuralMotion } from "../src/render/neural.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
 import { CREASE_Z, ropeGap } from "../src/sim/ballistics.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
@@ -23,11 +24,13 @@ const info = JSON.parse(readFileSync("public/models/players/anims.json", "utf8")
 const { bones } = JSON.parse(readFileSync("tools/players/rig.json", "utf8")) as { bones: { name: string }[] };
 const joints = (root: THREE.Object3D) => bones.map((b) => root.getObjectByName(b.name) as THREE.Bone);
 const rig = rigOf(joints(gltf.scene));
+const neural = NeuralMotion.parse(new Uint8Array(readFileSync("public/models/players/neural.bin")).buffer, rig);
 const kit: PlayerKit = Object.assign(Object.create(PlayerKit.prototype), {
 	rig,
 	info,
 	arms: new Arms(rig),
 	legs: new Legs(rig),
+	neural,
 	contact: new Map(),
 	motions: new Map(gltf.animations.map((c) => [c.name, new Motion(c, rig)])),
 });
