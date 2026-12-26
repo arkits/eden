@@ -39,4 +39,9 @@ export class Loader {
 		if (!r.ok) throw new Error(`${url}: ${r.status}`);
 		return new Float32Array(await this.track(r.arrayBuffer(), 0.2));
 	}
+	async bytes(url: string, weight = 0.5): Promise<ArrayBuffer> {
+		const r = await fetch(asset(url));
+		if (!r.ok) throw new Error(`${url}: ${r.status}`);
+		return this.track(r.arrayBuffer(), weight);
+	}
 }

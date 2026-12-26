@@ -11,6 +11,7 @@ import { LivePlay } from "../src/game/liveplay.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf, rootAt } from "../src/render/motion.ts";
 import { FLESH, Muscles } from "../src/render/muscle.ts";
+import { NeuralMotion } from "../src/render/neural.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
 import { Recorder } from "../src/render/replay.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
@@ -27,11 +28,17 @@ const names = (JSON.parse(readFileSync("tools/players/rig.json", "utf8")) as { b
 );
 const joints = (root: THREE.Object3D) => names.map((name) => root.getObjectByName(name) as THREE.Bone);
 const rig = rigOf(joints(gltf.scene));
+const neuralBytes = readFileSync("public/models/players/neural.bin");
+const neural = NeuralMotion.parse(
+	neuralBytes.buffer.slice(neuralBytes.byteOffset, neuralBytes.byteOffset + neuralBytes.byteLength),
+	rig,
+);
 const kit: PlayerKit = Object.assign(Object.create(PlayerKit.prototype), {
 	rig,
 	info,
 	arms: new Arms(rig),
 	legs: new Legs(rig),
+	neural,
 	contact: new Map(),
 	motions: new Map(gltf.animations.map((c) => [c.name, new Motion(c, rig)])),
 });
@@ -1426,4 +1433,66 @@ it.each([
 			}
 		}
 	}
+});
+
+it.each(["R", "L"] as const)("keeps both gloves on the handle during AMP bat-ball edge recoil (%s)", (hand) => {
+	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+	const bone = (name: string) => a.bones[names.indexOf(name)];
+	const hands = ["L", "R"].map((side) => {
+		const rest = (n: string) => rig.rest[names.indexOf(`${n}_01_${side}`)];
+		const fingers = rest("middle").clone().normalize();
+		const palm = rest("pinky").clone().sub(rest("index")).cross(fingers).normalize();
+		const grip = fingers.multiplyScalar(0.094).addScaledVector(palm, side === "L" ? 0.036 : -0.036);
+		return { bone: bone(`hand_${side}`), grip, seat: side === hand ? 0.166 : 0.07 };
+	});
+	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+	const local = new THREE.Vector3();
+	a.place(0, 0, Math.PI);
+	a.play("drive_cover", { fade: 0 });
+	for (let f = 0; f < 24; f++) a.update(1 / 60);
+	a.reactToImpact({
+		quality: "edge",
+		exitVelocity: { x: hand === "L" ? 12 : -12, y: 2, z: -20 },
+		incomingKmh: 142,
+		height: 0.68,
+	});
+	expect(a.reactionActive).toBe(true);
+	let slip = 0;
+	for (let f = 0; f < 45; f++) {
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		for (const h of hands) {
+			const seat = bat.worldToLocal(h.bone.localToWorld(local.copy(h.grip)));
+			slip = Math.max(slip, Math.hypot(seat.x, seat.y - h.seat, seat.z));
+		}
+	}
+	expect(slip).toBeLessThan(0.005);
+});
+
+it("keeps diving hands and head clear of the turf during AMP landing absorption", () => {
+	const a = actor("fielder", players[0] as Player);
+	const iHead = names.indexOf("head");
+	const iHips = names.indexOf("hips");
+	const iBall = names.indexOf("socket_ball");
+	a.place(0, 0, 0);
+	a.play("dive_L", {
+		fade: 0.08,
+		receive: { point: new THREE.Vector3(1.1, 0.35, 0.5), grab: info.dive_L.events.grab as number },
+	});
+	a.reactToDive({
+		velocity: { x: 4.5, y: 0, z: 3.5 },
+		heading: 0,
+		diveSide: 1,
+		catchHeight: 0.35,
+		isKeeper: false,
+		delay: 0.35,
+	});
+	for (let f = 0; f < 95; f++) {
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		expect(a.bones[iHead].getWorldPosition(new THREE.Vector3()).y, `head at ${f}`).toBeGreaterThan(0.06);
+		expect(a.bones[iHips].getWorldPosition(new THREE.Vector3()).y, `hips at ${f}`).toBeGreaterThan(0.08);
+		expect(a.bones[iBall].getWorldPosition(new THREE.Vector3()).y, `ball at ${f}`).toBeGreaterThan(0.02);
+	}
+	expect(a.reactionActive).toBe(false);
 });
