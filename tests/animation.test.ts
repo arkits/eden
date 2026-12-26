@@ -11,6 +11,7 @@ import { LivePlay } from "../src/game/liveplay.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf, rootAt } from "../src/render/motion.ts";
 import { FLESH, Muscles } from "../src/render/muscle.ts";
+import { NeuralMotion } from "../src/render/neural.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
 import { Recorder } from "../src/render/replay.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
@@ -27,11 +28,17 @@ const names = (JSON.parse(readFileSync("tools/players/rig.json", "utf8")) as { b
 );
 const joints = (root: THREE.Object3D) => names.map((name) => root.getObjectByName(name) as THREE.Bone);
 const rig = rigOf(joints(gltf.scene));
+const neuralBytes = readFileSync("public/models/players/neural.bin");
+const neural = NeuralMotion.parse(
+	neuralBytes.buffer.slice(neuralBytes.byteOffset, neuralBytes.byteOffset + neuralBytes.byteLength),
+	rig,
+);
 const kit: PlayerKit = Object.assign(Object.create(PlayerKit.prototype), {
 	rig,
 	info,
 	arms: new Arms(rig),
 	legs: new Legs(rig),
+	neural,
 	contact: new Map(),
 	motions: new Map(gltf.animations.map((c) => [c.name, new Motion(c, rig)])),
 });

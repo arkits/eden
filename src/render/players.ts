@@ -25,6 +25,7 @@ import {
 	twistAbout,
 } from "./motion.ts";
 import { FLESH, fleshy, Muscles } from "./muscle.ts";
+import { NeuralMotion } from "./neural.ts";
 import type { Quality } from "./quality.ts";
 import { cloth, eye, type FoldBones, hair, SHADOW_ONLY, skin, teamTint } from "./shading.ts";
 import { canvas, canvasTexture } from "./textures.ts";
@@ -84,6 +85,7 @@ export class PlayerKit {
 	readonly rig: Rig;
 	readonly legs: Legs;
 	readonly arms: Arms;
+	readonly neural?: NeuralMotion;
 	private readonly contact = new Map<string, Float32Array>();
 	readonly bat: THREE.Object3D;
 	readonly ball: THREE.Object3D;
@@ -109,6 +111,7 @@ export class PlayerKit {
 		ball: THREE.Object3D;
 		textures: THREE.Texture[];
 		sides: Sides;
+		neural?: ArrayBuffer;
 	}) {
 		this.info = p.info;
 		this.heads = p.heads;
@@ -135,6 +138,7 @@ export class PlayerKit {
 		this.rig = rigOf(skeleton.bones);
 		this.legs = new Legs(this.rig);
 		this.arms = new Arms(this.rig);
+		this.neural = p.neural ? NeuralMotion.parse(p.neural, this.rig) : undefined;
 		this.parents = skeleton.bones.map((b) => b.parent?.name ?? "");
 		this.inverses = skeleton.boneInverses;
 		this.bones = skeleton.bones[0] as THREE.Object3D;
@@ -176,7 +180,7 @@ export class PlayerKit {
 	static async load(loader: Loader, sides: Sides) {
 		const d = "/models/players/";
 		const image = (n: string, srgb = false) => loader.texture(`${d}${n}.webp`, srgb);
-		const [body, heads, gear, anims, bat, ball, info, faces, ...textures] = await Promise.all([
+		const [body, heads, gear, anims, bat, ball, info, faces, neural, ...textures] = await Promise.all([
 			loader.model(`${d}body.glb`, 3),
 			loader.model(`${d}heads.glb`, 6),
 			loader.model(`${d}gear.glb`, 4),
@@ -185,6 +189,7 @@ export class PlayerKit {
 			loader.model(`${d}ball.glb`),
 			loader.json<Record<string, ClipInfo>>(`${d}anims.json`),
 			loader.json<Record<string, HeadInfo>>(`${d}heads.json`),
+			loader.bytes(`${d}neural.bin`, 0.8),
 			...[...sides, "ump"].flatMap((id) => [image(`kit_${id}_shirt`, true), image(`kit_${id}_trousers`, true)]),
 			image("kit_shirt_normal"),
 			image("kit_trousers_normal"),
@@ -202,6 +207,7 @@ export class PlayerKit {
 			bat: bat.scene,
 			ball: ball.scene,
 			sides,
+			neural,
 			textures,
 		});
 	}
@@ -680,6 +686,13 @@ export class Actor {
 	private readonly seed: number;
 	private readonly parts: ActorParts;
 	private readonly pose: Pose;
+	private readonly neuralPose: Pose;
+	private readonly prevCanonPose: Pose;
+	private readonly phase: Float32Array;
+	private readonly targetPhase: Float32Array;
+	private hasPrevPose = false;
+	private transitionAge = 99;
+	private transitionSpan = 0;
 	private readonly feet = new Footing();
 	private readonly inertia: Inertia;
 	private readonly flaps: Flap[];
@@ -743,6 +756,11 @@ export class Actor {
 		this.group.add(model);
 		const n = kit.rig.names.length;
 		this.pose = new Pose(n);
+		this.neuralPose = new Pose(n);
+		this.prevCanonPose = new Pose(n);
+		const pDim = kit.neural?.phaseDim ?? 12;
+		this.phase = new Float32Array(pDim);
+		this.targetPhase = new Float32Array(pDim);
 		this.inertia = new Inertia(n);
 		this.at = Object.fromEntries(kit.rig.names.map((b, i) => [b, i]));
 		const axis = (a: string, b: string) => {
@@ -830,11 +848,16 @@ export class Actor {
 			return this;
 		}
 		let from = o.from ?? 0;
-		// Every gait starts on the same foot, so changing pace keeps the feet in step.
-		if (o.from === undefined && STRIDES.test(name) && STRIDES.test(this.clip))
-			from = (this.time / this.infoOf(this.clip).duration) * info.duration;
+		// Align gait changes via DeepPhase manifold when available, falling back to proportional phase.
+		if (o.from === undefined && STRIDES.test(name) && STRIDES.test(this.clip)) {
+			const matched = this.kit.neural?.matchPhase("fielding", this.variant(this.clip), this.time, this.variant(name));
+			from = matched ?? (this.time / this.infoOf(this.clip).duration) * info.duration;
+		}
 		this.chaseTime = Infinity;
-		this.inertia.begin(this.motion ? (o.fade ?? 0.25) * 1.35 : 0);
+		const fade = this.motion ? (o.fade ?? 0.25) : 0;
+		this.inertia.begin(fade * 1.35);
+		this.transitionAge = 0;
+		this.transitionSpan = fade > 0 ? Math.min(0.26, fade * 1.15) : 0;
 		this.motion = motion;
 		this.clip = name;
 		this.time = from;
@@ -1043,6 +1066,7 @@ export class Actor {
 		if (this.blend && this.blendClips.length > 0)
 			blendMotions(this.blendClips, this.blend.weights, this.blend.count, this.time, this.pose);
 		else motion.sample(this.time, this.pose);
+		this.applyNeural(info, dt);
 		if (info.speed && Math.abs(this.stride - 1) > 0.015) this.kit.legs.stretch(this.pose, this.stride);
 		if (this.lefty) mirror(this.pose, this.kit.rig);
 		this.inertia.apply(this.pose, dt);
@@ -1051,6 +1075,107 @@ export class Actor {
 			this.finished = true;
 			if (this.options.next) this.play(this.options.next, { fade: 0.35 });
 		}
+	}
+
+	/** Apply DeepPhase + Mode-Adaptive Neural (MANN) synthesis across transitions and variable-plane swings. */
+	private applyNeural(info: ClipInfo, dt: number) {
+		const neural = this.kit.neural;
+		if (!neural) return;
+		const clipName = this.variant(this.clip);
+		const isBat = this.costume === "batter" && neural.hasClip("batting", clipName);
+		const isField = !isBat && this.costume !== "umpire" && neural.hasClip("fielding", clipName);
+		if (!isBat && !isField) {
+			this.hasPrevPose = false;
+			return;
+		}
+		const domain = isBat ? "batting" : "fielding";
+		if (neural.samplePhase(domain, clipName, this.time, this.targetPhase)) {
+			const k = this.hasPrevPose && dt > 0 ? 1 - Math.exp(-16 * dt) : 1;
+			for (let d = 0; d < this.phase.length; d++) {
+				this.phase[d] = (this.phase[d] as number) + ((this.targetPhase[d] as number) - (this.phase[d] as number)) * k;
+			}
+		}
+
+		const transWindow =
+			this.transitionSpan > 0 && this.transitionAge < this.transitionSpan
+				? smoothstep(0, 0.03, this.transitionAge) * (1 - smoothstep(0.05, this.transitionSpan, this.transitionAge))
+				: 0;
+
+		if (this.hasPrevPose && dt > 0) {
+			if (isBat) {
+				const cp = info.contactPoint ? contactAt(info, this.blend, this.cpScratch) : undefined;
+				const stroke = this.options.stroke;
+				const activeStroke = info.contactPoint ? 1 : 0;
+				// Smoothly bridge stance -> trigger -> downswing before foot plant, and enrich post-impact follow-through
+				// without disturbing the planted stride or peak impact bat-toe whip.
+				const follow =
+					activeStroke && this.blend && this.blend.count > 1
+						? 0.24 * smoothstep(0.55, 0.72, this.time) * (1 - smoothstep(1.2, 1.8, this.time))
+						: 0;
+				const preImpact = activeStroke ? 1 - smoothstep(0.18, 0.28, this.time) : 1;
+				const alpha = Math.min(0.4, Math.max(transWindow * 0.32 * preImpact, follow));
+				if (alpha > 0.01) {
+					const lineX = stroke?.line ?? (info.blendSpace ? info.blendSpace.lines[1] : (cp?.[0] ?? -0.35));
+					const heightY = stroke ? stroke.height / this.stature : (cp?.[1] ?? 0.55);
+					const depthZ = cp?.[2] ?? 0.35;
+					const res = neural.predictBatting(
+						{
+							clip: clipName,
+							time: this.time,
+							duration: info.duration,
+							lineX,
+							heightY,
+							depthZ,
+							activeStroke,
+							prevPose: this.prevCanonPose,
+							phase: this.phase,
+						},
+						this.neuralPose,
+					);
+					// Preserve planted feet during post-impact follow-through and live strokes.
+					if (res) neural.blendInto(this.pose, this.neuralPose, alpha, follow > transWindow * 0.32 * preImpact);
+				}
+			} else if (isField && transWindow > 0.01) {
+				const receive = this.options.receive;
+				let tx = 0,
+					ty = 0.9,
+					tz = 0,
+					dtEv = 0;
+				const throwing = clipName.startsWith("throw_") ? 1 : 0;
+				if (receive) {
+					const localPt = this.toClip(v1.copy(receive.point));
+					tx = this.lefty ? -localPt.x : localPt.x;
+					ty = localPt.y;
+					tz = localPt.z;
+					dtEv = receive.grab - this.time;
+				} else if (throwing && info.events.release !== undefined) {
+					dtEv = info.events.release - this.time;
+				}
+				const alpha = transWindow * 0.36;
+				const res = neural.predictFielding(
+					{
+						clip: clipName,
+						time: this.time,
+						duration: info.duration,
+						loop: info.loop,
+						speed: Math.hypot(this.velocity.x, this.velocity.z),
+						targetX: tx,
+						targetY: ty,
+						targetZ: tz,
+						dtToEvent: dtEv,
+						isThrowing: throwing,
+						prevPose: this.prevCanonPose,
+						phase: this.phase,
+					},
+					this.neuralPose,
+				);
+				if (res) neural.blendInto(this.pose, this.neuralPose, alpha, this.chaseTime < 0.65);
+			}
+		}
+
+		this.prevCanonPose.copy(this.pose);
+		this.hasPrevPose = true;
+		this.transitionAge += dt;
 	}
 
 	/** Layer the living details over the clip and hand the result to the bones. */

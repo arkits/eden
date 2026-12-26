@@ -152,6 +152,25 @@ To rebuild the corpus, retrain the conditional Flow-Matching model, and bake the
    `refine`, `recovery` and `shoulder.settle` across all 112 variant clips, and writes `tools/out/motion/anims.{glb,json}`.
 5. `node tools/players/install.mjs anims` packs the Meshopt-compressed `anims.glb` and `anims.json` into `public/models/players/`.
 
+### Real-time DeepPhase and Mode-Adaptive Neural Controller (`neural.bin`)
+
+To smooth discrete clip transitions and synthesize continuous variable-plane coordination at run time, Eden ships a
+row-wise INT8-quantized **DeepPhase Periodic Autoencoder + Mode-Adaptive Neural Network (MANN)** bundle at
+`public/models/players/neural.bin` (~0.83 MB), evaluated with zero heap allocations in `src/render/neural.ts`:
+
+- **Batting domain (`bat_stance` -> `bat_trigger` -> 15 strokes x `3x3` line/height grids -> `bat_idle`)**: blends
+  four mode-adaptive expert banks gated by a 12D continuous DeepPhase manifold, stroke timing clock, shot class, and
+  continuous 3D delivery contact coordinates.
+- **Fielding domain (`ready` / `walk` / `jog` / `sprint` / `run_stop` -> `pickup_*` / `catch_*` / `dive_*` / `slide_stop` -> `throw_*`)**:
+  aligns gait changes via DeepPhase manifold matching (`NeuralMotion.matchPhase`) and blends mode-adaptive transition
+  poses across locomotion-to-gather-to-throw boundaries before `Legs.plant` and `Arms.receive` lock contacts.
+
+To retrain and export `public/models/players/neural.bin` after updating `anims.glb`:
+
+1. `node tools/players/install.mjs unpack`
+2. `python tools/players/motion/deepphase.py train`
+3. `npm test -- tests/neural.test.ts tests/animation.test.ts`
+
 `node tools/players/studio/strip.mjs <out> <costume> <clip>` draws a film strip of a clip on the finished model, with the dev server running on port 5199.
 `hands.mjs` in the same folder films close-ups of the arms and hands.
 
