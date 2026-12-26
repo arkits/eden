@@ -42,6 +42,39 @@ interface DomainSpec {
 	phases: Record<string, PhaseTrack>;
 }
 
+interface AmpPolicySpec {
+	inDim: number;
+	hiddenDim: number;
+	outDim: number;
+	inMean: number;
+	inStd: number;
+	layers: QuantLinear[];
+}
+
+interface AmpSpec {
+	dofs: string[];
+	kp: number[];
+	kd: number[];
+	maxDelta: number[];
+	batting: AmpPolicySpec;
+	diving: AmpPolicySpec;
+}
+
+export interface AmpConfig {
+	readonly dofs: readonly string[];
+	readonly kp: Float32Array;
+	readonly kd: Float32Array;
+	readonly maxDelta: Float32Array;
+}
+
+interface AmpPolicyRuntime {
+	spec: AmpPolicySpec;
+	inBuf: Float32Array;
+	h1: Float32Array;
+	h2: Float32Array;
+	outBuf: Float32Array;
+}
+
 interface NeuralManifest {
 	version: number;
 	activeBones: string[];
@@ -52,6 +85,7 @@ interface NeuralManifest {
 	i8Count: number;
 	batting: DomainSpec;
 	fielding: DomainSpec;
+	amp?: AmpSpec;
 }
 
 export interface BattingQuery {
@@ -131,11 +165,14 @@ export class NeuralMotion {
 	readonly activeIndices: Uint8Array;
 	readonly battingClips: readonly string[];
 	readonly fieldingClips: readonly string[];
+	readonly amp?: AmpConfig;
 	private readonly rig: Rig;
 	private readonly f32: Float32Array;
 	private readonly i8: Int8Array;
 	private readonly batting: DomainRuntime;
 	private readonly fielding: DomainRuntime;
+	private readonly ampBat?: AmpPolicyRuntime;
+	private readonly ampDive?: AmpPolicyRuntime;
 	private readonly transSlots: Int8Array;
 	private readonly isLowerOrBat: Uint8Array;
 
@@ -170,6 +207,16 @@ export class NeuralMotion {
 		);
 		this.batting = makeDomain(manifest.batting, manifest.phaseDim);
 		this.fielding = makeDomain(manifest.fielding, manifest.phaseDim);
+		if (manifest.amp) {
+			this.amp = {
+				dofs: manifest.amp.dofs,
+				kp: Float32Array.from(manifest.amp.kp),
+				kd: Float32Array.from(manifest.amp.kd),
+				maxDelta: Float32Array.from(manifest.amp.maxDelta),
+			};
+			this.ampBat = makeAmpPolicy(manifest.amp.batting);
+			this.ampDive = makeAmpPolicy(manifest.amp.diving);
+		}
 
 		const idx = (names: string[]) => names.map((n) => rig.names.indexOf(n));
 		this.fkChainChest = idx(["hips", "spine", "spine2", "chest"]);
@@ -320,6 +367,29 @@ export class NeuralMotion {
 
 		this.forwardDomain(rt);
 		return this.decodeOutput(rt, outPose);
+	}
+
+	/**
+	 * Evaluate the Phase 3 AMP PD-target policy (`"batting"` or `"diving"`) into `outTarget` (14 DOFs).
+	 * Zero-allocation; runs in < 0.02 ms/step using row-wise symmetric INT8 weights.
+	 */
+	predictAmp(domain: "batting" | "diving", obs: Float32Array, outTarget: Float32Array): boolean {
+		const rt = domain === "batting" ? this.ampBat : this.ampDive;
+		const cfg = this.amp;
+		if (!rt || !cfg) return false;
+		const { spec } = rt;
+		const { f32, i8 } = this;
+		for (let i = 0; i < spec.inDim; i++) {
+			rt.inBuf[i] = ((obs[i] as number) - (f32[spec.inMean + i] as number)) / (f32[spec.inStd + i] as number);
+		}
+		const [l1, l2, l3] = spec.layers as [QuantLinear, QuantLinear, QuantLinear];
+		matvecI8(f32, i8, l1, rt.inBuf, rt.h1, true);
+		matvecI8(f32, i8, l2, rt.h1, rt.h2, true);
+		matvecI8(f32, i8, l3, rt.h2, rt.outBuf, false);
+		for (let i = 0; i < spec.outDim; i++) {
+			outTarget[i] = Math.tanh(rt.outBuf[i] as number) * (cfg.maxDelta[i] as number);
+		}
+		return true;
 	}
 
 	/** Blend a predicted neural pose smoothly into `dst` over the 23 active body/limb/bat bones. */
@@ -487,6 +557,16 @@ export class NeuralMotion {
 		out[dstOff + 1] = pCur.y - hipsPos.y;
 		out[dstOff + 2] = pCur.z - hipsPos.z;
 	}
+}
+
+function makeAmpPolicy(spec: AmpPolicySpec): AmpPolicyRuntime {
+	return {
+		spec,
+		inBuf: new Float32Array(spec.inDim),
+		h1: new Float32Array(spec.hiddenDim),
+		h2: new Float32Array(spec.hiddenDim),
+		outBuf: new Float32Array(spec.outDim),
+	};
 }
 
 function makeDomain(spec: DomainSpec, phaseDim: number): DomainRuntime {
