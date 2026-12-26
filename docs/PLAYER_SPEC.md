@@ -152,13 +152,13 @@ To rebuild the corpus, retrain the conditional Flow-Matching model, and bake the
    `refine`, `recovery` and `shoulder.settle` across all 112 variant clips, and writes `tools/out/motion/anims.{glb,json}`.
 5. `node tools/players/install.mjs anims` packs the Meshopt-compressed `anims.glb` and `anims.json` into `public/models/players/`.
 
-### Real-time DeepPhase, Mode-Adaptive Neural Controller, and AMP Physics (`neural.bin`)
+### Real-time DeepPhase, Mode-Adaptive Neural Controller, AMP Physics, and VQ-VAE Life (`neural.bin`)
 
-To smooth discrete clip transitions, synthesize continuous variable-plane coordination, and drive physically
-grounded impact reactions at run time, Eden ships a row-wise INT8-quantized **DeepPhase Periodic Autoencoder +
-Mode-Adaptive Neural Network (MANN) + Adversarial Motion Priors (AMP)** bundle at
-`public/models/players/neural.bin` (~0.87 MB), evaluated with zero heap allocations in `src/render/neural.ts` and
-`src/render/reaction.ts`:
+To smooth discrete clip transitions, synthesize continuous variable-plane coordination, drive physically
+grounded impact reactions, and eliminate repetitive idle loops at run time, Eden ships a row-wise INT8-quantized
+**DeepPhase + MANN + AMP + Motion VQ-VAE / Causal Micro-Transformer** bundle at
+`public/models/players/neural.bin` (~0.95 MB), evaluated with zero heap allocations in `src/render/neural.ts`,
+`src/render/reaction.ts`, and `src/render/life.ts`:
 
 - **Batting domain (`bat_stance` -> `bat_trigger` -> 15 strokes x `3x3` line/height grids -> `bat_idle`)**: blends
   four mode-adaptive expert banks gated by a 12D continuous DeepPhase manifold, stroke timing clock, shot class, and
@@ -173,13 +173,20 @@ Mode-Adaptive Neural Network (MANN) + Adversarial Motion Priors (AMP)** bundle a
   before `Arms.grip` locks both gloves to the handle. On diving and sliding fielders, `Actor.reactToDive` cushions turf
   impact proportionally to landing velocity with ribcage roll absorption and a protective chin tuck before `Arms.receive`
   locks the catching pocket above the grass.
+- **Motion VQ-VAE + Causal Micro-Transformer (`LifeController` in `src/render/life.ts`)**: a 128-token 1D-Conv VQ-VAE
+  (8-frame = 0.267 s patches at 30 Hz) paired with a 2-layer Causal Micro-Transformer (`d_model=48`, 4 heads, 8-token
+  context) trained in `tools/players/motion/vqvae.py` and conditioned on player role (`fielder`, `batter`, `keeper`,
+  `umpire`) and live `Stage.mood`. Autoregressively streams unique, `C^1`-cross-faded 12-DOF weight-shift, breathing,
+  and scan micro-motions onto idling and waiting players before `gaze()` and `contacts()`, preserving planted feet,
+  folded umpire hands, keeper glove clearance, and sub-5 mm bat grip.
 
 To retrain and export `public/models/players/neural.bin` after updating `anims.glb`:
 
 1. `node tools/players/install.mjs unpack`
 2. `python tools/players/motion/deepphase.py train`
 3. `python tools/players/motion/amp.py train`
-4. `npm test -- tests/neural.test.ts tests/animation.test.ts`
+4. `python tools/players/motion/vqvae.py train`
+5. `npm test -- tests/neural.test.ts tests/animation.test.ts`
 
 `node tools/players/studio/strip.mjs <out> <costume> <clip>` draws a film strip of a clip on the finished model, with the dev server running on port 5199.
 `hands.mjs` in the same folder films close-ups of the arms and hands.

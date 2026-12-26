@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { LifeController } from "../src/render/life.ts";
 import { type ClipInfo, Pose, rigOf } from "../src/render/motion.ts";
 import { NeuralMotion, rot6dToQuat } from "../src/render/neural.ts";
 import { ReactionController } from "../src/render/reaction.ts";
@@ -350,5 +351,105 @@ describe("Phase 3 AMP physics reaction controller", () => {
 			rc.step(1 / 60, neural);
 		}
 		expect((performance.now() - t0) / 200).toBeLessThan(0.3);
+	});
+});
+
+describe("Phase 4 Motion VQ-VAE + Causal Micro-Transformer on-field life", () => {
+	const at = Object.fromEntries(rig.names.map((n, i) => [n, i]));
+
+	it("packs the 128-token VQ-VAE codebook and Causal Micro-Transformer inside neural.bin", () => {
+		const life = neural.life;
+		expect(life).toBeDefined();
+		if (!life) return;
+		expect(life.vocab).toBe(128);
+		expect(life.patchFrames).toBe(8);
+		expect(life.dofs).toHaveLength(12);
+		expect(life.ctxLen).toBe(8);
+		expect(life.roleStarts).toHaveLength(4);
+
+		// Every codebook entry decodes to finite, bounded physical residuals.
+		const patch = new Float32Array(life.patchFrames * 12);
+		for (let tok = 0; tok < life.vocab; tok++) {
+			expect(neural.decodeLifePatch(tok, patch)).toBe(true);
+			for (let f = 0; f < life.patchFrames; f++) {
+				for (let d = 0; d < 12; d++) {
+					const v = patch[f * 12 + d] as number;
+					expect(Number.isFinite(v)).toBe(true);
+					expect(Math.abs(v)).toBeLessThanOrEqual((life.maxDelta[d] as number) * 1.05);
+				}
+			}
+		}
+	});
+
+	it("runs role-conditioned Causal Micro-Transformer inference within real-time budget", () => {
+		const life = neural.life;
+		if (!life) throw new Error("missing life config");
+		const logitsA = new Float32Array(life.vocab);
+		const logitsB = new Float32Array(life.vocab);
+		const hist = Uint16Array.from([life.roleStarts[0] as number, 12, 44, 71]);
+
+		expect(neural.predictLifeLogits(hist, 4, 0, 0.2, logitsA)).toBe(true);
+		expect(neural.predictLifeLogits(hist, 4, 3, 0.85, logitsB)).toBe(true);
+		let diff = 0;
+		for (let i = 0; i < life.vocab; i++) {
+			expect(Number.isFinite(logitsA[i] as number)).toBe(true);
+			diff += Math.abs((logitsA[i] as number) - (logitsB[i] as number));
+		}
+		// Role and mood conditioning materially shift the token distribution.
+		expect(diff / life.vocab).toBeGreaterThan(0.15);
+
+		// Latency benchmark: 100 token predictions (representing ~27 s of live idle generation) < 0.8 ms/token.
+		const t0 = performance.now();
+		for (let i = 0; i < 100; i++) neural.predictLifeLogits(hist, 4, i % 4, 0.5, logitsA);
+		expect((performance.now() - t0) / 100).toBeLessThan(0.8);
+	});
+
+	it("generates smooth, unique, non-looping idle streams across actors and fades out on active clips", () => {
+		const a = new LifeController(0, 101);
+		const b = new LifeController(0, 202);
+		const ump = new LifeController(3, 303);
+		const pose = new Pose(rig.names.length);
+
+		const traceA: number[] = [];
+		const traceB: number[] = [];
+		let maxJumpA = 0;
+		let prev0 = 0;
+
+		// Simulate 12 seconds at 60 fps (~45 discrete autoregressive tokens per actor).
+		for (let f = 0; f < 720; f++) {
+			a.step(1 / 60, "idle", 0.35, neural);
+			b.step(1 / 60, "idle", 0.35, neural);
+			ump.step(1 / 60, "ump_idle", 0.3, neural);
+			if (f > 20) maxJumpA = Math.max(maxJumpA, Math.abs((a.dof[1] as number) - prev0));
+			prev0 = a.dof[1] as number;
+			traceA.push(a.dof[1] as number, a.dof[3] as number, a.dof[7] as number);
+			traceB.push(b.dof[1] as number, b.dof[3] as number, b.dof[7] as number);
+
+			pose.hips.set([0, 0.92, 0]);
+			ump.apply(pose, "ump_idle", at, false);
+			expect(pose.hips[1]).toBeGreaterThanOrEqual(0.45);
+		}
+
+		expect(a.tokensGenerated).toBeGreaterThan(35);
+		// C^1 smooth interpolation: per-frame step on spine_y stays tiny (< 0.03 rad/frame).
+		expect(maxJumpA).toBeLessThan(0.03);
+		// Two fielders with different seeds never move in lockstep.
+		let pairDiff = 0;
+		for (let i = 0; i < traceA.length; i++) pairDiff += Math.abs((traceA[i] as number) - (traceB[i] as number));
+		expect(pairDiff / traceA.length).toBeGreaterThan(0.005);
+
+		// Consecutive 4-second windows on the same actor do not repeat identically (non-looping).
+		const wLen = 240 * 3;
+		let loopDiff = 0;
+		for (let i = 0; i < wLen; i++) {
+			loopDiff += Math.abs((traceA[wLen + i] as number) - (traceA[2 * wLen + i] as number));
+		}
+		expect(loopDiff / wLen).toBeGreaterThan(0.004);
+
+		// Switching to an active sprint clip smoothly fades the idle life layer back to zero.
+		for (let f = 0; f < 90; f++) a.step(1 / 60, "sprint", 0.5, neural);
+		let activeMag = 0;
+		for (let d = 0; d < 12; d++) activeMag += Math.abs(a.dof[d] as number);
+		expect(activeMag).toBeLessThan(1e-3);
 	});
 });

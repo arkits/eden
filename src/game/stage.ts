@@ -228,6 +228,7 @@ export class Stage {
 			const ball = this.ball.object.visible ? this.ball.position : undefined;
 			for (const a of this.allActors) {
 				a.watch = a === this.ballHolder ? undefined : ball;
+				a.ambientMood = this.mood;
 				a.update(gdt);
 			}
 			if (this.arena.loose) {

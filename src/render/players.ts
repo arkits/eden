@@ -5,6 +5,7 @@ import { type Player, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import { BatBlur } from "./batblur.ts";
+import { LifeController, type LifeRole } from "./life.ts";
 import {
 	Arms,
 	type BlendWeights,
@@ -683,6 +684,8 @@ export class Actor {
 	time = 0;
 	/** What the eyes and head follow, in world space. */
 	watch?: THREE.Vector3;
+	/** 0-1 match tension / crowd mood driving non-looping on-field life. */
+	ambientMood = 0.25;
 	private readonly kit: PlayerKit;
 	private readonly seed: number;
 	private readonly parts: ActorParts;
@@ -696,6 +699,7 @@ export class Actor {
 	private transitionSpan = 0;
 	private readonly feet = new Footing();
 	private readonly reaction = new ReactionController();
+	private readonly lifeModel: LifeController;
 	private readonly inertia: Inertia;
 	private readonly flaps: Flap[];
 	private readonly muscles: Muscles;
@@ -763,6 +767,9 @@ export class Actor {
 		const pDim = kit.neural?.phaseDim ?? 12;
 		this.phase = new Float32Array(pDim);
 		this.targetPhase = new Float32Array(pDim);
+		const lifeRole: LifeRole =
+			this.costume === "batter" ? 1 : this.costume === "keeper" ? 2 : this.costume === "umpire" ? 3 : 0;
+		this.lifeModel = new LifeController(lifeRole, this.seed);
 		this.inertia = new Inertia(n);
 		this.at = Object.fromEntries(kit.rig.names.map((b, i) => [b, i]));
 		const axis = (a: string, b: string) => {
@@ -1210,6 +1217,8 @@ export class Actor {
 		const { shake } = this.options;
 		if (shake)
 			for (const b of ["spine", "spine2", "chest"]) turn(q, at[b] as number, UP, (shake.turn * shake.weight) / 3);
+		this.lifeModel.step(dt, this.variant(this.clip), this.ambientMood, this.kit.neural);
+		this.lifeModel.apply(pose, this.variant(this.clip), at, this.lefty);
 		this.gaze(dt);
 		if (this.reaction.active) {
 			this.reaction.step(dt, this.kit.neural);
