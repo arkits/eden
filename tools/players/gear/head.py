@@ -58,17 +58,17 @@ def headwear(model, name, lod):
         return crown(a, 0) - radial(a) * (t * (13 if helmet else 4)) - Y * 1.6
 
     m.patch(
-        "black" if helmet else "white" if ump else "team",
+        "black" if helmet or ump else "team",
         seg,
         1,
         lambda u, t: rim((u - 0.5) * tau, t),
         flip=True,
     )
-    rim_mat = "black" if helmet else "white" if ump else "team"
+    rim_mat = "black" if helmet or ump else "team"
     m.tube(rim_mat, path(lambda a: crown(a, 0), seg, -pi, pi), 3.3 if helmet else 2, N(6, 4, 0))
     if ump:
         m.patch(
-            "white",
+            "black",
             seg,
             N(3, 1, 1),
             lambda u, t: crown((u - 0.5) * tau, t * 0.167) + radial((u - 0.5) * tau) * 1.9,
@@ -84,8 +84,8 @@ def headwear(model, name, lod):
             )
 
         m.patch("brim", seg, N(5, 3, 2), brim, flip=True)
-        m.tube("white", path(lambda u: brim(u, 1), seg), 2.25, N(6, 3, 0))
-        m.tube("white", path(lambda a: crown(a, 0.81), seg, -pi, pi), 1.55, N(4, 0, 0))
+        m.tube("black", path(lambda u: brim(u, 1), seg), 2.25, N(6, 3, 0))
+        m.tube("black", path(lambda a: crown(a, 0.81), seg, -pi, pi), 1.55, N(4, 0, 0))
     else:
 
         def peak(u, t):
