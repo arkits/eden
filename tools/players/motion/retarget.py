@@ -1,11 +1,13 @@
 """Raw motion -> the game's skeleton: limbs by IK, planted feet, the bat between the gloves, loops and events."""
-import sys, json, pathlib, struct
+import sys, os, json, pathlib, struct
+from multiprocessing import Pool
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from rigmath import *
 from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.ndimage import gaussian_filter1d
 from score import CLIPS, KEEP
 import grip
+from clear import clear, clear_bat
 RAW = pathlib.Path.home() / ".cache/eden-motion/raw"; ROOT = pathlib.Path(__file__).resolve().parents[3]; OUT = ROOT / "tools/out/motion"; OUT.mkdir(parents=True, exist_ok=True)
 SN = json.loads((pathlib.Path(__file__).parent / "soma77.json").read_text()); SI = {n: i for i, n in enumerate(SN)}
 SOLE = .062; ANK = .1066
@@ -218,10 +220,20 @@ def carry(B, c):
         *d, w = c["aim"]; to = unit(ax_ * (1 - w) + unit(np.array(d, float)) * w); turn = np.cross(ax_, to); s = np.linalg.norm(turn, axis=-1, keepdims=True); by = np.arctan2(s, (ax_ * to).sum(-1, keepdims=True)); by = np.minimum(by, np.radians(70))
         M = Q.from_rotvec(turn / np.maximum(s, 1e-9) * by).as_matrix(); ax_ = mv(M, ax_); R = M @ R; B.set("hand_L", M @ B.r("hand_L"), B.p("hand_L"))
     B.P[:, BI["socket_bat"]] = B.p("hand_L") + mv(R, np.array([0, .102, .036])) - ax_ * c.get("choke", .07); B.R[:, BI["socket_bat"]] = fr(ax_, R[:, :, 2]); B.fixed["socket_bat"] = True
+def finger_poses(c, ts):
+    """Local rotation of each finger bone over time, from the clip's list of hand shapes."""
+    out = {}; rows = c.get("fingers", [(0, "relaxed", "relaxed")])
+    for h, s in enumerate("LR"):
+        for r0, r1 in zip(rows, rows[1:] + [rows[-1]]):
+            m = (ts >= r0[0]) | (r0 is rows[0]); w = ease((ts - r0[0]) / max(r1[0] - r0[0], 1e-6)) if r1 is not r0 else np.zeros(len(ts)); a, b = fingers(r0[1 + h], s), fingers(r1[1 + h], s)
+            for bone in a: out.setdefault(bone, np.zeros((len(ts), 3, 3)))[m] = slerp(np.tile(a[bone], (len(ts), 1, 1)), np.tile(b[bone], (len(ts), 1, 1)), w)[m]
+    return out
 def finish(name, c):
-    B = body(name, c); t = np.arange(B.n) / B.fps * 30 - B.cut[0] * 30 / B.fps
-    if "bat" in c: hold_bat(B, c, t)
-    elif c.get("carry"): carry(B, c)
+    B = body(name, c); t = np.arange(B.n) / B.fps * 30 - B.cut[0] * 30 / B.fps; digits = finger_poses(c, t)
+    if "bat" in c: hold_bat(B, c, t); moved = clear_bat(B, digits, np.interp(t, *zip(*c.get("left", [(0, 0)]))))
+    else: moved = clear(B, digits)
+    if moved > .003: print(f"   {name}: hands moved {moved * 100:.1f} cm clear of the clothes")
+    if c.get("carry"): carry(B, c)
     lo, hi = B.cut; R, P = B.R[lo:hi], B.P[lo:hi]; n = len(R); info = dict(loop=bool(c.get("loop")), events={})
     # Fingers.
     local = np.einsum("tbji,tbjk->tbik", R[:, [max(p, 0) for p in BP]], R); local[:, 0] = R[:, 0]; off = np.einsum("tbji,tbj->tbi", R[:, [max(p, 0) for p in BP]], P - P[:, [max(p, 0) for p in BP]]); off[:, 0] = P[:, 0]
@@ -231,12 +243,7 @@ def finish(name, c):
     if "bat" in c:
         for s in "LR": i = BI[f"clavicle_{s}"]; j = BP[i]; off[:, i] = np.einsum("tji,tj->ti", R[:, j], P[:, i] - P[:, j]); keep.add(i)
     if not B.fixed.get("socket_bat"): local[:, BI["socket_bat"]] = np.eye(3)
-    ts = np.arange(n) / B.fps * 30
-    for h, s in enumerate("LR"):
-        rows = c.get("fingers", [(0, "relaxed", "relaxed")]); 
-        for r0, r1 in zip(rows, rows[1:] + [rows[-1]]):
-            m = ts >= r0[0]; w = ease((ts - r0[0]) / max(r1[0] - r0[0], 1e-6)) if r1 is not r0 else np.zeros(n); a, b = fingers(r0[1 + h], s), fingers(r1[1 + h], s)
-            for bone in a: local[m, BI[bone]] = slerp(np.tile(a[bone], (n, 1, 1)), np.tile(b[bone], (n, 1, 1)), w)[m]
+    for bone, m in digits.items(): local[:, BI[bone]] = m[lo:hi]
     unyaw = c.get("unyaw")
     if unyaw:
         f = R[:, 0] @ np.array([0, 0, 1.0]); y = gaussian_filter1d(np.unwrap(np.arctan2(f[:, 0], f[:, 2])), 1.5); U = Q.from_rotvec(np.outer(-y, [0, 1.0, 0])).as_matrix(); local[:, 0] = U @ local[:, 0]
@@ -315,8 +322,9 @@ if __name__ == "__main__":
     only = sys.argv[1:]; done = {}
     for w in [w for w in only if "@" in w]:  # drive_cover@2: look at sample 2 as drive_cover_s2
         n_, k_ = w.split("@"); CLIPS[f"{n_}_s{k_}"] = dict(CLIPS[n_], src=CLIPS[n_].get("src", n_), pick=int(k_)); only.append(f"{n_}_s{k_}")
-    for name, c in CLIPS.items():
-        if (only and name not in only) or not (RAW / f"{c.get('src', name)}.npz").exists(): continue
-        done[name] = finish(name, dict(c, name=name)); i = done[name][3]; print(name, i["duration"], i.get("speed", ""), {k: v for k, v in i.items() if k.endswith("Point")}, flush=True)
+    todo = [(name, dict(c, name=name)) for name, c in CLIPS.items() if (not only or name in only) and (RAW / f"{c.get('src', name)}.npz").exists()]
+    with Pool(min(10, os.cpu_count() or 1)) as pool: made = pool.starmap(finish, todo, chunksize=1)
+    for (name, _), clip in zip(todo, made):
+        done[name] = clip; i = clip[3]; print(name, i["duration"], i.get("speed", ""), {k: v for k, v in i.items() if k.endswith("Point")}, flush=True)
     glb(done, OUT / "anims.glb"); (OUT / "anims.json").write_text(json.dumps({k: {a: b for a, b in v[3].items() if a != "fps"} for k, v in done.items()}, separators=(",", ":")))
     print(len(done), "clips", round((OUT / "anims.glb").stat().st_size / 1e6, 2), "MB; missing", [k for k in CLIPS if k not in done])
