@@ -17,6 +17,8 @@ import type { VenueId } from "../data/venues.ts";
 import { NOISE } from "./glsl.ts";
 import type { Quality } from "./quality.ts";
 import { shadowProxies } from "./shading.ts";
+import type { Stadium } from "./stadium.ts";
+import { StandSun } from "./standSun.ts";
 
 /** Broadcast grade: mild contrast and warmth, lens vignette, sensor grain, edge softness. */
 class BroadcastEffect extends Effect {
@@ -59,6 +61,8 @@ export class World {
 	readonly camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.12, 900);
 	readonly quality: Quality;
 	readonly night: boolean;
+	private standSun?: StandSun;
+	private reflection?: Stadium["reflection"];
 	private readonly composer: EffectComposer;
 	private readonly dof?: { effect: DepthOfFieldEffect; pass: EffectPass };
 	private readonly lights: { light: THREE.DirectionalLight; dir: THREE.Vector3 }[] = [];
@@ -137,7 +141,8 @@ export class World {
 	};
 
 	/** Sky, image-based light and key lights for the venue. */
-	light(lamps: THREE.Vector3[], sun: THREE.Vector3) {
+	light(stadium: Stadium, field: THREE.Object3D) {
+		const lamps = stadium.info.lights.map((l) => new THREE.Vector3(...l.pos));
 		const pm = new THREE.PMREMGenerator(this.renderer);
 		if (this.night) {
 			this.scene.environment = pm.fromScene(this.nightStudio(lamps), 0.02).texture;
@@ -150,7 +155,8 @@ export class World {
 				this.key(p.clone().normalize(), new THREE.Color(1, 0.985, 0.95), 1.32, casts);
 			});
 		} else {
-			const s = sun.clone().normalize();
+			const s = new THREE.Vector3(...stadium.info.sun).normalize();
+			this.standSun = new StandSun(this.renderer, stadium.architecture, field, s, this.quality);
 			const studio = new THREE.Scene();
 			studio.add(
 				this.daySky(s),
@@ -162,9 +168,15 @@ export class World {
 			this.scene.environment = pm.fromScene(studio, 0.01).texture;
 			this.scene.environmentIntensity = 1.35;
 			this.addSky(this.daySky(s));
-			this.key(s, new THREE.Color(1, 0.86, 0.68), 5.2, true, 2048);
+			this.key(s.clone(), new THREE.Color(1, 0.86, 0.68), 5.2, true, 2048);
 		}
 		pm.dispose();
+	}
+
+	reflect(stadium: Stadium) {
+		if (this.quality.name === "low") return;
+		this.reflection = stadium.reflection;
+		this.reflection.capture(this.renderer, this.scene, this.quality.name === "medium" ? 192 : 384);
 	}
 
 	private key(
@@ -175,6 +187,7 @@ export class World {
 		size = this.quality.shadowSize,
 	) {
 		const light = new THREE.DirectionalLight(color, intensity);
+		light.position.copy(dir).multiplyScalar(70);
 		light.castShadow = cast;
 		light.shadow.mapSize.set(size, size);
 		light.shadow.bias = -0.0006;
@@ -269,6 +282,7 @@ export class World {
 	/** Swing the sky and every light half a turn. */
 	turn(far: boolean) {
 		const y = far ? Math.PI : 0;
+		if (this.standSun) this.standSun.turn.value = far ? -1 : 1;
 		this.scene.environmentRotation.y = y;
 		this.scene.backgroundRotation.y = y;
 		for (const s of this.skies) s.rotation.y = y;
@@ -290,49 +304,6 @@ export class World {
 		this.dof.effect.cocMaterial.focusDistance = d;
 		this.dof.effect.cocMaterial.focusRange = Math.max(1.1, d * 0.28);
 		this.dof.effect.bokehScale = bokeh;
-	}
-
-	/** Shadow of the stands on the grass, rendered once from above. */
-	standShade(stadium: THREE.Object3D, sun: THREE.Vector3): THREE.Texture {
-		const size = 1024;
-		const s = new THREE.Scene();
-		const light = new THREE.DirectionalLight(0xffffff, Math.PI);
-		light.position.copy(sun).multiplyScalar(260);
-		light.castShadow = true;
-		light.shadow.mapSize.set(4096, 4096);
-		light.shadow.radius = 4;
-		light.shadow.normalBias = 0.1;
-		Object.assign(light.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 1, far: 600 });
-		const ground = new THREE.Mesh(
-			new THREE.PlaneGeometry(180, 180).rotateX(-Math.PI / 2),
-			new THREE.MeshLambertMaterial({ color: 0xffffff }),
-		);
-		ground.receiveShadow = true;
-		const parent = stadium.parent;
-		const casts: THREE.Mesh[] = [];
-		stadium.traverse((o) => {
-			if ((o as THREE.Mesh).isMesh && !(o as THREE.InstancedMesh).isInstancedMesh) {
-				(o as THREE.Mesh).castShadow = true;
-				casts.push(o as THREE.Mesh);
-			}
-		});
-		s.add(light, light.target, ground, stadium);
-		const cam = new THREE.OrthographicCamera(-90, 90, 90, -90, 0.01, 0.6);
-		cam.position.y = 0.5;
-		cam.up.set(0, 0, 1);
-		cam.lookAt(0, 0, 0);
-		const rt = new THREE.WebGLRenderTarget(size, size, {
-			type: THREE.UnsignedByteType,
-			generateMipmaps: true,
-			minFilter: THREE.LinearMipmapLinearFilter,
-		});
-		this.renderer.setRenderTarget(rt);
-		this.renderer.render(s, cam);
-		this.renderer.setRenderTarget(null);
-		for (const m of casts) m.castShadow = false;
-		parent?.add(stadium);
-		light.shadow.dispose();
-		return rt.texture;
 	}
 
 	render(dt: number) {
@@ -381,6 +352,8 @@ export class World {
 
 	dispose() {
 		removeEventListener("resize", this.resize);
+		this.reflection?.dispose();
+		this.standSun?.dispose();
 		this.composer.dispose();
 		this.scene.traverse((o) => {
 			const m = o as THREE.Mesh;

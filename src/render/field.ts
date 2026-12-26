@@ -31,9 +31,6 @@ export class Field {
 	private blades?: THREE.InstancedMesh;
 	private readonly uniforms = {
 		uMow: { value: 0 },
-		uShade: { value: null as THREE.Texture | null },
-		uShadeOn: { value: 0 },
-		uTurn: { value: 1 },
 		uGrass: { value: null as THREE.Texture | null },
 		uLogo: { value: null as THREE.Texture | null },
 		uCenter: { value: new THREE.Vector2() },
@@ -62,7 +59,7 @@ export class Field {
 			s.fragmentShader = s.fragmentShader
 				.replace(
 					"#include <common>",
-					`#include <common>\nvarying vec3 vW;\nuniform sampler2D uGrass, uLogo, uShade;\nuniform float uShadeOn, uTurn;\n${NOISE}${TURF}`,
+					`#include <common>\nvarying vec3 vW;\nuniform sampler2D uGrass, uLogo;\n${NOISE}${TURF}`,
 				)
 				.replace(
 					"#include <map_fragment>",
@@ -80,11 +77,6 @@ export class Field {
 							turf = mix(turf, vec3(0.62, 0.66, 0.6), ink);
 						}
 					}
-					if (uShadeOn > 0.5) {
-						float sh = texture2D(uShade, vec2(0.5 - vW.x * uTurn / 180.0, 0.5 + vW.z * uTurn / 180.0)).r;
-						sh = smoothstep(0.04, 0.36, sh);
-						turf *= mix(vec3(0.30, 0.36, 0.46), vec3(1.0), sh);
-					}
 					diffuseColor.rgb = turf;`,
 				)
 				// Blades scatter light; seen flat, a lawn must not shine like a tabletop.
@@ -98,17 +90,6 @@ export class Field {
 		this.group.add(ground);
 		this.group.add(this.pitch(venue, quality, turf), this.rope(), this.circle());
 		if (quality.blades) this.group.add(this.makeBlades(quality.blades));
-	}
-
-	/** Shade comes from the stands, so it turns with them. */
-	turn(far: boolean) {
-		this.uniforms.uTurn.value = far ? -1 : 1;
-	}
-
-	/** Shadow the stands throw on the turf, rendered once at load. */
-	setStandShade(t: THREE.Texture) {
-		this.uniforms.uShade.value = t;
-		this.uniforms.uShadeOn.value = 1;
 	}
 
 	private pitch(venue: VenueId, quality: Quality, turf: TurfTextures) {

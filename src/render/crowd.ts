@@ -467,7 +467,7 @@ export class Crowd {
 		}
 	}
 
-	/** Work out which seats the sun reaches. `lit` answers for a point, 0-1. */
+	/** Work out which seats the sun or floodlights reach. `lit` answers for a point, 0-1. */
 	shade(lit: (x: number, y: number, z: number) => number) {
 		const { seat, count, sun } = this.seats;
 		for (let i = 0; i < count; i++)

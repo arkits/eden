@@ -57,8 +57,8 @@ def init(city):
     lights = []
     mat = s.material
     concrete = mat("M_Precast", "e6edf4" if M else "fff7de", 0.86, 0, "concrete_layers_02", 2.4)
-    brick = mat("M_LahoriBrick", "ffe0df", 0.89, 0, "red_bricks_04", 2.55, 0.85)
-    stone = mat("M_Sandstone", "fff1db", 0.81, 0, "sandstone_blocks_04", 3.0)
+    brick = mat("M_LahoriBrick", "ffe0df", 0.89, 0, "red_bricks_04", 3.2, 1.1)
+    stone = mat("M_Sandstone", "fff1db", 0.81, 0, "sandstone_blocks_04", 3.5, 0.88)
     tiles = mat("M_Terracotta", "d48767", 0.85, 0, "red_sandstone_wall", 2.0)
     paving = mat(
         "M_Pavers",
@@ -71,14 +71,18 @@ def init(city):
     )
     floor = concrete if M else brick
     grass = mat("M_Bank", "9ad97a", 0.94, 0, "grass_ground", 3)
-    steel = mat("M_Galvanised", "b9c6d4", 0.37, 0.55)
+    steel = mat("M_Galvanised", "dce5f1", 0.55, 0.64, "zinc", 1.4, 0.45)
     trim = mat("M_Trim", "ffffff", 0.4, 0.26)
     paint = mat("M_Paint", "ffffff", 0.63)
     dark = mat("M_Bronze", "192b3e" if M else "412e2a", 0.43, 0.38)
     glass = mat("M_Glass", "477d99" if M else "53656a", 0.19, 0.48)
     lamp = mat("M_Lamps", "fffdf3", 0.23)
     chair = mat("M_Seats", "ffffff", 0.49)
-    linen = mat("M_Canopy", "fcfdff" if M else "ffedca", 0.72)
+    linen = mat("M_Canopy", "fcfdff" if M else "ffedca", 0.72, tex="membrane", scale=2.2, strength=1.0)
+    mat("M_Signs", tex=city + "_signs")
+    mat("M_LightStrip", rough=0.35)
+    mat("M_Gilt", "e5b461", 0.32, 0.62)
+    mat("M_Glaze", "ffffff", 0.28, 0.19)
     for name, col in [
         ("Boards", "164496"),
         ("Ribbon", "0b789e"),
@@ -90,6 +94,18 @@ def init(city):
     cream = "ebedf1" if M else "f4d7a4"
     accent = "25c9ce" if M else "147668"
     deep = "152f69" if M else "234e49"
+
+
+def plaque(x, y, z, w, h, title=None, gate=None):
+    # Leave a gutter between labels so their mip chains stay clean.
+    if gate is not None:
+        a, b, width, height = (gate % 8) * 256, 512 + (gate // 8) * 128, 256, 128
+    elif title is not None:
+        a, b, width, height = (title % 4) * 512, 256 + (title // 4) * 128, 512, 128
+    else:
+        a, b, width, height = 0, 0, 2048, 232
+    uv = [((a + 4 + u * (width - 8)) / 2048, (b + 4 + v * (height - 8)) / 1024) for u, v in UV]
+    panel("M_Signs", x, y, z, w, h, uv=uv)
 
 
 def field_edge():
@@ -127,7 +143,9 @@ def field_edge():
         if i % 4 == 0:
             s.at(a)
             box(
-                steel, (0, 0.45, ring(a, 0.23, 0)[0] * sin(a) + ring(a, 0.23, 0)[2] * cos(a)), (0.066, 0.9, 0.1)
+                steel,
+                (0, 0.45, ring(a, 0.23, 0)[0] * sin(a) + ring(a, 0.23, 0)[2] * cos(a)),
+                (0.066, 0.9, 0.1),
             )
             s.at()
     # The field-facing camera sees decreasing polar angle from left to
@@ -315,9 +333,17 @@ def tier(i, upper=False):
             rod(steel, (x, y + 2.44, z), (x, y + 2.44, z + 5), 0.057)
             box(trim, (x, y + 1.135, z - 0.035), (0.135, 2.27, 0.09), cream)
         box(concrete, (0, y + 2.36, z + 2.36), (3.64, 0.33, 5))
-        panel(paint, 0, y + 1.08, z + 0.3, 3.1, 2.18, "0b111b")
+        # Return walls, recessed doors and illuminated lintel inside the tunnel.
+        panel(paint, 0, y + 1.08, z + 1.52, 3.1, 2.18, "070c11")
+        for side in (-1, 1):
+            box(dark, (side * 0.704, y + 1.13, z + 1.47), (1.35, 2.04, 0.08), 0.38)
+            box(steel, (side * 0.68, y + 1.06, z + 1.4), (1.15, 0.061, 0.1), 0.48)
+            box(trim, (side * 1.51, y + 1, z + 0.74), (0.09, 0.19, 1.5), accent)
+        box("M_LightStrip", (0, y + 2.11, z + 0.46), (1.27, 0.072, 0.23), "fff3c9")
         box(trim, (0, y + 2.415, z - 0.175), (3.76, 0.39, 0.12), deep)
-        panel(paint, 0, y + 2.404, z - 0.25, 0.69, 0.22, accent)
+        plaque(0, y + 2.404, z - 0.25, 0.95, 0.38, gate=i // 2 + 16 * upper)
+        for side in (-1, 1):
+            panel(trim, side * 1.19, y + 2.404, z - 0.25, 1.26, 0.061, accent)
         for x in [-1, 1]:
             rod(steel, (x, y + 2.5, z), (x, y + 3.3, z), 0.039)
         rod(steel, (-1.73, y + 3.3, z), (1.73, y + 3.3, z), 0.046)
@@ -333,6 +359,11 @@ def tier(i, upper=False):
     if not upper:
         box(trim, (0, 1.32, 81.94), (16.135, 0.226, 0.105), deep)
         box(trim, (0, 1.469, 81.94), (16.135, 0.052, 0.123), accent)
+        # Rails with enamel kick plates at the front of each enclosure.
+        box(dark, (0, 1.726, 81.88), (15.97, 0.34, 0.105), omit="b")
+        plaque(0, 1.726, 81.817, 1.35, 0.337, title=((20 - i) // 8) % 4)
+        for side in (-1, 1):
+            panel(trim, side * 4.37, 1.773, 81.819, 7.15, 0.045, accent)
     if upper or not M:
         box(floor, (0, top + 0.56, end - 0.01), (2 * T * end, 1.14, 0.27), omit="d")
         box(trim, (0, top + 1.15, end - 0.01), (2 * T * end, 0.127, 0.38), cream)
@@ -359,6 +390,12 @@ def suite(i):
     for y in [8.28, 10.98, 11.42]:
         box(steel, (0, y, 94.04), (2 * w, 0.09, 0.156))
     rail(-w, w, 8.18, 93.33, 8, 1.02)
+    box(dark, (0, 7.88, 92.99), (2 * T * 92.99, 0.49, 0.19))
+    for side in (-1, 1):
+        box("M_LightStrip", (side * 5.02, 7.94, 92.87), (7.91, 0.074, 0.11), "50c0f9")
+    plaque(0, 7.88, 92.877, 1.87, 0.47, title=5 if i in (0, 1, 31) else 4)
+    for k in range(-4, 5):
+        box("M_LightStrip", (k * 2, 11.34, 93.96), (1.32, 0.06, 0.29), "ffe7b7")
     for x in [-7, 7]:
         for j in range(4):
             box(dark, (x, 11.53 - j * 0.261, 92.77 - j * 0.053), (0.683, 0.247, 0.54))
@@ -410,24 +447,40 @@ def media(i):
         for j in range(3):
             x = side * (8.55 - j * 0.31)
             rod(trim, (x, 25.46, 89.65), (x, 24.33, 92.51), 0.114, cream)
-    for k in range(8):
-        u = (i if i < 2 else i - 32) * 8 + k - 4
 
-        def cap(t, d):
-            h = 25.69 + 1.29 * cos(t * pi / 24)
-            return (t * (89 + d) * T / 4, h - 0.13 * d, 89 + d)
+    # Each bay has its own rotated frame. Only the height uses the continuous
+    # coordinate across the three bays, so the radial cuts meet exactly.
+    def cap(t, d):
+        u = (i if i < 2 else i - 32) * 8 + t
+        h = 26.13 + 1.82 * cos(u * pi / 24)
+        return V((t * (88 + d) * T / 4, h - 0.12 * d, 88 + d))
 
-        quad(trim, cap(u, 0), cap(u, 8), cap(u + 1, 8), cap(u + 1, 0), cream)
-        p0, p1 = V(cap(u, 0)), V(cap(u + 1, 0))
-        quad(trim, p0, p1, p1 - Y * 0.39, p0 - Y * 0.39, cream)
-        rod(trim, p0 - Y * 0.49, p1 - Y * 0.49, 0.088, accent)
-        rod(steel, p0 - Y * 0.39, cap(u, 8), 0.128)
-        rod(steel, p0 - Y * 0.39, (p0.x, 24.65, 92.36), 0.118)
+    for k in range(-4, 4):
+        a, b = cap(k, 0), cap(k + 1, 0)
+        quad(trim, a, cap(k, 13), cap(k + 1, 13), b, cream)
+        quad(dark, a, b, b - Y * 1.04, a - Y * 1.04)
+        for offset, color in [(0.04, cream), (1.02, "48bdea")]:
+            rod("M_LightStrip", a - Y * offset, b - Y * offset, 0.063, color)
+        rod(steel, a - Y, cap(k, 10), 0.124)
+        rod(trim, a - Y, (a.x, 24.62, 92.36), 0.095, cream)
+        if i != 0:
+            for j in range(5):
+                t = (j + 0.5) / 5
+                point = a.lerp(b, t)
+                rod(steel, point - Y, point, 0.056)
+    box(dark, (0, 24.68, 95), (18.24, 0.42, 9))
     for j in range(3):
-        box(trim, (0, 24.761 + j * 0.284, 94), (18.11, 0.143, 10), cream)
+        box(trim, (0, 24.61 + j * 0.165, 90.38), (17.81, 0.067, 0.38), cream)
     if i == 0:
-        for x in [-4, 4]:
-            flag(x, 25.5, 94, 5, 2.6)
+        box(dark, (0, 27.07, 87.97), (16.85, 1.82, 0.36))
+        plaque(0, 27.07, 87.774, 16.76, 1.81)
+        for x in [-5.9, 5.9]:
+            flag(x, 27, 94, 5, 2.6)
+    # Ventilation fins and warm downlights behind the cantilevered edge.
+    for k in range(-5, 6):
+        box("M_LightStrip", (1.53 * k, 24.44, 91.19), (0.66, 0.063, 0.29), "ffdeab")
+        for j in (0, 1):
+            box(dark, (1.53 * k, 16.36 + j * 3.96, 92.77 - j * 0.62), (1.37, 0.08, 0.64))
 
 
 def bank(x, y, z, nx, ny, space=0.77):
@@ -440,13 +493,16 @@ def bank(x, y, z, nx, ny, space=0.77):
             a = x + space * (k - (nx - 1) / 2)
             b = y + space * (j - (ny - 1) / 2)
             r = space * 0.386
-            # Downturned lenses, with a dark frame around each lamp.
+            # Recessed reflector and downturned lens, with the hood proud of the frame.
+            box(dark, (a, b, z + 0.097), (space * 0.94, space * 0.94, 0.131), omit="fb")
+            box(steel, (a, b + r, z - 0.075), (space * 0.9, 0.044, 0.331), omit="blr")
             quad(
                 lamp,
                 (a - r, b - r, z + 0.136),
                 (a - r, b + r, z - 0.136),
                 (a + r, b + r, z - 0.136),
                 (a + r, b - r, z + 0.136),
+                uv=UV,
             )
         box(steel, (x, y + space * (j - ny / 2), z - 0.043), (w, 0.071, 0.12))
     for sign in [-1, 1]:
@@ -487,13 +543,29 @@ def tower(i):
         rod(steel, (0, h - 4, z), (x, h, z), 0.17)
         rod(steel, (x, h, z), (x, h + 6, z), 0.15)
     bank(0, h + 3.463, z - 0.851, 13, 7, 0.82)
+    for y in (h - 6, h - 14):
+        box(steel, (0, y, z), (3.72, 0.12, 3.72))
+    for side in (-1, 1):
+        x = side * 5.1
+        rod(steel, (x, h + 6, z), (x, h + 7.96, z), 0.056)
+        box("M_LightStrip", (x, h + 7.93, z), (0.19, 0.27, 0.19), "ff4435")
+        for y in (h - 6, h - 14):
+            rail(-1.86, 1.86, y, z + side * 1.82, 4, 0.94)
 
 
 def roof(i):
     # Catenary panels between the paired booms of the cantilevers.
+    def wash(t, v):
+        # Blue uplighting from the rear louvres and pools of light over the rigs.
+        edge = (2 * v - 1) ** 2
+        light = 0.49 + 0.19 * edge + 0.33 * cos(2 * pi * t)
+        if i % 2 == 0:
+            light += 0.63 * (1 - t) ** 4 * (1 - v)
+        return light
+
     for side in [-1, 1]:
 
-        def skin(t, v):
+        def skin(t, v, side=side):
             r = 83.1 + t * 23.6
             f = side * v
             return (r * T * f, 25.45 - 2.7 * t + 1.95 * (2 * v - 1) ** 2 + 0.91 * sin(t * pi), r)
@@ -504,13 +576,16 @@ def roof(i):
                 b = (j + 1) / 6
                 c = k / 7
                 d = (k + 1) / 7
+                corners = [(a, c), (a, d), (b, d), (b, c)]
+                if side < 0:
+                    corners.reverse()
                 quad(
                     linen,
-                    skin(a, c),
-                    skin(a, d),
-                    skin(b, d),
-                    skin(b, c),
-                    sc=(0.95, 0.95, 0.82 + 0.18 * (1 - b), 0.82 + 0.18 * (1 - b)),
+                    *(skin(t, v) for t, v in corners),
+                    "deefff",
+                    uv=[(4 * v, 9 * t) for t, v in corners],
+                    sc=[wash(t, v) for t, v in corners],
+                    smooth=True,
                 )
             if side > 0:
                 rod(steel, skin(a, 1), skin(b, 1), 0.116)
@@ -519,10 +594,37 @@ def roof(i):
             p = V(skin(0, k / 7))
             q = V(skin(0, (k + 1) / 7))
             quad(trim, p, q, q - Y * 0.42, p - Y * 0.42, cream)
-            rod(steel, p - Y * 0.417, q - Y * 0.417, 0.063)
+            rod("M_LightStrip", p - Y * 0.417, q - Y * 0.417, 0.078, "68c7ff")
+            rod(steel, p, q, 0.089)
+
+        # Inner radial girder, with alternating web members below the fabric.
+        def chord(t, lower):
+            return V(skin(t, 0.5)) - Y * (0.09 + lower * (0.34 + 1.02 * t))
+
+        for j in range(10):
+            a, b = j / 10, (j + 1) / 10
+            rod(trim, chord(a, 1), chord(b, 1), 0.091, "a0b4c9")
+            rod(steel, chord(a, j % 2), chord(b, 1 - j % 2), 0.068)
+            rod(steel, chord(a, 0), chord(a, 1), 0.044)
+            if j in (3, 7):
+                rod(dark, chord(a, 1), (0, chord(a, 0).y + 1.85, chord(a, 1).z), 0.068)
+        rod(trim, chord(1, 1), (side * 5.2, 19.74, 105), 0.141, cream)
+        rod(steel, chord(1, 1), (side * 9.9, 20.16, 105), 0.1)
+        for j in range(4):
+            x = side * (j * 2.42 + 1.22)
+            box("M_LightStrip", (x, 22.67, 104.88), (2.27, 0.134, 0.16), "54a8ff")
     x = 105 * T
-    rod(steel, (x, 0, 105), (x, 31, 105), 0.318, n=8)
-    rod(steel, (x, 31, 105), (84 * T, 27.05, 84), 0.081)
+    # Paired stay cables pick up the middle of the span, clear of the membrane.
+    rod(steel, (x, 0, 105), (x, 33, 105), 0.318, n=8, r2=0.181)
+    for r in (83.1, 92.9):
+        rod(
+            trim,
+            (x, 32.84, 105),
+            (T * r, 27.4 - 2.7 * (r - 83.1) / 23.6 + 0.91 * sin(pi * (r - 83.1) / 23.6), r),
+            0.086,
+            cream,
+        )
+    rod("M_LightStrip", (x, 31.64, 105), (x, 33.08, 105), 0.208, "68c7ff", n=6, cap=True)
     rod(steel, (x, 31, 105), (x + 1, 1, 111), 0.096)
     for j in range(8):
         r = 83.1 + j * 2.95
@@ -535,8 +637,19 @@ def roof(i):
         rod(steel, boom(r, 1), boom(rp, 1), 0.158, n=5)
         rod(steel, boom(r, j % 2), boom(rp, 1 - j % 2), 0.104)
         rod(steel, boom(r), boom(r, 1), 0.067)
-        if j in [0, 3, 6]:
-            rod(steel, boom(r, 1), (-T * r, boom(r, 1)[1], r), 0.123)
+        if j in (3, 6):
+            # A dropped transverse truss clears both valleys of the canopy.
+            y = boom(r)[1] - 3.64
+            for k in range(12):
+
+                def span(t, lower, r=r, y=y):
+                    return ((t / 6 - 1) * T * r, y + 0.74 * (1 - lower), r)
+
+                for layer in (0, 1):
+                    rod(steel, span(k, layer), span(k + 1, layer), 0.089)
+                rod(trim, span(k, k % 2), span(k + 1, 1 - k % 2), 0.056, "96a9bb")
+                if k in (0, 3, 6, 9):
+                    rod(steel, span(k, 1), (span(k, 1)[0], boom(r)[1] - (1.95 if k % 6 else 0), r), 0.084)
     # The front truss hangs beneath the membrane and carries the lamps.
     for j in range(12):
         a = (j / 6 - 1) * 83.1 * T
@@ -562,40 +675,63 @@ def roof(i):
 
 
 def sail(i):
-    # Alternating high corners form a shallow hyperbolic paraboloid.
+    # Tension membrane with a scalloped free edge. Pull the cloth inwards
+    # between the anchors, and take the hems and ropes from the same surface.
     def surface(u, v):
-        z = 92 + v * 13
+        bow = sin(pi * u)
+        z = 91 + 14 * v + 1.86 * bow * (1 - 2 * v)
         p = u if i % 2 else 1 - u
-        return (
-            (u - 0.5) * z * T * 1.96,
-            13.24 + 3.4 * (p + v - 2 * p * v) + 1.2 * (1 - v) - 0.55 * sin(pi * u) * sin(pi * v),
-            z,
+        return V(
+            (
+                (u - 0.5) * (z * T * 1.96 - 1.64 * sin(pi * v)),
+                13.47
+                + 4.95 * (p + v - 2 * p * v)
+                + 1.25 * (1 - v)
+                - 1.67 * bow
+                - 0.71 * sin(pi * v)
+                + 0.14 * sin(5 * pi * u) * sin(pi * v),
+                z,
+            )
         )
 
-    for j in range(9):
-        for k in range(6):
-            a = j / 9
-            b = (j + 1) / 9
-            c = k / 6
-            d = (k + 1) / 6
-            quad(linen, surface(a, c), surface(a, d), surface(b, d), surface(b, c), cream if i % 4 == 0 else 1)
-    for u in [0, 1]:
-        p = surface(u, 1)
-        q = surface(u, 0)
-        rod(dark, (p[0], 0, 105), p, 0.145, n=6)
-        rod(dark, (q[0], 0, 92), q, 0.112, n=5)
-        rod(steel, q, (q[0], 13.07, 98), 0.096)
-        rod(steel, (q[0], 13.07, 98), p, 0.113)
-        rod(steel, (q[0], 13.07, 98), (q[0], 8.91, 92), 0.081)
-        for j in range(5):
-            rod(steel, surface(u, j / 5), surface(u, (j + 1) / 5), 0.067)
-            rod(steel, surface(u, (j + 0.5) / 5), (q[0], 13.07, 98), 0.046)
-        rod(trim, p, q, 0.083, cream)
-        rod(trim, p, surface(1 - u, 0), 0.039, cream)
-        rod(trim, p, (p[0], 3, 109), 0.066, cream)
-        rod(trim, surface(0, u), surface(1, u), 0.083, cream)
+    def tension(u, v):
+        return 0.67 + 0.28 * abs(2 * v - 1) + 0.12 * cos(4 * pi * u + v * pi)
+
+    for j in range(16):
+        a, b = j / 16, (j + 1) / 16
+        for k in range(10):
+            c, d = k / 10, (k + 1) / 10
+            corners = [(a, c), (a, d), (b, d), (b, c)]
+            quad(
+                linen,
+                *(surface(u, v) for u, v in corners),
+                "ffedd7" if j % 4 < 2 else "fffaf3",
+                uv=[(8 * u, 6 * v) for u, v in corners],
+                sc=[tension(u, v) for u, v in corners],
+                smooth=True,
+            )
+        for edge in (0, 1):
+            p, q = surface(a, edge), surface(b, edge)
+            rod(trim, p, q, 0.092, cream)
+            quad(trim, p, q, q - Y * 0.24, p - Y * 0.24, deep)
+            rod("M_Gilt", p - Y * 0.24, q - Y * 0.24, 0.039)
+
+    for u in (0, 1):
+        p, q = surface(u, 1), surface(u, 0)
+        for corner in (p, q):
+            x, _, z = corner
+            rod(dark, (x, 0, z), corner + Y * 1.43, 0.16, n=8, r2=0.103)
+            for offset in (-0.23, 0.19, 1.21):
+                rod("M_Gilt", corner + Y * offset, corner + Y * (offset + 0.15), 0.172, n=8)
+            rod("M_Gilt", corner + Y * 1.35, corner + Y * 1.87, 0.169, n=8, r2=0.01)
+        for j in range(10):
+            rod(steel, surface(u, j / 10), surface(u, (j + 1) / 10), 0.079)
+        for j in (1, 3, 5):
+            rod(steel, q + Y * 1.22, surface(u, j / 10), 0.042)
+            rod(steel, p + Y * 1.22, surface(u, 1 - j / 10), 0.042)
+        rod(trim, p + Y * 1.22, (p.x, 0, 110), 0.066, cream)
         for j in range(3):
-            box(dark, (q[0] * 0.975, q[1] - 0.4 - j * 0.267, 92), (0.58, 0.26, 0.43))
+            box(dark, (q.x * 0.975, q.y - 0.4 - j * 0.267, q.z), (0.58, 0.26, 0.43))
 
 
 def arch(x, y, z, w, h, rich=False):
@@ -610,7 +746,7 @@ def arch(x, y, z, w, h, rich=False):
         box(stone, (u, jamb - 0.099, z), (0.428, 0.202, 0.68))
         box(stone, (u, y + 0.139, z), (0.417, 0.275, 0.631))
 
-        def curve(t, r):
+        def curve(t, r, side=side):
             f = t * pi / 2
             rr = 1 - (0.069 * abs(sin(4 * pi * t)) if rich else 0.0)
             return (x + side * (a + r) * cos(f) * rr, jamb + (rise + r) * sin(f) * rr * (1 - 0.19 * cos(f)))
@@ -631,17 +767,24 @@ def arch(x, y, z, w, h, rich=False):
     box(dark, (x, y + h * 0.49, z + 0.261), (0.077, h * 0.98, 0.142))
     box(dark, (x, y + h * 0.44, z + 0.246), (w, 0.078, 0.133))
     if rich:
-        for u in [-0.374, -0.239, 0.239, 0.374]:
-            box(trim, (x + w * u, y + h * 0.35, z + 0.29), (0.041, h * 0.7, 0.116), cream)
+        # Timber lattice between the sill and transom, with a brass boss at each crossing.
+        for j in range(-3, 4):
+            u = x + j * w * 0.122
+            for side in (-1, 1):
+                rod(dark, (u + side * w * 0.121, y, z + 0.19), (u, y + h * 0.44, z + 0.19), 0.026)
+            rod("M_Gilt", (u, y + h * 0.44, z + 0.16), (u, y + h * 0.44, z + 0.09), 0.072, n=6, cap=True)
 
 
-def cupola(x, y, z, r, n=12):
+def cupola(x, y, z, r, n=12, pavilion=False):
     lathe(
         stone,
         (x, y, z),
         [(0, r * 1.11), (0.221, r * 1.11), (0.312, r * 0.93), (0.62, r * 0.93), (0.722, r)],
         n=n,
     )
+    # Closed soffit above the open colonnade.
+    if pavilion:
+        rod(tiles, (x, y + 0.7 + 1.22 * r, z), (x, y + 0.83 + 1.22 * r, z), 0.88 * r, n=n, cap=True)
     for j in range(8):
         a = tau * j / 8
         u = x + cos(a) * 0.75 * r
@@ -650,6 +793,44 @@ def cupola(x, y, z, r, n=12):
         box(stone, (u, y + 0.65 + 1.22 * r, v), (0.247 * r, 0.22 * r, 0.247 * r))
     h = y + 0.7 + 1.22 * r
     lathe(tiles, (x, h, z), [(0, r * 0.86), (0.17, r * 1.26), (0.33, r * 1.26), (0.51, r * 0.83)], n=n)
+    if pavilion:
+        # Turquoise drum, gilded mouldings and a turned lotus finial.
+        lathe("M_Glaze", (x, h, z), [(0.12, r * 1.27), (0.32, r * 1.27)], accent, n=n)
+        for height in (0.1, 0.32):
+            lathe("M_Gilt", (x, h + height, z), [(0, r * 1.29), (0.057, r * 1.29)], n=n)
+        for j in range(8):
+            a = tau * j / 8
+            u, v = x + cos(a) * 0.75 * r, z + sin(a) * 0.75 * r
+            lathe(stone, (u, y + 0.69, v), [(0, 0.14 * r), (0.12 * r, 0.14 * r), (0.19 * r, 0.07 * r)], n=8)
+            # Knee braces meet beneath the projecting eave.
+            for side in (-1, 1):
+                rod(
+                    stone,
+                    (u, h - 0.34 * r, v),
+                    (u - side * sin(a) * r * 0.31, h + 0.07, v + side * cos(a) * r * 0.31),
+                    r * 0.045,
+                )
+        tip = h + 0.51 + 1.12 * r
+        lathe(
+            "M_Gilt",
+            (x, tip, z),
+            [
+                (d * r, w * r)
+                for d, w in [
+                    (0, 0.21),
+                    (0.05, 0.24),
+                    (0.12, 0.11),
+                    (0.17, 0.06),
+                    (0.23, 0.13),
+                    (0.32, 0.084),
+                    (0.38, 0.043),
+                    (0.44, 0.076),
+                    (0.5, 0.033),
+                ]
+            ],
+            n=16,
+        )
+        n = 40 if r > 3 else 28
     lathe(
         stone,
         (x, h + 0.51, z),
@@ -665,8 +846,27 @@ def cupola(x, y, z, r, n=12):
             (1.229 * r, 0.037 * r),
         ],
         n=n,
+        smooth=True,
     )
-    rod(trim, (x, h + 0.51 + 1.14 * r, z), (x, h + 0.51 + 1.74 * r, z), 0.104, "dbb55e", 8, True, 0.019)
+    rod("M_Gilt", (x, h + 0.51 + 1.14 * r, z), (x, h + 0.51 + 1.87 * r, z), 0.104, n=8, cap=True, r2=0.019)
+    if pavilion:
+        # Fine raised ribs on the dome following its turned profile.
+        for j in range(n // 2):
+            a = tau * 2 * j / n
+            last = None
+            for height, radius in [
+                (0.19, 0.75),
+                (0.32, 0.836),
+                (0.48, 0.85),
+                (0.65, 0.793),
+                (0.836, 0.61),
+                (1, 0.348),
+                (1.14, 0.166),
+            ]:
+                point = (x + sin(a) * r * radius, h + 0.51 + r * height, z + cos(a) * r * radius)
+                if last:
+                    rod(trim, last, point, 0.016 * r, cream)
+                last = point
 
 
 def palace():
@@ -688,6 +888,8 @@ def palace():
             box(stone, (x, y, z), (w + 0.1, h, d))
         for k in range(-2, 3):
             u = x + k * 3.26
+            if j and k == 2 * j:
+                continue  # The corner tower takes the place of this bay.
             arch(u, 1.28, z, 2.977, 4.3, True)
             arch(u, 6.45, z, 2.93, 3.56, True)
             arch(u, 11.07, z, 2.84, 2.96, False)
@@ -706,6 +908,8 @@ def palace():
                 box(stone, (u, 10.29, z - 1), (3.56, 0.208, 2.78))
                 lathe(tiles, (u, 10.4, z - 1), [(0, 2.41, 1.87), (0.73, 0.28, 0.22)], n=4)
         for k in range(-10, 11):
+            if not j and abs(k) < 7:
+                continue
             box(tiles, (x + k * 0.793, 15.26, z), (0.591, 0.62, 0.53), omit="db")
             box(stone, (x + k * 0.793, 15.56, z), (0.625, 0.127, 0.565), omit="db")
         if j:
@@ -714,8 +918,28 @@ def palace():
                 box(stone, (x + j * 6, y, z + 1.33), (4.953, 0.357, 5.32))
             for y in [1, 5.14, 9.86]:
                 arch(x + j * 6, y, z - 1.54, 2.719, 2.89, True)
-            cupola(x + j * 6, 16.59, z + 1.33, 2.31, 16)
-            cupola(x - j * 5, 14.86, z + 1.8, 1.55)
+            tx = x + j * 6
+            # Recessed spandrel and projecting carved corner pilasters.
+            for side in (-1, 1):
+                u = tx + side * 2.09
+                box(stone, (u, 8.33, z - 1.24), (0.26, 16.23, 0.36))
+                for h in (4.14, 8.91, 13.84, 16.51):
+                    box(tiles, (u, h - 0.29, z - 1.29), (0.39, 0.31, 0.43))
+                    box(stone, (u, h, z - 1.33), (0.57, 0.28, 0.57))
+            box(stone, (tx, 16.41, z + 1.33), (5.71, 0.21, 5.71))
+            for k in range(-4, 5):
+                u = tx + k * 0.413
+                panel("M_Glaze", u, 15.1, z - 1.21, 0.39, 1.56, deep)
+                for side in (-1, 1):
+                    rod(
+                        "M_Gilt",
+                        (u - 0.19 * side, 14.33, z - 1.24),
+                        (u + 0.19 * side, 15.86, z - 1.24),
+                        0.031,
+                    )
+                rod(stone, (u, 15.11, z - 1.22), (u, 15.11, z - 1.32), 0.117, n=8, cap=True)
+            cupola(tx, 16.59, z + 1.33, 2.31, 16, True)
+            cupola(x - j * 5, 14.86, z + 1.8, 1.55, pavilion=True)
         # Repeating turquoise tile insets in the marble cornice.
         for y, zoff in [(6.21, 1.113), (14.39, 1.166)]:
             panel(trim, x, y, z - zoff, w - 0.2, 0.305, deep)
@@ -732,9 +956,11 @@ def palace():
                     accent,
                 )
         for k in [-2, -1, 0, 1, 2]:
+            if j and k == 2 * j:
+                continue
             a = x + k * 3.26
-            for j in range(12):
-                u = a + (j - 5.5) * 0.208
+            for bar in range(12):
+                u = a + (bar - 5.5) * 0.208
                 rod(stone, (u, 11.11, z - 0.31), (u, 11.69, z - 0.31), 0.053, n=4)
             box(stone, (a, 11.71, z - 0.31), (2.691, 0.091, 0.173))
             for side in [-1, 1]:
@@ -743,46 +969,81 @@ def palace():
                 for y in [10.26, 13.993]:
                     rod(trim, (u, y, z - 0.36), (u, y, z - 0.24), 0.168, "dbaf66", 8, True)
     box(brick, (0, 15.94, 89), (10.78, 5.27, 7.38))
-    for j in [-1, 0, 1]:
+    box(tiles, (0, 16.78, 84.87), (3.35, 3.38, 0.78))
+    for j in [-1, 1]:
         arch(j * 3.14, 14.94, 84.83, 2.82, 3.023, True)
     box(stone, (0, 18.43, 89), (11.58, 0.45, 8.82))
-    cupola(0, 18.64, 89, 3.38, 20)
-    # Four-sided heritage clock housing on the centre parapet.
+    cupola(0, 18.64, 89, 3.38, 20, True)
+    box(stone, (0, 14.53, 83.43), (9.53, 1.07, 0.43))
+    plaque(0, 14.53, 83.19, 9.37, 0.97)
+    # Recessed dial with separate chapter ring, minute marks and hands.
     for r, z, c in [(1.587, 84.441, deep), (1.461, 84.37, "dcb679"), (1.366, 84.293, "fff5dd")]:
-        rod(trim, (0, 16.79, z + 0.09), (0, 16.79, z), r, c, 40, True)
+        rod(trim, (0, 16.86, z + 0.09), (0, 16.86, z), r, c, 40, True)
+    for k in range(60):
+        if k % 5:
+            angle = tau * k / 60
+            rod(
+                dark,
+                (1.23 * sin(angle), 16.86 + 1.23 * cos(angle), 84.226),
+                (1.31 * sin(angle), 16.86 + 1.31 * cos(angle), 84.226),
+                0.014,
+            )
     for k in range(12):
         u = sin(k * pi / 6)
         v = cos(k * pi / 6)
-        rod(dark, (u * 1.017, 16.79 + 1.017 * v, 84.214), (u * 1.276, 16.79 + 1.276 * v, 84.214), 0.052, n=4)
+        rod(dark, (u * 1.017, 16.86 + 1.017 * v, 84.214), (u * 1.276, 16.86 + 1.276 * v, 84.214), 0.052, n=4)
     for a, l in [(-0.86, 0.817), (1.11, 1.126)]:
-        rod(dark, (0, 16.79, 84.165), (l * sin(a), 16.79 + l * cos(a), 84.165), 0.071, n=5)
-    rod(trim, (0, 16.79, 84.16), (0, 16.79, 84.061), 0.129, "bb6e38", 12, True)
+        rod(dark, (0, 16.86, 84.165), (l * sin(a), 16.86 + l * cos(a), 84.165), 0.071, n=5)
+    rod(trim, (0, 16.86, 84.16), (0, 16.86, 84.061), 0.129, "bb6e38", 12, True)
     for j in [-1, 1]:
         flag(j * 6.67, 15, 86, 6, 2.55)
 
 
-def tree(x, z, h):
-    a = rng.random() * pi
-    s.at(a, x, 0, z)
-    rod(paint, (0, 0, 0), (0.71, h * 0.6, 0), h * 0.035, "655139", 6, False, h * 0.016)
-    for j in range(4):
-        u = cos(j * 1.57) * h * 0.214
-        v = sin(j * 1.57) * h * 0.214
-        rod(paint, (0.41, h * 0.35, 0), (u, h * 0.64, v), h * 0.016, "61472e", 4, False, h * 0.007)
-    for j in range(4):
-        s.at(a + j * pi / 4, x, 0, z)
-        w = h * rng.uniform(0.417, 0.69)
-        v = h * rng.uniform(0.91, 1.15)
-        quad(
-            "M_Leaves" + str(j % 2),
-            (-w, h * 0.255, 0),
-            (-w, v, 0),
-            (w, v, 0),
-            (w, h * 0.255, 0),
-            rng.uniform(0.66, 1.0),
-            uv=UV,
-            sc=(0.4, 1, 1, 0.4),
-        )
+def parasol(x, y, z):
+    rod(dark, (x, y - 0.2, z), (x, y + 2.85, z), 0.061, n=6)
+    lathe(stone, (x, y, z), [(0, 0.36), (0.12, 0.34), (0.33, 0.11)], n=8)
+    for j in range(12):
+
+        def rim(k):
+            a = tau * k / 12
+            return V((x + 1.68 * sin(a), y + 2.28, z + 1.68 * cos(a)))
+
+        a, b = rim(j), rim(j + 1)
+        c = cream if j % 2 else accent
+        s.face(paint, [a, b, (x, y + 2.89, z)], c, sc=(0.78, 0.78, 1))
+        quad(trim, a, b, b - Y * 0.17, a - Y * 0.17, c)
+        rod(dark, (x, y + 1.83, z), a, 0.027)
+    rod("M_Gilt", (x, y + 2.87, z), (x, y + 3.04, z), 0.091, n=6, cap=True)
+
+
+def crossing():
+    # Cable-stayed bridge across the opening in the east stand.
+    box(dark, (0, 6.4, 204), (246, 1.42, 7))
+    box("M_LightStrip", (0, 6.93, 200.4), (246, 0.18, 0.26), "ffd190")
+    for x in (-91, -63, -16, 16, 63, 91):
+        box(concrete, (x, 2.5, 204), (2.35, 7.6, 5.3))
+        for side in (-1, 1):
+            rod(concrete, (x, 3.2, 204), (x + side * 4.5, 6.1, 204), 0.97, n=6)
+        box(concrete, (x, -0.72, 204), (4.7, 0.92, 6.3))
+    for x in (-16, 16):
+        for side in (-1, 1):
+            a = (x + side * 4.6, 6.85, 201)
+            b = (x + side * 0.45, 33, 201)
+            rod(trim, a, b, 0.97, cream, 6, True, 0.54)
+            rod("M_LightStrip", (a[0], 7, 200.15), (b[0], 33, 200.54), 0.16, "55adff")
+            for k in range(10):
+                span = 15 if x * side < 0 else 38
+                rod(
+                    trim,
+                    (x + side * (0.6 + k * 0.14), 32 - k * 0.84, 201),
+                    (x + side * (span - (span - 6.1) * k / 9), 7, 201),
+                    0.083,
+                    "bcdbf8",
+                )
+        box("M_LightStrip", (x, 33.26, 201), (0.57, 0.63, 0.57), "ff5240")
+    for k in range(-30, 31):
+        box(dark, (k * 4, 7.19, 200.5), (0.23, 0.64, 0.23))
+        box("M_LightStrip", (k * 4, 7.52, 200.5), (0.51, 0.43, 0.4), "ffcc82")
 
 
 def backdrop():
@@ -803,18 +1064,8 @@ def backdrop():
             s.material("M_Tower" + str(j), "ffffff", 0.45, 0.22, "tower" + str(j), 57)
         sea = s.material("M_Bay", "17476e", 0.21, 0.29)
         s.at(8 * A)
+        crossing()
         quad(sea, (-295, -0.9, 91), (-295, -0.9, 462), (295, -0.9, 462), (295, -0.9, 91))
-        for j in range(420):
-            u = rng.uniform(-136, 136)
-            z = rng.uniform(105, 330)
-            quad(
-                trim,
-                (u, -0.855, z),
-                (u + 0.64, -0.855, z + 0.231),
-                (u + rng.uniform(1.2, 5), -0.855, z + 0.271),
-                (u + 1.2, -0.855, z),
-                rng.choice(["4190ac", "236186", "4d718a"]),
-            )
         for j in range(137):
             a = j * tau / 137
             d = rng.uniform(215, 382) if not 1.17 < a < 1.94 else rng.uniform(340, 425)
@@ -840,22 +1091,28 @@ def backdrop():
         s.at(8 * A)
         for x in range(-33, 34, 6):
             rod(steel, (x, 0, 89), (x, 4.8, 89), 0.093, n=5)
-            box(trim, (x, 4.87, 89), (0.46, 0.23, 0.461), cream)
+            box("M_LightStrip", (x, 4.87, 89), (0.49, 0.44, 0.49), "ffdc99")
+            box(dark, (x, 5.14, 89), (0.64, 0.134, 0.64))
             box(concrete, (x, 0.5, 89.5), (6.0, 1, 0.62))
-        for j in range(9):
-            s.at(8 * A)
-            x = rng.uniform(-97, 97)
-            z = rng.uniform(128, 263)
-            rod(steel, (x, 0.3, z), (x, 12, z), 0.086)
-            s.face(linen, [(x, 0.2, z), (x, 11.6, z), (x + 4, 0.2, z)], 0.69)
-            box(dark, (x, -0.17, z), (8, 1.45, 2.51))
+        # Moorings with staggered sail heights and curved hulls at the waterline.
+        for x, z in [(-73, 164), (-52, 220), (-31, 153), (-7, 261), (21, 140), (42, 237), (81, 170)]:
+            lathe(trim, (x, 0, z), [(-1.14, 2.7, 0.72), (0.11, 4.32, 1.24), (0.29, 4.39, 1.24)], cream)
+            box(dark, (x, 0.31, z), (5.8, 0.11, 1.73))
+            box(trim, (x, 0.68, z), (2.92, 0.79, 1.39), cream)
+            panel(dark, x, 0.77, z - 0.71, 2.69, 0.33)
+            height = 9.7 + 2.7 * sin(x)
+            rod(steel, (x, 0.4, z), (x, height, z), 0.087)
+            box("M_LightStrip", (x, height + 0.03, z), (0.17, 0.26, 0.17), "ffe6c1")
+            for side in (-1, 1):
+                tip = (x + side * 3.79, 1.24, z)
+                rod(steel, (x, height - 0.13, z), tip, 0.029)
+                s.face(
+                    paint,
+                    [(x + side * 0.16, 1.26, z), (x + side * 0.16, height - 1.5 + side, z), tip],
+                    "a9c1de",
+                    sc=(0.32, 0.82, 0.62),
+                )
     else:
-        for k in range(2):
-            s.material("M_Leaves" + str(k), tex="crown" + str(k), alpha=True)
-        for j in range(171):
-            a = tau * j / 171
-            d = rng.uniform(116, 157)
-            tree(d * sin(a), d * cos(a), rng.uniform(12.2, 25.3))
         for j in range(118):
             a = tau * j / 118
             d = rng.uniform(155, 246)
@@ -890,7 +1147,9 @@ def dressing():
         for x in [-5.911, 5.911]:
             box(steel, (x, 1.35, 79.75), (0.127, 2.71, 0.15))
             rod(steel, (x, 2.63, 79.74), (x, 2.31, 77.4), 0.102)
-            panel(glass, x / 2, 1.451, 79.94, abs(x), 2.29)
+            panel(dark, x / 2, 1.451, 79.94, abs(x), 2.29)
+            for height in (1.12, 1.82):
+                box(trim, (x / 2, height, 79.91), (abs(x), 0.09, 0.07), accent)
         for k in range(6):
             t = k * pi / 12
             t1 = (k + 1) * pi / 12
@@ -899,7 +1158,14 @@ def dressing():
                 return (x, 1.79 + 0.963 * sin(a), 77.4 + 2.61 * cos(a))
 
             quad(trim, p(t, -6), p(t, 6), p(t1, 6), p(t1, -6), deep if k < 5 else accent)
-        box(trim, (0, 2.63, 77.393), (12.08, 0.247, 0.141), deep)
+        box(trim, (0, 2.59, 77.393), (12.08, 0.365, 0.141), deep)
+        plaque(0, 2.59, 77.31, 1.52, 0.36, title=6 if i < 16 else 7)
+        for j in range(-3, 4):
+            for k in range(6):
+                offset = V((j * 1.97, 0.03, 0.028))
+                rod(steel, V(p(k * pi / 12, 0)) + offset, V(p((k + 1) * pi / 12, 0)) + offset, 0.044)
+        for x in (-4, -2, 0, 2, 4):
+            box("M_LightStrip", (x, 2.49, 78), (1.18, 0.064, 0.22), "ffebc9")
     for i in [2, 14, 18, 30, 6, 22]:
         s.at(i * A)
         for x in [-1.89, 1.89]:
@@ -939,7 +1205,9 @@ def build(city):
                 roof(i)
         elif i not in [15, 16, 17]:
             if i in (7, 8, 23):
-                quad(grass, (-82 * T, 0.3, 82), (-106 * T, 8.49, 106), (106 * T, 8.49, 106), (82 * T, 0.3, 82))
+                quad(
+                    grass, (-82 * T, 0.3, 82), (-106 * T, 8.49, 106), (106 * T, 8.49, 106), (82 * T, 0.3, 82)
+                )
                 box(brick, (0, 0.35, 82), (16.15, 0.7, 0.5))
                 rail(-8, 8, 0.7, 81.84, 8, 0.92)
                 for k in range(1, 7):
@@ -947,9 +1215,17 @@ def build(city):
                     y = 0.3 + 0.34125 * (z - 82)
                     box(tiles, (0, y, z), (2 * T * z, 0.323, 0.321))
                     box(stone, (0, y + 0.16, z), (2 * T * z, 0.067, 0.393))
+                    if (k + i) % 2:
+                        for x in (-4.7, 0.9, 5.7):
+                            parasol(x, y - 0.43, z - 1.27)
+                            for side in (-1, 1):
+                                box(tiles, (x + side * 0.82, y - 0.39, z - 1.72), (0.23, 0.52, 0.52))
+                            box(stone, (x, y - 0.12, z - 1.72), (2.18, 0.127, 0.56))
                 for j in range(26):
                     z = 82 + j * 0.908
-                    box(stone, (-z * T + 0.65, 0.47 + 0.34125 * (z - 82), z), (1.368, 0.351, 0.919), omit="bd")
+                    box(
+                        stone, (-z * T + 0.65, 0.47 + 0.34125 * (z - 82), z), (1.368, 0.351, 0.919), omit="bd"
+                    )
                 rail(-10.4, 10.4, 8.49, 105.92, 11, 0.95)
                 flag(-6, 8.5, 105.96, 5, 2.46)
                 flag(6, 8.5, 105.96, 5, 2.46)
@@ -987,9 +1263,9 @@ def build(city):
                 "M_Tower0",
                 "M_Tower1",
                 "M_Tower2",
-                "M_Leaves0",
-                "M_Leaves1",
-            }
+                "M_Signs",
+                "M_LightStrip",
+            },
         )
     s.export(
         city, path / "stadium.glb" if "--draft" not in sys.argv else None, compress="--draft" not in sys.argv

@@ -39,6 +39,7 @@ class Batch:
         self.uv = []
         self.c = []
         self.faces = []
+        self.smooth = []
 
     def add(self, points, uv, c, scales):
         start = len(self.p)
@@ -58,7 +59,9 @@ class Scene:
         self.node = None
         self.ambient = 1.0
 
-    def material(self, name, col="ffffff", rough=0.65, metal=0, tex=None, scale=1.0, strength=0.5, alpha=False):
+    def material(
+        self, name, col="ffffff", rough=0.65, metal=0, tex=None, scale=1.0, strength=0.5, alpha=False
+    ):
         self.mat[name] = (col, rough, metal, tex, scale, strength, alpha)
         return name
 
@@ -71,17 +74,24 @@ class Scene:
     def pt(self, p):
         return self.base + self.right * p[0] + Y * p[1] + self.out * p[2]
 
-    def face(self, m, points, c=1.0, uv=None, sc=None, node=None):
+    def face(self, m, points, c=1.0, uv=None, sc=None, node=None, smooth=False):
         ps = [V(p) for p in points]
         if not uv and self.mat[m][3]:
             u = ps[1] - ps[0]
             d = self.mat[m][4]
-            u.normalize()
-            v = u.cross(ps[-1] - ps[0]).cross(u).normalized()
+            normal = u.cross(ps[-1] - ps[0]).normalized()
+            # Keep brick courses and window rows horizontal. On nearly level
+            # surfaces use the same planar projection across adjacent faces.
+            if abs(normal.y) > 0.95:
+                u, v = V((1, 0, 0)), V((0, 0, 1))
+            else:
+                u = normal.cross(Y).normalized()
+                v = u.cross(normal)
             uv = [(p.dot(u) / d, -p.dot(v) / d) for p in ps]
-        self.groups[node or self.node or m.removeprefix("M_"), m].add(
-            [self.pt(p) for p in ps], uv, dim(c, self.ambient), sc
-        )
+        batch = self.groups[node or self.node or m.removeprefix("M_"), m]
+        if smooth:
+            batch.smooth.extend(range(len(batch.p), len(batch.p) + len(ps)))
+        batch.add([self.pt(p) for p in ps], uv, dim(c, self.ambient), sc)
 
     def quad(self, m, a, b, c, d, t=1.0, **kw):
         self.face(m, (a, b, c, d), t, **kw)
@@ -124,14 +134,25 @@ class Scene:
     def lathe(self, m, p, rings, c=1.0, n=12, **kw):
         x, y, z = p
         last = None
+        # Carry courses round the whole circumference. Measure the length
+        # of the meridian so that the texture also follows projecting ledges.
+        scale = self.mat[m][4]
+        repeats = max(1, round(max(row[1] for row in rings) * tau / scale))
+        v = 0
         for row in rings:
             h, r, *rest = row
             d = rest[0] if rest else r
             dz = rest[1] if len(rest) > 1 else 0
             line = [(x + r * sin(i * tau / n), y + h, z + dz + d * cos(i * tau / n)) for i in range(n)]
             if last:
+                v1 = v + (V(line[0]) - V(last[0])).length / scale
                 for i in range(n):
-                    self.quad(m, last[i - 1], last[i], line[i], line[i - 1], c, **kw)
+                    uv = None
+                    if self.mat[m][3]:
+                        a, b = repeats * (i - 1) / n, repeats * i / n
+                        uv = [(a, -v), (b, -v), (b, -v1), (a, -v1)]
+                    self.quad(m, last[i - 1], last[i], line[i], line[i - 1], c, uv=uv, **kw)
+                v = v1
             last = line
 
     def ell(self, m, p, size, c=1.0, n=8, k=5, **kw):
@@ -187,7 +208,8 @@ class Scene:
                         dist = tree.ray_cast(start, d, 5.0)[3]
                         if dist != None:
                             loss += 1 / (1 + dist * 0.65)
-                    g.c[j] = dim(g.c[j], 1 - 0.8 * loss / max(len(directions), 1))
+                    ao = 1 - 0.8 * loss / max(len(directions), 1)
+                    g.c[j] = dim(g.c[j], ao)
 
     def export(self, name, target=None, compress=True):
         data = bytearray()
@@ -255,12 +277,23 @@ class Scene:
 
                         if (CACHE / (tex + "_n.jpg")).exists():
                             mat["normalTexture"] = dict(index=image(CACHE / (tex + "_n.jpg")), scale=strength)
+                        finish = CACHE / (tex + "_mr.jpg")
+                        if finish.exists():
+                            pbr["metallicRoughnessTexture"] = dict(index=image(finish))
                 doc["materials"].append(mat)
             pos = np.asarray(g.p, dtype="f") - np.asarray(self.pivots.get(node, [0, 0, 0]), dtype="f")
             fs = np.array([f[:3] for f in g.faces])
             n = np.cross(pos[fs[:, 1]] - pos[fs[:, 0]], pos[fs[:, 2]] - pos[fs[:, 0]])
             n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1.0e-12)
             norm = n.repeat([len(f) for f in g.faces], axis=0)
+            # Average the normals of the curved skin across texture seams,
+            # leaving architectural creases and the edges of the domes sharp.
+            if g.smooth:
+                _, inv = np.unique(pos[g.smooth].round(5), axis=0, return_inverse=True)
+                sums = np.zeros((inv.max() + 1, 3), dtype="f")
+                np.add.at(sums, inv, norm[g.smooth])
+                sums /= np.maximum(np.linalg.norm(sums, axis=1, keepdims=True), 1e-12)
+                norm[g.smooth] = sums[inv]
             colors = np.rint(np.clip(np.array(g.c), 0, 1) * 255).astype("uint8")
             colors = np.column_stack((colors, np.full(len(pos), 255, dtype="uint8")))
             uv = np.asarray(g.uv, dtype="f")

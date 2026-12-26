@@ -210,6 +210,6 @@ export const LIGHT = /* glsl */ `
 		vec3 lit = sky + uSun * key * sunlit * mix(0.25, 1.0, open);
 		// Floodlights over the far side of the ground, and the glow of the outfield from below.
 		vec3 across = normalize(vec3(-seat.x, 44.0, -seat.z));
-		lit += uFlood * max(0.0, dot(n, across) * 0.85 + 0.15) * mix(0.3, 1.0, open);
+		lit += uFlood * sunlit * max(0.0, dot(n, across) * 0.85 + 0.15) * mix(0.3, 1.0, open);
 		return mix(albedo * lit, fogColor, 1.0 - exp(-dist * uHaze));
 	}`;

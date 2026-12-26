@@ -2,7 +2,7 @@
 
 The stadium geometry, skyline facades, seats, props and accessories are original procedural assets made for Eden.
 
-The stadiums use CC0 1K diffuse and OpenGL normal maps from [Poly Haven](https://polyhaven.com/license). The source downloader caches the provider metadata and verifies the downloads.
+The stadiums use CC0 1K diffuse, roughness and OpenGL normal maps from [Poly Haven](https://polyhaven.com/license). The source downloader caches the provider metadata and verifies the downloads.
 
 - [Concrete Layers 02](https://polyhaven.com/a/concrete_layers_02) and [Concrete Pavers 03](https://polyhaven.com/a/concrete_pavers_03)
 - [Red Bricks 04](https://polyhaven.com/a/red_bricks_04) and [Brick Pavement 02](https://polyhaven.com/a/brick_pavement_02)

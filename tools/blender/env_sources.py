@@ -1,4 +1,4 @@
-"""Cache CC0 sources for env_build.py. Requires system Python with Pillow."""
+"""Cache CC0 sources for env_build.py. Requires system Python with Pillow and NumPy."""
 
 import hashlib
 import json
@@ -7,7 +7,8 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageStat
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont, ImageStat
 
 cache = Path("tools/.cache/env")
 cache.mkdir(exist_ok=True, parents=True)
@@ -16,7 +17,9 @@ cache.mkdir(exist_ok=True, parents=True)
 def fetch(url, path, checksum):
     if path.exists() and hashlib.md5(path.read_bytes()).hexdigest() == checksum:
         return
-    subprocess.run(["curl", "-fLsS", "--retry", "3", "-A", "EdenAssets/1.0", url, "-o", str(path)], check=True)
+    subprocess.run(
+        ["curl", "-fLsS", "--retry", "3", "-A", "EdenAssets/1.0", url, "-o", str(path)], check=True
+    )
     assert hashlib.md5(path.read_bytes()).hexdigest() == checksum
 
 
@@ -38,11 +41,20 @@ def source(k):
             check=True,
         )
     meta = json.loads(f.read_bytes())
-    for kind in ("Diffuse", "nor_gl"):
+    for kind, suffix in [("Diffuse", ""), ("nor_gl", "_n"), ("Rough", "_rough")]:
         a = meta[kind]["1k"]["jpg"]
-        dest = cache / (k + ("_n" if kind == "nor_gl" else "") + ".jpg")
+        dest = cache / (k + suffix + ".jpg")
         fetch(a["url"], dest, a["md5"])
         print(k, kind, ImageStat.Stat(Image.open(dest)).mean, flush=True)
+    # Preserve the original colour and normal maps at 1k. Specular breakup
+    # needs less resolution and fits in glTF's green channel.
+    rough = Image.open(cache / (k + "_rough.jpg")).convert("L").resize((512, 512), Image.Resampling.LANCZOS)
+    roughness(k, rough.point(lambda x: 0.78 * x + 55))
+
+
+def roughness(name, green):
+    white = Image.new("L", green.size, 255)
+    Image.merge("RGB", (white, green, white)).save(cache / (name + "_mr.jpg"), quality=93, subsampling=0)
 
 
 def mpfb():
@@ -84,45 +96,6 @@ if __name__ == "__main__":
         )
 
 
-def foliage():
-    """Branching leaf clusters for crossed crown cards, with depth shading."""
-    import math
-    import random
-
-    rng = random.Random(306)
-    for k in range(2):
-        im = Image.new("RGBA", (1024, 1024))
-        draw = ImageDraw.Draw(im)
-
-        def tree(x, y, angle, length, level):
-            u = x + math.cos(angle) * length
-            v = y + math.sin(angle) * length
-            draw.line([x, y, u, v], fill=(83, 70, 48), width=max(2, int(length * 0.107)))
-            if level:
-                for a in [-0.69, 0.05, 0.71]:
-                    tree(u, v, angle + a + rng.uniform(-0.38, 0.38), length * rng.uniform(0.55, 0.8), level - 1)
-            else:
-                shade = rng.uniform(0.45, 1.22)
-                for j in range(115):
-                    a = rng.uniform(0, math.tau)
-                    r = rng.random() ** 0.52
-                    p = u + math.cos(a) * r * 54
-                    q = v + math.sin(a) * r * 37
-                    s = rng.uniform(2, 9)
-                    b = rng.uniform(0.58, 1.18) * shade * (1.23 - 0.62 * (q - v) / 37)
-                    draw.ellipse(
-                        (p - s, q - s * 0.48, p + s, q + s * 0.48),
-                        tuple(int(min(255, val * b)) for val in [(86, 116, 45), (68, 102, 56)][k]),
-                    )
-
-        for j in range(7):
-            tree(512, 870, -math.pi * 0.9 + j * 0.418, rng.uniform(151, 219), 5)
-        im = im.crop(im.getbbox()).resize((988, 974), Image.Resampling.LANCZOS)
-        out = Image.new("RGBA", (1024, 1024))
-        out.paste(im, (18, 25))
-        out.save(cache / f"crown{k}.png")
-
-
 def skyline():
     import random
 
@@ -148,6 +121,82 @@ def skyline():
         im.save(cache / f"tower{k}.jpg", quality=93)
 
 
+def signage(city):
+    """One atlas for the venue name, section numbers, stand names and dugouts."""
+    night = city == "marine"
+    base, accent, ink = ("#091b32", "#29d8ed", "#eefaff") if night else ("#113833", "#daae62", "#ffe7b4")
+    im = Image.new("RGB", (2048, 1024), base)
+    draw = ImageDraw.Draw(im)
+    font = "node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-800-normal.woff"
+
+    def label(text, x, y, size, tracking, col):
+        face = ImageFont.truetype(font, size)
+        widths = [face.getlength(c) for c in text]
+        x -= (sum(widths) + (len(text) - 1) * tracking) / 2
+        for c, w in zip(text, widths):
+            draw.text((x, y), c, font=face, fill=col, anchor="lm")
+            x += w + tracking
+
+    name = "MARINE BAY STADIUM" if night else "SHALIMAR GARDENS"
+    label(name, 1024, 113, 173, 21, ink)
+    for y in (16, 216):
+        draw.line((12, y, 2036, y), accent, 7)
+    for i, title in enumerate(["NORTH", "EAST", "SOUTH", "WEST", "CLUB", "MEDIA", "HOME", "VISITORS"]):
+        x, y = (i % 4) * 512, 256 + (i // 4) * 128
+        label(title, x + 256, y + 61, 91, 7, ink)
+        for side in (26, 478):
+            draw.rectangle((x + side, y + 30, x + side + 7, y + 98), accent)
+    for i in range(32):
+        x, y = (i % 8) * 256, 512 + (i // 8) * 128
+        label(("A" if i < 16 else "B") + f"{i % 16 + 1:02}", x + 128, y + 60, 114, 4, ink)
+        for a, d in [(16, 16), (240, -16)]:
+            draw.line([(x + a + d, y + 40), (x + a, y + 64), (x + a + d, y + 88)], accent, 7)
+    im.save(cache / f"{city}_signs.jpg", quality=96, subsampling=0)
+
+
+def finishes():
+    """Periodic millimetre-scale relief, welded laps and zinc mottling."""
+    rng = np.random.default_rng(48)
+    y, x = np.mgrid[:512, :512] / 512
+    u, v = x * 2 * np.pi, y * 2 * np.pi
+
+    def noise(n):
+        # Repeat the coarse samples before filtering so edges wrap.
+        a = np.tile(rng.random((n, n)).astype("f"), (3, 3))
+        im = Image.fromarray(a).resize((1536, 1536), Image.Resampling.BICUBIC)
+        return np.asarray(im)[512:1024, 512:1024] - 0.5
+
+    def save(key, color, height, rough):
+        def gray(a):
+            return Image.fromarray(np.clip(a, 0, 255).astype("uint8"))
+
+        gray(color).convert("RGB").save(cache / (key + ".jpg"), quality=94)
+        roughness(key, gray(rough))
+        # glTF UVs start at the top. The OpenGL normal's green axis points up.
+        dy, dx = [(np.roll(height, -1, i) - np.roll(height, 1, i)) / 2 for i in (0, 1)]
+        scale = 127 / np.sqrt(1 + dx * dx + dy * dy)
+        normal = Image.merge("RGB", tuple(gray(128 + d * scale) for d in (-dx, dy, 1)))
+        normal.save(cache / (key + "_n.jpg"), quality=95, subsampling=0)
+
+    d = np.minimum(x, 1 - x)
+    lap = 1 / (1 + np.exp((d - 0.036) * 390))
+    stitch = np.exp(-(((d - 0.022) * 540) ** 2)) * (np.sin(v * 56) > 0)
+    dust = 0.6 * noise(6) + 0.3 * noise(24) + 0.1 * noise(115)
+    weave = np.sin(97 * u) * np.sin(97 * v)
+    pull = np.sin(9 * u + 2 * np.sin(v) + np.sin(3 * v)) * np.exp(-d * 9)
+    ridges = np.cos(2 * u + 0.55 * np.sin(v)) + 0.37 * np.sin(4 * u + np.cos(2 * v))
+    save(
+        "membrane",
+        232 + 27 * dust + 6 * weave - 38 * lap - 72 * stitch + 9 * pull + 5 * ridges,
+        1.9 * lap - 0.42 * stitch + 0.08 * weave + 2.3 * pull + 3.6 * ridges,
+        218 + 48 * dust - 71 * lap,
+    )
+    zinc = 0.54 * noise(15) + 0.54 * noise(63) + 0.33 * noise(200)
+    save("zinc", 221 + 61 * zinc, 0.25 * zinc, 178 + 129 * zinc)
+
+
 if __name__ == "__main__":
     skyline()
-    foliage()
+    finishes()
+    signage("marine")
+    signage("shalimar")

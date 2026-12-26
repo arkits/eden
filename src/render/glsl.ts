@@ -20,19 +20,27 @@ vec3 eTurf(vec2 w, vec2 toCam, float detail) {
 	// 0: broad straight bands with a cross-cut. 1: diagonal chequerboard.
 	vec2 dir = uMow < 0.5 ? vec2(0.0, 1.0) : normalize(vec2(1.0, 1.0));
 	vec2 perp = vec2(-dir.y, dir.x);
-	float wob = (eNoise(w * 0.35) - 0.5) * 0.35;
+	float wob = (eNoise(w * 0.35) - 0.5) * 0.26;
 	float a = dot(w, perp) / (uMow < 0.5 ? 6.0 : 7.5) + wob * 0.2;
 	float b = dot(w, dir) / 7.5 + wob * 0.2;
-	float sa = smoothstep(-0.06, 0.06, sin(a * 3.14159)) * 2.0 - 1.0;
-	float sb = smoothstep(-0.06, 0.06, sin(b * 3.14159)) * 2.0 - 1.0;
+	float sa = smoothstep(-0.15, 0.15, sin(a * 3.14159)) * 2.0 - 1.0;
+	float sb = smoothstep(-0.15, 0.15, sin(b * 3.14159)) * 2.0 - 1.0;
 	float lay = uMow < 0.5 ? sa : sa * sb;
 	// Blades leaning away from the camera show their bright flat side.
 	float view = dot(normalize(toCam + 1e-4), dir);
-	float k = lay * (0.42 * sign(view) * smoothstep(0.0, 0.35, abs(view)) + 0.3);
+	// The two mower passes pick up the light at different angles.
+	float crossView = dot(normalize(toCam + 1e-4), vec2(-dir.y, dir.x));
+	float k = sa * (0.21 + 0.15 * view);
+	if (uMow > 0.5) k = 0.53 * k + sb * (0.10 + 0.08 * crossView) + lay * 0.075;
 	float mott = eFbm(w * 0.16) * 0.6 + eFbm(w * 0.9) * 0.4;
-	vec3 deep = vec3(0.026, 0.092, 0.014), fresh = vec3(0.080, 0.205, 0.030), dry = vec3(0.165, 0.185, 0.056);
-	vec3 c = mix(deep, fresh, clamp(0.5 + k * 0.62 + (mott - 0.5) * 0.35, 0.0, 1.0));
-	c = mix(c, dry, smoothstep(0.55, 0.85, eFbm(w * 0.07 + 9.0)) * 0.22);
+	// Narrow roller overlaps and irregular wear across each swath.
+	vec2 grain = vec2(dot(w, dir), dot(w, vec2(-dir.y, dir.x)));
+	float tracks = eNoise(grain * vec2(3.2, 0.17)) - 0.5;
+	vec3 deep = vec3(0.036, 0.095, 0.025), fresh = vec3(0.084, 0.194, 0.042), dry = vec3(0.17, 0.17, 0.064);
+	vec3 c = mix(deep, fresh, clamp(0.53 + k + (mott - 0.5) * 0.84 + tracks * 0.14, 0.0, 1.0));
+	c = mix(c, dry, smoothstep(0.46, 0.83, eFbm(w * 0.07 + 9.0)) * 0.31);
+	// The beams overlap at the wicket and fall away near the boundary.
+	if (uMow > 0.5) c *= mix(1.18, 0.77, smoothstep(18.0, 75.0, length(w)));
 	// The square around the pitch is shorter, paler and more worn.
 	vec2 q = abs(w) - vec2(11.0, 11.5);
 	float square = 1.0 - smoothstep(0.0, 1.2, max(q.x, q.y) + (eNoise(w * 0.8) - 0.5));

@@ -39,10 +39,7 @@ const [stadium, kit, turf] = await Promise.all([
 	loadTurf(loader),
 ]);
 const field = new Field(venue, quality, turf);
-world.light(
-	stadium.info.lights.map((l) => new THREE.Vector3(...l.pos)),
-	new THREE.Vector3(...stadium.info.sun),
-);
+world.light(stadium, field.group);
 world.scene.add(stadium.group, field.group);
 stadium.crowd.bake(renderer);
 if (venue === "shalimar") {
@@ -54,6 +51,8 @@ if (venue === "shalimar") {
 	stadium.crowd.shade((x, y, z) => arena.lit(x, y, z, sun));
 	console.info("sun", performance.now() - t);
 }
+
+world.reflect(stadium);
 
 const cast: Actor[] = [];
 const frustum = new THREE.Frustum();

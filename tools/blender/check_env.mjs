@@ -4,8 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import { NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { MeshoptDecoder } from "meshoptimizer";
-import { Matrix4, Vector3, Ray } from "three";
-import sharp from "sharp";
+import { Matrix4, Ray, Vector3 } from "three";
 
 await MeshoptDecoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.decoder": MeshoptDecoder });
@@ -36,7 +35,17 @@ async function load(path) {
 			const points = Array.from({ length: pos.getCount() }, (_, i) => vec(pos.getElement(i, [])).applyMatrix4(mat));
 			const uv = p.getAttribute("TEXCOORD_0");
 			assert(points.every((v) => Number.isFinite(v.lengthSq())));
-			parts.push({ points, idx, uv, material: p.getMaterial().getName(), color });
+			const material = p.getMaterial();
+			if (
+				["M_Canopy", "M_Galvanised", "M_Precast", "M_LahoriBrick", "M_Sandstone", "M_Terracotta", "M_Pavers", "M_Bank"]
+					.includes(material.getName())
+			) {
+				assert(
+					uv && material.getBaseColorTexture() && material.getNormalTexture() && material.getMetallicRoughnessTexture(),
+					`${material.getName()} missing surface maps`,
+				);
+			}
+			parts.push({ points, idx, uv, material: material.getName(), color });
 			tris += idx.length / 3;
 		}
 		assert(!groups.has(name));
@@ -118,16 +127,31 @@ for (const city of ["marine", "shalimar"]) {
 		Lamps: "Lamps",
 		Glass: "Glass",
 		Flags: "Flags",
+		Signs: "Signs",
+		Canopy: "Canopy",
+		LightStrip: "LightStrip",
 	};
-	if (city === "marine") required.Ribbon = "Ribbon";
-	else assert(!groups.has("Ribbon"));
+	// Foliage comes from the instanced trees, never from legacy crossed cards.
+	assert(!groups.has("Leaves0") && !groups.has("Leaves1"));
+	if (city === "marine") {
+		required.Ribbon = "Ribbon";
+		required.Bay = "Bay";
+	} else assert(!groups.has("Ribbon"));
 	for (const [name, m] of Object.entries(required)) {
 		const g = groups.get(name);
 		assert(g, name);
 		assert.equal(g.parts.length, 1);
 		const p = g.parts[0];
 		assert.equal(p.material, "M_" + m);
-		if (["Screen", "Flags"].includes(m)) checkUV(p, "unit");
+		if (["Screen", "Flags", "Lamps"].includes(m)) checkUV(p, "unit");
+		if (m === "Signs" || m === "Canopy") {
+			assert.equal(p.uv?.getCount(), p.points.length);
+			for (let j = 0; j < p.uv.getCount(); j++) {
+				const uv = p.uv.getElement(j, []);
+				assert(uv.every(Number.isFinite));
+				if (m === "Signs") assert(uv.every((v) => v >= 0 && v <= 1), "sign outside atlas");
+			}
+		}
 		if (["Boards", "Ribbon"].includes(m)) checkUV(p, "linear");
 		if (m === "Boards") {
 			near(Math.min(...p.points.map((v) => v.y)), 0);

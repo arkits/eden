@@ -2,7 +2,9 @@ import * as THREE from "three";
 import type { VenueId } from "../data/venues.ts";
 import type { Loader } from "./assets.ts";
 import { Crowd } from "./crowd.ts";
-import { roomGlass } from "./glass.ts";
+import { lampGlow, lightStructure } from "./floodlights.ts";
+import { BowlReflection, roomGlass } from "./glass.ts";
+import { NOISE } from "./glsl.ts";
 import { People } from "./people.ts";
 import type { Quality } from "./quality.ts";
 import { canvas, canvasTexture, ledStrip } from "./textures.ts";
@@ -23,6 +25,8 @@ const HAZE: Record<VenueId, { color: string; amount: number }> = {
 
 export class Stadium {
 	readonly group = new THREE.Group();
+	readonly reflection = new BowlReflection();
+	readonly architecture: THREE.Object3D;
 	readonly info: StadiumInfo;
 	readonly crowd: Crowd;
 	readonly trees: Trees;
@@ -36,7 +40,7 @@ export class Stadium {
 	private readonly hazed = new WeakSet<THREE.Material>();
 	/** Off for players who asked for no flashing. */
 	strobe = true;
-	private readonly flags = { uTime: { value: 0 } };
+	private readonly wind = { uTime: { value: 0 } };
 
 	private constructor(
 		scene: THREE.Object3D,
@@ -48,12 +52,16 @@ export class Stadium {
 		flagMap: THREE.Texture,
 	) {
 		this.info = info;
+		this.architecture = scene;
 		this.crowd = crowd;
 		const [c, ctx] = canvas(1280, 640);
 		this.screen = { canvas: c, ctx, texture: canvasTexture(c) };
 		this.screen.texture.flipY = false;
 		const night = venue === "marine";
 		const haze = HAZE[venue];
+		const lights = info.lights.map((l) => new THREE.Vector3(...l.pos));
+		const banks = lights.filter((p) => p.y < 35);
+		if (night) this.group.add(lampGlow(lights));
 		const strip = ledStrip();
 		strip.flipY = false;
 		scene.traverse((o) => {
@@ -62,6 +70,9 @@ export class Stadium {
 			mesh.matrixAutoUpdate = false;
 			mesh.updateMatrix();
 			const src = mesh.material as THREE.MeshStandardMaterial;
+			for (const tex of [src.map, src.normalMap, src.roughnessMap]) {
+				if (tex) tex.anisotropy = Math.min(quality.anisotropy, 8);
+			}
 			mesh.castShadow = false;
 			mesh.receiveShadow = false;
 			switch (src.name) {
@@ -73,9 +84,23 @@ export class Stadium {
 					mesh.material = this.ledMaterial(strip, src.name === "M_Ribbon" ? -0.6 : 1, night ? 1.15 : 0.85);
 					break;
 				case "M_Lamps":
-					mesh.material = new THREE.MeshBasicMaterial({
-						color: night ? new THREE.Color(9, 9.4, 10) : new THREE.Color(0.8, 0.8, 0.78),
-					});
+					mesh.material = this.floodlights(night);
+					break;
+				case "M_LightStrip":
+					if (night)
+						mesh.material = new THREE.MeshBasicMaterial({
+							vertexColors: true,
+							color: new THREE.Color(2.6, 2.6, 2.6),
+							side: THREE.DoubleSide,
+						});
+					break;
+				case "M_Signs":
+					if (src.map) src.map.anisotropy = quality.anisotropy;
+					if (night) {
+						src.emissiveMap = src.map;
+						src.emissive.set(0xffffff);
+						src.emissiveIntensity = 0.55;
+					}
 					break;
 				case "M_Flags":
 					mesh.material = this.flagMaterial(src, flagMap);
@@ -84,25 +109,41 @@ export class Stadium {
 					src.color.set(0x0d0f12);
 					src.roughness = 0.95;
 					break;
+				case "M_Bay":
+					this.water(src);
+					break;
 				case "M_Glass":
-					roomGlass(mesh, src, night);
+					roomGlass(mesh, src, night, this.reflection);
 					break;
 				case "M_Canopy":
 					src.color.set(night ? 0xf2f4f8 : 0xf3ead8);
 					src.roughness = 0.7;
 					src.envMapIntensity = 0.7;
 					// Light passing through the fabric.
-					src.emissive.set(night ? 0x8fa6c8 : 0xffdfae);
-					src.emissiveIntensity = night ? 0.12 : 0.34;
+					src.emissive.set(night ? 0xb1d7ff : 0xffe6ba);
+					src.emissiveIntensity = night ? 0.14 : 0.83;
+					src.onBeforeCompile = (s) => {
+						s.fragmentShader = s.fragmentShader.replace(
+							"#include <emissivemap_fragment>",
+							night
+								? "totalEmissiveRadiance *= diffuseColor.rgb;"
+								: /* glsl */ `// Transmitted sunlight is strongest looking at the underside.
+							float backlit = max(0.0, -dot(normal, directionalLights[0].direction));
+							totalEmissiveRadiance *= diffuseColor.rgb * (0.12 + 0.98 * backlit);`,
+						);
+					};
 					break;
 				default:
 					src.envMapIntensity = night ? 1.25 : 1;
 					if (night && src.name.startsWith("M_Tower")) {
 						src.emissive.set(0xffffff);
 						src.emissiveMap = src.map;
-						src.emissiveIntensity = 0.55;
+						src.emissiveIntensity = 0.48;
 						src.color.setScalar(0.12);
 					}
+			}
+			if (night && ["M_Galvanised", "M_Canopy", "M_Precast", "M_Trim", "M_Bronze"].includes(src.name)) {
+				lightStructure(mesh, src, banks);
 			}
 			this.addHaze(mesh.material as THREE.Material, haze);
 		});
@@ -123,13 +164,22 @@ export class Stadium {
 		const night = venue === "marine";
 		const haze = HAZE[venue];
 		const crowd = new Crowd(seats, people, venue, quality, {
-			ambient: night ? new THREE.Color(0.34, 0.37, 0.46) : new THREE.Color(0.78, 0.84, 0.96),
-			sun: night ? new THREE.Color(0, 0, 0) : new THREE.Color(2.5, 1.95, 1.35),
+			ambient: night ? new THREE.Color(0.24, 0.28, 0.38) : new THREE.Color(0.58, 0.67, 0.83),
+			sun: night ? new THREE.Color(0, 0, 0) : new THREE.Color(1.86, 1.48, 1.04),
 			dir: new THREE.Vector3(...info.sun).normalize(),
-			flood: night ? new THREE.Color(0.95, 0.94, 0.9) : new THREE.Color(0.1, 0.13, 0.07),
+			flood: night ? new THREE.Color(0.8, 0.81, 0.84) : new THREE.Color(0.1, 0.13, 0.07),
 			haze: new THREE.Color(haze.color),
 			hazeAmount: haze.amount,
 		});
+		if (night) {
+			// The rear rows sit in the shade of the boxes and roof. The light banks
+			// along the inner rim are spaced two seating bays apart.
+			crowd.shade((x, y, z) => {
+				const back = THREE.MathUtils.smoothstep(y, y < 10 ? 3 : 14, y < 10 ? 7 : 19);
+				const beam = 0.5 + 0.5 * Math.cos(16 * Math.atan2(x, z));
+				return 0.65 + 0.35 * beam - back * (0.53 - 0.13 * beam);
+			});
+		}
 		return new Stadium(gltf.scene, info, crowd, { model: trees.scene, spots }, venue, quality, flagMap);
 	}
 
@@ -187,6 +237,68 @@ export class Stadium {
 		return m;
 	}
 
+	/** Project the reflected sightline onto the bridge, broken up by wind ripples. */
+	private water(m: THREE.MeshStandardMaterial) {
+		m.onBeforeCompile = (s) => {
+			Object.assign(s.uniforms, this.wind);
+			s.vertexShader = s.vertexShader
+				.replace("#include <common>", "#include <common>\nvarying vec3 vWater;")
+				.replace(
+					"#include <project_vertex>",
+					"#include <project_vertex>\nvWater = (modelMatrix * vec4(transformed, 1.0)).xyz;",
+				);
+			s.fragmentShader = s.fragmentShader
+				.replace(
+					"#include <common>",
+					`#include <common>
+${NOISE}
+uniform float uTime; varying vec3 vWater;`,
+				)
+				.replace(
+					"#include <opaque_fragment>",
+					/* glsl */ `
+					vec2 p = vec2(abs(vWater.x), vWater.z);
+					vec3 ray = vWater - cameraPosition;
+					float ripple = eNoise(p * vec2(2.3, 0.37) + vec2(uTime * 0.53, 0.0));
+					float swell = eNoise(p * vec2(0.48, 0.09) - uTime * 0.23);
+					float wave = mix(swell, ripple, 1.0 - smoothstep(0.6, 3.0, fwidth(p.x)));
+					float span = max(201.0 - p.x, 0.0) / max(abs(ray.x), 0.1);
+					vec2 hit = vec2(p.y, vWater.y) + vec2(ray.z, -ray.y) * span;
+					hit += vec2(swell - 0.5, wave - 0.5) * vec2(9.0, 23.0);
+					float pier = exp(-0.22 * abs(abs(hit.x) - 16.0)) * smoothstep(5.0, 10.0, hit.y)
+						* (1.0 - smoothstep(28.0, 36.0, hit.y));
+					float deck = exp(-0.56 * abs(hit.y - 7.0)) * (1.0 - smoothstep(115.0, 124.0, abs(hit.x)));
+					vec3 lights = deck * vec3(0.37, 0.23, 0.09) + pier * vec3(0.13, 0.29, 0.54);
+					outgoingLight = outgoingLight * (0.14 + 0.55 * wave) + lights * (0.22 + ripple) * smoothstep(0.0, 0.08, span);
+					#include <opaque_fragment>`,
+				);
+		};
+	}
+
+	private floodlights(night: boolean) {
+		const m = new THREE.MeshBasicMaterial({
+			color: night ? new THREE.Color(6.1, 6.6, 7.2) : new THREE.Color(0.58, 0.61, 0.63),
+		});
+		m.onBeforeCompile = (s) => {
+			s.vertexShader = s.vertexShader
+				.replace("#include <common>", "#include <common>\nvarying vec2 vLens;")
+				.replace("#include <begin_vertex>", "#include <begin_vertex>\nvLens = uv * 2.0 - 1.0;");
+			s.fragmentShader = s.fragmentShader
+				.replace("#include <common>", "#include <common>\nvarying vec2 vLens;")
+				.replace(
+					"#include <opaque_fragment>",
+					/* glsl */ `
+					float r = length(vLens);
+					float core = 1.0 - smoothstep(0.35, 0.92, r);
+					float rim = 1.0 - smoothstep(0.018, 0.086, abs(r - 0.89));
+					float lens = 0.06 + core * 1.8 + 0.54 * rim;
+					outgoingLight *= mix(lens, 0.74, smoothstep(0.32, 1.0, fwidth(r)));
+					#include <opaque_fragment>`,
+				);
+		};
+		return m;
+	}
+
 	private flagMaterial(src: THREE.MeshStandardMaterial, map: THREE.Texture) {
 		const m = new THREE.MeshStandardMaterial({
 			map,
@@ -195,14 +307,16 @@ export class Stadium {
 			vertexColors: src.vertexColors,
 		});
 		m.onBeforeCompile = (s) => {
-			Object.assign(s.uniforms, this.flags);
+			Object.assign(s.uniforms, this.wind);
 			s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;").replace(
 				"#include <begin_vertex>",
 				/* glsl */ `#include <begin_vertex>
 				float fx = uv.x;
 				// Vertex positions are quantised, so undo the node scale before moving them in metres.
 				float inv = 1.0 / length(modelMatrix[0].xyz);
-				transformed += normal * sin(fx * 7.0 - uTime * 6.5 + position.x * 0.3) * 0.22 * fx * inv;
+				// Adjacent folds have split normals. Displace shared edges along the same radius.
+				vec3 p = (modelMatrix * vec4(position, 1.0)).xyz;
+				transformed.xz += normalize(p.xz) * sin(fx * 7.0 - uTime * 6.5 + p.x * 0.3) * 0.22 * fx * inv;
 				transformed.y -= (fx * fx * 0.16 + sin(fx * 5.0 - uTime * 5.0) * 0.04 * fx) * inv;`,
 			);
 		};
@@ -227,6 +341,7 @@ export class Stadium {
 
 	/** Choose what to draw in full for this camera. `height` is the picture height in real pixels. */
 	frame(cam: THREE.PerspectiveCamera, height: number, far: boolean) {
+		this.reflection.uniforms.uBowlTurn.value = far ? -1 : 1;
 		this.crowd.frame(cam, height);
 		this.trees.frame(cam, height, far ? -1 : 1);
 	}
@@ -235,7 +350,7 @@ export class Stadium {
 		this.trees.update(dt);
 		this.led.uOffset.value = (this.led.uOffset.value + dt * 0.012) % 1;
 		this.led.uFlash.value = Math.max(0, this.led.uFlash.value - dt * 0.28);
-		this.flags.uTime.value += dt;
+		this.wind.uTime.value += dt;
 		this.crowd.update(dt, crowdBase);
 	}
 }

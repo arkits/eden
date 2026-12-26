@@ -90,6 +90,7 @@ export class Stage {
 			const sun = new THREE.Vector3(...info.sun).normalize();
 			crowd.shade((x, y, z) => this.arena.lit(x, y, z, sun));
 		}
+		this.world.reflect(this.stadium);
 		this.wickets.striker.join(this.arena);
 		this.wickets.bowler.join(this.arena);
 		const ump = (x: number, z: number, h: number, face: string) => {
@@ -119,12 +120,7 @@ export class Stage {
 			loadPhysics(),
 		]);
 		const field = new Field(venue, quality, turf);
-		const sun = new THREE.Vector3(...stadium.info.sun);
-		world.light(
-			stadium.info.lights.map((l) => new THREE.Vector3(...l.pos)),
-			sun,
-		); // prettier-ignore
-		if (!world.night) field.setStandShade(world.standShade(stadium.group, sun));
+		world.light(stadium, field.group);
 		return new Stage({ world, stadium, field, kit, wickets });
 	}
 
@@ -251,7 +247,6 @@ export class Stage {
 		this.stadium.group.rotation.y = far ? Math.PI : 0;
 		this.stadium.crowd.turn(far);
 		this.arena.turn(far);
-		this.field.turn(far);
 		this.world.turn(far);
 	}
 	/** True while bowling from the far end. */
