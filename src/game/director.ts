@@ -25,6 +25,9 @@ import {
 	resolveMiss,
 	type ShotIntent,
 	suitability,
+	type TimingCue,
+	timingCue,
+	timingSpread,
 } from "../sim/batting.ts";
 import {
 	bowl,
@@ -79,6 +82,13 @@ export interface MatchOptions {
 
 /** Real seconds from pressing a shot button to the bat reaching the ball. */
 const SWING = 0.3;
+/** The landing marker on easy says when to play. It also grows on "now", so it does not rely on colour alone. */
+const CUES: Record<TimingCue, [color: number, size: number]> = {
+	wait: [0xff4d3d, 1],
+	ready: [0xffd21f, 1],
+	now: [0x1fff5a, 1.35],
+	late: [0xff4d3d, 1],
+};
 const RUNUP = { pace: 15, spin: 4.6 };
 const IDEAL = 0.86;
 
@@ -719,7 +729,7 @@ export class Director {
 				if (this.ballsSeen <= 12)
 					hud.hints([
 						["aim", "Aim"],
-						["ground", "Hit along the ground"],
+						["ground", this.o.difficulty === "easy" ? "Hit when the ring turns green" : "Hit along the ground"],
 						["loft", "Loft"],
 						["defend", "Defend"],
 						["run", "Run"],
@@ -893,6 +903,8 @@ export class Director {
 		const aiAt = ideal + clamp(aiOff, -0.12, 0.1) * scale;
 
 		const showSpot = this.humanBats && this.o.difficulty !== "hard" && d.pitched;
+		const cued = this.humanBats && this.o.difficulty === "easy";
+		const spread = timingSpread({ batter: s.striker, window: this.tune.window, settled });
 		let bounced = false;
 		let keeperReady = false;
 		const place = (time: number) => {
@@ -925,7 +937,10 @@ export class Director {
 		};
 		await clock.each((gdt) => {
 			t += gdt;
-			if (showSpot && d.pitched && t < d.pitched.t) stage.guides.showMarker(d.pitched, 0xff4d3d);
+			if (cued) {
+				// Stays up past the bounce, and holds the colour the shot was played on.
+				if (!contact) stage.guides.showCue(d.pitched ?? d.atBat.p, ...CUES[timingCue((t - ideal) / scale, spread)]);
+			} else if (showSpot && d.pitched && t < d.pitched.t) stage.guides.showMarker(d.pitched, 0xff4d3d);
 			else stage.guides.showMarker(undefined);
 			if (this.humanBats) {
 				this.showAim(s);

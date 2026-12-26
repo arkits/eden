@@ -24,10 +24,12 @@ const flat = (map: THREE.Texture, w: number, h: number, color = 0xffffff) => {
 export class Guides {
 	readonly group = new THREE.Group();
 	private readonly marker: THREE.Mesh;
+	private readonly cue: THREE.Mesh;
 	private readonly line: THREE.Mesh;
 	private readonly fan: THREE.Mesh;
 	private readonly track = new THREE.Group();
 	private clock = 0;
+	private cueSize = 1;
 
 	constructor() {
 		const [c, g] = canvas(256, 256);
@@ -49,6 +51,20 @@ export class Guides {
 		g.arc(128, 128, 13, 0, Math.PI * 2);
 		g.fill();
 		this.marker = flat(canvasTexture(c), 0.62, 0.8);
+
+		// Bolder than the marker: a filled spot with a dark rim, so its colour reads on a pale pitch.
+		const [q, qg] = canvas(256, 256);
+		qg.beginPath();
+		qg.arc(128, 128, 100, 0, Math.PI * 2);
+		qg.fillStyle = "rgba(255,255,255,0.5)";
+		qg.fill();
+		qg.strokeStyle = "rgba(0,0,0,0.6)";
+		qg.lineWidth = 44;
+		qg.stroke();
+		qg.strokeStyle = "#fff";
+		qg.lineWidth = 30;
+		qg.stroke();
+		this.cue = flat(canvasTexture(q), 0.74, 0.96);
 
 		const [l, lg] = canvas(32, 256);
 		lg.fillStyle = "#fff";
@@ -75,7 +91,7 @@ export class Guides {
 		fg.lineTo(-40, -196);
 		fg.fill();
 		this.fan = flat(canvasTexture(f), 4.6, 4.6);
-		this.group.add(this.marker, this.line, this.fan, this.track);
+		this.group.add(this.marker, this.cue, this.line, this.fan, this.track);
 	}
 
 	showMarker(p: { x: number; z: number } | undefined, color = 0xffb42e) {
@@ -83,6 +99,14 @@ export class Guides {
 		if (!p) return;
 		this.marker.position.set(p.x, 0.02, p.z);
 		(this.marker.material as THREE.MeshBasicMaterial).color.set(color);
+	}
+	/** The landing marker that says when to play. */
+	showCue(p: { x: number; z: number } | undefined, color = 0xffffff, size = 1) {
+		this.cue.visible = p !== undefined;
+		if (!p) return;
+		this.cue.position.set(p.x, 0.02, p.z);
+		(this.cue.material as THREE.MeshBasicMaterial).color.set(color);
+		this.cueSize = size;
 	}
 	/** Expected path after the bounce. */
 	showLine(a?: { x: number; z: number }, b?: { x: number; z: number }) {
@@ -156,6 +180,7 @@ export class Guides {
 	}
 	hideAll() {
 		this.showMarker(undefined);
+		this.showCue(undefined);
 		this.showLine();
 		this.showAim(undefined);
 		this.clearTrack();
@@ -164,5 +189,6 @@ export class Guides {
 		this.clock += dt;
 		const s = 1 + Math.sin(this.clock * 5) * 0.05;
 		this.marker.scale.set(s, 1, s);
+		this.cue.scale.set(s * this.cueSize, 1, s * this.cueSize);
 	}
 }

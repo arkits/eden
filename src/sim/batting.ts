@@ -132,6 +132,23 @@ export interface BatContext {
 	settled: number;
 }
 
+/** Seconds of mistiming the batter can absorb: the scale every timing error is judged on. */
+export const timingSpread = (c: Pick<BatContext, "batter" | "window" | "settled">) =>
+	(0.05 + 0.035 * (c.batter.bat / 100) + 0.012 * c.settled) * c.window;
+
+/** How much each unit of mistiming, in spreads, adds to a stroke's error. */
+const TIMING_WEIGHT = 0.8;
+
+export type TimingCue = "wait" | "ready" | "now" | "late";
+
+/** What to tell a learner about pressing at this moment. "now" leaves room for the ball to misbehave and still be hit well. */
+export function timingCue(timing: number, spread: number): TimingCue {
+	const reach = (0.6 / TIMING_WEIGHT) * spread;
+	if (timing > reach) return "late";
+	if (timing >= -reach) return "now";
+	return timing >= -reach - 0.25 ? "ready" : "wait";
+}
+
 export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: number, c: BatContext): Contact {
 	const ball = readBall(d, c.side);
 	const shot = chooseShot(intent, ball);
@@ -149,14 +166,14 @@ export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: numb
 
 	const skill = c.batter.bat / 100;
 	const fit = suitability(shot, ball);
-	const sigma = (0.05 + 0.035 * skill + 0.012 * c.settled) * c.window;
+	const sigma = timingSpread(c);
 	const defend = intent.kind === "defend";
 	const loft = intent.kind === "loft";
 	// Movement off the pitch or through the air pulls the ball away from where the bat is going.
 	const deviation = Math.abs(d.bounce.turn) * 0.055 + Math.abs(d.swing) * 0.018;
 	const hurry = clamp((ball.speed - 30) / 12, 0, 1) * 0.12;
 	let error =
-		(Math.abs(timing) / sigma) * 0.8 +
+		(Math.abs(timing) / sigma) * TIMING_WEIGHT +
 		(1 - fit) * 1.15 +
 		(deviation + hurry) * (1.35 - skill) +
 		Math.abs(rng.gauss()) * 0.3 * (1.45 - skill) +
