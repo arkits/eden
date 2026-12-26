@@ -21,18 +21,15 @@ export type Bindings = Partial<Record<Bind, string>>;
 export type Device = "keys" | "touch" | "xbox" | "playstation" | "nintendo";
 export type MenuMove = Aim | "accept" | "back" | "tab-prev" | "tab-next";
 
-/**
- * First key in each list is the one shown on screen, and the one the player can change.
- * Aiming is for the right hand. Shots and running sit under the left.
- */
+/** First key in each list is the one shown on screen, and the one the player can change. */
 const DEFAULTS: Record<Bind, string[]> = {
-	up: ["ArrowUp"],
-	down: ["ArrowDown"],
-	left: ["ArrowLeft"],
-	right: ["ArrowRight"],
-	ground: ["KeyA", "Space", "KeyJ"],
-	loft: ["KeyS", "KeyK", "ShiftLeft", "ShiftRight"],
-	defend: ["KeyD", "KeyL"],
+	up: ["ArrowUp", "KeyW"],
+	down: ["ArrowDown", "KeyS"],
+	left: ["ArrowLeft", "KeyA"],
+	right: ["ArrowRight", "KeyD"],
+	ground: ["Space", "KeyJ"],
+	loft: ["KeyK", "ShiftLeft", "ShiftRight"],
+	defend: ["KeyL"],
 	run: ["KeyR"],
 	back: ["KeyF"],
 	review: ["KeyV"],
@@ -193,9 +190,7 @@ export class Input {
 	}
 	/** Key shown for a binding on the keyboard. */
 	key(b: Bind) {
-		// The player may have given the usual key another job.
-		const free = DEFAULTS[b].find((c) => this.codes.get(c) === b);
-		return this.bindings[b] ?? free ?? (DEFAULTS[b][0] as string);
+		return this.bindings[b] ?? (DEFAULTS[b][0] as string);
 	}
 	/** Text for an on-screen prompt, for whatever the player last touched. */
 	prompt(b: Bind | "aim"): string[] {
