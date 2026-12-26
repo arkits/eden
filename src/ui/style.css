@@ -955,11 +955,8 @@ kbd {
 	margin-inline: calc(var(--side) * -1);
 }
 .reel {
-	display: flex;
-	gap: var(--gap);
+	position: relative;
 	min-height: calc(var(--u) * 34);
-	/* Room for the outline, which the scroller would clip. */
-	padding: calc(var(--u) * 0.6) calc((100% - var(--slide)) / 2);
 	overflow: auto hidden;
 	overscroll-behavior-x: contain;
 	scroll-snap-type: x mandatory;
@@ -967,8 +964,19 @@ kbd {
 	scrollbar-width: none;
 	touch-action: pan-x pan-y;
 }
+/* Holds the strip open to its full length. See carousel.ts. */
+.reel::after {
+	content: "";
+	display: block;
+	width: calc((var(--slide) + var(--gap)) * 2001);
+	height: 1px;
+}
 .slide {
-	flex: 0 0 100%;
+	position: absolute;
+	/* Room for the outline, which the scroller would clip. */
+	inset-block: calc(var(--u) * 0.6);
+	left: calc((100% - var(--slide)) / 2 + (var(--slide) + var(--gap)) * var(--slot));
+	width: var(--slide);
 	grid-template-rows: minmax(0, 1fr) auto;
 	align-content: stretch;
 	padding: 0;
@@ -1035,9 +1043,6 @@ kbd {
 .arrow:hover {
 	background: var(--gold);
 	color: var(--ink);
-}
-.arrow:disabled {
-	display: none;
 }
 .stops {
 	display: flex;
