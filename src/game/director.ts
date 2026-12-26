@@ -16,7 +16,7 @@ import {
 	DIFFICULTY,
 	type Difficulty,
 } from "../sim/ai.ts";
-import { BALL_R, CREASE_Z, newBall, STUMPS_Z, stepAir } from "../sim/ballistics.ts";
+import { BALL_R, CREASE_Z, newBall, ROPE_X, ROPE_Z, STUMPS_Z, stepAir } from "../sim/ballistics.ts";
 import {
 	type Contact,
 	chooseShot,
@@ -55,7 +55,7 @@ import {
 } from "../sim/rules.ts";
 import type { Reviews } from "../sim/savegame.ts";
 import { type Hud, howOut } from "../ui/hud.ts";
-import { type Shot, shots } from "./camera.ts";
+import { type Moment, type Shot, shots, TIGHT } from "./camera.ts";
 import { celebration, type Gesture, occasion, type Solo, winners } from "./celebration.ts";
 import { Clock } from "./clock.ts";
 import type { Action, Input } from "./input.ts";
@@ -152,7 +152,8 @@ export class Director {
 	private savoured?: { gestures: Gesture[]; ball: number };
 	private midOver = false;
 	private onAction?: (a: Action) => void;
-	private runup = 0;
+	/** Where the main camera is in its zoom. */
+	private moment: Moment = { toRelease: 0, flight: 0 };
 	onPause?: () => void;
 	/** Last camera shot of live play, restored after a replay. */
 	private readonly ends: Record<"near" | "far", Record<"S" | "N" | "E" | "W", [number, number, number]>>;
@@ -460,8 +461,8 @@ export class Director {
 		this.stage.setEnd((i.balls / 6) % 2 === 1);
 		let p: Player;
 		if (this.humanBowls) {
-			this.setScene(aiPickBowler(this.rng, m), true);
-			this.stage.camera.cut(this.endShot());
+			const { arm } = this.setScene(aiPickBowler(this.rng, m), true);
+			this.stage.camera.cut(this.endShot(arm));
 			p = await hud.chooseBowler(m);
 		} else p = aiPickBowler(this.rng, m);
 		m.setBowler(p.id);
@@ -591,7 +592,8 @@ export class Director {
 		stage.ball.clearTrail();
 		// From the bowler's delivery stride to the slips.
 		stage.world.setFocus(0, 4, 21);
-		this.runup = 0;
+		// The bowler's aim needs a closer look at the pitch than the run-up does.
+		this.moment = { toRelease: this.humanBowls ? 0.35 : 4, flight: 0 };
 		if (!preview) this.hud.score(m);
 		return {
 			i,
@@ -615,15 +617,13 @@ export class Director {
 		};
 	}
 
-	private endShot(): Shot {
-		return shots.end(
-			this.gantry.S,
-			() => this.stage.ball.position,
-			() => this.runup,
-		);
+	/** The main camera, over the bowling arm. */
+	private endShot(arm: number): Shot {
+		const [x, y, z] = this.gantry.S;
+		return shots.end([x * arm, y, z], () => this.moment, this.humanBats ? TIGHT.batting : TIGHT.watching);
 	}
-	private playShotCamera(side: number): Shot {
-		return this.humanBats && this.batCam === "batter" ? shots.batter(side) : this.endShot();
+	private playShotCamera({ side, arm }: BallScene): Shot {
+		return this.humanBats && this.batCam === "batter" ? shots.batter(side) : this.endShot(arm);
 	}
 
 	private async ball(): Promise<RecordOutcome | undefined> {
@@ -634,7 +634,7 @@ export class Director {
 		this.mood();
 		this.ballsSeen++;
 		let cam = this.batCam;
-		stage.camera.cut(this.playShotCamera(s.side));
+		stage.camera.cut(this.playShotCamera(s));
 
 		const plan = await this.preBall(s);
 		if (!plan) return undefined;
@@ -666,7 +666,7 @@ export class Director {
 		let released = false;
 		await clock.each((gdt) => {
 			t += gdt;
-			this.runup = clamp(t / total, 0, 1);
+			this.moment.toRelease = Math.max(0, total - t);
 			if (b.clip !== s.clip) {
 				b.group.position.z += speed * Math.min(1, 0.5 + t / build / 2) * gdt;
 				if (b.group.position.z >= s.clipZ) {
@@ -692,7 +692,7 @@ export class Director {
 			if (this.humanBats) this.showAim(s);
 			if (cam !== this.batCam) {
 				cam = this.batCam;
-				stage.camera.cut(this.playShotCamera(s.side));
+				stage.camera.cut(this.playShotCamera(s));
 			}
 			return released;
 		});
@@ -954,6 +954,7 @@ export class Director {
 				this.showAim(s);
 				if (!contact && t > ideal + 0.2 * scale) decide({ kind: "leave", angle: 0 }, 0, 1);
 			} else if (!contact && t >= aiAt) decide(ai as ShotIntent, aiOff, 1);
+			this.moment.flight = clamp(t / meets, 0, 1);
 			place(contact?.v || contact?.playedOn ? Math.min(t, meets) : t);
 			common();
 			return contact !== undefined && t >= meets;
@@ -1046,7 +1047,6 @@ export class Director {
 				c.quality === "perfect" ? 140 : 80,
 			);
 
-		// Straight hits come at the main camera, so cut to the other end for those.
 		const land = live.landing();
 		const behindBatter = human && this.batCam === "batter";
 		const ballAt = () => stage.ball.position;
@@ -1055,16 +1055,14 @@ export class Director {
 			if (!f || (play.interceptAt ?? 99) - play.t > 1.6) return undefined;
 			return new THREE.Vector3(f.x, 1, f.z);
 		};
-		let second: { at: number; pos: [number, number, number] } | undefined;
-		if (behindBatter) {
-			stage.camera.blend(shots.follow(land.z > 6 ? this.gantry.S : [1.4 * s.side, 4.6, 21], ballAt, near));
-			if (land.z > 6) stage.camera.cut(shots.follow(this.gantry.S, ballAt, near));
-		} else {
-			stage.camera.blend(shots.follow(this.gantry.S, ballAt, near));
-			if (land.z < -26) second = { at: 0.5, pos: this.gantry.N };
-			else if (Math.abs(land.x) > 45 && c.elevation > 20)
-				second = { at: 0.75, pos: land.x > 0 ? this.gantry.W : this.gantry.E };
-		}
+		const [cx, cy, cz] = this.gantry.S;
+		// Someone running needs to see a little more around the ball, a little sooner.
+		const follow = shots.follow([cx * s.arm, cy, cz], ballAt, near, human ? 18 : 15);
+		if (behindBatter && land.z > 6) stage.camera.cut(follow);
+		else if (behindBatter) stage.camera.blend(shots.follow([1.4 * s.side, 4.6, 21], ballAt, near));
+		else stage.camera.blend(follow, human ? 0.12 : 0.2);
+		// The main camera sees the whole ball, unless it is hit straight over it. Those are met from the front row.
+		let overhead = !behindBatter && Math.hypot(land.x - cx, land.z - cz) < 24;
 
 		if (human) {
 			this.onAction = (a) => {
@@ -1082,9 +1080,13 @@ export class Director {
 		let spiller: Player | undefined;
 		await clock.each((gdt, dt) => {
 			clock.scale = damp(clock.scale, 1, 9, dt);
-			if (second && play.t > second.at) {
-				stage.camera.cut(shots.follow(second.pos, ballAt, near));
-				second = undefined;
+			if (overhead) {
+				const { x, y, z } = stage.ball.position;
+				const gap = Math.hypot(x - cx, z - cz);
+				if (gap < 36 || (y - cy) / gap > 0.36) {
+					stage.camera.cut(shots.follow(this.frontRow(land), ballAt, near));
+					overhead = false;
+				}
 			}
 			for (const e of live.update(gdt)) {
 				if (e.type === "drop") spiller = e.fielder.player;
@@ -1113,6 +1115,12 @@ export class Director {
 			catcher: play.caught?.player,
 			land,
 		});
+	}
+
+	/** A camera among the front seats, a little way round the rope from where the ball will come down. */
+	private frontRow(land: Vec3): [number, number, number] {
+		const a = Math.atan2(land.z / ROPE_Z, land.x / ROPE_X) + 0.3 * (land.x > 0 ? 1 : -1);
+		return [Math.cos(a) * (ROPE_X + 10.5), 4.3, Math.sin(a) * (ROPE_Z + 10.5)];
 	}
 
 	private onPlayEvent(e: ReturnType<Play["drain"]>[number], play: Play, s: BallScene, c: Contact) {

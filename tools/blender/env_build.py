@@ -2078,9 +2078,11 @@ def build(city):
         international_bowl(city)
     print("SPECTATORS", len(seats), flush=True)
     path = PUBLIC / "stadiums" / city
+    # Above the sight screen, about as high and as far back as the broadcaster's camera.
+    end_y, end_z = (14, 88) if city == "mcg" else (10.5, 81)
     cams = {
-        "end_N": [-0.8, 15.35, -74.9],
-        "end_S": [0.8, 15.35, 74.9],
+        "end_N": [-0.8, end_y, -end_z],
+        "end_S": [0.8, end_y, end_z],
         "side_E": [70.2, 9.1, 2.3],
         "side_W": [-70.2, 9.1, -2.3],
         "beauty": [[55, 42, -66] if M else [-43, 36, 63], [0, 5, 4 if M else -9]],

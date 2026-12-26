@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { clamp, damp, smoothstep } from "../core/math.ts";
+import { clamp, damp, lerp, smoothstep } from "../core/math.ts";
 import type { World } from "../render/world.ts";
 
 export interface View {
@@ -20,6 +20,37 @@ export type Shot = (t: number, dt: number) => View;
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
+/** Seconds until the ball leaves the hand, then how far it has come on its way to the bat, 0 to 1. */
+export interface Moment {
+	toRelease: number;
+	flight: number;
+}
+/** Tightest the main camera gets, in degrees. A player with the bat needs to see where the ball pitches. */
+export const TIGHT = { watching: 3, batting: 4.2 };
+/** The operator's zoom before release, measured from television: seconds to go, angle, and where it looks along the pitch. */
+const ZOOM = [
+	[3.2, 8, -6.2],
+	[1.3, 7, -2.5],
+	[0.35, 5.7, 0.8],
+	[0, 4.8, 3],
+] as const;
+
+/** The main camera behind the bowler's arm at one moment of a delivery. Hold a fixed moment for a still frame. */
+export function mainView(pos: [number, number, number], { toRelease, flight }: Moment, tight = TIGHT.watching): View {
+	const i = clamp(ZOOM.findIndex(([t]) => toRelease >= t) - 1, 0, ZOOM.length - 2);
+	const [a, b] = [ZOOM[i], ZOOM[i + 1]] as [(typeof ZOOM)[number], (typeof ZOOM)[number]];
+	const k = clamp((a[0] - toRelease) / (a[0] - b[0]), 0, 1);
+	// Tight on the batter, or on the whole of their half of the pitch.
+	const end = tight < 4 ? 8.5 : 4;
+	return {
+		pos: v(...pos),
+		look: v(0, lerp(0.75, 1.05, flight), lerp(lerp(a[2], b[2], k), end, flight)),
+		fov: lerp(lerp(a[1], b[1], k), tight, flight),
+		// Ease back as the run-up starts, then keep up with the ball.
+		stiff: toRelease > 1.3 ? 2.5 : 13,
+	};
+}
+
 /** A broadcast gallery: cuts between shots, and operates each one with a little human lag. */
 export class CameraRig {
 	private readonly world: World;
@@ -30,6 +61,7 @@ export class CameraRig {
 	private fov = 20;
 	private shakeLevel = 0;
 	private clock = 0;
+	private next?: { shot: Shot; at: number };
 	/** Leave out camera shake. */
 	steady = false;
 	/** Replays come from cameras on tripods. A wobble at full speed would look wrong over slow motion. */
@@ -41,14 +73,14 @@ export class CameraRig {
 	}
 
 	cut(shot: Shot) {
+		this.next = undefined;
 		this.shot = shot;
 		this.t = 0;
 		this.fresh = true;
 	}
-	/** Change the framing without a cut, so the operator pans across. */
-	blend(shot: Shot) {
-		this.shot = shot;
-		this.t = 0;
+	/** Change the framing without a cut, so the operator pans across, after holding the old one for a moment. */
+	blend(shot: Shot, hold = 0) {
+		this.next = { shot, at: this.t + hold };
 	}
 	shake(level: number) {
 		if (this.steady) return;
@@ -58,6 +90,11 @@ export class CameraRig {
 	update(dt: number) {
 		this.t += dt;
 		this.clock += dt;
+		if (this.next && this.t >= this.next.at) {
+			this.shot = this.next.shot;
+			this.t = 0;
+			this.next = undefined;
+		}
 		const cam = this.world.camera;
 		const w = this.shot(this.t, dt);
 		const k = this.fresh ? 1e6 : (w.stiff ?? 7);
@@ -104,26 +141,20 @@ export class CameraRig {
 
 type At = () => THREE.Vector3;
 
+/** Field of view, in degrees, that fits `span` metres at a distance. */
+const angleOf = (span: number, distance: number) => (2 * Math.atan(span / 2 / distance) * 180) / Math.PI;
+
 export const shots = {
-	/** The classic gantry shot from behind the bowler's arm, tightening as the ball is bowled. */
-	end(pos: [number, number, number], bowler: At, tight: () => number): Shot {
-		return () => {
-			const k = smoothstep(0, 1, tight());
-			const b = bowler();
-			return {
-				pos: v(...pos),
-				look: v(0, 0.75, THREE.MathUtils.lerp(Math.min(-3, (b.z + 12) * 0.5), -0.6, k)),
-				fov: THREE.MathUtils.lerp(10.6, 6, k),
-				stiff: 5,
-			};
-		};
+	/** The classic gantry shot from behind the bowler's arm, zooming in with the ball. */
+	end(pos: [number, number, number], moment: () => Moment, tight?: number): Shot {
+		return () => mainView(pos, moment(), tight);
 	},
 	/** Over the batter's shoulder. */
 	batter(side: number): Shot {
 		return () => ({ pos: v(1.0 * side, 2.55, 17.2), look: v(0.1 * side, 0.55, -4), fov: 30, stiff: 6 });
 	},
-	/** Follow the ball from a fixed position in the stands. */
-	follow(pos: [number, number, number], ball: At, subject?: () => THREE.Vector3 | undefined, wide = 13.5): Shot {
+	/** Follow the ball from a fixed position in the stands, snapping out to `wide` metres around it. */
+	follow(pos: [number, number, number], ball: At, subject?: () => THREE.Vector3 | undefined, wide = 15): Shot {
 		const p = v(...pos);
 		let zoom = 0;
 		return (t, dt) => {
@@ -133,9 +164,9 @@ export const shots = {
 			const look = s ? b.clone().lerp(s.clone().setY(0.8), 0.45) : b.clone();
 			look.y = Math.max(0.6, look.y * 0.86);
 			const d = p.distanceTo(look);
-			// Frame about 13 m around the ball unless told otherwise, tightening on the fielder.
-			const span = THREE.MathUtils.lerp(wide + clamp(b.y * 0.55, 0, 14), 7.6, zoom) * smoothstep(-0.7, 0.4, t);
-			return { pos: p, look, fov: clamp((2 * Math.atan(span / 2 / d) * 180) / Math.PI, 5, 46), stiff: 7.5 };
+			// Tightening on the fielder.
+			const span = lerp(wide + clamp(b.y * 0.55, 0, 14), 7.6, zoom);
+			return { pos: p, look, fov: clamp(angleOf(span, d), 5, 46), stiff: t < 0.4 ? 14 : 7.5 };
 		};
 	},
 	/** Slow, hand-held push on a face or figure with the background thrown out of focus. */
