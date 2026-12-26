@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { AudioDesk } from "../audio/audio.ts";
 import { type Line, versus } from "../audio/lines.ts";
 import { clamp, damp, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
-import { battingStyle, type RunUp, runUp } from "../data/styles.ts";
+import { approachSpeed, battingStyle, type RunUp, runUp, timeToRelease } from "../data/styles.ts";
 import { isSpin, type Player, type Sides, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
 import { crowdSides, VENUES, type Venue, type VenueId } from "../data/venues.ts";
 import type { BallReport } from "../profile.ts";
@@ -72,13 +72,17 @@ import {
 	type RecordOutcome,
 } from "../sim/rules.ts";
 import { type Hud, howOut, reviewsLeft } from "../ui/hud.ts";
+import { Backlift } from "./backlift.ts";
 import { angleOf, type Moment, type Shot, shots, TIGHT } from "./camera.ts";
-import { celebration, type Gesture, type Joy, joy, occasion, type Solo, winners } from "./celebration.ts";
+import { celebration, type Delight, delight, type Gesture, joy, occasion, type Solo, winners } from "./celebration.ts";
 import { Clock } from "./clock.ts";
 import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from "./cutaway.ts";
 import type { Action, Input } from "./input.ts";
+import { DIVE_LEAD, KeeperTake, passes } from "./keeper.ts";
 import { BackingUp, bailsOff, DOWN, LivePlay } from "./liveplay.ts";
 import { Opening, type Scene } from "./opening.ts";
+import { standFor } from "./pairs.ts";
+import { Rejoicing, Triumph } from "./rejoice.ts";
 import { drawScreens } from "./scoreboard.ts";
 import { STANCE_Z, type Stage } from "./stage.ts";
 import { pickStrip, type Strip } from "./strips.ts";
@@ -162,6 +166,10 @@ interface BallScene {
 	keeper: Actor;
 	keeperAt: Position;
 	backing: BackingUp;
+	/** The striker's bat before the swing. */
+	lift: Backlift;
+	/** Set once the keeper goes for the ball. */
+	take?: KeeperTake;
 	runUp: RunUp;
 	from: Vec3;
 	/** Bowler's root position when the delivery clip starts, and when the run-up starts. */
@@ -187,6 +195,8 @@ interface Detail {
 	delivery: Delivery;
 	dropped?: boolean;
 	beaten?: boolean;
+	/** Safe in the keeper's gloves. */
+	toKeeper?: boolean;
 	edgeBehind?: boolean;
 	catcher?: Player;
 	/** Whoever threw the wicket down. */
@@ -231,6 +241,8 @@ export class Director {
 	private played = 0;
 	/** The last celebration and the delivery it followed, so that the next one differs and leaves a gap. */
 	private savoured?: { gestures: Gesture[]; ball: number };
+	/** How the last wicket was celebrated, so that the next one is not the same. */
+	private delighted?: Delight;
 	/** Deliveries since the last strip of numbers. */
 	private quiet = 0;
 	private midOver = false;
@@ -433,7 +445,8 @@ export class Director {
 			captain: this.captain(s),
 			crowd: undefined,
 		}[who];
-		const busy = pickBusy(this.dice, who);
+		// After a ball that beat the bat they are still taking it in.
+		const busy = after === "beaten" ? undefined : pickBusy(this.dice, who);
 		if (busy) actor?.play(busy.clip, { fade: 0, from: busy.from, next: who === "bowler" ? "idle" : "bat_idle" });
 		const angle = this.dice.range(0.2, 0.5) * this.dice.pick([1, -1]);
 		stage.camera.cut(actor ? this.closeUp(actor, { span: this.dice.range(1.3, 1.7), angle }) : this.crowdShot());
@@ -780,9 +793,10 @@ export class Director {
 		const rp = info.releasePoint as [number, number, number];
 		const at = rootAt(info, info.events.release as number);
 		const from = { x: 0.46 * arm, y: rp[1], z: -STUMPS_Z + releaseReach(spin) };
-		const startX = from.x - (rp[0] + at.x) * arm * bowlerActor.width;
-		const clipZ = from.z - (rp[2] + at.z) * bowlerActor.width;
 		const approach = runUp(bowler);
+		// Leaning over moves the hand sideways, by about a metre above the waist for each radian.
+		const startX = from.x - ((rp[0] + at.x) * bowlerActor.width + approach.lean) * arm;
+		const clipZ = from.z - (rp[2] + at.z) * bowlerActor.width;
 		const runZ = clipZ - approach.length;
 		bowlerActor.place(startX, runZ, 0);
 		bowlerActor.play("idle", { fade: 0 });
@@ -809,6 +823,7 @@ export class Director {
 			keeper: stage.fielder((fielders[0] as Fielder).player.id),
 			keeperAt,
 			backing: new BackingUp(ns),
+			lift: new Backlift(batActor, striker),
 			runUp: approach,
 			from,
 			clip,
@@ -869,18 +884,17 @@ export class Director {
 		// ---- run-up
 		stage.record();
 		const b = s.bowlerActor;
-		// Off the mark at half pace, up to full speed inside a second or so.
-		const { speed, build } = s.runUp;
+		const { rate, lean } = s.runUp;
 		const release = b.infoOf(s.clip).events.release as number;
-		const total = (s.clipZ - s.runZ) / speed + build / 4 + release;
+		const total = timeToRelease(s.runUp, release);
 		const meter = s.spin ? METER.spin : METER.pace;
 		const pin = () => clamp(1 - (total - t) / meter, 0, 1);
-		const { trigger } = battingStyle(s.striker);
-		b.play(s.spin ? "jog" : "bowl_run", { fade: 0.25 });
+		b.play(s.spin ? "jog" : "bowl_run", { fade: 0.25, lean });
 		let pressed: number | undefined;
 		if (this.humanBowls) {
 			this.onAction = (a) => {
-				if (a === "ground" && t > 0.35) pressed ??= pin();
+				// The press that started the run-up does not count, nor one before the pin has set off.
+				if (a === "ground" && t > 0.35 && pin() > 0) pressed ??= pin();
 			};
 		}
 		for (const f of s.fielders)
@@ -891,7 +905,7 @@ export class Director {
 		let low = this.o.human === undefined && s.i.balls % 6 === 0 && this.dice.chance(0.5);
 		if (low) stage.camera.cut(this.lowShot());
 		else if (this.humanBowls) stage.camera.blend(this.playShotCamera(s));
-		await clock.each((gdt) => {
+		await clock.each((gdt, dt) => {
 			t += gdt;
 			this.moment.toRelease = Math.max(0, total - t);
 			if (low && total - t < 1.2) {
@@ -899,10 +913,10 @@ export class Director {
 				stage.camera.cut(this.playShotCamera(s));
 			}
 			if (b.clip !== s.clip) {
-				b.group.position.z += speed * Math.min(1, 0.5 + t / build / 2) * gdt;
+				b.group.position.z += approachSpeed(s.runUp, t) * gdt;
 				if (b.group.position.z >= s.clipZ) {
 					b.group.position.z = s.clipZ;
-					b.play(s.clip, { fade: 0.12, next: "bowl_follow_idle" });
+					b.play(s.clip, { fade: 0.12, speed: rate, lean, next: "bowl_follow_idle" });
 				}
 			} else if (b.time >= release) released = true;
 			for (const f of s.fielders) {
@@ -919,7 +933,7 @@ export class Director {
 				if (k === 0) a.play("ready", { fade: 0.3 });
 			}
 			if (total - t < BACK_UP) s.backing.forward(gdt);
-			if (t > total - trigger && s.batActor.clip === "bat_stance") s.batActor.play("bat_trigger", { fade: 0.15 });
+			s.lift.step(total - t, dt);
 			if (this.humanBowls) hud.meter(pressed ?? pin(), IDEAL);
 			if (this.humanBats) this.showAim(s);
 			if (cam !== this.batCam) {
@@ -933,7 +947,7 @@ export class Director {
 		// ---- delivery
 		if (this.humanBowls) {
 			const p = pressed ?? 0;
-			const off = Math.max(0, Math.abs(p - IDEAL) - 0.03);
+			const off = Math.max(0, Math.abs(p - IDEAL) - 0.035);
 			plan.release = pressed === undefined ? 0.35 : clamp(1 - off / 0.17, 0.05, 1);
 			plan.noball = p > 0.955 || (p > 0.925 && this.rng.chance(0.5));
 			hud.timing(
@@ -956,7 +970,53 @@ export class Director {
 		const d = bowl(this.rng, s.bowler, plan, conditions(m, this.venue), s.from);
 		stage.recorder.mark("release");
 		hud.speed(d.kmh, d.variation.label);
+		this.followThrough(s);
 		return this.flight(s, d);
+	}
+
+	/** The ball may be slowed down for the batter, but the bowler's body is not. They run off the pitch to their own side. */
+	private followThrough(s: BallScene) {
+		const b = s.bowlerActor;
+		let t = 0;
+		let done = 0;
+		this.clock
+			.each((gdt, dt) => {
+				if (b.clip !== s.clip) return true;
+				if (gdt > 0) b.setSpeed((s.runUp.rate * dt) / gdt);
+				t += dt;
+				const k = smoothstep(0, 0.4, t);
+				b.heading += s.runUp.veer * s.arm * (k - done);
+				done = k;
+				return false;
+			})
+			.catch(() => {});
+	}
+	/** Reactions that spread out from one moment, each after its own delay. */
+	private ripple(s: BallScene, acts: { actor: Actor; clip: string; delay: number; next?: string }[]) {
+		const waiting = [...acts];
+		let t = 0;
+		this.clock
+			.each((_, dt) => {
+				if (this.scene !== s || this.stage.replayAt !== undefined) return true;
+				t += dt;
+				for (let i = waiting.length - 1; i >= 0; i--) {
+					const { actor, clip, delay, next } = waiting[i];
+					if (t < delay) continue;
+					actor.play(clip, { fade: 0.25, travel: false, next });
+					waiting.splice(i, 1);
+				}
+				return !waiting.length;
+			})
+			.catch(() => {});
+	}
+	/** Fielders near the keeper, closest first. */
+	private close(s: BallScene, within: number) {
+		const k = s.keeper.position;
+		const gap = (f: Fielder) => Math.hypot(f.x - k.x, f.z - k.z);
+		return s.fielders
+			.filter((f) => f.role === "field" && gap(f) < within)
+			.sort((a, b) => gap(a) - gap(b))
+			.map((f) => this.stage.fielder(f.player.id));
 	}
 
 	/** Choose the ball. Returns undefined if the player asked to simulate instead. */
@@ -978,7 +1038,10 @@ export class Director {
 				else hud.hints(undefined);
 				this.radar(s, true);
 			}
-			const end = clock.real + (this.humanBats ? 1.15 : 0.7);
+			// A long run-up starts sooner, so that every bowler gets through an over in about the same time.
+			const cycle = (s.spin ? 3.95 : 5.1) - (this.humanBats ? 0 : 0.45);
+			const release = s.bowlerActor.infoOf(s.clip).events.release as number;
+			const end = clock.real + clamp(cycle - timeToRelease(s.runUp, release), 0.3, 1.6);
 			await clock.each(() => {
 				if (this.humanBats) this.showAim(s);
 				return clock.real > end || this.simTo !== undefined;
@@ -1194,8 +1257,9 @@ export class Director {
 				if (u >= 1) swingContact = 0;
 			}
 		};
-		await clock.each((gdt) => {
+		await clock.each((gdt, dt) => {
 			t += gdt;
+			if (!contact) s.lift.step(-t / scale, dt);
 			if (cued) {
 				// Stays up past the bounce, and holds the colour the shot was played on.
 				if (!contact) stage.guides.showCue(d.pitched ?? d.atBat.p, ...CUES[timingCue((t - ideal) / scale, spread)]);
@@ -1209,6 +1273,10 @@ export class Director {
 			s.backing.forward(gdt);
 			place(contact?.v || contact?.playedOn ? Math.min(t, meets) : t);
 			common();
+			// The keeper goes for a wide as soon as it is clear that the batter will not reach it.
+			const missing = contact ? !contact.v && !contact.playedOn : t > ideal + 0.06 * scale;
+			if (wide && missing && t > passes(s.keeper, path) - DIVE_LEAD) s.take ??= new KeeperTake(s.keeper, path, t);
+			s.take?.step(t);
 			return contact !== undefined && t >= meets;
 		});
 		this.onAction = undefined;
@@ -1645,7 +1713,7 @@ export class Director {
 		const { stage, clock, match: m, rng, audio } = this;
 		const extra = d.noball ? ("noball" as const) : undefined;
 		let how: Miss = c.playedOn ? "playedOn" : resolveMiss(rng, d, c.shot, s.side, s.up);
-		if (how === "stumped" && (!m.canBeOut("stumped", extra) || !s.up)) how = "keeper";
+		if (how === "stumped" && (!m.canBeOut("stumped", extra) || !s.up || s.take?.dive)) how = "keeper";
 		this.wander(s, 0.9);
 		let t = t0;
 		const zAt = (z: number) =>
@@ -1698,6 +1766,10 @@ export class Director {
 			stage.camera.shake(0.6);
 			if (m.canBeOut("bowled", extra)) {
 				s.batActor.play("bat_bowled", { fade: 0.2 });
+				this.ripple(s, [
+					{ actor: s.keeper, clip: "celebrate_jump", delay: 0, next: "celebrate_fist" },
+					...this.close(s, 6).map((actor, i) => ({ actor, clip: "celebrate_roar", delay: 0.1 + i * 0.15 })),
+				]);
 				this.cheer(s.i.bowling, 6);
 				await clock.wait(0.55);
 				return this.finishBall(
@@ -1740,16 +1812,6 @@ export class Director {
 
 		// Through to the keeper.
 		const keeper = s.keeper;
-		const target = path.at(-1) as Vec3;
-		const clip =
-			target.y < 0.24 ? "pickup_still" : target.y < 0.57 ? "catch_low" : target.y > 1.25 ? "catch_high" : "keep_take";
-		const { point: reach, time: grab } = keeper.grabPose(clip, target.y);
-		const arrive = zAt(s.keeperAt.z - reach.z * keeper.width) || (path.length - 1) / 480;
-		const point = V(path[Math.round(arrive * 480)] as Vec3);
-		const start = keeper.group.position.clone();
-		const shuffle = point.clone().sub(keeper.toWorld(reach.toArray())).setY(0).clampLength(0, 1.6);
-		const began = t;
-		const lead = Math.max(0.02, arrive - t);
 		const gloves = s.fielders[0] as Fielder;
 		const past = how === "keeper" && rng.chance(byeChance(d, gloves.player.field, s.up));
 		// Even if the foot gets back in time, the keeper may have the bails off to ask.
@@ -1769,22 +1831,17 @@ export class Director {
 			const by = foot - s.batActor.backFoot(1, asks);
 			if (asks || by < 0) s.batActor.group.position.z += clamp(by * (1 - Math.exp(-14 * dt)), -2.4 * dt, 2.4 * dt);
 		};
-		keeper.play(clip, {
-			from: Math.max(0, grab - lead),
-			fade: Math.min(0.15, lead / 2),
-			travel: false,
-			receive: { point, grab },
-		});
+		s.take ??= new KeeperTake(keeper, path, t);
+		const { take } = s;
 		await clock.each((gdt, dt) => {
 			t += gdt;
 			clock.scale = damp(clock.scale, 1, 3, dt);
 			const p = path[Math.min(path.length - 1, Math.round(t * 480))] as Vec3;
-			keeper.group.position.copy(start).addScaledVector(shuffle, smoothstep(began, arrive, t));
+			take.step(t);
 			drag(gdt);
-			keeper.sync(clamp(grab + t - arrive, 0, grab));
 			stage.ball.position.set(p.x, p.y, p.z);
-			if (t >= arrive && !past) stage.ballHolder = keeper;
-			return t >= arrive;
+			if (t >= take.arrive && !past) stage.ballHolder = keeper;
+			return t >= take.arrive;
 		});
 		if (past) {
 			const at = stage.ball.position.clone();
@@ -1827,9 +1884,76 @@ export class Director {
 		if (close) {
 			audio.sfx("ooh", 0.8);
 			audio.say("beaten", 1, { chance: 0.6 });
-		}
+			const b = s.bowlerActor;
+			// The bowler has to pull up first.
+			const upright = (b.infoOf(s.clip).events.release as number) + 1.6;
+			this.ripple(s, [
+				{
+					actor: b,
+					clip: "hands_on_head",
+					delay: b.clip === s.clip ? clamp(upright - b.time, 0.1, 0.8) : 0.1,
+					next: "bowl_follow_idle",
+				},
+				...this.close(s, 6).map((actor, i) => ({ actor, clip: "hands_on_head", delay: 0.2 + i * 0.15, next: "idle" })),
+				...(take.dive ? [] : [{ actor: keeper, clip: "disappoint", delay: 0.4, next: "idle" }]),
+			]);
+		} else if (!take.dive) this.returnBall(s).catch(() => {});
 		await clock.wait(0.7);
-		return this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d, beaten: close });
+		return this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d, beaten: close, toKeeper: true });
+	}
+
+	/** Nothing doing: the keeper lobs the ball to a fielder close by, who sends it on to the bowler, and another claps. */
+	private async returnBall(s: BallScene) {
+		const [mate, other] = this.close(s, 32);
+		if (!mate) return;
+		if (other) this.ripple(s, [{ actor: other, clip: "clap", delay: 0.4 }]);
+		await this.clock.wait(0.3);
+		if (!(await this.toss(s, s.keeper, mate))) return;
+		await this.clock.wait(0.4);
+		await this.toss(s, mate, s.bowlerActor);
+	}
+	/** Under-arm from one to another. False if the next ball or a replay takes it away, which ends it at once. */
+	private async toss(s: BallScene, from: Actor, to: Actor): Promise<boolean> {
+		const { stage, clock } = this;
+		const held = (by?: Actor) => this.scene === s && stage.replayAt === undefined && stage.ballHolder === by;
+		if (!held(from)) return false;
+		const [p, q] = [from.position, to.position];
+		const line = Math.atan2(q.x - p.x, q.z - p.z);
+		const face = (dt: number) => {
+			for (const [a, h] of [
+				[from, line],
+				[to, line + Math.PI],
+			] as const)
+				a.heading += clamp(wrapAngle(h - a.heading), -6 * dt, 6 * dt);
+		};
+		const release = from.infoOf("throw_under").events.release as number;
+		from.play("throw_under", { fade: 0.25, travel: false, next: "idle" });
+		await clock.each((_, dt) => {
+			face(dt);
+			return !held(from) || from.clip !== "throw_under" || from.time >= release;
+		});
+		if (!held(from)) return false;
+		stage.ballHolder = undefined;
+		const start = stage.ball.position.clone();
+		const { point: reach, time: grab } = to.grabPose("keep_take", 1);
+		const point = to.toWorld(reach.toArray(), line + Math.PI);
+		const time = clamp(start.distanceTo(point) / 12, 0.5, 1.7);
+		const drop = 4.905 * time * time;
+		let t = 0;
+		await clock.each((_, dt) => {
+			if (!held()) return true;
+			t = Math.min(time, t + dt);
+			face(dt);
+			if (to.clip !== "keep_take" && time - t <= grab)
+				to.play("keep_take", { from: grab - (time - t), travel: false, receive: { point, grab }, next: "idle" });
+			const u = t / time;
+			stage.ball.position.lerpVectors(start, point, u);
+			stage.ball.position.y += drop * u * (1 - u);
+			return t >= time;
+		});
+		if (!held()) return false;
+		stage.ballHolder = to;
+		return true;
 	}
 
 	/** `check` is what there is to appeal about, if anyone does. */
@@ -2155,7 +2279,7 @@ export class Director {
 				else if (!r.runs && !x.beaten) audio.say("dot", 0, { chance: 0.3 });
 				if (r.runs >= 2) audio.sfx("applause", 0.5);
 				if (this.dice.chance(x.beaten ? 0.5 : 0.28)) await this.cutaway(s, x.beaten ? "beaten" : "ball", 1.7);
-				else await this.beat(0.65);
+				else await this.beat(x.toKeeper ? 1.1 : 0.65);
 			}
 			// The chase can also end with a scampered single or a wide.
 			if (when === "won" && (r.extra || !r.boundary)) await this.victory(s);
@@ -2251,11 +2375,8 @@ export class Director {
 		const [mx, mz] = this.clearest([0, 1.8, -1.8], [1, 4, -2.5], ...pair);
 		pair.forEach((a, k) => {
 			const heading = k ? 0 : Math.PI;
-			const info = a.infoOf("bat_punch");
-			const p = info.touchPoint as [number, number, number];
-			const root = rootAt(info, info.events.touch as number);
-			const to = a.toWorld([p[0] + root.x, p[1], p[2] + root.z], heading, { x: 0, z: 0 });
-			a.place(mx - to.x, mz - to.z, heading);
+			const { x, z } = standFor(a, "bat_punch", heading, { x: mx, z: mz });
+			a.place(x, z, heading);
 		});
 		// Once both are in place, each can look at the other.
 		pair.forEach((a, k) => {
@@ -2368,90 +2489,6 @@ export class Director {
 		live();
 	}
 
-	/**
-	 * Whoever took the wicket, and the nearest of their team-mates with them. A big one has them all sprinting after the
-	 * hero. Most bring everyone in for high fives, and some are worth no more than a clap. Returns the way the hero goes.
-	 */
-	private celebrate(hero: Actor, kind: Joy): number {
-		const { stage, clock } = this;
-		const at = hero.group.position;
-		const deep = Math.hypot(at.x, at.z) > 24;
-		// Flat out on the grass after a dive: they come to the catcher, who gets up in their own time.
-		let lying = DOWN.test(hero.clip) && !hero.done;
-		const down = lying;
-		const away = down
-			? hero.heading
-			: deep
-				? Math.atan2(-at.x, -at.z)
-				: Math.atan2(at.x > 0.2 ? 1 : at.x < -0.2 ? -1 : this.dice.pick([-1, 1]), 0.35);
-		const roar = this.dice.pick(
-			kind === "sprint" ? ["celebrate_roar", "celebrate_jump"] : ["celebrate_fist", "celebrate_roar", "celebrate_fist"],
-		);
-		const others = stage.fieldingSide
-			.filter((a) => a !== hero)
-			.sort((a, b) => a.group.position.distanceTo(at) - b.group.position.distanceTo(at));
-		const mates = others.slice(0, kind === "clap" ? 3 : 6);
-		others.slice(mates.length).forEach((a, k) => {
-			if (!DOWN.test(a.clip)) a.play(k % 3 ? "clap" : "celebrate_fist", { fade: 0.4, next: "clap" });
-		});
-		const { run, top } = { clap: { run: 0, top: 0 }, five: { run: 1.1, top: 3.4 }, sprint: { run: 2.3, top: 5.8 } }[
-			kind
-		];
-		let t = 0;
-		let up = 0;
-		let pace = 0;
-		clock
-			.each((gdt) => {
-				if (stage.replayAt !== undefined) return true;
-				t += gdt;
-				let moving = t < 2;
-				if (lying) {
-					moving = true;
-					if (hero.done || !DOWN.test(hero.clip)) {
-						lying = false;
-						hero.play(roar, { fade: 0.35, travel: false, next: "celebrate_fist" });
-					}
-				} else if (!down) {
-					up += gdt;
-					hero.heading += clamp(wrapAngle(away - hero.heading), -5 * gdt, 5 * gdt);
-					if (up > 0.25 && up < run) {
-						pace = damp(pace, top, 4, gdt);
-						hero.play(kind === "sprint" ? "sprint" : "celebrate_run", { fade: 0.22 });
-					} else {
-						pace = damp(pace, 0, 5, gdt);
-						if (up > 0.25 && pace < 2.4 && !/^celebrate_(roar|jump|fist)$/.test(hero.clip))
-							hero.play(roar, { fade: 0.25, travel: false, next: "celebrate_fist" });
-					}
-				}
-				at.x += Math.sin(hero.heading) * pace * gdt;
-				at.z += Math.cos(hero.heading) * pace * gdt;
-				const near = down ? 1.6 : 1.2;
-				mates.forEach((a, k) => {
-					const p = a.group.position;
-					// Fan out in front of the hero, leaving a gap for the camera.
-					const ring = away + (k - (mates.length - 1) / 2) * 0.72 + Math.PI;
-					const gx = at.x + Math.sin(ring) * near;
-					const gz = at.z + Math.cos(ring) * near;
-					const d = Math.hypot(gx - p.x, gz - p.z);
-					if (d > 0.35) {
-						moving = true;
-						const to = d > 1.5 ? Math.atan2(gx - p.x, gz - p.z) : Math.atan2(at.x - p.x, at.z - p.z);
-						a.heading += clamp(wrapAngle(to - a.heading), -7 * gdt, 7 * gdt);
-						if (t < 0.3 + k * 0.12) return;
-						const jog = kind === "clap" ? 2.6 : kind === "five" ? 4.6 : 6.4;
-						a.play(kind === "clap" ? "jog" : k % 2 || kind === "sprint" ? "sprint" : "celebrate_run", { fade: 0.22 });
-						const step = Math.min(d, Math.min(jog, 2.2 + d * 1.6) * gdt);
-						p.x += ((gx - p.x) / d) * step;
-						p.z += ((gz - p.z) / d) * step;
-					} else if (/_run|sprint|jog/.test(a.clip))
-						a.play((["high_five", "celebrate_fist", "clap"] as const)[k % 3] as string, { fade: 0.25, next: "clap" });
-				});
-				return !moving || this.skipped;
-			})
-			.catch(() => {});
-		return away;
-	}
-
 	private async wicket(s: BallScene, r: BallResult, card: BatterCard, x: Detail, hatTrick: boolean, strip?: Strip) {
 		const { stage, hud, audio, match: m, clock } = this;
 		const how = r.wicket?.how;
@@ -2488,9 +2525,11 @@ export class Director {
 				: x.thrower
 					? stage.fielder(x.thrower.id)
 					: s.bowlerActor;
-		const away = this.celebrate(hero, joy(this.dice, m, { runs: card.runs, hatTrick, special: DOWN.test(hero.clip) }));
-		if (hero !== s.bowlerActor && !/_run|sprint/.test(s.bowlerActor.clip))
-			s.bowlerActor.play("celebrate_fist", { fade: 0.3, next: "clap" });
+		const kind = joy(this.dice, m, { runs: card.runs, hatTrick, special: DOWN.test(hero.clip) });
+		this.delighted = delight(this.dice, kind, this.delighted);
+		const party = new Rejoicing(this.dice, stage.fieldingSide, hero, s.bowlerActor, kind, this.delighted);
+		const { away } = party;
+		clock.each((gdt) => stage.replayAt !== undefined || party.step(gdt) || this.skipped).catch(() => {});
 		await this.beat(0.25);
 		// The taker on the run with everyone after them, the bowler, the stands, then the batter.
 		stage.camera.cut(
@@ -2499,6 +2538,7 @@ export class Director {
 				: this.closeUp(hero, { span: 2.6, angle: 0.3, drop: 0.55, heading: away }),
 		);
 		await this.beat(2.1);
+		party.cut(s.bowlerActor);
 		stage.camera.cut(this.closeUp(s.bowlerActor, { span: 1.8, angle: 0.3 }));
 		await this.beat(1.3);
 		stage.camera.cut(this.crowdShot());
@@ -2638,16 +2678,8 @@ export class Director {
 		stage.wickets.bowler.reset();
 		stage.ball.object.visible = false;
 		stage.ballHolder = undefined;
-		stage.fieldingSide.forEach((a, k, all) => {
-			const r = (k / all.length) * Math.PI * 2;
-			a.place(6 + Math.sin(r) * 2.1, Math.cos(r) * 2.1, r + Math.PI);
-			a.play((["celebrate_jump", "celebrate_fist", "high_five"] as const)[k % 3] as string, {
-				fade: 0,
-				from: (k * 0.17) % 1,
-				travel: false,
-				next: k % 2 ? "clap" : "huddle",
-			});
-		});
+		const triumph = new Triumph(this.dice, stage.fieldingSide, 6, 0);
+		this.clock.each((gdt) => triumph.step(gdt)).catch(() => {});
 		stage.world.setFocus(6, 0, 12);
 		stage.camera.cut(shots.glide([15, 2.6, 9], [13, 1.7, -4], [6, 1.2, 0], [6, 1.25, 0], 36, 8));
 		hud.skippable(true);

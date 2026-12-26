@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Rng } from "../src/core/math.ts";
-import { celebration, type Gesture, joy, occasion, winners } from "../src/game/celebration.ts";
+import { celebration, type Delight, delight, type Gesture, joy, occasion, winners } from "../src/game/celebration.ts";
 import { pickStrip, QUIET } from "../src/game/strips.ts";
 import { type BallResult, Match } from "../src/sim/rules.ts";
 
@@ -127,6 +127,18 @@ describe("choosing a celebration", () => {
 });
 
 describe("the fielding side after a wicket", () => {
+	it("does not let go the same way twice running", () => {
+		const rng = new Rng(3);
+		const seen = new Set<Delight>();
+		let last: Delight | undefined;
+		for (let i = 0; i < 300; i++) {
+			const next = delight(rng, rng.pick(["clap", "five", "sprint"]), last);
+			expect(next).not.toBe(last);
+			seen.add(next);
+			last = next;
+		}
+		expect(seen.size).toBe(6);
+	});
 	const wicket: BallResult = { runs: 0, wicket: { how: "bowled", who: "striker" } };
 	/** How often each of them comes up. */
 	const mix = (m: Match, o: Parameters<typeof joy>[2]) => {
