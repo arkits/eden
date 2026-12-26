@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import type { AudioDesk } from "../audio/audio.ts";
-import { clamp, DEG, damp, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
+import { clamp, damp, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import { isSpin, type Player, type Sides, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
 import { crowdSides, VENUES, type VenueId } from "../data/venues.ts";
 import type { BallReport } from "../profile.ts";
-import { type Actor, type Handshake, rootAt } from "../render/players.ts";
+import { type Actor, rootAt } from "../render/players.ts";
 import {
 	aiField,
 	aiPickBowler,
@@ -15,7 +15,7 @@ import {
 	DIFFICULTY,
 	type Difficulty,
 } from "../sim/ai.ts";
-import { BALL_R, CREASE_Z, newBall, ROPE_X, ROPE_Z, STUMPS_Z, stepAir } from "../sim/ballistics.ts";
+import { BALL_R, CREASE_Z, newBall, STUMPS_Z, stepAir } from "../sim/ballistics.ts";
 import {
 	type Contact,
 	chooseShot,
@@ -58,6 +58,7 @@ import { type Shot, shots } from "./camera.ts";
 import { Clock } from "./clock.ts";
 import type { Action, Input } from "./input.ts";
 import { LivePlay } from "./liveplay.ts";
+import { Opening, type Scene } from "./opening.ts";
 import { drawScreens } from "./scoreboard.ts";
 import { STANCE_Z, type Stage } from "./stage.ts";
 
@@ -70,6 +71,8 @@ export interface MatchOptions {
 	/** Batters judge ordinary runs by themselves. */
 	autoRun: boolean;
 	seed?: number;
+	/** Shots to open with, instead of a random choice. */
+	opening?: Scene[];
 	/** A match picked up from a save. */
 	resume?: { match: Match; midOver: boolean; reviews: Reviews };
 	/** Told about every ball and the result, for saves, records and achievements. */
@@ -115,10 +118,6 @@ interface BallScene {
 }
 type Miss = "bowled" | "pads" | "keeper" | "stumped" | "playedOn";
 
-/** Seconds from one opening shot to the next. */
-const DISSOLVE = 0.45;
-
-const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const V = (p: Vec3) => new THREE.Vector3(p.x, p.y, p.z);
 
 /** Plays out a whole match: one long script on the clock, with the picture, sound and score kept together. */
@@ -310,149 +309,34 @@ export class Director {
 	}
 
 	private async intro() {
-		const { stage, hud, audio, o } = this;
-		const venue = VENUES[o.venue];
-		const i = this.match.current;
-		const g = stage.stadium.info.cameras.beauty;
+		const { stage, hud, audio, o, clock, match } = this;
 		this.excite(0.5, 6);
 		hud.visible(false);
 		hud.skippable(true);
 		void audio.music("intro");
-		if (
-			this.match.sides.includes("ind") &&
-			this.match.sides.includes("pak") &&
-			(o.venue === "marine" || o.venue === "shalimar")
-		)
+		if (match.sides.includes("ind") && match.sides.includes("pak") && (o.venue === "marine" || o.venue === "shalimar"))
 			audio.say(`intro_${o.venue}`, 3);
 		this.layoutIdle();
-		stage.camera.cut(
-			shots.glide(
-				[g[0][0] * 1.05, g[0][1] + 10, g[0][2] * 1.05],
-				[g[0][0] * 0.7, g[0][1] * 0.62, g[0][2] * 0.8],
-				g[1],
-				[0, 2, 0],
-				52,
-				7,
-			),
+		const opening = new Opening(
+			{
+				stage,
+				hud,
+				clock,
+				match,
+				venue: o.venue,
+				gantry: this.gantry.S,
+				beat: (seconds) => this.beat(seconds),
+				skipped: () => this.skipped,
+				closeUp: (a, framing) => this.closeUp(a, framing),
+				layout: () => this.layoutIdle(),
+			},
+			o.seed,
+			o.opening,
 		);
-		hud.lower(i.batting, venue.name, `${venue.city}. ${o.overs} overs a side`, [], 5.5);
-		await this.beat(5.8);
-		hud.clearLower();
-		this.dissolve();
-		hud.versus(i.batting, i.bowling, `${TEAMS[i.batting].name} against ${TEAMS[i.bowling].name} at ${venue.name}`);
-		stage.camera.cut(shots.glide([26, 3.2, -6], [15, 2.1, 5], [0, 1.4, 0], [0, 1.2, 5], 40, 6));
-		await this.beat(4.6);
-		this.dissolve();
-		hud.clearVersus(this.skipped ? 0 : DISSOLVE);
-		await this.umpiresOut();
-		// The openers.
-		const team = TEAMS[i.batting];
-		hud.lower(
-			i.batting,
-			`${team.name} to bat first`,
-			`Opening: ${this.match.striker.player.name} and ${this.match.nonStriker.player.name}`,
-			[],
-			4.4,
-		);
-		await this.openersOut();
-		hud.clearLower();
-		if (this.skipped) stage.world.dissolve(0);
-		else this.dissolve();
+		await opening.play();
 		this.endSkip();
 		hud.visible(true);
 		void audio.music(undefined);
-	}
-
-	/** Cross-fade from the shot on screen to the next one. Anyone skipping ahead gets a straight cut. */
-	private dissolve() {
-		if (!this.skipped) this.stage.world.dissolve(DISSOLVE);
-	}
-	/** Where everyone comes on to the field: beside the big screen, `inside` metres in from the rope. */
-	private gate(inside: number) {
-		const a = 225 * DEG;
-		const at = { x: Math.cos(a) * (ROPE_X - inside), z: Math.sin(a) * (ROPE_Z - inside) };
-		const heading = Math.atan2(-Math.cos(a) * ROPE_Z, -Math.sin(a) * ROPE_X);
-		const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
-		/** Stand someone `right` of the middle of the picture and `back` towards the boards. */
-		const place = (who: Actor, right: number, back: number) =>
-			who.place(at.x + cos * right - sin * back, at.z - sin * right - cos * back, heading);
-		this.stage.world.setFocus(at.x + sin * 3, at.z + cos * 3, 9);
-		return { at, heading, place };
-	}
-	/** Keep people walking the way they face until the next cut. */
-	private async stroll(seconds: number, walkers: Actor[], step?: (t: number) => void) {
-		let t = 0;
-		let over = false;
-		const walk = this.clock.each((gdt) => {
-			if (over) return true;
-			t += gdt;
-			for (const { group, heading, clip } of walkers) {
-				if (clip !== "walk") continue;
-				group.position.x += Math.sin(heading) * gdt * 1.55;
-				group.position.z += Math.cos(heading) * gdt * 1.55;
-			}
-			step?.(t);
-			return false;
-		});
-		const cut = this.beat(seconds).finally(() => {
-			over = true;
-		});
-		await Promise.all([cut, walk]);
-	}
-	/** The umpires lead the way and shake hands. */
-	private async umpiresOut() {
-		if (this.skipped) return;
-		const { main, leg } = this.stage.umpires;
-		const { at, heading, place } = this.gate(9);
-		place(leg, -0.34, 0.06);
-		place(main, 0.34, 0);
-		const eyes = [main.headPosition(), leg.headPosition()] as const;
-		const across = V3(Math.cos(heading), 0, -Math.sin(heading));
-		const hands = V3();
-		const grip = { at: hands, weight: 0 };
-		const shakes = [
-			{ ...grip, along: across, turn: 0.6 },
-			{ ...grip, along: across.clone().negate(), turn: -0.6 },
-		] satisfies [Handshake, Handshake];
-		leg.play("walk", { fade: 0, from: 0.4, focus: eyes[0], shake: shakes[0] });
-		main.play("walk", { fade: 0, focus: eyes[1], shake: shakes[1] });
-		this.stage.camera.cut(shots.walkOut(at, heading, { dist: 3, pace: 1.7, tilt: 0.1, roll: 0.045 }));
-		try {
-			await this.stroll(2.8, [main, leg], (t) => {
-				main.headPosition(eyes[0]);
-				leg.headPosition(eyes[1]);
-				// Two firm shakes, then they hold on.
-				const pump = Math.sin((t - 1.05) * 13.5) * smoothstep(0.95, 1.15, t) * (1 - smoothstep(1.7, 2.1, t));
-				hands.addVectors(main.group.position, leg.group.position).multiplyScalar(0.5).addScaledVector(across, -0.12);
-				hands.x += Math.sin(heading) * 0.3;
-				hands.z += Math.cos(heading) * 0.3;
-				hands.y = 1.03 + pump * 0.035;
-				for (const s of shakes) s.weight = smoothstep(0.5, 1, t);
-			});
-			this.dissolve();
-		} finally {
-			main.place(-0.35, -12.9, 0);
-			leg.place(-21, 9, Math.PI / 2);
-			for (const u of [main, leg]) u.play("ump_idle", { fade: 0 });
-		}
-	}
-	/** Then the opening batters, one of them playing a shot at nothing on the way. */
-	private async openersOut() {
-		if (this.skipped) return;
-		const { stage, match: m } = this;
-		const [a, b] = [stage.batter(m.striker.player.id), stage.batter(m.nonStriker.player.id)];
-		const { at, heading, place } = this.gate(12);
-		place(a, 0.95, 0);
-		place(b, -1.3, 3);
-		a.play("walk", { fade: 0 });
-		b.play("walk", { fade: 0, from: 0.4 });
-		stage.camera.cut(shots.walkOut(at, heading, { dist: 4.8, pace: 0.7, tilt: 0.12 }));
-		let swung = false;
-		await this.stroll(4.6, [a, b], (t) => {
-			if (swung || t < 0.35) return;
-			swung = true;
-			a.play("loft_straight", { fade: 0.35, next: "walk" });
-		});
 	}
 
 	/** Picking up a saved match: straight to the ground, with the state of play. */

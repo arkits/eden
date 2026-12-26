@@ -11,6 +11,7 @@ import { VENUES, type VenueId } from "./data/venues.ts";
 import { Abandoned } from "./game/clock.ts";
 import { Director } from "./game/director.ts";
 import { Input } from "./game/input.ts";
+import { isScene } from "./game/opening.ts";
 import { Stage } from "./game/stage.ts";
 import { desktop, save } from "./platform.ts";
 import { Career } from "./profile.ts";
@@ -265,6 +266,8 @@ class App {
 				human,
 				autoRun: s.autoRun,
 				seed: seed ? Number(seed) : undefined,
+				// For a look at particular shots, e.g. ?auto=watch&opening=crowd,practice
+				opening: q.get("opening")?.split(",").filter(isScene),
 				resume: restored && back ? { ...restored, reviews: back.reviews } : undefined,
 				watch: test
 					? undefined
