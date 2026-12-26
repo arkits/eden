@@ -32,13 +32,6 @@ test("a wrong review is lost", () => {
 	expect(left).toEqual({ ind: 2, aus: 0 });
 });
 
-test("an edge settles it, whatever ball-tracking would say", () => {
-	const v = { x: 1, y: 1, z: 1 };
-	expect(reviewLbw(plumb, true, { v, playedOn: false })).toMatchObject({ edge: true, out: false, overturned: true });
-	expect(reviewLbw(clipping, true, { v, playedOn: false })).toMatchObject({ umpiresCall: false, out: false });
-	expect(reviewLbw(plumb, true, { playedOn: false }).edge).toBe(false);
-});
-
 test("reviews left are saved, and saves from when there was one each still load", () => {
 	const m = new Match(5, "ind", "aus");
 	const reviews = freshReviews(m.current);

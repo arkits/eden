@@ -107,6 +107,7 @@ class App {
 		this.input.bind(s.bindings);
 		this.input.rumbleOn = s.rumble;
 		document.documentElement.style.setProperty("--scale", String(s.uiScale));
+		document.documentElement.classList.toggle("calm", !s.flashes);
 		this.stage?.comfort(s.flashes, s.fps);
 	};
 
@@ -343,8 +344,9 @@ class App {
 	private async pause(hud = this.hud) {
 		const d = this.director;
 		if (!d || !hud || d.clock.paused) return;
-		// A panel that is already open is a pause in itself.
-		if (document.querySelector(".panel")) return;
+		// A panel that is already open is a pause in itself, unless it is the review, which is against the clock.
+		const open = document.querySelector<HTMLElement>(".panel");
+		if (open && !open.querySelector(".review")) return;
 		d.clock.paused = true;
 		for (;;) {
 			const a = await hud.pause();
@@ -363,6 +365,7 @@ class App {
 			d.clock.paused = false;
 			if (a === "innings" || a === "over") d.simulateTo(a);
 			if (a === "quit") d.abandon();
+			if (a === "resume" && open) hud.reopen(open);
 			return;
 		}
 	}

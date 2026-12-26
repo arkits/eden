@@ -98,7 +98,7 @@ export class Stadium {
 		flagMap: THREE.Texture,
 		night: boolean,
 		strip: THREE.Texture,
-		operator: THREE.Object3D,
+		operator: THREE.Object3D | undefined,
 	) {
 		this.info = info;
 		this.architecture = scene;
@@ -217,7 +217,7 @@ export class Stadium {
 		const city = skyline(venue, night, quality, info.sun);
 		this.addHaze(city.material, { ...haze, amount: haze.amount * 1.7 });
 		this.group.add(scene, crowd.group, this.trees.group, city);
-		if (quality.name !== "low") {
+		if (operator) {
 			this.group.add(this.crews(operator, haze));
 			this.pyro = new Pyro();
 		}
@@ -241,7 +241,7 @@ export class Stadium {
 			loader.model("/models/props/trees.glb", 3),
 			loader.json<TreeSpot[]>(`${dir}trees.json`),
 			loader.texture("/models/props/boards.webp"),
-			loader.model("/models/props/camera_op.glb"),
+			quality.name === "low" ? undefined : loader.model("/models/props/camera_op.glb"),
 		]);
 		const haze = hazeAt(venue, night);
 		const crowd = new Crowd(seats, people, venue, sides, quality, {
@@ -272,7 +272,7 @@ export class Stadium {
 			flagMap,
 			night,
 			strip,
-			operator.scene,
+			operator?.scene,
 		);
 	}
 

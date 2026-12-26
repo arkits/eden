@@ -308,8 +308,10 @@ export class World {
 		this.dof.pass.enabled = target !== undefined;
 		if (!target) return;
 		const d = this.camera.position.distanceTo(target);
+		// A long lens on one person keeps only them sharp, however far off it is.
+		const span = 2 * d * Math.tan((this.camera.fov * Math.PI) / 360);
 		this.dof.effect.cocMaterial.focusDistance = d;
-		this.dof.effect.cocMaterial.focusRange = Math.max(1.1, d * 0.28);
+		this.dof.effect.cocMaterial.focusRange = Math.min(d * 0.28, Math.max(1.1, span * 2.5));
 		this.dof.effect.bokehScale = bokeh;
 	}
 

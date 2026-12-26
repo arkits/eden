@@ -1,6 +1,6 @@
 import type { Rng } from "../core/math.ts";
 import type { TeamId } from "../data/teams.ts";
-import type { Contact, LbwCheck } from "./batting.ts";
+import type { LbwCheck } from "./batting.ts";
 
 /** Reviews each side starts an innings with. */
 export const REVIEWS = 2;
@@ -13,9 +13,7 @@ export const freshReviews = (i: { batting: TeamId; bowling: TeamId }): Reviews =
 });
 
 /** Everything the third umpire finds, in the order it is looked at, and what follows from it. */
-export interface Review extends Pick<LbwCheck, "pitching" | "impact" | "wickets"> {
-	/** Bat on it first. That settles it: not out, and no ball-tracking. */
-	edge: boolean;
+export interface Review extends Pick<LbwCheck, "pitching" | "impact" | "wickets" | "live"> {
 	/** Too close to overturn: whatever was given stands, and the review is kept. */
 	umpiresCall: boolean;
 	/** The decision on the field, and after the review. */
@@ -27,13 +25,12 @@ export interface Review extends Pick<LbwCheck, "pitching" | "impact" | "wickets"
 }
 
 /** Put an lbw decision to the third umpire. */
-export function reviewLbw(check: LbwCheck, given: boolean, c?: Pick<Contact, "v" | "playedOn">): Review {
-	const edge = !!c && (c.v !== undefined || c.playedOn);
-	const umpiresCall = !edge && check.live && check.wickets === "umpire's call";
-	const out = umpiresCall ? given : !edge && check.out;
-	const { pitching, impact, wickets } = check;
+export function reviewLbw(check: LbwCheck, given: boolean): Review {
+	const umpiresCall = check.live && check.wickets === "umpire's call";
+	const out = umpiresCall ? given : check.out;
+	const { pitching, impact, wickets, live } = check;
 	const overturned = out !== given;
-	return { edge, pitching, impact, wickets, umpiresCall, given, out, overturned, lost: !overturned && !umpiresCall };
+	return { pitching, impact, wickets, live, umpiresCall, given, out, overturned, lost: !overturned && !umpiresCall };
 }
 
 /** Take a review off the side that asked, if it was a bad one. Returns how many they have left. */

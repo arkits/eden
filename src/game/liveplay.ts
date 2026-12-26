@@ -623,7 +623,7 @@ export const isTight = ({ spare }: Race) => spare > -DIVE.short && spare < DIVE.
 const overBy = ({ spare }: Race) => (spare < 0 ? -clamp(-spare * 5, 0.3, 1) : clamp(spare * 5, 0.1, 0.8));
 /** Play time at which whoever has just gathered the throw breaks the wicket, if there is any point in doing so. */
 export const bailsOff = ({ race, runout, t }: Play) =>
-	runout || (race && isTight(race)) ? (race?.at ?? t + 0.2) : undefined;
+	runout || (race && race.spare > -DIVE.short && race.spare < 0.3) ? (race?.at ?? t + 0.2) : undefined;
 
 /** A smooth path from a to b in `T` seconds, leaving at v0 and arriving at v1. */
 function hermite(

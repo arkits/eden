@@ -97,10 +97,10 @@ export class Field {
 					vec3 turf = eTurf(vW.xz, cameraPosition.xz - vW.xz, 1.0) * g1 * mix(vec3(1.0), g2, 0.55);
 					// The popping crease is painted right across the square. Older pitches keep their fading lines.
 					vec2 sq = abs(vW.xz);
+					vec2 px = max(fwidth(vW.xz), 1e-4);
 					if (sq.x < 10.7 && sq.y > 8.6 && sq.y < 11.5) {
 						float worn = eWear(vW.xz);
 						vec2 at = vec2(abs(vW.x - floor(vW.x / STRIP + 0.5) * STRIP), sq.y);
-						vec2 px = max(fwidth(vW.xz), 1e-4);
 						// Distances to each line, across it. All are 5 cm wide, and fade where that is less than a pixel.
 						vec4 off = abs(vec4(at.y - 8.84, at.y - 10.06, at.x - 1.32, at.x - 0.89));
 						vec4 line = (1.0 - smoothstep(vec4(0.02), vec4(0.03) + px.yyxx, off)) * min(vec4(1.0), 0.05 / px.yyxx);

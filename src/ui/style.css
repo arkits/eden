@@ -1736,6 +1736,13 @@ kbd.face {
 		opacity: 1;
 	}
 }
+.calm .wipe i {
+	animation-duration: 0.01s;
+}
+.calm .wipe div {
+	transform: skewX(-16deg);
+	animation-name: hold;
+}
 @media (prefers-reduced-motion: reduce) {
 	.event .slab,
 	.event .slab::before,

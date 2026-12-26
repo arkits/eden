@@ -138,7 +138,7 @@ const CHARGE = /^(loft|slog_mid|drive)/;
 /** Seconds a side has to ask for a review. */
 const REVIEW_TIME = 15;
 /** A run-out goes upstairs when the batter is short, or home, by less than this many seconds. */
-const CHECK = { short: 0.2, home: 0.1 };
+const CHECK = { short: 0.12, home: 0.3 };
 
 interface BallScene {
 	i: Innings;
@@ -1371,7 +1371,10 @@ export class Director {
 		// Not if they were good enough for another run after it.
 		const lately = stage.recorder.duration - (stage.recorder.at("bails") ?? 0) < 2.2;
 		const close = low as typeof low | undefined;
-		if (race && lately && !result.boundary && race.spare > -CHECK.short && race.spare < CHECK.home) {
+		// Fewer of those that are out, or a check would give the answer away.
+		const upstairs =
+			race && race.spare > -CHECK.short && race.spare < CHECK.home && (race.spare >= 0 || this.dice.chance(0.6));
+		if (race && lately && !result.boundary && upstairs) {
 			const { who, end } = race;
 			const batter = stage.batter((who === "striker" ? s.striker : s.nonStriker).id);
 			checked = await this.thirdUmpire(s, "Run out", !!play.runout, [
@@ -1380,7 +1383,10 @@ export class Director {
 		} else if (
 			close &&
 			(close.bounced
-				? !result.runs && !result.wicket && this.dice.chance(0.5)
+				? m.canBeOut("caught", d.noball ? "noball" : undefined) &&
+					!result.runs &&
+					!result.wicket &&
+					this.dice.chance(0.5)
 				: result.wicket?.how === "caught" && this.dice.chance((0.36 - close.height) * 9))
 		) {
 			const { by, at: hands, bounced } = close;
@@ -1833,7 +1839,7 @@ export class Director {
 			void ask.answer.then((yes) => {
 				answer = yes;
 			});
-			this.onAction = (a) => a === "review" && ask.close(true);
+			this.onAction = (a) => a === "review" && !clock.paused && ask.close(true);
 			await clock.each((_, dt) => step(dt));
 			this.onAction = undefined;
 			if (answer === undefined) ask.close(false);
@@ -1893,7 +1899,7 @@ export class Director {
 			const tone = (v: string, good: string) => (v === good ? "r" : v === "umpire's call" ? "a" : "g");
 			const rows: Parameters<Hud["drs"]>[0] = [
 				{ label: "Pitching", value: cap(r.pitching), tone: r.pitching === "outside leg" ? "g" : "r" },
-				{ label: "Impact", value: cap(r.impact), tone: tone(r.impact, "in line") },
+				{ label: "Impact", value: cap(r.impact), tone: r.live ? "r" : tone(r.impact, "in line") },
 				{ label: "Wickets", value: cap(r.wickets), tone: tone(r.wickets, "hitting") },
 			];
 			hud.drs(rows);
@@ -1958,7 +1964,8 @@ export class Director {
 		}
 		ump.play(r.out ? "ump_out" : "ump_notout", { fade: 0.25, next: "ump_idle" });
 		await this.beat(1.1);
-		hud.clearLower();
+		// The verdict stays up for anyone who skipped the rest.
+		if (!this.skipped) hud.clearLower();
 	}
 
 	// ---------------------------------------------------------------- after the ball
@@ -1998,7 +2005,8 @@ export class Director {
 		if (strip) this.quiet = 0;
 		if (!r.wicket) hud.strip(strip);
 
-		if (r.wicket) await this.wicket(s, r, outCard, x, !!out.hatTrick, strip);
+		// Nobody mourns a run-out going for one more than was needed.
+		if (r.wicket && when !== "won") await this.wicket(s, r, outCard, x, !!out.hatTrick, strip);
 		else {
 			drawScreens(stage, m);
 			if (r.extra) {

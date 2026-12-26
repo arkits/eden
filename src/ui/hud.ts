@@ -468,6 +468,11 @@ export class Hud {
 			(el.querySelector<HTMLElement>(".btn") ?? el.querySelector("button"))?.focus({ preventScroll: true });
 		});
 	}
+	/** Bring back a panel that the pause menu took the place of. */
+	reopen(el: HTMLElement) {
+		this.show("panel", el);
+		el.querySelector<HTMLElement>(".btn")?.focus({ preventScroll: true });
+	}
 	closePanel() {
 		this.show("panel", undefined);
 	}
