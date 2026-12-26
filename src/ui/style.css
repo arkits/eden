@@ -1401,6 +1401,13 @@ kbd {
 .is-touch :is(.hints, .radar) {
 	display: none;
 }
+/* Nothing to play in a replay. A thumb already on the stick keeps it, so it is never left pushed over. */
+:root:has(.hud.off) .touch {
+	opacity: 0;
+}
+:root:has(.hud.off) .touch * {
+	pointer-events: none;
+}
 
 /* Prompts */
 .keys {
@@ -1817,8 +1824,12 @@ kbd.face {
 	:has(> .meter) .radar {
 		display: none;
 	}
+	/* Below the batter and the stumps, which are what it is about. */
 	.drs {
 		right: 8px;
+		top: auto;
+		bottom: 8px;
+		transform: none;
 	}
 	.countdown {
 		left: 8px;
