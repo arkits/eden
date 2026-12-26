@@ -12,10 +12,13 @@ import type { BallResult, Match, RecordOutcome } from "./rules.ts";
 export const sideOf = (p: Player): 1 | -1 => (p.hand === "R" ? 1 : -1);
 export const settledness = (balls: number) => Math.min(1, balls / 24);
 
+/** Metres in front of the stumps where the ball is let go. This lands the heel of the front foot on the crease. */
+export const releaseReach = (spin: boolean) => (spin ? 1.15 : 0.85);
+
 /** Where the ball leaves the hand when the bowling animation does not say otherwise. */
 export function releasePoint(p: Player): Vec3 {
-	const spin = p.bowl && isSpin(p.bowl);
-	return { x: p.bowl?.arm === "L" ? -0.46 : 0.46, y: spin ? 2.12 : 2.22, z: -STUMPS_Z + (spin ? 1.15 : 1.55) };
+	const spin = !!p.bowl && isSpin(p.bowl);
+	return { x: p.bowl?.arm === "L" ? -0.46 : 0.46, y: spin ? 2.12 : 2.22, z: -STUMPS_Z + releaseReach(spin) };
 }
 
 /** Score a ball whose live phase has finished. */

@@ -41,7 +41,7 @@ import {
 	variationsFor,
 } from "../sim/delivery.ts";
 import { type FieldPreset, keeperSpot, type Position, placeField } from "../sim/field.ts";
-import { scorePlay, settledness, sideOf, simulateBall } from "../sim/headless.ts";
+import { releaseReach, scorePlay, settledness, sideOf, simulateBall } from "../sim/headless.ts";
 import { type Fielder, makeFielders, Play } from "../sim/play.ts";
 import {
 	type BallResult,
@@ -580,7 +580,7 @@ export class Director {
 		const info = bowlerActor.infoOf(clip);
 		const rp = info.releasePoint as [number, number, number];
 		const at = rootAt(info, info.events.release as number);
-		const from = { x: 0.46 * arm, y: rp[1], z: -STUMPS_Z + (spin ? 1.15 : 1.55) };
+		const from = { x: 0.46 * arm, y: rp[1], z: -STUMPS_Z + releaseReach(spin) };
 		const startX = from.x - (rp[0] + at.x) * arm * bowlerActor.width;
 		const clipZ = from.z - (rp[2] + at.z) * bowlerActor.width;
 		const runZ = clipZ - (spin ? RUNUP.spin : RUNUP.pace);
@@ -589,7 +589,8 @@ export class Director {
 		stage.ballHolder = bowlerActor;
 		stage.ball.object.visible = true;
 		stage.ball.clearTrail();
-		stage.world.setFocus(0, 0, 14);
+		// From the bowler's delivery stride to the slips.
+		stage.world.setFocus(0, 4, 21);
 		this.runup = 0;
 		if (!preview) this.hud.score(m);
 		return {
@@ -637,6 +638,12 @@ export class Director {
 
 		const plan = await this.preBall(s);
 		if (!plan) return undefined;
+		if (plan.noball) {
+			// Overstep where everyone can see it.
+			for (const k of ["clipZ", "runZ"] as const) s[k] += 0.4;
+			s.from.z += 0.4;
+			s.bowlerActor.group.position.z = s.runZ;
+		}
 
 		// ---- run-up
 		stage.record();
@@ -668,8 +675,13 @@ export class Director {
 				}
 			} else if (b.time >= release) released = true;
 			for (const f of s.fielders) {
-				if (f.role !== "field" || f.z > STUMPS_Z) continue;
+				if (f.role !== "field") continue;
 				const a = stage.fielder(f.player.id);
+				if (f.z > STUMPS_Z) {
+					// Behind the bat they wait where they are, and get down as the bowler gathers.
+					if (t > total - 1.1 && a.clip !== "ready") a.play("ready", { fade: 0.4 });
+					continue;
+				}
 				const k = clamp(1 - t / (total * 0.92), 0, 1) * 2.4;
 				const h = a.heading;
 				a.group.position.set(f.x - Math.sin(h) * k, 0, f.z - Math.cos(h) * k);
