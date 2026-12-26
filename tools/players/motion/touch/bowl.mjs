@@ -1,13 +1,34 @@
 // Bowling: a planted front foot and a firm knee for pace, and a spinner who stands up again.
-import { about, B, clamp, curve, ease, lerp, path, quat, vec, window } from "./body.mjs";
-import { ANKLE, ankleOver, BALL, clearTurf, HEEL, leaning, look, plant, straighten, TRUNK } from "./moves.mjs";
+import { about, B, clamp, curve, ease, lerp, mix, path, quat, vec, window } from "./body.mjs";
+import { ANKLE, ankleOver, BALL, clearTurf, HEEL, leaning, look, plant, sole, straighten, TRUNK } from "./moves.mjs";
 
 const LAND = 0.78;
 
+/** Go over to the follow-through of a later bake while the front foot carries the weight in both. There the trunk folds
+ * almost level over the front leg, the back foot steps through and the front boot swings up behind to hip height. */
+function followThrough(clip, baked) {
+	const { release } = clip.info.events;
+	const planted = (c) => sole(c.sample(release + 0.03), "L")[BALL];
+	const across = planted(clip).sub(planted(baked)).setY(0);
+	const down = clip.event("release").clone();
+	clip.each((b, t, i) => {
+		if (t <= release) return;
+		const next = baked.frames[i].clone();
+		next.root.add(across);
+		next.solve();
+		// The front foot does not stir until the arm is past it.
+		const on = ease((t - release - 0.06) / 0.08);
+		const foot = down.at("foot_L").lerp(next.at("foot_L"), on);
+		const rotation = down.R[B.foot_L].clone().slerp(next.R[B.foot_L], on);
+		mix(b.clone(), next, ease((t - release - 0.02) / 0.14), b);
+		b.reach("leg_L", foot, { keep: true, rotation });
+	});
+}
+
 /** The bake lets the hips stall over the back foot while the front foot glides 1.2 m into place, and plants it 0.03 s
  * before release. Carry the hips through at the pace of the run-up, swing the foot over the grass and plant it 0.12 s
- * before release. The ball leaves the hand at the same point. */
-export function pace(clip) {
+ * before release. The ball leaves the hand at the same point. `baked` has the follow-through. */
+export function pace(clip, baked) {
 	const base = clip.clone();
 	const release = clip.info.events.release;
 	const hips = curve([
@@ -114,6 +135,7 @@ export function pace(clip) {
 			b.reach("leg_R", was.at("foot_R").lerp(at, drag), { keep: true });
 		}
 	});
+	followThrough(clip, baked);
 	plant(clip, "R", 1.85, 1.97);
 	plant(clip, "L", 2.8, 9, { at: 3.15 });
 	return clearTurf(clip, 0.42);

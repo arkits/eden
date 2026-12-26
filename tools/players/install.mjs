@@ -40,7 +40,8 @@ if (wants("unpack")) {
 	let byteLength = 0;
 	const put = (acc, mm = false) => {
 		const arr = acc.getArray();
-		const f32 = arr instanceof Float32Array ? arr : Float32Array.from(arr);
+		// The packed rotations are whole numbers.
+		const f32 = acc.getNormalized() ? Float32Array.from(arr, (x) => x / 32767) : Float32Array.from(arr);
 		const buf = Buffer.from(f32.buffer, f32.byteOffset, f32.byteLength);
 		bufferViews.push({ buffer: 0, byteOffset: byteLength, byteLength: buf.byteLength });
 		chunks.push(buf);

@@ -127,7 +127,8 @@ describe("clips", () => {
 
 	it("ships a monotonic 3x3 (line x height) blend-space on every active batting stroke", () => {
 		for (const [n, c] of Object.entries(clips)) {
-			if (!c.contactPoint || n === "leave") continue;
+			// The strokes drawn by hand come in one version each.
+			if (!c.contactPoint || /^(leave|scoop|ramp|reverse_sweep|switch_hit)$/.test(n)) continue;
 			const bs = c.blendSpace;
 			expect(bs, n).toBeDefined();
 			if (!bs) continue;
