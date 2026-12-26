@@ -86,7 +86,17 @@ def shirt(pat):
         a = r * np.pi / 2
         hem = 0.991 - (0.009 if s > 0 else 0.018) * np.cos(a)
         y = mix(hem, 1.319, np.minimum(t / 24, 1))
-        ease = np.interp(y, [0.97, 1.02, 1.13, 1.21, 1.265, 1.319], [0.0098, 0.0105, 0.011, 0.012, 0.013, 0.0106])
+        # The body hangs from the chest and the shoulder blades, clear of the waist.
+        heights = [0.97, 1.02, 1.13, 1.21, 1.265, 1.319]
+        ease = np.interp(y, heights, [0.019, 0.021, 0.0225, 0.0185, 0.015, 0.0112])
+        if s < 0:
+            ease += 0.006 * np.cos(a) * np.exp(-((y - 1.12) / 0.075) ** 2)
+        else:
+            # Closer in front, where the hands rest and the gloves come past.
+            front = np.interp(y, heights, [0.0125, 0.013, 0.0135, 0.0142, 0.0145, 0.0112])
+            ease = mix(front, ease, fade((abs(r) - 0.72) / 0.28))
+        # Less at the side seams, where the arms hang.
+        ease *= 1 - 0.22 * r**4
         p = envelope("body", y, s * (np.pi / 2 - a), ease)
         vent = fade((3 - t) / 3) * r**12
         p[..., 2] += s * 0.002 * vent
@@ -111,7 +121,7 @@ def shirt(pat):
         f = -s * np.sin(a)
         d = 0.209 - 0.017 * f - 0.023 * np.maximum(0, f) ** 2
         y = mix(0.061 - 0.043 * np.cos(a), d, t)
-        shape = envelope("arm", y, -s * a, 0.0061 + 0.004 * fade((y - 0.145) / 0.055))
+        shape = envelope("arm", y, -s * a, (0.0098 + 0.0062 * fade((y - 0.12) / 0.075)) * (0.88 + 0.12 * np.cos(a)))
         target = (J["upperarm_L"] + shape @ arm_axes()) * [s, 1, 1]
         ring = out[pat.ii[pat.rev[ids[0]]]]
         # Upper cap follows the armhole. The inner seam starts much closer
@@ -131,17 +141,24 @@ def pants(pat):
         lower, rise = pat.panels[name], pat.panels[name + "rise"]
         a, t = np.meshgrid(np.linspace(-np.pi, np.pi, lower.shape[1]) * s, np.linspace(0, 46, len(lower)))
         y = np.interp(t, [0, 5, 11, 24, 30, 35, 43, 46], [0.042, 0.16, 0.262, 0.45, 0.548, 0.631, 0.793, 0.851])
-        ease = np.interp(y, [0.15, 0.27, 0.38, 0.45, 0.55, 0.68, 0.75, 0.85],
-                         [0.021, 0.018, 0.0112, 0.0107, 0.0098, 0.011, 0.0104, 0.0095])
+        # A straight leg, which falls from the knee and the calf. The inside of
+        # the thighs keeps a closer fit, as they would rub through each other.
+        heights = [0.15, 0.27, 0.38, 0.45, 0.55, 0.68, 0.75, 0.85]
+        ease = np.interp(y, heights, [0.030, 0.0305, 0.0235, 0.022, 0.024, 0.0265, 0.025, 0.015])
+        inner = np.interp(y, heights, [0.024, 0.0245, 0.0175, 0.0165, 0.0165, 0.012, 0.0104, 0.0095])
+        # So does the front of the thigh, where hands rest and swing past.
+        front = np.interp(y, heights, [0.030, 0.0305, 0.0235, 0.020, 0.0145, 0.0155, 0.0150, 0.0125])
+        ease = mix(ease, front, fade((0.35 - np.sin(a)) / 0.5))
+        ease = mix(ease, np.minimum(ease, inner), fade(0.5 - np.cos(a)))
         p = envelope("leg", y, -a, ease)
         # One tilted opening wraps the heel and reaches the laces. Bring
         # the grain back to vertical before the ankle compression crease.
         lace = (1 - np.sin(a)) * 0.5
         rise_from_shoe = fade(t / 3.5)
         ankle = np.stack([
-            0.201 + 0.004 * (lace - 0.5) + (0.0465 + 0.004 * rise_from_shoe) * np.cos(a),
+            0.201 + 0.004 * (lace - 0.5) + (0.0575 + 0.006 * rise_from_shoe) * np.cos(a),
             y + 0.045 * lace * (1 - np.minimum(t / 7, 1)),
-            -0.015 - 0.056 * np.sin(a) + 0.027 * rise_from_shoe * lace,
+            -0.015 - 0.066 * np.sin(a) + 0.027 * rise_from_shoe * lace,
         ], -1)
         p = mix(ankle, p, fade((t - 3) / 4)[..., None])
         # Sew a shallow saddle into the rise, bridging the two thighs.

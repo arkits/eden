@@ -58,13 +58,17 @@ units, axes, right-handedness and reproducibility. Where the two differ on playe
 
 ## Fit
 
-Modern T20 kit is cut close. Measured against the body underneath, at rest:
+T20 kit is a polo shirt that hangs from the shoulders over straight-legged trousers. Measured against the body
+underneath, at rest:
 
-- Shirt: chest ease 5-7 cm round the body, waist 6-8 cm with a clear taper from the chest, hem 5-6 cm. It follows the small
-  of the back. Side seams must not flare below the waist. Shoulder seam on the shoulder point.
-- Sleeves: end 5 cm above the elbow, 3-4 cm ease round the biceps, following the arm. No bell shape.
-- Trousers: athletic tapered cut. Thigh ease 5-7 cm, knee 6 cm, calf 6-7 cm, hem opening 33-35 cm round, breaking once on
-  the shoe. The legs read as legs: thigh, knee and calf are visible from the side.
+- Shirt: chest ease 6-8 cm round the body, waist 11-13 cm, hem 8-10 cm. It falls from the shoulder blades and does not
+  follow the small of the back. The front stays within 15 mm of the body, as hands and gloves rest there in the clips.
+  Side seams must not flare below the waist. Shoulder seam on the shoulder point.
+- Sleeves: end 5 cm above the elbow, 5-6 cm ease round the biceps. No bell shape.
+- Trousers: straight cut. Thigh ease 8-9 cm, knee and calf 11-13 cm, hem opening 40 cm round, breaking once on the shoe.
+  Seen from the side, the leg falls from the knee and the calf without following either. The inside of the thighs keeps a
+  closer fit, so the legs do not rub through each other, and so does the front, for the hands.
+  Under pads the leg is gathered in by the `padded` target.
 - Cloth never touches skin exactly: at least 5 mm clear everywhere, and no poke-through in the extreme test poses.
 
 ### Kit colour
