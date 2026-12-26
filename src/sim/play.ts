@@ -158,8 +158,14 @@ const GET_UP = 1.5;
 const scaleOdds = (p: number, by: number) => (p * by) / (1 - p + p * by);
 
 /** Chance of putting down a catch: diving, little time to see it, or struck flat and hard all make it harder. */
-export function dropChance(field: number, c: { dive: boolean; t: number; speed: number; again?: boolean }, slips = 1) {
+export function dropChance(
+	field: number,
+	c: { dive: boolean; t: number; speed: number; again?: boolean; relay?: boolean },
+	slips = 1,
+) {
 	const clumsy = 1 - field / 100;
+	// Lobbed up on purpose, so they know where it is coming down.
+	if (c.relay) return scaleOdds(0.1 + clumsy * 0.3, slips);
 	if (c.again) return scaleOdds(0.24 + clumsy * 0.3, slips);
 	const hurry = clamp((0.75 - c.t) / 0.5, 0, 1);
 	const p = 0.045 + clumsy * 0.3 + (c.dive ? 0.42 : 0) + hurry * 0.3 + clamp((c.speed - 24) / 40, 0, 0.22);
@@ -464,11 +470,11 @@ export class Play {
 	private grab() {
 		const { f, air, dive, p } = this.chaser as NonNullable<typeof this.chaser>;
 		const { rng, slips = 1 } = this.o;
-		const again = f.plan?.again || f.plan?.relay;
+		const { again, relay } = f.plan ?? {};
 		const err = this.mistakes > 0;
 		if (air && !this.o.noCatch) {
-			if (err && rng.chance(dropChance(f.player.field, { dive, t: p.t, speed: p.speed, again }, slips)))
-				return this.spill(f, !dive && !again && p.y > 0.6 && rng.chance(0.4) ? "juggle" : "drop");
+			if (err && rng.chance(dropChance(f.player.field, { dive, t: p.t, speed: p.speed, again, relay }, slips)))
+				return this.spill(f, !dive && !again && !relay && p.y > 0.6 && rng.chance(0.4) ? "juggle" : "drop");
 			if (!this.o.catchNotOut) {
 				if (!dive && !again && !this.lob && this.onRope(f, p) && rng.chance(LOB_CHANCE)) return this.throwUp(f);
 				if (this.lob && this.lob.fielder !== f) this.events.push({ type: "relay", fielder: f, from: this.lob.fielder });
