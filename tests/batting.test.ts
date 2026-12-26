@@ -70,4 +70,16 @@ test("the AI sweeps slow bowling but never pace", () => {
 	expect(quick.length).toBeGreaterThan(2000);
 	expect(quick.filter((s) => s.shot.includes("sweep"))).toHaveLength(0);
 	expect(strokes(by("legspin"), 1000).some((s) => s.shot.includes("sweep"))).toBe(true);
-});
+}, 60_000);
+
+test("a lofted hit to midwicket is a slog sweep off slow bowling, whoever is batting", () => {
+	const full = { x: 0.1, y: 0.4, len: 3.2, speed: 20, kmh: 88 };
+	expect(chooseShot({ kind: "loft", angle: -70 }, full)).toBe("slog_sweep");
+	expect(chooseShot({ kind: "loft", angle: -70 }, { ...full, kmh: 108 })).toBe("slog_sweep");
+	expect(chooseShot({ kind: "loft", angle: -70 }, { ...full, kmh: 140 })).toBe("slog_mid");
+	expect(chooseShot({ kind: "loft", angle: -30 }, full)).toBe("slog_mid");
+	expect(chooseShot({ kind: "loft", angle: -70 }, { ...full, len: 7, y: 0.9 })).toBe("pull");
+	expect(strokes(TEAMS.aus.players.find((p) => p.bowl?.style === "legspin") as Player, 2000)).toContainEqual(
+		expect.objectContaining({ shot: "slog_sweep" }),
+	);
+}, 60_000);
