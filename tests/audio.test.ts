@@ -1,15 +1,33 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CAPTIONS } from "../src/audio/lines.ts";
+import { ALL_LINES, linesFor, takes, versus } from "../src/audio/lines.ts";
+import { TEAMS, type TeamId } from "../src/data/teams.ts";
+import { VENUES } from "../src/data/venues.ts";
 
 const dir = "public/audio/";
 const files = readdirSync(dir).flatMap((d) => readdirSync(dir + d).map((f) => `${d}/${f}`));
 const ffmpeg = !spawnSync("ffmpeg", ["-version"]).error;
 
 describe("sound files", () => {
-	it("has a recording for every caption", () => {
-		for (const k of Object.keys(CAPTIONS)) expect(files).toContain(`vo/${k}.mp3`);
+	it("has a recording for every line, and a line for every recording", () => {
+		const said = ALL_LINES.flatMap((l) => [...takes(l, "his"), ...takes(l, "hers")]).map((t) => t.file);
+		expect(files.filter((f) => f.startsWith("vo/")).sort()).toEqual(said.sort());
+	});
+	it("lets both commentators cover every ground and side", () => {
+		const ids = Object.keys(TEAMS) as TeamId[];
+		const needed = [
+			...Object.keys(VENUES).flatMap((v) => [`intro_${v}_day`, `intro_${v}_night`]),
+			...ids.flatMap((a) => ids.filter((b) => b !== a).map((b) => versus([a, b]))),
+			...ids.flatMap((t) => ["first", "chase", "runs", "blow", "win"].map((k) => `${k}_${t}`)),
+		] as (typeof ALL_LINES)[number][];
+		for (const l of needed) for (const v of ["his", "hers"] as const) expect(takes(l, v), `${l}, ${v}`).not.toEqual([]);
+	});
+	it("only fetches lines about the match being played", () => {
+		const lines = linesFor("mcg", ["nz", "aus"]);
+		expect(lines).toEqual(expect.arrayContaining(["six", "after_six", "intro_mcg_day", "versus_aus_nz", "win_nz"]));
+		expect(lines).not.toContain("intro_lords_day");
+		expect(lines).not.toContain("versus_aus_ind");
 	});
 	it.runIf(ffmpeg)("has something to hear in every file", { timeout: 60_000 }, () => {
 		const quiet = files.filter((f) => {

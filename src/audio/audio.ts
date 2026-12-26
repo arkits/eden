@@ -1,6 +1,6 @@
 import { asset } from "../core/asset.ts";
 import { clamp, damp } from "../core/math.ts";
-import { CAPTIONS } from "./lines.ts";
+import { type Line, type Take, takes, type Voice } from "./lines.ts";
 
 type Bus = "crowd" | "sfx" | "voice" | "music";
 export interface Levels {
@@ -25,44 +25,23 @@ const SFX = {
 	whoosh: 2,
 } as const; // prettier-ignore
 const SINGLE = ["pad", "applause"] as const;
-const LINES = {
-	six: 6,
-	four: 6,
-	bowled: 3,
-	caught: 3,
-	lbw: 1,
-	runout: 1,
-	caughtbehind: 1,
-	stumped: 1,
-	dot: 3,
-	single: 2,
-	two: 1,
-	beaten: 2,
-	edge: 1,
-	dropped: 1,
-	wide: 1,
-	noball: 1,
-	fifty: 1,
-	hundred: 1,
-	innings: 1,
-	lastover: 1,
-	tie: 1,
-	pressure: 1,
-	powerplay: 1,
-} as const; // prettier-ignore
 export type Sfx = keyof typeof SFX | (typeof SINGLE)[number];
-export type Line = keyof typeof LINES;
 export type Music = "theme" | "intro" | "sting_six" | "sting_four" | "sting_wicket" | "sting_win" | "tension";
 
 const BASE = "/audio/";
 
-/** Crowd, effects, commentary and music on separate faders, with the commentator ducking the rest. */
+/** Crowd, effects, commentary and music on separate faders, with the commentators ducking the rest. */
 export class AudioDesk {
 	private ctx?: AudioContext;
 	private readonly buses = {} as Record<Bus | "master", GainNode>;
 	private readonly buffers = new Map<string, Promise<AudioBuffer | undefined>>();
+	/** Commentary as downloaded. There is too much of it to keep decoded. */
+	private readonly speech = new Map<string, Promise<ArrayBuffer | undefined>>();
 	private readonly lastTake = new Map<string, number>();
-	private voice?: { priority: number; ends: number; node: AudioBufferSourceNode };
+	/** What is being said. There is no `node` until the recording has loaded. */
+	private voice?: { priority: number; ends: number; node?: AudioBufferSourceNode };
+	/** Who is calling the match. The other one adds the remarks. */
+	private caller: Voice = Math.random() < 0.5 ? "his" : "hers";
 	private track?: { name: Music; node: AudioBufferSourceNode; gain: GainNode };
 	private bed?: GainNode;
 	private dhol?: GainNode;
@@ -71,7 +50,7 @@ export class AudioDesk {
 	private swell = 0;
 	private running = 0;
 	private inGround = false;
-	/** Told what the commentator is saying, for captions. */
+	/** Told what a commentator is saying, for captions. */
 	onLine?: (text: string, seconds: number) => void;
 	levels: Levels = { master: 0.9, crowd: 0.8, voice: 1, music: 0.55 };
 	muted = false;
@@ -107,23 +86,36 @@ export class AudioDesk {
 		this.buses.music.gain.value = l.music;
 	}
 
+	private async download(path: string, priority?: RequestPriority) {
+		const r = await fetch(asset(BASE + path), { priority });
+		if (!r.ok) throw new Error(`${path}: ${r.status}`);
+		return r.arrayBuffer();
+	}
+	// Missing sound should never stop a match.
+	private readonly unavailable = (e: unknown) => {
+		console.warn("Sound unavailable", e);
+		return undefined;
+	};
 	private load(path: string) {
 		let p = this.buffers.get(path);
 		if (!p) {
-			p = fetch(asset(BASE + path))
-				.then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${path}: ${r.status}`))))
+			p = this.download(path)
 				.then((b) => this.ctx?.decodeAudioData(b))
-				.catch((e) => {
-					// Missing sound should never stop a match.
-					console.warn("Sound unavailable", e);
-					return undefined;
-				});
+				.catch(this.unavailable);
 			this.buffers.set(path, p);
 		}
 		return p;
 	}
-	/** Fetch everything that has to be instant. */
-	async preload() {
+	private loadSpeech(path: string, priority?: RequestPriority) {
+		let p = this.speech.get(path);
+		if (!p) {
+			p = this.download(path, priority).catch(this.unavailable);
+			this.speech.set(path, p);
+		}
+		return p;
+	}
+	/** Fetch everything that has to be instant, including what the commentators might say. */
+	async preload(lines: Line[]) {
 		if (!this.ctx) return;
 		const files = [
 			...Object.entries(SFX).flatMap(([n, c]) => Array.from({ length: c }, (_, i) => `sfx/${n}_${i + 1}.mp3`)),
@@ -133,7 +125,8 @@ export class AudioDesk {
 			"sfx/run_grass.m4a",
 		];
 		await Promise.all(files.map((f) => this.load(f)));
-		for (const [n, c] of Object.entries(LINES)) for (let i = 1; i <= c; i++) void this.load(`vo/${n}_${i}.mp3`);
+		for (const l of lines)
+			for (const t of [...takes(l, "his"), ...takes(l, "hers")]) void this.loadSpeech(t.file, "low");
 	}
 
 	private take(name: string, count: number) {
@@ -172,23 +165,43 @@ export class AudioDesk {
 		void this.start(file, bus, gain, { rate: 0.96 + Math.random() * 0.08, pan });
 	}
 
-	/** One commentator: a line only interrupts something less important. */
-	say(name: Line | `intro_${string}` | `win_${string}`, priority = 1, chance = 1) {
-		if (!this.ctx || Math.random() > chance) return;
-		const now = this.ctx.currentTime;
-		if (this.voice && this.voice.ends > now) {
-			if (this.voice.priority >= priority) return;
-			this.voice.node.stop();
+	/** Hand the microphone over. */
+	swapCommentators() {
+		this.caller = this.caller === "his" ? "hers" : "his";
+	}
+	/** One voice at a time: a line only interrupts something less important. The other commentator may `reply`. */
+	say(line: Line, priority = 1, o: { chance?: number; reply?: Line } = {}) {
+		if (Math.random() < (o.chance ?? 1)) void this.speak(line, this.caller, priority, o.reply);
+	}
+	private async speak(line: Line, by: Voice, priority: number, reply?: Line) {
+		const { ctx } = this;
+		if (!ctx || (this.voice && this.speaking && this.voice.priority >= priority)) return;
+		this.voice?.node?.stop();
+		// Take the microphone now, so that nothing else starts while this loads.
+		const voice: NonNullable<typeof this.voice> = { priority, ends: Number.POSITIVE_INFINITY };
+		this.voice = voice;
+		const other = by === "his" ? "hers" : "his";
+		const said = takes(line, by).length ? by : other;
+		const options = takes(line, said);
+		const { file, text } = options[this.take(`${line} ${said}`, options.length) - 1] as Take;
+		const bytes = await this.loadSpeech(file);
+		// Decoding uses up the bytes it is given.
+		const buffer = bytes && (await ctx.decodeAudioData(bytes.slice(0)).catch(this.unavailable));
+		if (this.voice !== voice) return;
+		if (!buffer) {
+			this.voice = undefined;
+			return;
 		}
-		const n = (LINES as Record<string, number>)[name];
-		const file = n ? `vo/${name}_${this.take(name, n)}.mp3` : `vo/${name}.mp3`;
-		void this.start(file, "voice", 1).then((s) => {
-			if (!s || !this.ctx) return;
-			const seconds = s.node.buffer?.duration ?? 0;
-			this.voice = { priority, node: s.node, ends: this.ctx.currentTime + seconds };
-			const text = CAPTIONS[file.slice(3, -4)];
-			if (text) this.onLine?.(text, seconds);
-		});
+		const node = ctx.createBufferSource();
+		node.buffer = buffer;
+		node.connect(this.buses.voice);
+		node.onended = () => {
+			if (this.voice === voice && reply) void this.speak(reply, said === "his" ? "hers" : "his", 1);
+		};
+		node.start();
+		voice.node = node;
+		voice.ends = ctx.currentTime + buffer.duration;
+		this.onLine?.(text, buffer.duration);
 	}
 	get speaking() {
 		return this.voice !== undefined && this.ctx !== undefined && this.voice.ends > this.ctx.currentTime;
@@ -222,6 +235,8 @@ export class AudioDesk {
 		this.run = run?.gain;
 	}
 	leaveGround() {
+		this.voice?.node?.stop();
+		this.voice = undefined;
 		for (const g of [this.bed, this.dhol, this.run]) g?.disconnect();
 		this.bed = this.dhol = this.run = undefined;
 		this.inGround = false;

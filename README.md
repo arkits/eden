@@ -14,7 +14,7 @@ A cricket game for the browser and desktop, presented like a TV broadcast. Pick 
 - Batting on timing and direction, with 14 strokes that depend on the ball you get. On easy, the landing marker turns green when it is time to hit
 - Bowling with a choice of ball, a landing marker and a release meter
 - Powerplays, free hits, bowling limits, lbw reviews with ball tracking, and super overs
-- TV cameras, slow-motion replays, commentary and a reacting crowd
+- TV cameras, slow-motion replays, two commentators and a reacting crowd
 - A career record, 25 achievements, and matches you can leave and pick up later
 - Full controller support, and Steam features on desktop
 - Installs from the browser as an app and plays offline

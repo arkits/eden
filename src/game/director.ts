@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { AudioDesk } from "../audio/audio.ts";
+import { type Line, versus } from "../audio/lines.ts";
 import { clamp, damp, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import { isSpin, type Player, type Sides, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
 import { crowdSides, VENUES, type VenueId } from "../data/venues.ts";
@@ -117,6 +118,9 @@ interface BallScene {
 	clipZ: number;
 	runZ: number;
 }
+/** Now and then, one of these for the second commentator. */
+const remark = (odds: number, ...lines: Line[]) =>
+	Math.random() < odds ? lines[Math.floor(Math.random() * lines.length)] : undefined;
 type Miss = "bowled" | "pads" | "keeper" | "stumped" | "playedOn";
 
 const V = (p: Vec3) => new THREE.Vector3(p.x, p.y, p.z);
@@ -321,12 +325,11 @@ export class Director {
 		hud.visible(false);
 		hud.skippable(true);
 		void audio.music("intro");
-		if (
-			match.sides.includes("ind") &&
-			match.sides.includes("pak") &&
-			(stage.world.night ? o.venue === "marine" : o.venue === "shalimar")
-		)
-			audio.say(`intro_${o.venue}`, 3);
+		const time = stage.world.night ? "night" : "day";
+		const derby = match.sides.includes("ind") && match.sides.includes("pak") && Math.random() < 0.4;
+		if (derby && o.venue === "marine" && time === "night") audio.say("rivals_marine", 3);
+		else if (derby && o.venue === "shalimar" && time === "day") audio.say("rivals_shalimar", 3);
+		else audio.say(`intro_${o.venue}_${time}`, 3, { reply: versus(match.sides) });
 		this.layoutIdle();
 		const opening = new Opening(
 			{
@@ -467,9 +470,13 @@ export class Director {
 		hud.score(m);
 		drawScreens(this.stage, m);
 		const over = i.balls / 6 + 1;
+		// The commentators take turns to call the match.
+		if ((over - 1) % Math.max(1, Math.round(i.maxOvers / 4)) === 0) audio.swapCommentators();
 		if (over === i.maxOvers && i.maxOvers > 1) audio.say("lastover", 2);
+		else if (over === 1 && i.target !== undefined) audio.say(`chase_${i.batting}`, 1);
+		else if (over === 1) audio.say(i.superOver ? "superover" : `first_${i.batting}`, 1);
 		else if (over === m.powerplayOvers + 1 && !i.superOver) audio.say("powerplay", 1);
-		else if (m.requiredRate !== undefined && m.requiredRate > 11 && over > 3) audio.say("pressure", 1, 0.5);
+		else if (m.requiredRate !== undefined && m.requiredRate > 11 && over > 3) audio.say("pressure", 1, { chance: 0.5 });
 		void audio.music(over >= i.maxOvers && i.target !== undefined ? "tension" : undefined, true);
 		const card = m.bowlerCard as BowlerCard;
 		if (card.balls === 0)
@@ -1069,7 +1076,7 @@ export class Director {
 			}
 			for (const e of live.update(gdt)) {
 				if (e.type === "drop") spiller = e.fielder.player;
-				this.onPlayEvent(e, play, s);
+				this.onPlayEvent(e, play, s, c);
 			}
 			const p = stage.ball.position;
 			stage.world.setFocus(clamp(p.x, -74, 74), clamp(p.z, -76, 76), 16);
@@ -1096,7 +1103,7 @@ export class Director {
 		});
 	}
 
-	private onPlayEvent(e: ReturnType<Play["drain"]>[number], play: Play, s: BallScene) {
+	private onPlayEvent(e: ReturnType<Play["drain"]>[number], play: Play, s: BallScene, c: Contact) {
 		const { audio, stage, hud } = this;
 		const pan = clamp(-stage.ball.position.x / 60, -0.7, 0.7);
 		switch (e.type) {
@@ -1139,7 +1146,12 @@ export class Director {
 				const home = this.crowdFor(team);
 				this.cheer(team, six ? 7 : 4.5, six ? 1 : 0.8);
 				audio.sfx(six ? "roar" : "cheer", 0.5 + home * 0.5);
-				audio.say(six ? "six" : "four", 2);
+				// Nobody has much to add when the chase is already lost, or when it came off the edge.
+				const lucky = !six && c.quality === "edge";
+				const lost = (this.match.requiredRate ?? 0) > 15;
+				audio.say(six ? "six" : lucky ? "edgefour" : "four", 2, {
+					reply: lucky || lost ? undefined : remark(six ? 0.6 : 0.35, six ? "after_six" : "after_four", `runs_${team}`),
+				});
 				void audio.music(six ? "sting_six" : "sting_four");
 				stage.stadium.flash(six ? "#ffb42e" : TEAMS[team].primary);
 				drawScreens(stage, this.match, {
@@ -1305,7 +1317,7 @@ export class Director {
 		const close = c.shot !== "leave" && c.error < 2.6;
 		if (close) {
 			audio.sfx("ooh", 0.8);
-			audio.say("beaten", 1, 0.6);
+			audio.say("beaten", 1, { chance: 0.6 });
 		}
 		await clock.wait(0.7);
 		return this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d, beaten: close });
@@ -1366,6 +1378,7 @@ export class Director {
 		} else {
 			ump.play("ump_notout", { fade: 0.25, next: "ump_idle" });
 			audio.sfx("ooh", 0.7);
+			audio.say("notout", 2);
 		}
 		await clock.wait(1.4);
 
@@ -1388,6 +1401,7 @@ export class Director {
 			const upheld = technical === "umpire's call" ? given : check.out;
 			if (aggrieved === this.o.human) this.o.watch?.review(upheld !== given);
 			hud.lower(aggrieved, `${TEAMS[aggrieved].name} review`, `On-field decision: ${given ? "out" : "not out"}`, [], 3);
+			audio.say("review", 3);
 			ump.play("ump_tv", { fade: 0.25, next: "ump_idle" });
 			await clock.wait(2);
 			hud.clearLower();
@@ -1441,6 +1455,7 @@ export class Director {
 			}
 			hud.drs(rows, 3, upheld ? "Out" : "Not out");
 			audio.sfx(upheld ? "roar" : "ooh", 0.9);
+			audio.say(upheld === given ? "stands" : "overturned", 3);
 			await clock.wait(2);
 			hud.drs(undefined);
 			hud.wipe(aggrieved);
@@ -1562,10 +1577,11 @@ export class Director {
 				await this.beat(1.7);
 				await this.replay(this.replayShot(s, x.land), s.i.bowling, "moment", 1);
 			} else {
-				if (r.runs === 1) audio.say("single", 0, 0.16);
-				else if (r.runs === 2) audio.say("two", 0, 0.35);
-				else if (!r.runs && !x.beaten)
-					audio.say(x.contact.quality === "edge" ? "edge" : "dot", 0, x.contact.quality === "edge" ? 0.8 : 0.2);
+				if (r.runs === 1) audio.say("single", 0, { chance: 0.25 });
+				else if (r.runs === 2) audio.say("two", 0, { chance: 0.4 });
+				else if (r.runs === 3) audio.say("three", 0);
+				else if (!r.runs && !x.beaten && x.contact.quality === "edge") audio.say("edge", 0, { chance: 0.8 });
+				else if (!r.runs && !x.beaten) audio.say("dot", 0, { chance: 0.3 });
 				if (r.runs >= 2) audio.sfx("applause", 0.5);
 				if (this.rng.chance(0.3)) {
 					const who = this.rng.chance(0.5) ? s.bowlerActor : s.batActor;
@@ -1580,6 +1596,7 @@ export class Director {
 		if (out.hatTrick) {
 			hud.event("Hat-trick", s.bowler.name, "out");
 			audio.sfx("roar", 1);
+			audio.say("hattrick", 3);
 			await this.beat(2.4);
 		}
 		stage.recorder.stop();
@@ -1778,6 +1795,7 @@ export class Director {
 							? "lbw"
 							: "stumped",
 			3,
+			{ reply: s.i.complete ? undefined : remark(0.6, "after_wicket", `blow_${s.i.batting}`) },
 		);
 		this.cheer(team, 6);
 		stage.stadium.flash("#ff4d3d");
@@ -1974,7 +1992,7 @@ export class Director {
 		this.o.watch?.finished(m, result, this.played);
 		this.endSkip();
 		void audio.music("sting_win");
-		if (w === "ind" || w === "pak") audio.say(`win_${w}`, 4);
+		audio.say(`win_${w}`, 4);
 		this.cheer(w, 14);
 		audio.sfx("roar", 1);
 		stage.stadium.flash(TEAMS[w].primary);

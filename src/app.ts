@@ -6,6 +6,7 @@ import "@fontsource/barlow-condensed/latin-800-italic.css";
 import "./ui/style.css";
 import * as THREE from "three";
 import { AudioDesk } from "./audio/audio.ts";
+import { linesFor } from "./audio/lines.ts";
 import { defaultOpponent, type Sides, TEAMS, type TeamId } from "./data/teams.ts";
 import { type TimeOfDay, VENUES, type VenueId } from "./data/venues.ts";
 import { Abandoned } from "./game/clock.ts";
@@ -256,7 +257,7 @@ class App {
 		const human = back ? back.human : s.spectate ? undefined : s.team;
 		const hud = new Hud(this.ui, (a) => this.input.emit(a));
 		hud.visible(false);
-		void this.audio.preload();
+		void this.audio.preload(linesFor(venue, sides));
 		void this.audio.enterGround();
 		const untouch = this.input.touch && human ? touchControls(this.ui, this.input) : undefined;
 
