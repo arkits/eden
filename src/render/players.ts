@@ -1142,7 +1142,7 @@ export class Actor {
 		this.socketBat.position.set(L(7), L(8), L(9));
 		this.socketBat.quaternion.fromArray(a, i + 10).slerp(q1.fromArray(b, i + 10), k);
 		this.kit.rig.clavicles.forEach((bone, j) => {
-			const at = i + 14 + j * 3;
+			const at = 14 + j * 3;
 			(this.bones[bone] as THREE.Bone).position.set(L(at), L(at + 1), L(at + 2));
 		});
 		for (let n = 0; n < this.bones.length; n++)

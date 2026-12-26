@@ -9,6 +9,7 @@ import { LivePlay } from "../src/game/liveplay.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf } from "../src/render/motion.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
+import { Recorder } from "../src/render/replay.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
 import { makeFielders, Play } from "../src/sim/play.ts";
 
@@ -106,6 +107,31 @@ it("replays the animated shoulders and bat at the original positions", () => {
 	a.update(1 / 30);
 	a.loadPose(frame, frame, 0, 0);
 	expect(a.batTip().distanceTo(point)).toBeLessThan(1e-5);
+});
+
+it("replays every actor in the recording, not just the first", () => {
+	const cast = players.slice(0, 3).map((p) => actor("batter", p));
+	const recorder = new Recorder(cast, []);
+	const joints = () =>
+		cast.map((a) => {
+			a.group.updateMatrixWorld(true);
+			return a.bones.map((b) => b.getWorldPosition(new THREE.Vector3()));
+		});
+	recorder.start();
+	for (const [i, a] of cast.entries()) {
+		a.place(i * 3, i, i);
+		a.play("drive_straight", { fade: 0, from: 0.2 + i * 0.1 });
+		a.update(0);
+	}
+	const want = joints();
+	for (let i = 0; i < 3; i++) recorder.capture(1 / 60);
+	for (const a of cast) {
+		a.play("bat_run", { fade: 0 });
+		a.update(1 / 30);
+	}
+	recorder.pose(0.01);
+	for (const [i, bones] of joints().entries())
+		for (const [j, at] of bones.entries()) expect(at.distanceTo(want[i][j]), `${i} ${names[j]}`).toBeLessThan(1e-4);
 });
 
 it.each([
