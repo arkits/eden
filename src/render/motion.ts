@@ -10,6 +10,7 @@ export interface ClipInfo {
 	releasePoint?: [number, number, number];
 	grabPoint?: [number, number, number];
 	rootMotion: [number, number, number, number][];
+	rootRotation?: [number, number][];
 }
 
 /** Travel of the body at time t, interpolated from the exported table. */

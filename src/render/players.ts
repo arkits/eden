@@ -551,6 +551,8 @@ export interface PlayOptions {
 	stroke?: { height: number; step: THREE.Vector3 };
 	/** World position of a planned catch and its time within the clip. */
 	receive?: { point: THREE.Vector3; grab: number };
+	/** Look at a specific point instead of tracking the ball. */
+	focus?: THREE.Vector3;
 	/** Clip to settle into afterwards. */
 	next?: string;
 }
@@ -623,6 +625,7 @@ export class Actor {
 	private chaseTime = Infinity;
 	private options: PlayOptions = {};
 	private readonly lastRoot = V();
+	private startHeading = 0;
 	private readonly socketBat: THREE.Object3D;
 	private readonly socketBall: THREE.Object3D;
 	private readonly head: THREE.Object3D;
@@ -753,6 +756,7 @@ export class Actor {
 		this.speed = o.speed ?? 1;
 		this.options = { travel: !info.loop, ...o };
 		this.finished = false;
+		this.startHeading = this.heading;
 		rootAt(info, from, this.lastRoot);
 		return this;
 	}
@@ -881,12 +885,21 @@ export class Actor {
 		this.cue = undefined;
 		if (info.loop) this.time %= info.duration;
 		else this.time = Math.min(this.time, info.duration);
+		// The bowler turns in the air. The exported travel stays in the
+		// take-off frame while the body rotates into its landing.
+		const turn = this.clip === "appeal_turn" && info.rootRotation;
+		if (turn) {
+			const f = (this.time / info.duration) * (turn.length - 1);
+			const i = Math.min(Math.floor(f), turn.length - 2);
+			const yaw = THREE.MathUtils.lerp(turn[i][1], turn[i + 1][1], f - i);
+			this.heading = this.startHeading + (this.lefty ? -yaw : yaw);
+		}
 		if (this.options.travel && !info.loop) {
 			const now = rootAt(info, this.time, v1);
 			v2.copy(now).sub(this.lastRoot);
 			this.lastRoot.copy(now);
 			if (this.lefty) v2.x *= -1;
-			v2.multiplyScalar(this.width).applyAxisAngle(UP, this.heading);
+			v2.multiplyScalar(this.width).applyAxisAngle(UP, turn ? this.startHeading : this.heading);
 			this.group.position.x += v2.x;
 			this.group.position.z += v2.z;
 		}
@@ -1028,17 +1041,17 @@ export class Actor {
 		let yaw = 0;
 		let pitch = 0;
 		let far = true;
-		if (this.watch && !/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_/.test(this.clip)) {
+		const watch = this.options.focus ?? this.watch;
+		if (
+			watch &&
+			!/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_|celebrate_|high_five|clap/.test(this.clip)
+		) {
 			// Where the clip itself is pointing the head, in the actor's space.
 			q1.set(0, 0, 0, 1);
 			for (const b of ["hips", "spine", "spine2", "chest", "neck", "head"])
 				q1.multiply(q2.fromArray(q, (at[b] as number) * 4));
 			const e = this.head.matrixWorld.elements;
-			v1.set(
-				this.watch.x - (e[12] as number),
-				this.watch.y - (e[13] as number) - 0.05,
-				this.watch.z - (e[14] as number),
-			);
+			v1.set(watch.x - (e[12] as number), watch.y - (e[13] as number) - 0.05, watch.z - (e[14] as number));
 			v1.applyAxisAngle(UP, -this.heading).applyQuaternion(q1.invert());
 			yaw = Math.atan2(v1.x, v1.z);
 			pitch = Math.atan2(-v1.y, Math.hypot(v1.x, v1.z));
@@ -1113,6 +1126,11 @@ export class Actor {
 						? 0.45
 						: 0,
 		};
+		if (clip.startsWith("appeal") || clip === "celebrate_roar") {
+			const call = smoothstep(0, 0.32, this.time) * (1 - smoothstep(1.75, 2.85, this.time));
+			want.jawOpen *= call;
+			want.effort *= call;
+		}
 		const k = 1 - Math.exp(-9 * dt);
 		for (const n of ["smile", "jawOpen", "effort"] as const) mood[n] += (want[n] - mood[n]) * k;
 		if (this.life > this.blinkAt + 0.16) this.blinkAt = this.life + 1.6 + ((this.life * 7.13) % 1) * 3.6;

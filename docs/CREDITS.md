@@ -31,6 +31,8 @@ The running cycles (sprint, jog, run-up, running between the wickets) are motion
 
 The pickup, catch and return throw use measurements from CMU trials 26_09, 33_01, 34_01 and 141_11, using Bruce Hahne’s [MotionBuilder BVH conversion](https://sites.google.com/a/cgspeed.com/cgspeed/motion-capture/the-motionbuilder-friendly-bvh-conversion-release-of-cmus-motion-capture-database/readme-motionbuilder-2010-release). These are general pickup and ball-handling captures.
 
+The celebration and appeal clips use the same CMU library and BVH conversion. Trials 79_69 and 142_09 supply joyful gestures, and 141_22 supplies a high-five. Eden combines an overhead reach from 13_10 with the turning hop from 83_54 for the bowler’s appeal.
+
 The bowling delivery and wicketkeeper’s preparatory weight shift are measured from [BALTOPS Airmen, Fairford Locals Play Cricket](https://www.dvidshub.net/video/410900/baltops-airmen-fairford-locals-play-cricket), a public-domain video by Airman 1st Class Lauren O’Connor, 2nd Bomb Wing, via DVIDS. Use of these measurements does not imply U.S. Department of Defense endorsement.
 
 The sideways push-off for diving catches uses the median lateral displacement measured across 106 trials from [Monteiro et al.’s soccer goalkeeper dataset](https://github.com/rafaellmmonteiro/DataDivingGoalkeepers/tree/84dacd525aa5cd53f1c0bc82d0559b5e28c3b694/data) ([study](https://www.nature.com/articles/s41598-022-21508-6)). Eden ships the fitted motion. The original recordings and analysis code stay with the authors.

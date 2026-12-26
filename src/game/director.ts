@@ -1298,15 +1298,34 @@ export class Director {
 			await clock.wait(0.8);
 			return this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d });
 		}
-		s.bowlerActor.play("appeal", { fade: 0.2 });
-		s.keeper.play("appeal", { fade: 0.2 });
-		for (const f of s.fielders)
-			if (f.role === "field" && Math.hypot(f.x, f.z - STUMPS_Z) < 26)
-				stage.fielder(f.player.id).play("appeal", { fade: 0.25 });
-		audio.sfx("appeal", 1);
-		await clock.wait(0.5);
 		const ump = stage.umpires.main;
-		stage.camera.cut(shots.track(() => s.bowlerActor.group.position, [1.5, 1.7, 4.6], 34));
+		const focus = ump.headPosition();
+		s.bowlerActor.play("appeal_turn", { fade: 0.16, focus });
+		audio.sfx("appeal", 1);
+		// Let the keeper lead the cordon. Distance staggers the response
+		// without consuming match RNG or changing the decision clock.
+		const calls = [{ actor: s.keeper, delay: 0.055, speed: 1.04 }];
+		for (const f of s.fielders) {
+			const distance = Math.hypot(f.x, f.z - STUMPS_Z);
+			if (f.role === "field" && distance < 26)
+				calls.push({
+					actor: stage.fielder(f.player.id),
+					delay: 0.09 + distance * 0.009,
+					speed: 1.01 - distance * 0.004,
+				});
+		}
+		const start = clock.real;
+		await clock.each(() => {
+			const elapsed = clock.real - start;
+			for (let i = calls.length - 1; i >= 0; i--) {
+				const { actor, delay, speed } = calls[i];
+				if (elapsed < delay) continue;
+				actor.play("appeal", { fade: 0.22, speed, focus });
+				calls.splice(i, 1);
+			}
+			return elapsed >= 0.5;
+		});
+		stage.camera.cut(shots.track(() => s.bowlerActor.group.position, [1.5, 1.7, -4.6], 34));
 		await clock.wait(1.3);
 		let given = check.out
 			? rng.chance(0.9)

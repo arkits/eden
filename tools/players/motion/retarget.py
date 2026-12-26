@@ -9,6 +9,7 @@ from score import CLIPS, KEEP
 from refine import refine
 import field
 import grip
+import reactions
 from clear import bend, clear, clear_bat
 RAW = pathlib.Path.home() / ".cache/eden-motion/raw"; ROOT = pathlib.Path(__file__).resolve().parents[3]; OUT = ROOT / "tools/out/motion"; OUT.mkdir(parents=True, exist_ok=True)
 SN = json.loads((pathlib.Path(__file__).parent / "soma77.json").read_text()); SI = {n: i for i, n in enumerate(SN)}
@@ -78,6 +79,7 @@ def body(name, c):
     if "level" in c:  # take the sideways tilt out of the head
         i_, k_ = SI["Head"], SI["Neck2"]; H = G[:, i_]; z_ = H[:, :, 2]; flat = np.stack([unit(np.cross([0, 1.0, 0], z_)), np.zeros_like(z_), z_], -1); flat[:, :, 1] = np.cross(z_, flat[:, :, 0]); D = slerp(H, flat, c["level"]); G[:, k_] = slerp(G[:, k_], D @ T(H) @ G[:, k_], .5); G[:, i_] = D
     if "hang" in c: hang(G, X, c["hang"])
+    reactions.apply(name, G, X, np.arange(n) * 30 / fps - a)
     g = lambda j: G[:, SI[j]]; x = lambda j: X[:, SI[j]]
     B = Body(n); B.fps = fps; hip = x("Hips") + [0, -.018 + c.get("lift", 0), 0]
     field.load_stance(name, hip, fps)
@@ -411,6 +413,7 @@ if __name__ == "__main__":
     for w in [w for w in only if "@" in w]:  # drive_cover@2: look at sample 2 as drive_cover_s2
         n_, k_ = w.split("@"); CLIPS[f"{n_}_s{k_}"] = dict(CLIPS[n_], src=CLIPS[n_].get("src", n_), pick=int(k_)); only.append(f"{n_}_s{k_}")
     todo = [(name, dict(c, name=name)) for name, c in CLIPS.items() if (not only or name in only) and (RAW / f"{c.get('src', name)}.npz").exists()]
+    reactions.prepare(name for name, _ in todo)
     with Pool(min(10, os.cpu_count() or 1)) as pool: made = pool.starmap(finish, todo, chunksize=1)
     for (name, _), clip in zip(todo, made):
         done[name] = clip; i = clip[3]; print(name, i["duration"], i.get("speed", ""), {k: v for k, v in i.items() if k.endswith("Point")}, flush=True)

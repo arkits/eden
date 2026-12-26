@@ -102,7 +102,7 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
      same 30 fps clock as `score.py`. Check the follow-through again when replacing a take or changing gear.
 5. `node tools/players/install.mjs anims` compresses the result into `public/models/players`.
 6. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
-   batting from both sides, footwork, bat and ball contact, pickup height, throws and replay poses.
+   batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
 `node tools/players/studio/strip.mjs <out> <costume> <clip>` draws a film strip of a clip on the finished model, with the dev server running on port 5199.
 `hands.mjs` in the same folder films close-ups of the arms and hands.
@@ -158,6 +158,21 @@ The script checks the Fairford video and a pinned archive of Monteiro et al.’s
 - Fit the two palms to a shared ball position, then check the skinned arms, shirt and trousers for ground
   contact. During play, select a catch time for the ball height and keep both hands together as the
   ball moves with the player through the landing.
+
+### Celebrations and appeals
+
+Before the bake, `reactions.py` downloads any missing CMU BVH files to `~/.cache/eden-motion/cmu`
+and checks their hashes. As with the running clips, `cmu.py` uses the raw walk skeleton for the conversion.
+The game loads only the packed clips and their motion tables.
+
+- For the roar and fist pump, transfer the arm swing and pull-down from 79_69 relative to the chest.
+  The jump uses the arm motion around frame 774 of 142_09 at 60 Hz, timed to the standing jump apex.
+  The high-five uses the right arm from 141_22 with the palm facing forward as it reaches out.
+- The standing appeal blends the overhead reach from 13_10 with the existing hold and release.
+  For the bowler, 83_54 supplies the legs, turn and head lead. The game mirrors the rotation for
+  left-arm bowlers and applies travel relative to the initial heading.
+- These are general motion captures adapted to cricket. In play, the bowler turns towards the main
+  umpire and the keeper and close fielders join in at slightly different times.
 
 ### Cricket motion calibration
 

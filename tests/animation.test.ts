@@ -354,6 +354,77 @@ it.each(["bowl_fast", "bowl_spin", "throw_over", "throw_under"])(
 	},
 );
 
+it.each(["L", "R"])("lands the %s-arm bowler's appeal facing the umpire", (arm) => {
+	const player = players.find((p) => p.bowl?.arm === arm) as Player;
+	const a = actor("fielder", player);
+	const focus = new THREE.Vector3(0, 1.65, -10);
+	a.watch = new THREE.Vector3(0, 0, 10);
+	a.play("appeal_turn", { fade: 0, focus });
+	const at = (bone: string) => a.bones[names.indexOf(bone)].getWorldPosition(new THREE.Vector3());
+	let air = 0;
+	for (let i = 0; i < 180; i++) {
+		const last = a.heading;
+		a.update(1 / 60);
+		expect(Math.abs(a.heading - last)).toBeLessThan(0.16);
+		const feet = [at("foot_L").y, at("foot_R").y];
+		if (Math.min(...feet) > 0.18) air++;
+		if (i >= 70 && i < 144) {
+			expect(Math.cos(a.heading)).toBeLessThan(-0.98);
+			expect(Math.max(...feet)).toBeLessThan(0.15);
+			expect(Math.min(at("hand_L").y, at("hand_R").y)).toBeGreaterThan(at("head").y + 0.08);
+		}
+	}
+	expect(air).toBeGreaterThan(18);
+	expect(air).toBeLessThan(34);
+	expect(Math.sign(a.heading)).toBe(arm === "L" ? -1 : 1);
+});
+
+it("keeps the standing appeal planted until both hands drop", () => {
+	const { frame, point } = recorded("appeal");
+	for (let i = 0; i < info.appeal.rootMotion.length; i++) {
+		frame(i);
+		for (const side of ["L", "R"]) {
+			expect(point(`foot_${side}`).y).toBeLessThan(0.13);
+			if (i >= 18 && i <= 72) expect(point(`hand_${side}`).y).toBeGreaterThan(point("head").y);
+		}
+	}
+	expect(point("hand_R").y).toBeLessThan(point("hips").y);
+});
+
+it("pulls the fist down between pumps and raises both arms at the jump apex", () => {
+	const fist = recorded("celebrate_fist");
+	fist.frame(49);
+	const low = fist.point("hand_R").y;
+	for (const i of [21, 72]) {
+		fist.frame(i);
+		expect(fist.point("hand_R").y).toBeGreaterThan(low + 0.25);
+	}
+	const jump = recorded("celebrate_jump");
+	jump.frame(27);
+	for (const side of ["L", "R"]) {
+		expect(jump.point(`hand_${side}`).y).toBeGreaterThan(jump.point(`upperarm_${side}`).y + 0.18);
+		expect(jump.point(`foot_${side}`).y).toBeGreaterThan(0.28);
+	}
+});
+
+it("presents an upright hand and recovers from a high five without a forearm flip", () => {
+	const a = actor("fielder", players[0]);
+	a.play("high_five", { fade: 0 });
+	const forearm = a.bones[names.indexOf("forearm_R")];
+	const wrist = a.bones[names.indexOf("hand_R")];
+	const middle = a.bones[names.indexOf("middle_01_R")];
+	for (let i = 1; i <= 120; i++) {
+		const last = forearm.quaternion.clone();
+		a.update(1 / 60);
+		if (i > 1) expect(forearm.quaternion.angleTo(last)).toBeLessThan(0.35);
+		if (i === 60) {
+			const hand = wrist.getWorldPosition(new THREE.Vector3());
+			expect(hand.z).toBeGreaterThan(0.5);
+			expect(middle.getWorldPosition(new THREE.Vector3()).sub(hand).normalize().y).toBeGreaterThan(0.85);
+		}
+	}
+});
+
 it("loads the keeper's stance with both gloves clear of the grass", () => {
 	const a = actor("keeper", players[0]);
 	a.play("keep_crouch", { fade: 0, travel: false });
