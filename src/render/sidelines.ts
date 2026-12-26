@@ -204,7 +204,7 @@ export class Sidelines {
 		const teams = crowdSides(venue, sides);
 		const kit = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
 		kit.name = "M_Sidelines";
-		const cloth = this.cloth(people);
+		const cloth = this.cloth(people, !quality.fans);
 		this.materials = [kit, cloth];
 		this.group.add(new THREE.Mesh(equipment(props, plan.items), kit), blobs(plan, night));
 
@@ -239,9 +239,7 @@ export class Sidelines {
 			dye(wear.sleeves);
 			data.push(wear.long ? 1 : 0);
 		}
-		// Their textures are too big to keep where the crowd is only pictures.
-		if (!quality.fans) by.clear();
-		const level = quality.name === "medium" ? 1 : 0;
+		const level = { low: 2, medium: 1, high: 0, ultra: 0 }[quality.name];
 		for (const [who, data] of by) {
 			const g = people.instanced(people.person(who, level));
 			const buffer = new THREE.InstancedInterleavedBuffer(new Float32Array(data), 20);
@@ -287,9 +285,18 @@ export class Sidelines {
 		this.time.value += dt;
 	}
 
-	/** The crowd's people under the same lights as the players, each looping one clip. */
-	private cloth(people: People) {
-		const m = new THREE.MeshStandardMaterial({ map: people.map, normalMap: people.normalMap, roughness: 0.86 });
+	/**
+	 * The crowd's people under the same lights as the players, each looping one clip. Where the crowd is only pictures
+	 * it lets go of its big textures, so the people here get a `small` copy of their own.
+	 */
+	private cloth(people: People, small: boolean) {
+		const m = new THREE.MeshStandardMaterial({ map: people.map, roughness: 0.86 });
+		if (small) {
+			const [c, ctx] = canvas(1024, 1024);
+			ctx.drawImage(people.map.image as CanvasImageSource, 0, 0, 1024, 1024);
+			m.map = canvasTexture(c);
+			m.map.flipY = false;
+		} else m.normalMap = people.normalMap;
 		m.name = "M_SidelinePeople";
 		m.onBeforeCompile = (s) => {
 			const { uBones, uBoneSize } = people.uniforms();
