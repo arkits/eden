@@ -15,6 +15,22 @@ const REPO = "https://github.com/arkits/eden";
 const picture = (id: string) => `/menu/${id}.webp`;
 const groundPicture = (venue: VenueId, time: TimeOfDay) =>
 	picture(time === VENUES[venue].time ? venue : `${venue}-${time}`);
+/** The mark from GitHub's own icon set. */
+const GITHUB =
+	'<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>';
+const SPEAKER = '<path d="M0 5v6h3.4L8 15V1L3.4 5z"/>';
+const stroke = (d: string) =>
+	`${SPEAKER}<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`;
+const SOUND_ON = stroke("M10.4 5.4a3.7 3.7 0 0 1 0 5.2M12.8 3a7 7 0 0 1 0 10");
+const SOUND_OFF = stroke("M10.6 5.7l4.6 4.6M15.2 5.7l-4.6 4.6");
+/** Draw an icon in a button, and name it for screen readers and the tooltip. */
+const face = (el: HTMLElement, paths: string, label: string) => {
+	el.innerHTML = `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">${paths}</svg>`;
+	el.title = label;
+	el.setAttribute("aria-label", label);
+	return el;
+};
+
 type Child = HTMLElement | string | false | undefined;
 
 /** Main menu and match set-up. Resolves when the player starts a match, with a save if they chose to go on with one. */
@@ -49,10 +65,27 @@ export function titleScreen(
 
 		const name = h("h1");
 		name.innerHTML = logo;
+		const sound = h("button", {
+			type: "button",
+			class: "icon",
+			onpointerenter: point,
+			onclick: () => {
+				set("sound")(!s.sound);
+				hooks.apply();
+				drawSound();
+			},
+		});
+		const drawSound = () => face(sound, s.sound ? SOUND_ON : SOUND_OFF, s.sound ? "Turn sound off" : "Turn sound on");
+		drawSound();
 		const main = (at = 0) => {
 			const earned = Object.keys(career.profile.earned).length;
 			const item = (label: string, go: () => void, note?: string) =>
 				h("button", { type: "button", onclick: go, onpointerenter: point }, label, note && h("small", null, note));
+			const resume = (from: SavedMatch) => {
+				const b = item("Continue match", () => start(from), `${VENUES[from.venue].name}. ${from.summary}`);
+				b.classList.add("resume");
+				return b;
+			};
 			show(
 				"main",
 				`.menu button:nth-child(${at + 1})`,
@@ -60,9 +93,10 @@ export function titleScreen(
 				h(
 					"nav",
 					{ class: "menu", "aria-label": "Main menu" },
-					saved && item("Continue match", () => start(saved), `${VENUES[saved.venue].name}. ${saved.summary}`),
+					saved && resume(saved),
 					item("New match", team),
-					item("Settings", () => void settingsScreen(root, s, hooks)),
+					// Sound can be switched there as well.
+					item("Settings", () => void settingsScreen(root, s, hooks).then(drawSound)),
 					item("How to play", () => void howTo(root)),
 					item("Achievements", () => achievements(root, career), `${earned} of ${ACHIEVEMENTS.length}`),
 					desktop && item("Quit", () => desktop?.quit()),
@@ -73,10 +107,15 @@ export function titleScreen(
 					h(
 						"p",
 						{ class: "note" },
+						sound,
+						!desktop &&
+							face(
+								h("a", { class: "icon", href: REPO, target: "_blank", rel: "noreferrer", onpointerenter: point }),
+								GITHUB,
+								"Source on GitHub",
+							),
 						h("button", { type: "button", class: "link", onclick: () => credits(root) }, "Credits"),
-						desktop
-							? h("span", null, `Version ${desktop.version}`)
-							: h("a", { href: REPO, target: "_blank", rel: "noreferrer" }, "Source on GitHub"),
+						desktop && h("span", null, `Version ${desktop.version}`),
 					),
 					padBar(),
 				),

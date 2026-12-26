@@ -101,6 +101,7 @@ class App {
 	/** Put the current settings into effect. */
 	private readonly apply = () => {
 		const s = this.settings;
+		this.audio.muted = !s.sound;
 		this.audio.applyLevels();
 		this.input.bind(s.bindings);
 		this.input.rumbleOn = s.rumble;

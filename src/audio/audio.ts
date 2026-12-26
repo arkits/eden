@@ -74,6 +74,7 @@ export class AudioDesk {
 	/** Told what the commentator is saying, for captions. */
 	onLine?: (text: string, seconds: number) => void;
 	levels: Levels = { master: 0.9, crowd: 0.8, voice: 1, music: 0.55 };
+	muted = false;
 
 	/** Browsers only allow sound after a gesture. Safe to call repeatedly. */
 	unlock() {
@@ -99,7 +100,7 @@ export class AudioDesk {
 	applyLevels() {
 		if (!this.ctx) return;
 		const l = this.levels;
-		this.buses.master.gain.value = l.master;
+		this.buses.master.gain.value = this.muted ? 0 : l.master;
 		this.buses.voice.gain.value = l.voice;
 		this.buses.sfx.gain.value = 0.9;
 		this.buses.crowd.gain.value = l.crowd;

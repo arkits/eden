@@ -794,6 +794,26 @@ kbd {
 	padding: 0;
 	min-height: 40px;
 }
+.title .icon {
+	display: grid;
+	place-items: center;
+	width: max(44px, calc(var(--u) * 4.4));
+	padding: 0;
+	aspect-ratio: 1;
+	background: var(--ink-3);
+	color: var(--ivory);
+}
+.title .icon + .icon {
+	margin-left: -0.7em;
+}
+.title .icon svg {
+	width: 50%;
+}
+.title .icon:focus {
+	background: var(--gold);
+	color: var(--ink);
+	outline: none;
+}
 
 /* Main menu. One item is always lit, whichever way the player is steering. */
 .menu {
@@ -818,6 +838,16 @@ kbd {
 	font-weight: 600;
 	line-height: 1.15;
 	color: var(--mute);
+}
+/* A match in progress stands apart from the rest of the menu. */
+.menu .resume {
+	flex-direction: column;
+	background: var(--ink-3);
+	padding-block: calc(var(--u) * 1.2);
+	margin-bottom: calc(var(--u) * 2.4);
+}
+.menu .resume small {
+	margin-top: 0.3em;
 }
 .menu button:focus {
 	background: var(--gold);
@@ -1756,5 +1786,13 @@ kbd.face {
 		line-height: 1;
 		min-height: 38px;
 		padding-block: 5px;
+	}
+	.menu .resume {
+		flex-direction: row;
+		padding-block: 5px;
+		margin-bottom: 14px;
+	}
+	.menu .resume small {
+		margin-top: 0;
 	}
 }

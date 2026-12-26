@@ -28,6 +28,8 @@ export interface Settings {
 	rumble: boolean;
 	reports: boolean;
 	bindings: Bindings;
+	/** Off silences everything and leaves the levels as they were. */
+	sound: boolean;
 	levels: Levels;
 }
 const DEFAULTS: Settings = {
@@ -47,6 +49,7 @@ const DEFAULTS: Settings = {
 	rumble: true,
 	reports: true,
 	bindings: {},
+	sound: true,
 	levels: { master: 0.9, crowd: 0.8, voice: 1, music: 0.55 },
 };
 
@@ -131,7 +134,7 @@ export function settingsScreen(root: HTMLElement, s: Settings, o: SettingsHooks)
 		};
 		const onOff = (
 			legend: string,
-			k: "autoRun" | "captions" | "flashes" | "rumble" | "reports",
+			k: "autoRun" | "captions" | "flashes" | "rumble" | "reports" | "sound",
 			on = "On",
 			off = "Off",
 		) =>
@@ -216,6 +219,7 @@ export function settingsScreen(root: HTMLElement, s: Settings, o: SettingsHooks)
 				),
 			],
 			Sound: () => [
+				onOff("Sound", "sound"),
 				slider("master", "Volume"),
 				slider("crowd", "Crowd"),
 				slider("voice", "Commentary"),
