@@ -1,5 +1,5 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { BALL_R, type Ball, ropeRatio, type Sample } from "../sim/ballistics.ts";
+import { BALL_R, type Ball, ROPE_X, ROPE_Z, ropeRatio, type Sample } from "../sim/ballistics.ts";
 import { rapier } from "./rapier.ts";
 
 export const STEP = 1 / 120;
@@ -102,7 +102,9 @@ export function flight(b: Ball, maxT = 9): Flight {
 		const z = track[i * 3 + 2] as number;
 		const t = i * STEP;
 		const speed = Math.hypot(v.x, v.y, v.z);
-		const over = rope === undefined && ropeRatio({ x, z }) >= 1;
+		// A ball lobbed back from hands beyond the rope is on its way in.
+		const outward = x * v.x * ROPE_Z ** 2 + z * v.z * ROPE_X ** 2 >= 0;
+		const over = rope === undefined && outward && ropeRatio({ x, z }) >= 1;
 		const still = y < BALL_R + 0.01 && Math.hypot(v.x, v.z) < 0.05 && Math.abs(v.y) < 0.2;
 		if (rope === undefined && (i % 4 === 0 || over || still)) path.push({ t, x, y, z, speed, bounces: count });
 		if (over) rope = t;

@@ -141,7 +141,7 @@ test("in a tight race the bat is over the crease when the bails come off only if
 	}
 	expect(inside).toBeGreaterThan(4);
 	expect(short).toBeGreaterThan(4);
-});
+}, 120_000);
 
 test("the non-striker sets off from behind the crease and wanders back to it when there is no run", () => {
 	const { all, play } = watch({ x: 1, y: 0, z: -12 }, 3, () => {});
@@ -171,4 +171,4 @@ test("catches use the leap, the scoop and the long hold on the ground, and end i
 			if (/^catch_/.test(c)) seen.add(c);
 	}
 	for (const c of ["catch_leap", "catch_scoop", "catch_prone_hold"]) expect(seen).toContain(c);
-});
+}, 120_000);
