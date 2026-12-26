@@ -49,6 +49,12 @@ function actor(costume: Costume, player: Player) {
 	return a;
 }
 
+function palm(a: Actor, side: "L" | "R") {
+	const socket = rig.rest[names.indexOf("socket_ball")].clone();
+	if (side === "L") socket.x *= -1;
+	return a.bones[names.indexOf(`hand_${side}`)].localToWorld(socket);
+}
+
 it.each(["R", "L"])("keeps both gloves on the handle through the backlift, stroke and follow-through (%s)", (hand) => {
 	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
 
@@ -135,6 +141,9 @@ it("replays every actor in the recording, not just the first", () => {
 });
 
 it.each([
+	[-24.6, 12.69, -23.66, "dive_L", 30],
+	[19.73, 11.24, -4.99, "dive_R", 60],
+	[-2.6, 0.7, 7.1, "keep_take_L", 120],
 	[10.31, 1.64, -7.37, "pickup_run", 30],
 	[-14.54, 3.39, -23.21, "slide_stop", 60],
 	[-0.92, 14.67, -22.61, "catch_run", 30],
@@ -173,7 +182,18 @@ it.each([
 	expect(a.clip).toBe(clip);
 	expect(a.handPosition().distanceTo(point)).toBeLessThan(0.04);
 	expect(peak).toBeLessThan(10);
-	if (play.caught) return;
+	if (play.caught || clip.startsWith("keep_take_")) {
+		for (let i = 0; i < fps * 0.5; i++) {
+			live.update(dt);
+			a.update(dt);
+			expect(a.handPosition().y).toBeGreaterThan(0.025);
+			if (clip.startsWith("dive_") || clip.startsWith("keep_take_")) {
+				expect(palm(a, "L").distanceTo(palm(a, "R"))).toBeLessThan(0.06);
+			}
+		}
+		expect(stage.ballHolder).toBe(a);
+		return;
+	}
 	for (let i = 0; i < 2 * fps && !play.thrown; i++) {
 		live.update(dt);
 		a.update(dt);
@@ -333,6 +353,38 @@ it.each(["bowl_fast", "bowl_spin", "throw_over", "throw_under"])(
 		}
 	},
 );
+
+it("loads the keeper's stance with both gloves clear of the grass", () => {
+	const a = actor("keeper", players[0]);
+	a.play("keep_crouch", { fade: 0, travel: false });
+	const hip = a.bones[names.indexOf("hips")];
+	let low = Infinity,
+		high = -Infinity;
+	for (let i = 0; i < 210; i++) {
+		a.update(1 / 60);
+		low = Math.min(low, hip.position.y);
+		high = Math.max(high, hip.position.y);
+		expect(Math.min(palm(a, "L").y, palm(a, "R").y)).toBeGreaterThan(0.055);
+	}
+	expect(high - low).toBeGreaterThan(0.02);
+});
+
+it.each(["dive_L", "dive_R", "keep_take_L", "keep_take_R"])("protects the ball through the landing on %s", (name) => {
+	const c = info[name];
+	const { frame, point } = recorded(name);
+	const grab = c.rootMotion.findIndex(([t]) => t === c.events.grab);
+	const direction = name.endsWith("_L") ? 1 : -1;
+	const travel = (index: number) => direction * c.rootMotion[index][1];
+	// The second half of the push-off should cover more ground than the first.
+	expect(travel(16) - travel(8)).toBeGreaterThan(1.25 * (travel(8) - travel(0)));
+	for (let i = grab; i <= grab + 24; i++) {
+		frame(i);
+		expect(point("socket_ball").y).toBeGreaterThan(0.035);
+		for (const side of ["L", "R"]) {
+			expect(point(`forearm_${side}`).y).toBeGreaterThan(0.015);
+		}
+	}
+});
 
 it.each(["pickup_run", "pickup_still"])("recovers from %s without folding past horizontal", (name) => {
 	const { frame, point } = recorded(name);

@@ -20,7 +20,8 @@ const parts = [
 	`MODELS, TEXTURES AND SOUND\n
 Player and spectator bodies and heads start from the MakeHuman base mesh and shape targets, distributed with MPFB 2 by the MakeHuman community, Data Collection AB, Joel Palmius and Jonas Hauquier. Released under CC0.
 Running and fielding measurements come from the Carnegie Mellon University Graphics Lab (mocap.cs.cmu.edu), created with funding from NSF EIA-0196217.
-Bowling movement was measured from public-domain video 410900 by Airman 1st Class Lauren O'Connor, 2nd Bomb Wing, via DVIDS. No U.S. Department of Defense endorsement is implied.
+Bowling and wicketkeeping movements were measured from public-domain video 410900 by Airman 1st Class Lauren O'Connor, 2nd Bomb Wing, via DVIDS. No U.S. Department of Defense endorsement is implied.
+Diving catches use aggregate measurements from Monteiro et al.'s soccer goalkeeper captures (https://github.com/rafaellmmonteiro/DataDivingGoalkeepers, https://doi.org/10.1038/s41598-022-21508-6).
 Batting follow-throughs use measurements from cricket pose tracks by Mujtaba Junaid.
 Other player movement and base poses were generated with NVIDIA Kimodo (NVIDIA Open Model License), whose text encoder is Built with Meta Llama 3.
 Reference pictures of invented players and spectators were generated with GPT Image through ElevenLabs.

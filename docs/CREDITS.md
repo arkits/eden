@@ -31,7 +31,9 @@ The running cycles (sprint, jog, run-up, running between the wickets) are motion
 
 The pickup, catch and return throw use measurements from CMU trials 26_09, 33_01, 34_01 and 141_11, using Bruce Hahne’s [MotionBuilder BVH conversion](https://sites.google.com/a/cgspeed.com/cgspeed/motion-capture/the-motionbuilder-friendly-bvh-conversion-release-of-cmus-motion-capture-database/readme-motionbuilder-2010-release). These are general pickup and ball-handling captures.
 
-The delivery curves are measured from [BALTOPS Airmen, Fairford Locals Play Cricket](https://www.dvidshub.net/video/410900/baltops-airmen-fairford-locals-play-cricket), a public-domain video by Airman 1st Class Lauren O’Connor, 2nd Bomb Wing, via DVIDS. Use of these measurements does not imply U.S. Department of Defense endorsement.
+The bowling delivery and wicketkeeper’s preparatory weight shift are measured from [BALTOPS Airmen, Fairford Locals Play Cricket](https://www.dvidshub.net/video/410900/baltops-airmen-fairford-locals-play-cricket), a public-domain video by Airman 1st Class Lauren O’Connor, 2nd Bomb Wing, via DVIDS. Use of these measurements does not imply U.S. Department of Defense endorsement.
+
+The sideways push-off for diving catches uses the median lateral displacement measured across 106 trials from [Monteiro et al.’s soccer goalkeeper dataset](https://github.com/rafaellmmonteiro/DataDivingGoalkeepers/tree/84dacd525aa5cd53f1c0bc82d0559b5e28c3b694/data) ([study](https://www.nature.com/articles/s41598-022-21508-6)). Eden ships the fitted motion. The original recordings and analysis code stay with the authors.
 
 Batting follow-throughs use median wrist and elbow paths measured from [Mujtaba Junaid’s cricket pose files](https://github.com/MujtabaJunaid/Cricket-Shot-Pose-Estimation/tree/13dfd6db475fcf4f398d9cebd86c6450099b4d8c/data/processed) ([MIT license](https://github.com/MujtabaJunaid/Cricket-Shot-Pose-Estimation/blob/13dfd6db475fcf4f398d9cebd86c6450099b4d8c/LICENSE)). The offline tool keeps aggregate measurements only.
 

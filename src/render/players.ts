@@ -807,7 +807,7 @@ export class Actor {
 		if (/^(dive_|keep_take_[LR])/.test(clip)) {
 			const motion = this.kit.motions.get(clip) as Motion;
 			const sample = new Pose(this.bones.length);
-			let best = Math.abs(point.y * this.stature - height);
+			let best = Infinity;
 			for (let frame = 13; frame <= 22; frame++) {
 				motion.sample(frame / 30, sample);
 				this.kit.arms.pocket(sample, v1);
@@ -991,7 +991,10 @@ export class Actor {
 		const both = this.clip !== "pickup_run" && this.clip !== "slide_stop";
 		// Curl the ball up off the grass as the hand closes.
 		const floor = (0.042 + 0.12 * smoothstep(0, 0.3, t)) / this.stature;
-		kit.arms.receive(pose, lefty, point, weight, both, floor);
+		const hold = /^(dive_|keep_take_[LR])/.test(this.clip)
+			? smoothstep(-0.14, 0, t) * (1 - smoothstep(0.48, 0.75, t))
+			: 0;
+		kit.arms.receive(pose, lefty, point, weight, both, floor, hold);
 		this.inertia.remember(pose);
 	}
 

@@ -488,6 +488,7 @@ export class Arms {
 	private readonly arms: Chain[];
 	private readonly palm: THREE.Vector3[];
 	private readonly socket: THREE.Vector3;
+	private readonly pockets = [V(), V()];
 	private readonly chest = V();
 	private readonly body = R();
 	private readonly q = R();
@@ -553,23 +554,46 @@ export class Arms {
 		bottom.move(p, delta.add(other));
 	}
 
-	/** Throwing hand socket before any live correction, for matching a dive to height. */
-	pocket(p: Pose, out: THREE.Vector3) {
+	private readPockets(p: Pose) {
 		this.read(p);
-		const arm = this.arms[1];
-		return out.copy(this.socket).applyQuaternion(arm.rotation).add(arm.end);
+		for (const [i, arm] of this.arms.entries()) {
+			const pocket = this.pockets[i].copy(this.socket);
+			if (i === 0) pocket.x *= -1;
+			pocket.applyQuaternion(arm.rotation).add(arm.end);
+		}
+	}
+
+	/** Find a spot both palms can cover at full stretch. */
+	private sharedPocket(out: THREE.Vector3, floor: number) {
+		out.lerpVectors(this.pockets[0], this.pockets[1], 0.5);
+		for (let pass = 0; pass < 4; pass++) {
+			for (const [i, arm] of this.arms.entries()) {
+				const d = this.delta.subVectors(out, this.pockets[i]);
+				arm.limit(d);
+				out.addVectors(this.pockets[i], d);
+				out.y = Math.max(out.y, floor);
+			}
+		}
+	}
+
+	/** Sample the same two-handed reach used for a live diving take. */
+	pocket(p: Pose, out: THREE.Vector3) {
+		this.readPockets(p);
+		this.sharedPocket(out, 0);
 	}
 
 	/** Bring the catching pocket to the ball, then lift it clear of the turf. */
-	receive(p: Pose, lefty: boolean, target: THREE.Vector3, weight: number, twoHands: boolean, floor: number) {
-		this.read(p);
+	receive(p: Pose, lefty: boolean, target: THREE.Vector3, weight: number, twoHands: boolean, floor: number, hold = 0) {
+		this.readPockets(p);
+		if (hold > 0) this.sharedPocket(this.other, floor);
 		for (const [i, arm] of this.arms.entries()) {
 			const lead = i === (lefty ? 0 : 1);
 			if (!lead && !twoHands) continue;
-			const pocket = this.v.copy(this.socket);
-			if (i === 0) pocket.x *= -1;
-			pocket.applyQuaternion(arm.rotation).add(arm.end);
+			const pocket = this.pockets[i];
 			const d = this.delta.subVectors(target, pocket).clampLength(0, 0.32).multiplyScalar(weight);
+			// After contact the ball travels with the diver. Blend from
+			// the interception point into the moving two-handed pocket.
+			if (hold > 0) d.addScaledVector(this.v.subVectors(this.other, pocket), hold * (1 - weight));
 			d.y = Math.max(d.y, floor - pocket.y);
 			arm.move(p, d);
 		}

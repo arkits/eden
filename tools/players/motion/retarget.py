@@ -80,6 +80,7 @@ def body(name, c):
     if "hang" in c: hang(G, X, c["hang"])
     g = lambda j: G[:, SI[j]]; x = lambda j: X[:, SI[j]]
     B = Body(n); B.fps = fps; hip = x("Hips") + [0, -.018 + c.get("lift", 0), 0]
+    field.load_stance(name, hip, fps)
     if name == "pickup_run":
         # The generated crouch rolls the pelvis almost 50 degrees, putting
         # each boot across the opposite knee. Keep the upper-body lean, but
@@ -264,7 +265,9 @@ def gather(B, name, c, t):
     """
     dt = (t - c["event"][1]) / 30
     pocket = rest("socket_ball") - rest("hand_R")
-    if name in ("pickup_still", "pickup_run", "slide_stop"):
+    if name in field.DIVES:
+        field.secure(B, name, dt)
+    elif name in ("pickup_still", "pickup_run", "slide_stop"):
         # Sweep the ball off the surface and back towards the throwing side.
         # A sliding player's shoulder stays low as the rest of the body lands.
         slide = name == "slide_stop"
@@ -315,6 +318,8 @@ def finish(name, c):
     if moved > .003: print(f"   {name}: hands moved {moved * 100:.1f} cm clear of the clothes")
     if c.get("carry"): carry(B, c)
     lo, hi = B.cut; R, P = B.R[lo:hi], B.P[lo:hi]; n = len(R); info = dict(loop=bool(c.get("loop")), events={})
+    if name in field.DIVES:
+        field.dive_travel(P, B.fps)
     # Fingers.
     local = np.einsum("tbji,tbjk->tbik", R[:, [max(p, 0) for p in BP]], R); local[:, 0] = R[:, 0]; off = np.einsum("tbji,tbj->tbi", R[:, [max(p, 0) for p in BP]], P - P[:, [max(p, 0) for p in BP]]); off[:, 0] = P[:, 0]
     keep = {i for i, b in enumerate(BN) if b in ("hips",)} | ({BI["socket_bat"]} if B.fixed.get("socket_bat") else set())
@@ -341,6 +346,7 @@ def finish(name, c):
             info[ev + "Point"] = [round(float(v), 5) for v in (k("socket_bat", (0, c.get("sweet", .69), .018)) if ev == "contact" else cup() if c.get("cup") else ball())]
     info["duration"] = round((n - 1) / B.fps, 5); info["fps"] = B.fps
     if "bat" in c: refine(name, local, off, info)
+    if name in field.DIVES: field.land(local, off, info)
     return local, off, sorted(keep), info
 def strides(P):
     """Frames at which the right foot passes the left, going forward: one full cycle apart."""

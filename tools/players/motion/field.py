@@ -1,10 +1,12 @@
-"""Retarget measured delivery and fielding curves before the cloth pass."""
+"""Retarget measured delivery and fielding curves and ground the dive landings."""
 import json
 from pathlib import Path
 
 import numpy as np
+from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 
-from clear import bend, between
+from clear import bend, between, parts, skinned, twists
+from refine import world
 from rigmath import BI, Q, REST, T, ease, mv, slerp, unit
 
 DATA = json.loads(Path(__file__).with_name("field.json").read_text())
@@ -125,3 +127,93 @@ def cushion(dt):
     # Median chest-relative wrist travel over 15 captures. Match the
     # transfer back to the throwing hand after the quarter-second hold.
     return sample("give", dt * 60) * (1 - ease((dt - .25)/.32))
+
+
+KEEPER = json.loads(Path(__file__).with_name("keeper.json").read_text())
+DIVES = ("dive_L", "dive_R", "keep_take_L", "keep_take_R")
+
+
+def load_stance(name, hip, fps):
+    """Move the pelvis before the leg solve so both boots keep their plants."""
+    t = np.arange(len(hip)) / fps
+    if name == "keep_crouch":
+        # Play the measured set once then ease back to the start of the loop.
+        phase = t * 10
+        blend = 1 - ease((t - 1.8) / (t[-1] - 1.8))
+    elif name in ("keep_take", "keep_take_L", "keep_take_R"):
+        phase = 6 + t * 30
+        blend = 1 - ease(t / .28)
+    else:
+        return
+    width = REST[BI["upperarm_L"], 0] - REST[BI["upperarm_R"], 0]
+    shift, sink = (np.interp(phase, np.arange(len(v)), v) for v in (KEEPER["shift"], KEEPER["sink"]))
+    hip[:, 0] += width * shift * blend * (-1 if name == "keep_take_L" else 1)
+    # The original low squat puts the keeper gloves below the grass.
+    hip[:, 1] += (.145 - width * sink) * blend
+
+
+def dive_travel(position, fps):
+    """Fit the lateral drive, preserving the authored slide and standing finish."""
+    t = np.arange(len(position)) / fps
+    travel = np.array(KEEPER["travel"])
+    profile = np.interp(t, np.arange(len(travel)) * .025, travel)
+    # Match the take's reach at the end of the measured window. Carry
+    # that velocity into the slide without changing the final position.
+    end = (len(travel) - 1) * .025
+    x = position[:, BI["hips"], 0]
+    scale = (np.interp(end, t, x) - x[0]) / (travel[-1] - travel[0])
+    path = x[0] + scale * (profile - travel[0])
+    change = (path - x) * (1 - ease((t - .51) / (end - .51)))
+    position[:, :, 0] += change[:, None]
+
+
+def secure(B, name, dt):
+    """Close the hands on the same ball and protect it through the landing."""
+    palms = []
+    for side in "LR":
+        pocket = (REST[BI["socket_ball"]] - REST[BI["hand_R"]]) * [-1 if side == "L" else 1, 1, 1]
+        palms.append(B.p("hand_" + side) + mv(B.r("hand_" + side), pocket))
+    mid = (palms[0] + palms[1]) / 2
+    hold = ease((dt + .24) / .19) * (1 - ease((dt - .85) / .42))
+    mid += unit(B.p("chest") - mid) * (.6 * cushion(dt))[:, None]
+    # The live solver can choose a later grab for a low ball. Leave
+    # room for the fingers and the ball even as the shoulder hits ground.
+    mid[:, 1] = np.maximum(mid[:, 1], .085 + .045 * ease((dt - .23) / .2))
+    # Project the shared pocket into both arms' reach. Clamping each
+    # wrist separately would split the hands at full extension.
+    bounds = []
+    for palm, side in zip(palms, "LR"):
+        a, e, h = chain(side)
+        origin = B.p(a) + palm - B.p(h)
+        length = np.linalg.norm(REST[BI[e]] - REST[BI[a]]) + np.linalg.norm(REST[BI[h]] - REST[BI[e]])
+        bounds.append((origin, .99 * length))
+    for _ in range(6):
+        for origin, radius in bounds:
+            arm = mid - origin
+            mid -= unit(arm) * np.maximum(np.linalg.norm(arm, axis=1) - radius, 0)[:, None]
+    for palm, side in zip(palms, "LR"):
+        wrist = B.p("hand_" + side)
+        delta = (mid - palm) * hold[:, None]
+        delta[:, 1] = np.maximum(delta[:, 1], .082 - palm[:, 1])
+        if name == "keep_take_" + side:
+            # Sweep the leading glove around the knee on the way out
+            # of the keeper's deeper squat, before the hands come together.
+            sweep = np.exp(-.5 * ((dt + .283) / .045)**2)
+            delta += sweep[:, None] * [-.06 if side == "L" else .06, 0, .08]
+        bend(B, B.R, B.P, side, wrist + delta, hand=True)
+
+
+def land(local, off, info):
+    """Use the first body surface to touch down as the support on the turf."""
+    fps = info["fps"]
+    r, p = world(local, off)
+    r = twists(r)
+    # Protect the forearm during the initial slide, then the knees as
+    # the legs tuck underneath. Preserve the plant at either end.
+    low = np.array([min(skinned(parts()[s], r, p, i)[:, 1].min()
+                        for s in ("L", "R", "Shirt", "Trousers")) for i in range(len(local))])
+    lift = np.maximum(.008 - low, 0)
+    # Soften the first impact and the transfer from elbow to knee.
+    smooth = gaussian_filter1d(lift, .038 * fps)
+    lift = smooth + maximum_filter1d(np.maximum(lift - smooth, 0), 3)
+    off[:, BI["hips"], 1] += lift

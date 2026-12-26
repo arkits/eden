@@ -35,14 +35,20 @@ def source(path, url, digest):
     return path
 
 
-def bowling():
+def fairford():
     import cv2
     from rtmlib import RTMPose3d
 
     path = source(HERE.parents[1] / ".cache/cricket/raf.mp4", VIDEO,
                   "8164b6dba2754a1ae466e37216b77d963a4f938607a58fe7d915591b719a8e1c")
     model = RTMPose3d(str(Path.home() / ".cache/rtmlib/hub/checkpoints" / MODEL))
-    video = cv2.VideoCapture(str(path))
+    return cv2.VideoCapture(str(path)), model
+
+
+def bowling():
+    import cv2
+
+    video, model = fairford()
     video.set(cv2.CAP_PROP_POS_FRAMES, 1455)
     frames = np.arange(1455, 1504)
     poses = []

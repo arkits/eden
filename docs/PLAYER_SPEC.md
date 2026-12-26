@@ -141,6 +141,24 @@ checkpoint cached by `refkp.py`. The script checks the video and BVH file hashes
 - The underarm and overarm returns use elevation and elbow flexion from 33_01 and 141_11. The shoulder
   carries the release pose through the arc. All changes run before the final clothing clearance pass.
 
+### Wicketkeeping and diving catches
+
+The bake also reads `keeper.json` offline. To regenerate it in the same environment, run
+`python tools/players/motion/measure_keeper.py` and `npx biome format --write tools/players/motion/keeper.json`.
+The script checks the Fairford video and a pinned archive of Monteiro et al.’s soccer goalkeeper captures.
+
+- Frames 868–922 of the cricket footage show the keeper from behind before he steps out of view.
+  Track the midpoint of the hips relative to shoulder width. Apply the sideways shift and dip to
+  the ready loop and the start of each take before solving the legs.
+- Of 115 dive recordings, 106 have usable centre-of-mass tracks and enough samples around the push-off.
+  Align the 400 Hz tracks at the low point before peak sideways speed, mirror them to the same side and
+  take the median displacement every 25 ms from 250 ms before that low point to 400 ms after it.
+  Scale the curve to the reach of each keeper and outfield dive. The original rig supplies the arms,
+  vertical motion and recovery.
+- Fit the two palms to a shared ball position, then check the skinned arms, shirt and trousers for ground
+  contact. During play, select a catch time for the ball height and keep both hands together as the
+  ball moves with the player through the landing.
+
 ### Cricket motion calibration
 
 Eden uses published group measurements to tune its own poses and timings. No third-party animation files are
