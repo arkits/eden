@@ -82,7 +82,7 @@ import { DIVE_LEAD, KeeperTake, passes } from "./keeper.ts";
 import { BackingUp, bailsOff, DOWN, LivePlay } from "./liveplay.ts";
 import { Opening, type Scene } from "./opening.ts";
 import { standFor } from "./pairs.ts";
-import { Rejoicing, Triumph } from "./rejoice.ts";
+import { Farewell, Rejoicing, Triumph } from "./rejoice.ts";
 import { drawScreens } from "./scoreboard.ts";
 import { STANCE_Z, type Stage } from "./stage.ts";
 import { pickStrip, type Strip } from "./strips.ts";
@@ -125,8 +125,6 @@ const METER = { pace: 15 / 5.4 + 1.2, spin: 4.6 / 3.3 + 1.43 };
 const IDEAL = 0.86;
 /** Seconds from the ball reaching the keeper's gloves to the bails coming off. */
 const STUMPING = 0.2;
-/** Seconds before release at which the non-striker starts to back up. */
-const BACK_UP = 1.1;
 /** How fast the bat comes up after a hard hit, for the strokes whose clips are slower than the real thing. */
 const THROUGH: Partial<Record<ShotName, number>> = {
 	loft_straight: 1.7,
@@ -840,7 +838,7 @@ export class Director {
 		let t = 0;
 		clock
 			.each((gdt) => {
-				if (backing.ran || this.scene !== s || !/^bat_(walk|idle)$/.test(backing.actor.clip)) return true;
+				if (backing.ran || this.scene !== s || !/^bat_(walk|idle|backup)$/.test(backing.actor.clip)) return true;
 				if (stage.replayAt !== undefined) return;
 				t += gdt;
 				if (t < after) backing.wait(gdt);
@@ -932,7 +930,7 @@ export class Director {
 				a.group.position.set(f.x - Math.sin(h) * k, 0, f.z - Math.cos(h) * k);
 				if (k === 0) a.play("ready", { fade: 0.3 });
 			}
-			if (total - t < BACK_UP) s.backing.forward(gdt);
+			if (total - t < BackingUp.LEAD) s.backing.forward();
 			s.lift.step(total - t, dt);
 			if (this.humanBowls) hud.meter(pressed ?? pin(), IDEAL);
 			if (this.humanBats) this.showAim(s);
@@ -1270,7 +1268,7 @@ export class Director {
 				if (!contact && t > ideal + 0.2 * scale) decide({ kind: "leave", angle: 0 }, 0, 1);
 			} else if (!contact && t >= aiAt) decide(ai as ShotIntent, aiOff, 1);
 			this.moment.flight = clamp(t / meets, 0, 1);
-			s.backing.forward(gdt);
+			s.backing.forward();
 			place(contact?.v || contact?.playedOn ? Math.min(t, meets) : t);
 			common();
 			// The keeper goes for a wide as soon as it is clear that the batter will not reach it.
@@ -2526,8 +2524,9 @@ export class Director {
 					? stage.fielder(x.thrower.id)
 					: s.bowlerActor;
 		const kind = joy(this.dice, m, { runs: card.runs, hatTrick, special: DOWN.test(hero.clip) });
-		this.delighted = delight(this.dice, kind, this.delighted);
-		const party = new Rejoicing(this.dice, stage.fieldingSide, hero, s.bowlerActor, kind, this.delighted);
+		const gone = stage.batter(card.player.id);
+		this.delighted = delight(this.dice, kind, this.delighted, hero !== s.bowlerActor);
+		const party = new Rejoicing(this.dice, stage.fieldingSide, hero, s.bowlerActor, kind, this.delighted, gone);
 		const { away } = party;
 		clock.each((gdt) => stage.replayAt !== undefined || party.step(gdt) || this.skipped).catch(() => {});
 		await this.beat(0.25);
@@ -2543,7 +2542,6 @@ export class Director {
 		await this.beat(1.3);
 		stage.camera.cut(this.crowdShot());
 		await this.beat(1.4);
-		const gone = stage.batter(card.player.id);
 		// The focus runs on to the crowd as the wipe comes in.
 		stage.camera.cut(shots.pullFocus(this.closeUp(gone, { span: 1.5, angle: 0.35 }), 1.25));
 		this.lastCut = "striker";
@@ -2679,11 +2677,18 @@ export class Director {
 		stage.ball.object.visible = false;
 		stage.ballHolder = undefined;
 		const triumph = new Triumph(this.dice, stage.fieldingSide, 6, 0);
-		this.clock.each((gdt) => triumph.step(gdt)).catch(() => {});
+		let party: { step(dt: number): unknown } = triumph;
+		this.clock.each((gdt) => void party.step(gdt)).catch(() => {});
 		stage.world.setFocus(6, 0, 12);
 		stage.camera.cut(shots.glide([15, 2.6, 9], [13, 1.7, -4], [6, 1.2, 0], [6, 1.25, 0], 36, 8));
 		hud.skippable(true);
-		await this.beat(7);
+		await this.beat(6);
+		if (!this.skipped) {
+			const l = m.innings.map((i) => i.batting).find((t) => t !== w) as TeamId;
+			party = new Farewell(stage.fieldingSide, stage.bringOut(l, TEAMS[l].players.slice(0, 6)), 6, 0);
+			stage.camera.cut(shots.glide([9.5, 1.75, 6.5], [9, 1.7, 5], [6.4, 1.25, 0.4], [6.4, 1.25, 0], 30, 6));
+			await this.beat(5.5);
+		}
 		this.endSkip();
 		hud.visible(false);
 		void audio.music("theme", true);
