@@ -60,19 +60,22 @@ export async function loadTurf(loader: Loader): Promise<TurfTextures> {
 	return { grass, grassNormal, clay, clayNormal } as TurfTextures;
 }
 
+/** Soil at each ground: its colour, and how much grass and how many cracks today's pitch has. */
+export const SOIL: Record<VenueId, { seed: number; base: [number, number, number]; grass: number; cracks: number }> = {
+	marine: { seed: 21, base: [190, 181, 147], grass: 26000, cracks: 70 },
+	shalimar: { seed: 34, base: [202, 179, 136], grass: 7000, cracks: 260 },
+	lords: { seed: 59, base: [188, 178, 134], grass: 36500, cracks: 48 },
+	mcg: { seed: 71, base: [202, 187, 150], grass: 16000, cracks: 85 },
+	newlands: { seed: 127, base: [185, 170, 131], grass: 21000, cracks: 148 },
+};
+
 /** Rolled clay: colour and height for the 22-yard strip. Canvas covers 3.66 m by 24 m. */
 export const PITCH_W = 3.66;
 export const PITCH_L = 24;
 export function pitchTextures(venue: VenueId) {
 	const W = 1024;
 	const H = 4096;
-	const { seed, base, grass, cracks } = {
-		marine: { seed: 21, base: [186, 160, 118], grass: 26000, cracks: 70 },
-		shalimar: { seed: 34, base: [196, 158, 112], grass: 7000, cracks: 260 },
-		lords: { seed: 59, base: [170, 157, 107], grass: 36500, cracks: 48 },
-		mcg: { seed: 71, base: [196, 171, 132], grass: 16000, cracks: 85 },
-		newlands: { seed: 127, base: [181, 153, 108], grass: 21000, cracks: 148 },
-	}[venue];
+	const { seed, base, grass, cracks } = SOIL[venue];
 	const rng = new Rng(seed);
 	const [c, g] = canvas(W, H);
 	const [hc, hg] = canvas(W, H);
@@ -91,7 +94,7 @@ export function pitchTextures(venue: VenueId) {
 		const r = rng.range(40, 260);
 		const dark = rng.chance(0.5);
 		const grd = g.createRadialGradient(x, y, 0, x, y, r);
-		grd.addColorStop(0, dark ? "rgba(140,112,74,0.16)" : "rgba(226,204,164,0.16)");
+		grd.addColorStop(0, dark ? "rgba(142,126,98,0.16)" : "rgba(228,218,196,0.16)");
 		grd.addColorStop(1, "rgba(0,0,0,0)");
 		g.fillStyle = grd;
 		g.fillRect(x - r, y - r, r * 2, r * 2);
@@ -109,7 +112,7 @@ export function pitchTextures(venue: VenueId) {
 	}
 	// Roller streaks.
 	for (let i = 0; i < 90; i++) {
-		g.fillStyle = `rgba(${rng.chance(0.5) ? "255,240,210" : "110,86,54"},${rng.range(0.015, 0.05)})`;
+		g.fillStyle = `rgba(${rng.chance(0.5) ? "255,246,226" : "110,96,70"},${rng.range(0.015, 0.05)})`;
 		g.fillRect(rng.next() * W, 0, rng.range(3, 46), H);
 	}
 	// Speckle and grit.
@@ -151,7 +154,7 @@ export function pitchTextures(venue: VenueId) {
 			g.save();
 			g.translate(x, y);
 			g.rotate(rng.gauss() * 0.5);
-			g.fillStyle = rng.chance(0.35) ? "rgba(228,206,166,0.1)" : "rgba(104,76,46,0.09)";
+			g.fillStyle = rng.chance(0.35) ? "rgba(228,216,190,0.1)" : "rgba(104,86,62,0.09)";
 			g.beginPath();
 			g.ellipse(0, 0, rng.range(9, 20), rng.range(16, 44), 0, 0, Math.PI * 2);
 			g.fill();
@@ -161,12 +164,12 @@ export function pitchTextures(venue: VenueId) {
 		}
 	}
 	// Painted creases, scuffed where people stand.
-	const line = (x0: number, z0: number, x1: number, z1: number) => {
+	const line = (x0: number, z0: number, x1: number, z1: number, paint = "rgba(250,250,246,0.94)") => {
 		const w = Math.max(Math.abs(px(x1) - px(x0)), 0.05 * (W / PITCH_W));
 		const h = Math.max(Math.abs(pz(z1) - pz(z0)), 0.05 * (H / PITCH_L));
 		const X = Math.min(px(x0), px(x1)) - (x0 === x1 ? w / 2 : 0);
 		const Y = Math.min(pz(z0), pz(z1)) - (z0 === z1 ? h / 2 : 0);
-		g.fillStyle = "rgba(250,250,246,0.94)";
+		g.fillStyle = paint;
 		g.fillRect(X, Y, w, h);
 		for (let i = 0; i < (w * h) / 60; i++) {
 			g.fillStyle = `rgba(${base.join(",")},${rng.range(0.1, 0.55)})`;
@@ -177,8 +180,8 @@ export function pitchTextures(venue: VenueId) {
 		line(-1.32, e * 10.06, 1.32, e * 10.06);
 		line(-1.83, e * 8.84, 1.83, e * 8.84);
 		for (const x of [-1.32, 1.32]) line(x, e * 8.84, x, e * 11.4);
-		// Wide guidelines.
-		for (const x of [-0.89, 0.89]) line(x, e * 8.84, x, e * 9.5);
+		// Wide guidelines, in blue so that they are not taken for creases.
+		for (const x of [-0.89, 0.89]) line(x, e * 8.89, x, e * 9.5, "rgba(44,72,168,0.9)");
 	}
 	for (let i = 0; i < 60000; i++) {
 		const v = 128 + rng.gauss() * 16;

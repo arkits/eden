@@ -3,9 +3,19 @@ import type { VenueId } from "../data/venues.ts";
 import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 import { NOISE, TURF } from "./glsl.ts";
 import type { Quality } from "./quality.ts";
-import { canvas, canvasTexture, PITCH_L, PITCH_W, pitchTextures, type TurfTextures } from "./textures.ts";
+import { canvas, canvasTexture, PITCH_L, PITCH_W, pitchTextures, SOIL, type TurfTextures } from "./textures.ts";
 
 const CIRCLE = 27.4;
+/** The sun is far stronger than the lamps. This keeps pale soil from burning out by day. */
+const SUNLIT = 0.84;
+/** Colour of the grass at each ground against the shared mix. */
+const SWARD: Record<VenueId, [number, number, number]> = {
+	marine: [0.95, 1, 1.02],
+	shalimar: [1.12, 1, 0.94],
+	lords: [1.1, 0.98, 0.98],
+	mcg: [0.94, 0.95, 0.9],
+	newlands: [1.06, 1.05, 0.9],
+};
 
 function ellipseDisc(rx: number, rz: number, seg: number) {
 	const g = new THREE.CircleGeometry(1, seg);
@@ -14,7 +24,16 @@ function ellipseDisc(rx: number, rz: number, seg: number) {
 	return g;
 }
 
-/** Sponsor mark painted on the outfield, foreshortened for the end-on camera. */
+/** How worn each strip of the square is, 0-1, from -X to +X. Above a half its footholes have been repaired. */
+export const STRIPS: Record<VenueId, number[]> = {
+	marine: [0.1, 0.36, 0.78, 0.3, 0.14, 0.58, 0.24],
+	shalimar: [0.4, 0.66, 0.45, 0.4, 0.88, 0.3, 0.42],
+	lords: [0.22, 0.44, 0.16, 0.3, 0.6, 0.3, 0.72],
+	mcg: [0.05, 0.85, 0.12, 0.2, 0.08, 0.56, 0.05],
+	newlands: [0.32, 0.12, 0.62, 0.3, 0.38, 0.74, 0.2],
+};
+
+/** Sponsor mark painted on the outfield, stretched along the pitch for the end-on cameras. */
 function paintedLogo() {
 	const [c, g] = canvas(1024, 512);
 	g.fillStyle = "#fff";
@@ -32,6 +51,9 @@ export class Field {
 	private readonly uniforms = {
 		uMow: { value: 0 },
 		uFloodlit: { value: false },
+		uSward: { value: new THREE.Vector3(1, 1, 1) },
+		uStrips: { value: [] as number[] },
+		uClay: { value: new THREE.Color() },
 		uGrass: { value: null as THREE.Texture | null },
 		uLogo: { value: null as THREE.Texture | null },
 		uCenter: { value: new THREE.Vector2() },
@@ -43,6 +65,9 @@ export class Field {
 		for (const t of Object.values(turf)) t.anisotropy = quality.anisotropy;
 		this.uniforms.uMow.value = venue === "marine" || venue === "lords" || venue === "mcg" ? 1 : 0;
 		this.uniforms.uFloodlit.value = night;
+		this.uniforms.uSward.value.set(...SWARD[venue]);
+		this.uniforms.uStrips.value = STRIPS[venue];
+		this.uniforms.uClay.value.set(`rgb(${SOIL[venue].base.join(",")})`).multiplyScalar(night ? 1 : SUNLIT);
 		this.uniforms.uGrass.value = turf.grass;
 		this.uniforms.uLogo.value = paintedLogo();
 
@@ -70,14 +95,27 @@ export class Field {
 					vec3 g1 = texture2D(uGrass, vW.xz * 0.72).rgb * 2.0;
 					vec3 g2 = texture2D(uGrass, mat2(0.8, 0.6, -0.6, 0.8) * vW.xz * 0.19).rgb * 2.0;
 					vec3 turf = eTurf(vW.xz, cameraPosition.xz - vW.xz, 1.0) * g1 * mix(vec3(1.0), g2, 0.55);
-					// Straight-hit logos, one readable from each end.
-					for (int i = 0; i < 2; i++) {
-						float sgn = i == 0 ? 1.0 : -1.0;
-						vec2 l = vec2(0.5 - vW.x * sgn / 15.0, (vW.z * sgn - 27.0) / 17.0 + 0.5);
-						if (l.x > 0.0 && l.x < 1.0 && l.y > 0.0 && l.y < 1.0) {
-							float ink = texture2D(uLogo, l).a * clamp(0.35 + 0.5 * g1.g, 0.0, 1.0) * 0.84;
-							turf = mix(turf, vec3(0.62, 0.66, 0.6), ink);
-						}
+					// The popping crease is painted right across the square. Older pitches keep their fading lines.
+					vec2 sq = abs(vW.xz);
+					if (sq.x < 10.7 && sq.y > 8.6 && sq.y < 11.5) {
+						float worn = eWear(vW.xz);
+						vec2 at = vec2(abs(vW.x - floor(vW.x / STRIP + 0.5) * STRIP), sq.y);
+						vec2 px = max(fwidth(vW.xz), 1e-4);
+						// Distances to each line, across it. All are 5 cm wide, and fade where that is less than a pixel.
+						vec4 off = abs(vec4(at.y - 8.84, at.y - 10.06, at.x - 1.32, at.x - 0.89));
+						vec4 line = (1.0 - smoothstep(vec4(0.02), vec4(0.03) + px.yyxx, off)) * min(vec4(1.0), 0.05 / px.yyxx);
+						float old = step(0.28, worn) * (0.2 + 0.35 * worn) * smoothstep(0.2, 0.6, eNoise(vW.xz * 3.1));
+						float white = max(line.x * (0.3 + 0.3 * eNoise(vW.xz * vec2(1.7, 0.4))),
+							max(line.y * step(at.x, 1.34), line.z * step(8.84, at.y) * step(at.y, 11.2)) * old);
+						turf = mix(turf, vec3(0.62), white);
+						turf = mix(turf, vec3(0.05, 0.09, 0.32), line.w * step(8.84, at.y) * step(at.y, 9.5) * old);
+					}
+					// Logos off to the sides, clear of the batter in the main shot, two readable from each end. Thin
+					// paint: it takes the mowing pattern from the grass, and blades show through.
+					vec2 l = vec2(0.5 - (abs(vW.x) - 16.5) * sign(vW.x) * sign(vW.z) / 11.0, (abs(vW.z) - 29.0) / 12.5 + 0.5);
+					if (l.x > 0.0 && l.x < 1.0 && l.y > 0.0 && l.y < 1.0) {
+						float ink = texture2D(uLogo, l).a * clamp(0.1 + 0.62 * g1.g * mix(1.0, g2.g, 0.5), 0.0, 1.0) * 0.62;
+						turf = mix(turf, vec3(0.34, 0.36, 0.33) + turf * 0.7, ink);
 					}
 					diffuseColor.rgb = turf;`,
 				)
@@ -90,11 +128,11 @@ export class Field {
 		const ground = new THREE.Mesh(ellipseDisc(72.6, 76.6, 160), this.turf);
 		ground.receiveShadow = true;
 		this.group.add(ground);
-		this.group.add(this.pitch(venue, quality, turf), this.rope(boards), this.circle());
+		this.group.add(this.pitch(venue, quality, turf, night), this.rope(boards), this.circle());
 		if (quality.blades) this.group.add(this.makeBlades(quality.blades));
 	}
 
-	private pitch(venue: VenueId, quality: Quality, turf: TurfTextures) {
+	private pitch(venue: VenueId, quality: Quality, turf: TurfTextures, night: boolean) {
 		const { map, normal } = pitchTextures(venue);
 		map.anisotropy = normal.anisotropy = quality.anisotropy;
 		const mat = new THREE.MeshStandardMaterial({
@@ -108,6 +146,7 @@ export class Field {
 			polygonOffsetUnits: -2,
 		});
 		mat.normalScale.set(0.8, 0.8);
+		if (!night) mat.color.setScalar(SUNLIT);
 		mat.onBeforeCompile = (s) => {
 			s.uniforms.uGrass = { value: turf.grass };
 			s.uniforms.uClay = { value: turf.clay };
@@ -271,7 +310,7 @@ export class Field {
 					float ang = eHash(at) * 6.283;
 					float fall = 1.0 - smoothstep(uBladeR * 0.55, uBladeR, distance(at, uCenter));
 					float onPitch = step(abs(at.x), 1.62) * step(abs(at.y), 11.6);
-					float h = (0.014 + 0.016 * eHash(at + 3.0)) * fall * (1.0 - onPitch);
+					float h = (0.014 + 0.016 * eHash(at + 3.0)) * fall * (1.0 - onPitch) * (1.0 - 0.8 * eWear(at));
 					vec3 transformed = position;
 					transformed.xz = mat2(cos(ang), sin(ang), -sin(ang), cos(ang)) * transformed.xz * (h > 0.0 ? 1.0 : 0.0);
 					transformed.y *= h;
