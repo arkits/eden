@@ -1362,3 +1362,68 @@ it("keeps elbow creases aligned and contact markers exact across all baked blend
 		}
 	}
 });
+
+// Points between the baked nodes: how far to each side of the stroke's own line and height.
+const BETWEEN = [
+	[-1, -1],
+	[-0.5, 0.5],
+	[0.5, -0.5],
+	[0.66, 1],
+	[1, 0],
+] as const;
+
+it.each([
+	["pull", 17, ["L", "R"]],
+	["hook", 16, ["L", "R"]],
+	["cut", 15, ["L", "R"]],
+	["slog_mid", 16, ["L"]],
+	["slog_sweep", 16, ["L"]],
+	["sweep", 16, ["L"]],
+	["drive_straight", 17, ["L"]],
+	["drive_cover", 17, ["L"]],
+	["defend_front", 0, ["L"]],
+] as const)("plants the feet and meets the ball between the nodes of %s", (shot, fast, planted) => {
+	const { lines, heights } = info[shot].blendSpace as NonNullable<ClipInfo["blendSpace"]>;
+	const between = (k: number[], u: number) => k[1] + u * (u < 0 ? k[1] - k[0] : k[2] - k[1]);
+	const other = { L: "R", R: "L" } as const;
+	const sole = rig.rest[names.indexOf("toe_L")];
+	for (const hand of ["R", "L"] as const) {
+		const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+		const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+		const foot = (s: "L" | "R") =>
+			a.bones[names.indexOf(`foot_${s}`)].localToWorld(
+				new THREE.Vector3(s === "L" ? sole.x : -sole.x, -0.1066, sole.z),
+			);
+		for (const [u, v] of BETWEEN) {
+			const at = `${hand} (${u}, ${v})`;
+			const line = between(lines, u);
+			const height = between(heights, v);
+			a.play("bat_trigger", { fade: 0, from: 0.48, travel: false });
+			a.update(1 / 60);
+			a.place(0, 0, 0);
+			a.play(shot, { fade: 0.1, stroke: { height: height * a.stature, line, step: new THREE.Vector3() } });
+			const down = new Map<string, THREE.Vector3>();
+			let last = new THREE.Vector3();
+			for (let f = 1; f <= 62; f++) {
+				a.update(1 / 60);
+				a.group.updateMatrixWorld(true);
+				const toe = bat.localToWorld(new THREE.Vector3(0, 0.86, 0));
+				expect(toe.y, `bat ${at} at ${f}`).toBeGreaterThan(-0.02);
+				if (f <= 24) expect(foot("L").distanceTo(foot("R")), `feet ${at} at ${f}`).toBeGreaterThan(0.6);
+				if (f === 24) {
+					const hit = bat.localToWorld(new THREE.Vector3(0, 0.69, 0.018));
+					const x = (hand === "L" ? -hit.x : hit.x) / a.width;
+					expect(Math.hypot(x - line, hit.y / a.stature - height), `ball ${at}`).toBeLessThan(0.065);
+					expect(toe.distanceTo(last) * 60, `speed ${at}`).toBeGreaterThan(fast);
+				}
+				last = toe;
+				if (f < 22) continue;
+				for (const s of planted) {
+					const p = foot(hand === "R" ? s : other[s]).setY(0);
+					if (!down.has(s)) down.set(s, p);
+					expect(p.distanceTo(down.get(s) as THREE.Vector3), `foot ${s} ${at} at ${f}`).toBeLessThan(0.012);
+				}
+			}
+		}
+	}
+});

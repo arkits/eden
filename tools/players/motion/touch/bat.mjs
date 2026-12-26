@@ -1,5 +1,6 @@
 // Strokes: footwork without skating, and the fastest moment of the swing on the ball.
 import { about, B, clamp, ease, NAMES, path, vec, window } from "./body.mjs";
+import { blank } from "./grid.mjs";
 import { clearTurf, shiftHips, step, TRUNK } from "./moves.mjs";
 
 const TOE = vec(0, 0.86, 0);
@@ -65,8 +66,8 @@ export const carry = (clip) =>
 
 /** The bake slides the front foot back until the feet touch or cross, then jumps them apart. Step back and across with
  * the back foot, then open the front one, with the hips travelling between them and back on the bake's own line at the
- * ball. `hips` is [t, x, y, z] and `home` when the front foot is back in the stance. */
-function backFoot(clip, { hips, back, front, home }) {
+ * ball. `hips` is [t, x, y, z]; `homeL` and `homeR` say when each foot steps back into the stance. */
+function backFoot(clip, { hips, back, front, homeL, homeR }) {
 	const was = clip.clone();
 	const way = path(hips);
 	const hit = clip.info.events.contact;
@@ -77,8 +78,8 @@ function backFoot(clip, { hips, back, front, home }) {
 	});
 	step(clip, "R", { still: true, free: 0.7, ...back });
 	step(clip, "L", { still: true, ...front });
-	step(clip, "L", { begin: front.like, from: home - 0.26, to: home, like: 2.1, level: true });
-	step(clip, "R", { begin: back.like, from: home, to: home + 0.24, like: 2.1 });
+	step(clip, "L", { begin: front.like, from: homeL[0], to: homeL[1], like: 2.1, level: true });
+	step(clip, "R", { begin: back.like, from: homeR[0], to: homeR[1], like: 2.1 });
 	return clearTurf(clip);
 }
 
@@ -94,7 +95,8 @@ export function pull(clip) {
 		],
 		back: { from: 0.03, to: 0.18, like: 0.4 },
 		front: { from: 0.14, to: 0.31, like: 0.42, free: 0.5 },
-		home: 1.5,
+		homeL: [1.24, 1.5],
+		homeR: [1.5, 1.74],
 	});
 }
 
@@ -103,14 +105,15 @@ export function hook(clip) {
 	return backFoot(clip, {
 		hips: [
 			[0, 0, 0.84, 0],
-			[0.12, 0.02, 0.87, -0.08],
-			[0.24, 0.05, 0.9, -0.17],
-			[0.34, 0.065, 0.93, -0.205],
+			[0.12, 0.02, 0.845, -0.1],
+			[0.24, 0.05, 0.875, -0.185],
+			[0.34, 0.065, 0.915, -0.207],
 			[0.42, 0.055, 0.95, -0.212],
 		],
 		back: { from: 0.03, to: 0.18, like: 0.42 },
 		front: { from: 0.14, to: 0.31, like: 0.45, free: 0.55 },
-		home: 1.46,
+		homeL: [1.32, 1.56],
+		homeR: [1.06, 1.32],
 	});
 }
 
@@ -119,24 +122,37 @@ export function cut(clip) {
 	return backFoot(clip, {
 		hips: [
 			[0, 0, 0.84, 0],
-			[0.12, -0.04, 0.87, -0.09],
-			[0.24, -0.1, 0.9, -0.19],
+			[0.12, -0.05, 0.845, -0.11],
+			[0.24, -0.11, 0.875, -0.2],
 			[0.34, -0.15, 0.915, -0.235],
 			[0.44, -0.2, 0.92, -0.24],
 		],
 		back: { from: 0.03, to: 0.19, like: 0.53 },
 		front: { from: 0.15, to: 0.32, like: 0.5, free: 0.6 },
-		home: 1.46,
+		homeL: [1.2, 1.46],
+		homeR: [1.46, 1.7],
 	});
 }
 
 /** The feet are apart, but the front one skated open and the bat was already slowing at the ball. */
 export function slogMid(clip) {
 	tempo(clip, { t0: 0.17, t1: 0.68, peak: 20.5 });
+	shiftHips(clip, (t) => vec(0.02, 0, 0.1).multiplyScalar(window(t, 0.44, 0.75, 1.3, 1.64)));
 	step(clip, "L", { from: 0.18, to: 0.36, like: 0.46, free: 0.6, lift: 0.05, still: true });
 	step(clip, "L", { begin: 0.46, from: 1.4, to: 1.64, like: 2.1, level: true });
 	return clearTurf(clip);
 }
+
+/** The front foot slid back along the turf after it had landed, before the ball and again after it. Stride once, stay
+ * put, and step home once. `lean` keeps the hips within reach of the foot during the follow-through. */
+export const stride =
+	({ out, home, lean = vec() }) =>
+	(clip) => {
+		shiftHips(clip, (t) => lean.clone().multiplyScalar(window(t, 0.42, 0.7, home[0] - 0.05, home[1])));
+		step(clip, "L", { from: out[0], to: out[1], like: 0.4, lift: 0.05, still: true });
+		step(clip, "L", { begin: 0.4, from: home[0], to: home[1], like: 2.1, level: true });
+		return clearTurf(clip);
+	};
 
 const yaw = (r) => {
 	const z = vec(0, 0, 1).applyQuaternion(r);
@@ -148,6 +164,7 @@ const turnY = (angle) => about(vec(0, 1, 0), angle);
  * takes about half of the slog's turn after the ball and the pelvis a third. */
 export function slogSweep(sweep, slog) {
 	const clip = sweep.clone("slog_sweep");
+	clip.info.blendSpace = blank("slog_sweep", [-0.72, -0.678, -0.34], [0.235, 0.335, 0.62]);
 	const UP = NAMES.slice(B.spine).filter((n) => !/^(thigh|shin|foot|toe|hips)/.test(n));
 	const square = -0.6;
 	step(clip, "L", { from: 0.02, to: 0.2, like: 0.36, free: 0.6, lift: 0.05 });

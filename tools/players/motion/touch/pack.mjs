@@ -16,11 +16,26 @@ const DIR = "public/models/players/";
 const committed = (revision) => (f) =>
 	execFileSync("git", ["show", `${revision}:${DIR}${f}`], { maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "inherit"] });
 
+/** The variants of a stroke have no entry of their own: their travel is a coarse table in its blend-space. */
+function variants(info) {
+	const out = new Map();
+	for (const [name, { events, blendSpace }] of Object.entries(info))
+		for (const node of blendSpace?.grid.flat() ?? [])
+			if (node.clip !== name)
+				out.set(node.clip, { info: { loop: false, events, stroke: name }, step: blendSpace.step, xz: node.xz });
+	return out;
+}
+const between = (xz, f) => {
+	const i = Math.min(Math.floor(f + 1e-6), xz.length - 2);
+	return [0, 1].map((k) => xz[i][k] + (xz[i + 1][k] - xz[i][k]) * (f - i));
+};
+
 /** Every clip at a git revision, or as `file` reads them. */
 export async function load(revision, file = committed(revision)) {
 	const info = JSON.parse(file("anims.json").toString());
 	const doc = await io.readBinary(new Uint8Array(file("anims.glb")));
 	const clips = new Map();
+	const grid = variants(info);
 	for (const a of doc.getRoot().listAnimations()) {
 		const channels = a.listChannels().map((c) => ({
 			bone: B[c.getTargetNode().getName()],
@@ -31,7 +46,8 @@ export async function load(revision, file = committed(revision)) {
 		const longest = channels.reduce((n, c) => (c.times.getCount() > n.getCount() ? c.times : n), channels[0].times);
 		const n = longest.getCount();
 		const fps = Math.round((n - 1) / longest.getScalar(n - 1));
-		const c = info[a.getName()];
+		const node = grid.get(a.getName());
+		const c = info[a.getName()] ?? node.info;
 		const v = [];
 		const frames = Array.from({ length: n }, (_, i) => {
 			const body = new Body();
@@ -40,7 +56,11 @@ export async function load(revision, file = committed(revision)) {
 				if (turns) body.q[bone].fromArray(v).normalize();
 				else body.o[bone].fromArray(v);
 			}
-			if (!c.loop) body.root.fromArray(c.rootMotion[i], 1);
+			if (node) {
+				const [x, z] = between(node.xz, i / fps / node.step);
+				body.root.set(x + body.o[B.hips].x, 0, z + body.o[B.hips].z);
+				body.o[B.hips].setX(0).setZ(0);
+			} else if (!c.loop) body.root.fromArray(c.rootMotion[i], 1);
 			return body.solve();
 		});
 		clips.set(a.getName(), new Clip(a.getName(), c, fps, frames));
@@ -53,6 +73,8 @@ const negate = (q) => q.set(-q.x, -q.y, -q.z, -q.w);
 
 /** Put a clip into the document, replacing the one of the same name. */
 export function store({ doc, info }, clip) {
+	const { stroke } = clip.info;
+	if (stroke) tabulate(info[stroke].blendSpace, clip);
 	const root = doc.getRoot();
 	const buffer = root.listBuffers()[0];
 	const nodes = new Map(root.listNodes().map((n) => [n.getName(), n]));
@@ -106,7 +128,9 @@ export function store({ doc, info }, clip) {
 		if (i === B.hips || frames.some((f) => f.o[i].distanceTo(REST[i]) > 1e-5))
 			track(NAMES[i], "translation", 3, (f) => f.o[i]);
 	}
+	if (stroke) return;
 	mark(clip);
+	if (clip.info.blendSpace) enter(clip.info.blendSpace.grid[1][1], clip, clip.info.blendSpace.step);
 	info[clip.name] = {
 		...clip.info,
 		duration: round((n - 1) / fps),
@@ -114,6 +138,29 @@ export function store({ doc, info }, clip) {
 			? {}
 			: { rootMotion: frames.map((f, i) => [round(i / fps), round(f.root.x), round(f.root.y), round(f.root.z)]) }),
 	};
+}
+
+/** Enter a variant in the blend-space of its stroke. The game reads its travel from a coarse table, so the hips carry
+ * what the table misses. */
+function tabulate(space, clip) {
+	const node = space.grid.flat().find((n) => n.clip === clip.name);
+	enter(node, clip, space.step);
+	for (const [i, b] of clip.frames.entries()) {
+		const [x, z] = between(node.xz, i / clip.fps / space.step);
+		b.o[B.hips].x += b.root.x - x;
+		b.o[B.hips].z += b.root.z - z;
+		b.root.set(x, 0, z);
+		b.solve();
+	}
+	mark(clip);
+	node.contactPoint = clip.info.contactPoint;
+}
+
+function enter(node, { info, frames, fps }, step) {
+	node.contactPoint = info.contactPoint;
+	node.xz = frames
+		.filter((_, i) => i % Math.round(step * fps) === 0)
+		.map((b) => [b.root.x, b.root.z].map((v) => Math.round(v * 1e4) / 1e4 + 0));
 }
 
 /** Where the hand, glove or bat meets the ball, relative to the travel at that moment. */

@@ -1,6 +1,6 @@
 // Edits shared by several clips.
 import * as THREE from "three";
-import { about, B, clamp, ease, quat, REST, vec, window } from "./body.mjs";
+import { about, B, clamp, ease, limbOf, quat, REST, vec, window } from "./body.mjs";
 
 export const TRUNK = ["spine", "spine2", "chest"];
 /** Ankle height with the sole flat on the turf. */
@@ -16,6 +16,36 @@ export const ankleOver = (side, part, mark, rotation) => {
 	const p = SOLE[part];
 	return mark.clone().sub(vec(side === "L" ? p.x : -p.x, p.y, p.z).applyQuaternion(rotation));
 };
+
+const { l1, l2 } = limbOf("leg_L");
+const LEG = (l1 + l2) * 0.985;
+/** Bring the hips close enough for the legs to reach the ankles that `wanted` gives for each frame, { L, R }. The help
+ * is spread over the frames around the need, so that the body does not jerk. */
+export function follow(clip, wanted) {
+	const need = clip.frames.map((b, i) => {
+		const by = vec();
+		for (const [side, to] of Object.entries(wanted[i])) {
+			const leg = to
+				.clone()
+				.sub(b.at(`thigh_${side}`))
+				.sub(by);
+			const far = leg.length() - LEG;
+			if (far > 0) by.add(leg.setLength(far));
+		}
+		return by;
+	});
+	const near = Math.round(0.04 * clip.fps);
+	const around = (list, i) => list.slice(Math.max(0, i - near), i + near + 1);
+	const most = need.map((_, i) => around(need, i).reduce((a, b) => (b.lengthSq() > a.lengthSq() ? b : a)));
+	const blur = (list) =>
+		list.map((_, i) =>
+			around(list, i)
+				.reduce((a, b) => a.add(b), vec())
+				.divideScalar(around(list, i).length),
+		);
+	const shift = blur(blur(most));
+	return shiftHips(clip, (_, i) => shift[i]);
+}
 
 /** Lift a foot that has sunk into the turf. */
 export function clearTurf(clip, from = 0, to = Infinity) {
@@ -103,10 +133,10 @@ export function step(
 	const [start, off, end] = [begin, still ? begin : from, like].map((t) => clip.sample(t));
 	const [r0, r1] = [off, end].map((b) => b.R[B[foot]].clone());
 	const [p0, p1] = [start, end].map((b, i) => sole(b, side)[BALL].setY(0).addScaledVector(shift, i));
-	return clip.each((b, t) => {
-		if (t < begin) return;
-		const on = 1 - ease((t - free) / out);
-		if (on <= 0) return;
+	const marks = clip.frames.map((b, i) => {
+		const t = i / clip.fps;
+		const on = t < begin ? 0 : 1 - ease((t - free) / out);
+		if (on <= 0) return undefined;
 		const k = clamp((t - from) / (to - from), 0, 1);
 		const go = ease(k);
 		const own = level ? flat(b.R[B[foot]].clone()) : b.R[B[foot]].clone();
@@ -116,7 +146,15 @@ export function step(
 		const ankle = ankleOver(side, BALL, ball, turn);
 		// A heel lower than the ball of the foot would sink.
 		ankle.y = Math.max(ankle.y, ankleOver(side, HEEL, ball, turn).y);
-		b.reach(`leg_${side}`, b.at(foot).lerp(ankle, on), { keep: true, rotation: own.slerp(turn, on) });
+		return { to: b.at(foot).lerp(ankle, on), rotation: own.slerp(turn, on) };
+	});
+	follow(
+		clip,
+		marks.map((m) => (m ? { [side]: m.to } : {})),
+	);
+	return clip.each((b, _, i) => {
+		const m = marks[i];
+		if (m) b.reach(`leg_${side}`, m.to, { keep: true, rotation: m.rotation });
 	});
 }
 

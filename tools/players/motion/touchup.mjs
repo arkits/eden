@@ -2,14 +2,16 @@
 // The bake needs a motion model and a cache that are not in the repo, so these edits start from the clips it shipped at
 // BASE, read from git, and write public/models/players. Every run starts there again, so edits never stack up and two
 // runs give the same bytes. After a new full bake, commit its clips, point BASE at that commit and run this again.
-import { carry, cut, hook, pull, slogMid, slogSweep } from "./touch/bat.mjs";
+import { carry, cut, hook, pull, slogMid, slogSweep, stride } from "./touch/bat.mjs";
+import { vec } from "./touch/body.mjs";
 import { pace, spin } from "./touch/bowl.mjs";
 import { field } from "./touch/field.mjs";
+import { variants } from "./touch/grid.mjs";
 import { life } from "./touch/life.mjs";
 import { load, store, write } from "./touch/pack.mjs";
 import { runIn, slide } from "./touch/run.mjs";
 
-const BASE = "5153b04380516aad2dc7214462adea76a38d836e";
+const BASE = "82c125461cef7cd37af54104641e3e954efabbc1";
 const kit = await load(BASE);
 const { clips } = kit;
 const add = (clip) => {
@@ -24,7 +26,23 @@ edit("pull", pull);
 edit("hook", hook);
 edit("cut", cut);
 edit("slog_mid", slogMid);
+edit("drive_straight", stride({ out: [0, 0.24], home: [1.35, 1.62], lean: vec(0.03, -0.02, 0.09) }));
+edit("drive_cover", stride({ out: [0.1, 0.3], home: [1.25, 1.5], lean: vec(0, -0.02, 0.05) }));
+edit("defend_front", stride({ out: [0.06, 0.27], home: [1.66, 1.9] }));
 add(slogSweep(clips.get("sweep"), clips.get("slog_mid")));
+edit("sweep", stride({ out: [0.02, 0.2], home: [1.28, 1.52] }));
+for (const name of [
+	"pull",
+	"hook",
+	"cut",
+	"slog_mid",
+	"drive_straight",
+	"drive_cover",
+	"defend_front",
+	"sweep",
+	"slog_sweep",
+])
+	for (const clip of variants(clips.get(name))) store(kit, clip);
 edit("bat_walk", carry);
 edit("bat_dejected", carry);
 edit("bat_slide", slide);

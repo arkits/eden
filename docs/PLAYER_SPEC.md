@@ -132,7 +132,7 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
 
 ### Flow-matching stroke model and 2D blend-spaces
 
-Each of the 14 active hitting strokes ships a `3x3` (`line` x `height`) 2D blend-space in `anims.glb` and `anims.json`
+Each of the 15 active hitting strokes ships a `3x3` (`line` x `height`) 2D blend-space in `anims.glb` and `anims.json`
 (`ClipInfo.blendSpace`), keeping the canonical clip at `[1][1]` and surrounding it with eight baked line-and-bounce
 nodes (`<shot>__{l,c,r}_{d,m,u}`). At run time `src/render/motion.ts` blends the active quadrant's `Motion` tables and
 planar `rootMotion` before running the final `Arms.grip` and residual `Legs.stretch` contact passes.
@@ -169,10 +169,16 @@ without the motion model. It takes a few seconds.
   first 0.12 s before release and stays put over a firm knee until the bowler hops off it. The ball leaves from the same point.
 - `bowl_spin`: the trunk comes up within 0.3 s of release and the eyes stay on the ball.
 - `pull`, `hook`, `cut`, `slog_mid`: the bat was already slowing at contact, so the swing runs on a new clock that peaks at
-  0.4 s with the same poses and contact point. In the first three the feet met or crossed; the back foot now steps back
-  first and the front foot opens after it, 0.68 m or more apart up to the ball.
+  0.4 s with the same poses. In the first three the feet met or crossed; the back foot now steps back first and the front
+  foot opens after it, 0.68 m or more apart up to the ball. Both stay planted until they step home one at a time.
+- `drive_straight`, `drive_cover`, `defend_front`, `sweep`: the front foot strides once, lands before the ball and stays put
+  until the batter steps back. The toe of the back foot still drags, as in the bake.
+- The eight variants of those eight strokes and of `slog_sweep` (`touch/grid.mjs`) are made from the finished centre clip and
+  replace the baked ones, which carried the old faults and another clock. Each keeps the timing of the centre and reaches
+  the same `lines` and `heights` with a longer or shorter stride, the hips, the trunk, the angle of the bat and the hands. All
+  nine nodes stay in step, so a blend of neighbors keeps its feet planted. The other strokes keep their baked variants.
 - `slog_sweep` (new): the legs of `sweep` under the swing of `slog_mid`, with the turn after the ball cut to what a kneeling
-  batter can do.
+  batter can do. It has a blend-space like the others.
 - `bat_walk`, `bat_dejected`: the bat no longer dips into the turf behind the batter.
 - `bat_slide`, `bat_ground` (`touch/run.mjs`): the lunge held the bat 0.3 m off the turf; its toe now slides along it.
   `bat_ground` (new) is the same for a run with time to spare: the legs of `run_stop`, with the toe down from 0.3 to 0.65 s.
