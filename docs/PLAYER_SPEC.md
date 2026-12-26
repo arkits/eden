@@ -152,6 +152,8 @@ without the motion model. It takes a few seconds.
 - `slog_sweep` (new): the legs of `sweep` under the swing of `slog_mid`, with the turn after the ball cut to what a kneeling
   batter can do.
 - `bat_walk`, `bat_dejected`: the bat no longer dips into the turf behind the batter.
+- `bat_slide`, `bat_ground` (`touch/run.mjs`): the lunge held the bat 0.3 m off the turf; its toe now slides along it.
+  `bat_ground` (new) is the same for a run with time to spare: the legs of `run_stop`, with the toe down from 0.3 to 0.65 s.
 - New clips for the time between balls (`touch/life.mjs`), all on the spot. They start and end in the idle, so they can cut
   or fade to it anywhere. `bat_gloves` tugs the strap of the top glove, `bat_helmet` settles the helmet, `bat_look` looks
   round the field, `bowl_wipe` wipes brow then trousers with the left hand. `talk` loops, and its left hand can carry a bat.

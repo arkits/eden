@@ -7,6 +7,7 @@ import { pace, spin } from "./touch/bowl.mjs";
 import { field } from "./touch/field.mjs";
 import { life } from "./touch/life.mjs";
 import { load, store, write } from "./touch/pack.mjs";
+import { runIn, slide } from "./touch/run.mjs";
 
 const BASE = "5153b04380516aad2dc7214462adea76a38d836e";
 const kit = await load(BASE);
@@ -26,6 +27,8 @@ edit("slog_mid", slogMid);
 add(slogSweep(clips.get("sweep"), clips.get("slog_mid")));
 edit("bat_walk", carry);
 edit("bat_dejected", carry);
+edit("bat_slide", slide);
+add(runIn(clips));
 for (const clip of [...life(clips), ...field(clips)]) add(clip);
 
 await write(kit, process.argv[2] ?? "public/models/players/");

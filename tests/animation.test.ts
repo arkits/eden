@@ -718,6 +718,19 @@ it("keeps the bat out of the turf", () => {
 	}
 });
 
+it.each([
+	["bat_ground", 0.34, 0.6],
+	["bat_slide", 0.47, 1.03],
+])("runs the toe of the bat along the turf in %s", (name, from, to) => {
+	const { frame, point } = recorded(name);
+	for (let i = Math.ceil(from * 30); i <= to * 30; i++) {
+		frame(i);
+		const toe = point("socket_bat", new THREE.Vector3(0, 0.86, 0));
+		expect(Math.abs(toe.y), `toe at ${i}`).toBeLessThan(0.05);
+		expect(toe.z - point("hips").z).toBeGreaterThan(1);
+	}
+});
+
 it("folds the umpire's hands and keeps the body moving over planted feet", () => {
 	const { frame, point } = recorded("ump_idle");
 	const seen = { hips: [] as number[], turn: [] as number[], feet: [] as number[] };
