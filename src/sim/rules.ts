@@ -7,6 +7,10 @@ export interface BallResult {
 	/** Runs completed by the batters, or 4/6 for a boundary. */
 	runs: number;
 	boundary?: 4 | 6;
+	/** How fast it was bowled, km/h. */
+	kmh?: number;
+	/** How far a six carried, in metres. */
+	metres?: number;
 	extra?: "wide" | "noball";
 	/** The runs came off the body or nothing at all, not the bat. */
 	byes?: "bye" | "legbye";

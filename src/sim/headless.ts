@@ -7,7 +7,9 @@ import { type Contact, lbwCheck, playShot, resolveMiss } from "./batting.ts";
 import { bowl, type Delivery, isWide } from "./delivery.ts";
 import { keeperSpot, placeField } from "./field.ts";
 import { makeFielders, Play } from "./play.ts";
+import { type Reviews, settleLbw } from "./reviews.ts";
 import type { BallResult, Match, RecordOutcome } from "./rules.ts";
+import { carry } from "./stats.ts";
 
 export const sideOf = (p: Player): 1 | -1 => (p.hand === "R" ? 1 : -1);
 export const settledness = (balls: number) => Math.min(1, balls / 24);
@@ -23,8 +25,9 @@ export function releasePoint(p: Player): Vec3 {
 
 /** Score a ball whose live phase has finished. */
 export function scorePlay(play: Play, c: Contact | undefined, d: Delivery, byes?: BallResult["byes"]): BallResult {
-	const r: BallResult = { runs: play.boundary ?? play.runs };
+	const r: BallResult = { runs: play.boundary ?? play.runs, kmh: Math.round(d.kmh) };
 	if (play.boundary) r.boundary = play.boundary;
+	if (play.boundary === 6 && c?.v) r.metres = Math.round(carry(c.from, c.v));
 	if (d.noball) r.extra = "noball";
 	if (byes) r.byes = byes;
 	if (play.caught) {
@@ -37,13 +40,17 @@ export function scorePlay(play: Play, c: Contact | undefined, d: Delivery, byes?
 	return r;
 }
 
-/** Bowl one complete AI-versus-AI ball, with no rendering. `slips` is how error-prone the fielders are. */
+/**
+ * Bowl one complete AI-versus-AI ball, with no rendering. `slips` is how error-prone the fielders are. `reviews` is
+ * updated when a side loses one; without it nobody runs out.
+ */
 export function simulateBall(
 	rng: Rng,
 	m: Match,
 	venue: Venue,
 	difficulty: Difficulty = "medium",
 	slips = 1,
+	reviews?: Reviews,
 ): RecordOutcome {
 	const i = m.current;
 	const needsBowler = !i.bowler || (i.balls % 6 === 0 && i.bowler === i.previousBowler);
@@ -53,7 +60,7 @@ export function simulateBall(
 	const batter = m.striker.player;
 	const side = sideOf(batter);
 	const spin = isSpin(bowler.bowl as NonNullable<Player["bowl"]>);
-	const spots = placeField(aiField(rng, m), m.maxOutside, side);
+	const spots = placeField(aiField(rng, m), m.maxOutside, side, spin);
 	const d = bowl(
 		rng,
 		bowler,
@@ -66,22 +73,23 @@ export function simulateBall(
 	const settled = settledness(m.striker.balls);
 	const c = playShot(rng, d, intent, aiTiming(rng, d, batter, settled, tune), { batter, side, window: 1, settled });
 	const extra = d.noball ? "noball" : undefined;
+	const kmh = Math.round(d.kmh);
 
 	if (c.playedOn && m.canBeOut("bowled", extra))
-		return m.record({ runs: 0, extra, wicket: { how: "bowled", who: "striker" } });
+		return m.record({ runs: 0, kmh, extra, wicket: { how: "bowled", who: "striker" } });
 	if (!c.v) {
-		if (c.playedOn) return m.record({ runs: 0, extra });
+		if (c.playedOn) return m.record({ runs: 0, kmh, extra });
 		const hit = resolveMiss(rng, d, c.shot, side, spin);
-		if (wide && hit === "keeper") return m.record({ runs: 0, extra: extra ?? "wide" });
+		if (wide && hit === "keeper") return m.record({ runs: 0, kmh, extra: extra ?? "wide" });
 		if (hit === "bowled" && m.canBeOut("bowled", extra))
-			return m.record({ runs: 0, extra, wicket: { how: "bowled", who: "striker" } });
+			return m.record({ runs: 0, kmh, extra, wicket: { how: "bowled", who: "striker" } });
 		if (hit === "stumped" && m.canBeOut("stumped", extra)) {
 			const wk = TEAMS[i.bowling].players.find((p) => p.role === "wk") as Player;
-			return m.record({ runs: 0, extra, wicket: { how: "stumped", who: "striker", fielder: wk.short } });
+			return m.record({ runs: 0, kmh, extra, wicket: { how: "stumped", who: "striker", fielder: wk.short } });
 		}
-		if (hit === "pads" && m.canBeOut("lbw", extra) && lbwCheck(d, side, c.shot !== "leave").out)
-			return m.record({ runs: 0, extra, wicket: { how: "lbw", who: "striker" } });
-		return m.record({ runs: 0, extra });
+		if (hit === "pads" && m.canBeOut("lbw", extra) && settleLbw(rng, lbwCheck(d, side, c.shot !== "leave"), i, reviews))
+			return m.record({ runs: 0, kmh, extra, wicket: { how: "lbw", who: "striker" } });
+		return m.record({ runs: 0, kmh, extra });
 	}
 	const play = new Play({
 		rng,

@@ -17,6 +17,7 @@ export type ShotName =
 	| "loft_straight"
 	| "loft_cover"
 	| "slog_mid"
+	| "slog_sweep"
 	| "defend_front"
 	| "defend_back"
 	| "leave";
@@ -51,10 +52,14 @@ const NEEDS: Record<ShotName, ShotNeeds> = {
 	loft_straight: { x: [-0.3, 0.4], y: [0, 0.85], len: [-0.6, 5.6], power: 1.05 },
 	loft_cover: { x: [0, 0.8], y: [0, 0.85], len: [-0.6, 5.6], power: 1.01 },
 	slog_mid: { x: [-0.55, 0.35], y: [0, 1.15], len: [-0.4, 7.5], power: 1.06 },
+	slog_sweep: { x: [-0.5, 0.4], y: [0, 0.8], len: [-0.4, 5.2], power: 1.05 },
 	defend_front: { x: [-0.5, 0.6], y: [0, 0.85], len: [-1, 6.4], power: 0.2 },
 	defend_back: { x: [-0.5, 0.6], y: [0.3, 1.5], len: [5, 14], power: 0.2 },
 	leave: { x: [-9, 9], y: [0, 9], len: [-9, 30], power: 0 },
 };
+
+/** Up to this speed, in km/h, there is time to go down on one knee to it. */
+export const SLOW_KMH = 115;
 
 const outside = (v: number, [lo, hi]: [number, number]) => (v < lo ? lo - v : v > hi ? v - hi : 0);
 
@@ -65,6 +70,8 @@ export interface BallAtBat {
 	/** Metres in front of the crease where it pitched. */
 	len: number;
 	speed: number;
+	/** Out of the hand, km/h. */
+	kmh: number;
 }
 export function readBall(d: Delivery, side: 1 | -1): BallAtBat {
 	return {
@@ -72,6 +79,7 @@ export function readBall(d: Delivery, side: 1 | -1): BallAtBat {
 		y: d.atBat.p.y,
 		len: d.pitched ? CREASE_Z - d.pitched.z : -1,
 		speed: Math.hypot(d.atBat.v.x, d.atBat.v.z),
+		kmh: d.kmh,
 	};
 }
 
@@ -90,6 +98,7 @@ export function chooseShot(intent: ShotIntent, b: BallAtBat): ShotName {
 	let options: ShotName[];
 	if (intent.kind === "loft") {
 		if (a < -110) options = ["hook", "pull"];
+		else if (a < -42 && !short && b.kmh <= SLOW_KMH) options = ["slog_sweep", "slog_mid"];
 		else if (a < -22) options = short ? ["pull", "slog_mid"] : ["slog_mid"];
 		else if (a <= 22) options = ["loft_straight"];
 		else if (a <= 75) options = short ? ["cut", "loft_cover"] : ["loft_cover"];
@@ -188,7 +197,7 @@ export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: numb
 
 	if (error >= 1.45) {
 		// Edges. Late or drawn wide finds the outside edge; early or cramped finds the inside.
-		const top = shot === "pull" || shot === "hook" || shot === "sweep" || shot === "slog_mid";
+		const top = shot === "pull" || shot === "hook" || shot === "sweep" || shot.startsWith("slog");
 		if (top && rng.chance(0.6)) {
 			const angle = rng.range(100, 260);
 			return struck(base, "edge", angle > 180 ? angle - 360 : angle, rng.range(48, 74), rng.range(15, 23), c.side);
@@ -256,11 +265,13 @@ const PAD_CHANCE: Partial<Record<ShotName, number>> = {
 	defend_front: 0.85,
 	defend_back: 0.7,
 	leave: 0.6,
-	flick: 0.75,
-	sweep: 0.8,
-	drive_on: 0.6,
-	drive_straight: 0.45,
+	flick: 0.85,
+	sweep: 0.85,
+	drive_on: 0.75,
+	drive_straight: 0.62,
+	drive_cover: 0.5,
 	slog_mid: 0.4,
+	slog_sweep: 0.7,
 	pull: 0.15,
 	hook: 0,
 	cut: 0.05,
@@ -271,6 +282,8 @@ export interface LbwCheck {
 	pitching: "in line" | "outside off" | "outside leg";
 	impact: "in line" | "outside off" | "outside leg";
 	wickets: "hitting" | "missing" | "umpire's call";
+	/** It did not pitch outside leg, and struck in line or with no shot offered: only the wickets are left to ask about. */
+	live: boolean;
 	/** What ball tracking says. */
 	out: boolean;
 }
@@ -285,15 +298,8 @@ export function lbwCheck(d: Delivery, side: 1 | -1, offeredShot: boolean): LbwCh
 	const dx = Math.abs(x) - STUMPS_HALF_WIDTH;
 	const dy = y - 0.74;
 	const wickets = dx > BALL_R || dy > BALL_R ? "missing" : dx > 0 || dy > 0 ? "umpire's call" : "hitting";
-	return {
-		pitching,
-		impact,
-		wickets,
-		out:
-			pitching !== "outside leg" &&
-			(impact === "in line" || (impact === "outside off" && !offeredShot)) &&
-			wickets === "hitting",
-	};
+	const live = pitching !== "outside leg" && (impact === "in line" || (impact === "outside off" && !offeredShot));
+	return { pitching, impact, wickets, live, out: live && wickets === "hitting" };
 }
 
 export type MissOutcome = "bowled" | "pads" | "keeper" | "stumped";
@@ -306,5 +312,5 @@ export function resolveMiss(rng: Rng, d: Delivery, shot: ShotName, side: 1 | -1,
 	if (padsInLine && rng.chance(PAD_CHANCE[shot] ?? 0.35)) return "pads";
 	if (d.hittingStumps) return "bowled";
 	const outOfGround = shot.startsWith("loft") || shot === "slog_mid" || shot.startsWith("drive");
-	return spin && outOfGround && rng.chance(0.3) ? "stumped" : "keeper";
+	return spin && outOfGround && rng.chance(0.8) ? "stumped" : "keeper";
 }
