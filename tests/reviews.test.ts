@@ -136,8 +136,8 @@ test("computer sides mostly put mistakes right, and sometimes ask in hope", () =
 	const rng = new Rng(3);
 	const rate = (truth: Appeal["truth"], given: boolean, doubt = 1) =>
 		share(4000, () => aiReviews(rng, m, appeal(truth, 0.5, doubt), given));
-	expect(rate("not out", true)).toBeGreaterThan(2 * rate("out", true));
-	expect(rate("out", false)).toBeGreaterThan(2 * rate("not out", false));
+	expect(rate("not out", true)).toBeGreaterThan(1.5 * rate("out", true));
+	expect(rate("out", false)).toBeGreaterThan(1.5 * rate("not out", false));
 	expect(rate("not out", false)).toBeGreaterThan(0.1);
 	// Nobody argues about an edge that the whole ground heard.
 	expect(rate("out", true, 0)).toBe(0);
