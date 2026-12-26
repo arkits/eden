@@ -110,6 +110,58 @@ const MIDDLE: Record<FieldPreset, Spot[]> = {
 	],
 }; // prettier-ignore
 
+/** Beside a keeper who is up at the stumps, slip is close enough to take what barely carries. */
+const CLOSE_SLIP = s("First slip", 150, 3.7);
+
+/** Spinners bowl to riders square and straight on the leg side, and nobody fine: there is no pace to run off. */
+const SPIN_POWERPLAY: Record<FieldPreset, Spot[]> = {
+	attack: [
+		CLOSE_SLIP,
+		s("Point", 86, 25),
+		s("Cover", 50, 26),
+		s("Mid off", 15, 27),
+		s("Mid on", -15, 27),
+		s("Midwicket", -48, 25),
+		s("Short fine leg", -138, 24),
+		s("Deep cover", 68, 61),
+		s("Deep midwicket", -64, 65),
+	],
+	balanced: [
+		s("Short third", 140, 24),
+		s("Point", 86, 25),
+		s("Cover", 46, 26),
+		s("Mid off", 14, 28),
+		s("Mid on", -14, 28),
+		s("Midwicket", -46, 26),
+		s("Square leg", -92, 24),
+		s("Deep cover", 68, 61),
+		s("Deep midwicket", -64, 65),
+	],
+	defend: [
+		s("Short third", 138, 25),
+		s("Point", 88, 26),
+		s("Extra cover", 40, 27),
+		s("Mid off", 12, 28),
+		s("Midwicket", -36, 27),
+		s("Square leg", -82, 25),
+		s("Short fine leg", -138, 25),
+		s("Long on", -17, 75),
+		s("Deep midwicket", -62, 66),
+	],
+}; // prettier-ignore
+
+/** Slip instead of short third. Four riders, so it serves one-day middle overs too. */
+const SPIN_ATTACK: Spot[] = [
+	CLOSE_SLIP,
+	s("Point", 84, 26),
+	s("Cover", 44, 27),
+	s("Midwicket", -44, 26),
+	s("Square leg", -96, 25),
+	s("Long off", 17, 75),
+	s("Long on", -17, 75),
+	s("Deep midwicket", -60, 66),
+	s("Deep cover", 66, 63),
+];
 export interface Position {
 	name: string;
 	x: number;
@@ -117,10 +169,15 @@ export interface Position {
 }
 
 /** Fields by how many may stand outside the circle. */
-const FIELDS = { 2: POWERPLAY, 4: MIDDLE, 5: OPEN };
+const FIELDS = {
+	pace: { 2: POWERPLAY, 4: MIDDLE, 5: OPEN },
+	// With riders on both sides, the other fields for the middle overs already suit a spinner.
+	spin: { 2: SPIN_POWERPLAY, 4: { ...MIDDLE, attack: SPIN_ATTACK }, 5: { ...OPEN, attack: SPIN_ATTACK } },
+};
 
-export function placeField(preset: FieldPreset, outside: keyof typeof FIELDS, side: 1 | -1): Position[] {
-	return FIELDS[outside][preset].map(({ name, angle, r }) => {
+/** Where the nine fielders stand for this kind of bowler. `outside` is how many the laws let out of the circle. */
+export function placeField(preset: FieldPreset, outside: 2 | 4 | 5, side: 1 | -1, spin = false): Position[] {
+	return FIELDS[spin ? "spin" : "pace"][outside][preset].map(({ name, angle, r }) => {
 		let x = Math.sin(angle * DEG) * r;
 		let z = STUMPS_Z - Math.cos(angle * DEG) * r;
 		// Keep boundary riders just inside the rope.

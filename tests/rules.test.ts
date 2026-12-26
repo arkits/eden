@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { type FieldPreset, outsideCircle, placeField } from "../src/sim/field.ts";
+import { dist2d } from "../src/core/math.ts";
+import { CREASE_Z, STUMPS_Z } from "../src/sim/ballistics.ts";
+import { type FieldPreset, keeperSpot, outsideCircle, type Position, placeField } from "../src/sim/field.ts";
 import { type BallResult, Match, oversText } from "../src/sim/rules.ts";
 
 /** Bowl balls, changing the bowler whenever the laws require it. */
@@ -144,14 +146,27 @@ describe("playing conditions", () => {
 		m.nextInnings();
 		expect([m.oneDay, m.maxOversPerBowler, m.powerplayOvers, m.maxOutside]).toEqual([false, 1, 1, 2]);
 	});
-	it("never sets a field with too many outside the circle", () => {
+	it("only ever sets lawful fields, for pace and for spin", () => {
 		for (const max of [2, 4, 5] as const)
 			for (const preset of ["attack", "balanced", "defend"] satisfies FieldPreset[])
-				for (const side of [1, -1] as const) {
-					const field = placeField(preset, max, side);
-					expect(field).toHaveLength(9);
-					expect(field.filter(outsideCircle).length, `${preset}, ${max} out`).toBeLessThanOrEqual(max);
-				}
+				for (const side of [1, -1] as const)
+					for (const spin of [false, true]) {
+						const field = placeField(preset, max, side, spin);
+						const label = `${preset}, ${max} out, ${spin ? "spin" : "pace"}`;
+						expect(field).toHaveLength(9);
+						expect(new Set(field.map((f) => f.name)).size, label).toBe(9);
+						expect(field.filter(outsideCircle).length, label).toBeLessThanOrEqual(max);
+						const leg = field.filter((f) => f.x * side < 0);
+						expect(leg.length, label).toBeLessThanOrEqual(5);
+						expect(leg.filter((f) => f.z > CREASE_Z).length, label).toBeLessThanOrEqual(2);
+					}
+	});
+	it("brings slip up for spin, clear of the keeper and in reach of an edge", () => {
+		const slip = (spin: boolean) => placeField("attack", 2, 1, spin).find((f) => f.name === "First slip");
+		const [near, far] = [slip(true), slip(false)].map((p) => Math.hypot(p?.x ?? 0, (p?.z ?? 0) - STUMPS_Z));
+		expect(near).toBeLessThan(5);
+		expect(far).toBeGreaterThan(12);
+		expect(dist2d(slip(true) as Position, keeperSpot(true, 1))).toBeGreaterThan(1.8);
 	});
 });
 
