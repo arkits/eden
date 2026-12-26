@@ -200,6 +200,8 @@ The game loads only the packed clips and their motion tables.
 - The leap takes its legs from 142_09. `boundary.json` times the arms: it holds the wrist and elbow height of a
   batter celebrating at 95.4–98.4 s of a public-domain DVIDS video, who throws the bat up in about a third of a second
   and holds it there for 1.6 s. `python boundary.py measure` followed by `npx biome format --write` refreshes it.
+- `clap.py` places the arms for `clap` and `idle_3`, the slow clap between balls, over the generated body. The right hand
+  strikes across the left palm. If the hand meshes change, reset `SKIN` so that the palms touch without sinking in.
 - These are general motion captures adapted to cricket. In play, the bowler turns towards the main
   umpire and the keeper and close fielders join in at slightly different times.
 

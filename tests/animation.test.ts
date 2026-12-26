@@ -697,6 +697,31 @@ it("pulls the fist down between pumps and raises both arms at the jump apex", ()
 	}
 });
 
+it.each([
+	["clap", 6],
+	["idle_3", 4],
+] as const)("brings the palms together and apart on every beat of %s", (clip, claps) => {
+	const a = actor("fielder", players[0]);
+	a.play(clip, { fade: 0 });
+	const beats: number[] = [];
+	let widest = 0;
+	let shut = true;
+	for (let t = 0; t < info[clip].duration * 2; t += 1 / 60) {
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		const gap = palm(a, "L").distanceTo(palm(a, "R"));
+		widest = Math.max(widest, gap);
+		if (gap < 0.05 && !shut) {
+			beats.push(widest);
+			widest = 0;
+		}
+		if (gap < 0.05) shut = true;
+		else if (gap > 0.12) shut = false;
+	}
+	expect(beats.length).toBeGreaterThanOrEqual(claps * 2 - 1);
+	expect(Math.min(...beats)).toBeGreaterThan(0.13);
+});
+
 it("presents an upright hand and recovers from a high five without a forearm flip", () => {
 	const a = actor("fielder", players[0]);
 	a.play("high_five", { fade: 0 });

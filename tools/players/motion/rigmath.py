@@ -35,10 +35,10 @@ DIG = ("thumb", "index", "middle", "ring", "pinky")
 GRIPS = dict(
     # The rest mesh already curls the digits towards the palm by about 22 degrees.
     signal=([-21, 0, 0], 0, .05), indicate=([62, 88, 56], 0, 1.0),
-    bat=([48, 65, 43], 0, 1.0), fist=([62, 88, 56], 0, 1.0), relaxed=([11, 19, 11], -1.0, .35), open=([5, 9, 6], 1.7, .1), flat=([1, 2, 2], .4, .05),
+    bat=([48, 65, 43], 0, 1.0), fist=([62, 88, 56], 0, 1.0), relaxed=([11, 19, 11], -1.0, .35), open=([5, 9, 6], 1.7, .1), flat=([1, 2, 2], .4, .05), clap=([-13, 2, 0], .6, 0),
     cup=([19, 24, 15], 1.6, .55), ball=([24, 38, 26], .9, .75), point=([62, 88, 56], 0, 1.0), run=([32, 52, 32], .4, .6), splay=([4, 6, 4], 3.0, 0))
 # Where the two seen thumb segments point when the hand hangs at ease: down beside the first finger. (Across, along, palmward.)
-THUMB = dict(relaxed=((-.46, .80, .38), (-.27, .93, .26)))
+THUMB = dict(relaxed=((-.46, .80, .38), (-.27, .93, .26)), clap=((-.66, .75, .02), (-.52, .85, -.10)))
 def onto(a, b):
     """Smallest rotation that takes direction a to direction b."""
     a, b = unit(np.asarray(a, float)), unit(np.asarray(b, float)); v = np.cross(a, b); n = np.linalg.norm(v); return Q.from_rotvec(v / max(n, 1e-9) * np.arctan2(n, a @ b)).as_matrix()

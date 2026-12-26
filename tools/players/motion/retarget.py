@@ -8,6 +8,7 @@ from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.ndimage import gaussian_filter1d
 from score import CLIPS, KEEP
 from refine import refine
+import clap
 import field
 import grip
 import reactions
@@ -364,6 +365,7 @@ def gather(B, name, c, t):
 def finish(name, c):
     B = body(name, c); t = np.arange(B.n) / B.fps * 30 - B.cut[0] * 30 / B.fps; digits = finger_poses(c, t)
     if name.startswith("ump_"): umpire.hold(B, name, t)
+    if name in clap.CLAPS: clap.hands(B, name, t)
     if "event" in c:
         field.apply(B, name, (t - c["event"][1]) / 30)
         if c["event"][0] == "grab": gather(B, name, c, t)
