@@ -1325,7 +1325,7 @@ export class Director {
 			}
 			return elapsed >= 0.5;
 		});
-		stage.camera.cut(shots.handheld(shots.track(() => s.bowlerActor.group.position, [1.5, 1.7, -4.6], 34)));
+		stage.camera.cut(shots.track(() => s.bowlerActor.group.position, [1.5, 1.7, -4.6], 34));
 		await clock.wait(1.3);
 		let given = check.out
 			? rng.chance(0.9)
@@ -1689,7 +1689,9 @@ export class Director {
 		stage.camera.cut(this.closeUp(hero, { dist: 3.9, angle: 0.3, drop: 0.32, fov: 30 }));
 		await this.beat(2);
 		const [hx, hz] = [at.x, at.z];
-		stage.camera.cut(shots.glide([hx + 6, 1.4, hz + 6], [hx + 4.4, 1.7, hz + 5], [hx, 1.2, hz], [hx, 1.25, hz], 32, 3));
+		stage.camera.cut(
+			shots.handheld(shots.glide([hx + 6, 1.4, hz + 6], [hx + 4.4, 1.7, hz + 5], [hx, 1.2, hz], [hx, 1.25, hz], 32, 3)),
+		);
 		await this.beat(1.4);
 
 		const shot: Shot =

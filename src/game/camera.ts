@@ -30,6 +30,8 @@ export class CameraRig {
 	private clock = 0;
 	/** Leave out camera shake. */
 	steady = false;
+	/** Replays come from cameras on tripods. A wobble at full speed would look wrong over slow motion. */
+	tripod = false;
 
 	constructor(world: World) {
 		this.world = world;
@@ -78,7 +80,7 @@ export class CameraRig {
 		aim.x += Math.sin(c * 0.9) * sway + Math.sin(c * 61) * sh;
 		aim.y += Math.sin(c * 1.27 + 2) * sway * 0.7 + Math.sin(c * 73 + 1) * sh;
 		cam.lookAt(aim);
-		if (w.handheld && !this.steady) {
+		if (w.handheld && !this.steady && !this.tripod) {
 			// Breathing and weight shifts, with a faint tremor on top. In radians for a 34 degree lens,
 			// so that a longer lens wobbles by the same amount in the picture.
 			const h = w.handheld * (this.fov / 34);
@@ -133,7 +135,7 @@ export const shots = {
 			return { pos: p, look, fov: clamp((2 * Math.atan(span / 2 / d) * 180) / Math.PI, 5, 46), stiff: 7.5 };
 		};
 	},
-	/** Slow push on a face or figure with the background thrown out of focus. */
+	/** Slow, hand-held push on a face or figure with the background thrown out of focus. */
 	close(
 		subject: At,
 		facing: () => number,
@@ -155,10 +157,11 @@ export const shots = {
 				fov,
 				stiff: 6,
 				focus: s,
+				handheld: 0.8,
 			};
 		};
 	},
-	/** Low tracking shot alongside a moving subject. */
+	/** Low hand-held tracking shot alongside a moving subject. */
 	track(subject: At, offset: [number, number, number], fov = 30, dof = true): Shot {
 		return () => {
 			const s = subject().clone();
@@ -171,6 +174,7 @@ export const shots = {
 				fov,
 				stiff: 9,
 				focus: dof ? s : undefined,
+				handheld: 1,
 			};
 		};
 	},

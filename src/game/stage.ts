@@ -230,6 +230,7 @@ export class Stage {
 	}
 
 	render(gdt: number, dt: number) {
+		this.camera.tripod = this.replayAt !== undefined;
 		this.camera.update(dt);
 		const cam = this.world.camera;
 		this.ball.update(gdt, cam);
