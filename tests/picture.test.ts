@@ -6,14 +6,8 @@ import { STRIPS } from "../src/render/field.ts";
 import { JETS } from "../src/render/pyro.ts";
 import { softShadowEdges } from "../src/render/shading.ts";
 import { CREWS } from "../src/render/stadium.ts";
-import { whip } from "../src/render/temporal.ts";
 
 describe("shutter blur", () => {
-	it("leaves following shots clean and smears a whip pan", () => {
-		expect(whip(0.9)).toBe(0);
-		expect(whip(3)).toBe(1);
-		expect(whip(1.9)).toBeGreaterThan(whip(1.5));
-	});
 	it("thins the bat out as it moves faster, but never loses it", () => {
 		expect(batAlpha(0.03)).toBeCloseTo(0.85);
 		expect(batAlpha(0.1)).toBeLessThan(batAlpha(0.05));

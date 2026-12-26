@@ -92,16 +92,16 @@ def bend(B, R, P, s, wrist, out=None, hand=None):
 def store(B, R, P):
     for s in "LR":
         for b in ARM: i = BI[f"{b}_{s}"]; B.R[:, i] = R[:, i]; B.P[:, i] = P[:, i]
-def clear(B, digits, rounds=10, touch=False):
-    """Move each arm away from the body, no more than it takes. `touch` brings a hand that rests on the body back until it lies on the cloth."""
-    R, P = pose(B, digits); cl = [cloths(R, P, t) for t in range(B.n)]; first = 0.; rest_gap = .018  # Closing the loop moves a resting hand a little.
+def clear(B, digits, rounds=10, touch=False, still=None):
+    """Move each arm away from the body, no more than it takes. `still` is 0 in frames where the hands must stay. `touch` brings a hand that rests on the body back until it lies on the cloth."""
+    R, P = pose(B, digits); cl = [cloths(R, P, t) for t in range(B.n)]; first = 0.; free_to = 1. if still is None else still[:, None]; rest_gap = .018  # Closing the loop moves a resting hand a little.
     for s in "LR":
         best = None
         for rnd in range(rounds):
             push = np.stack([least(skinned(parts()[s], R, P, t), cl[t], GAP) for t in range(B.n)]); size = np.linalg.norm(push, axis=1).max(); first = max(first, size); cost = (push ** 2).sum()
             if best is None or cost < best[0]: best = (cost, R.copy(), P.copy())
             if size < .0005: break
-            bend(B, R, P, s, P[:, BI[f"hand_{s}"]] + spread(push, B.fps, rnd))
+            bend(B, R, P, s, P[:, BI[f"hand_{s}"]] + spread(push, B.fps, rnd) * free_to)
         R, P = best[1:]
         for rnd in range(6 if touch else 0):
             back = np.zeros((B.n, 3))
@@ -111,7 +111,7 @@ def clear(B, digits, rounds=10, touch=False):
         for rnd in range(4 if touch else 0):
             bend(B, R, P, s, P[:, BI[f"hand_{s}"]] + spread(np.stack([least(skinned(parts()[s], R, P, t), cl[t], rest_gap) for t in range(B.n)]), B.fps, rnd))
     store(B, R, P); return first
-def clear_bat(B, digits, free, rounds=16, gap=.012):
+def clear_bat(B, digits, free, rounds=16, gap=.012, still=None):
     """The same with both gloves on the bat: hands and bat move as one, and each elbow gives way by itself."""
     R, P = pose(B, digits); cl = [cloths(R, P, t) for t in range(B.n)]; first = 0.; k = BI["socket_bat"]; P[:, k] = B.P[:, k]
     share = {s: parts()[s]["w"] * np.isin(parts()[s]["j"], of(s, TIP)) for s in "LR"}; tip = {s: share[s].sum(1) > .5 for s in "LR"}; best = None
@@ -129,6 +129,7 @@ def clear_bat(B, digits, free, rounds=16, gap=.012):
         for s in "LR": (grip if s == "L" else alone if free.max() > .5 else grip)[:] += out[s] * .3
         for x in (grip, alone, *out.values()): x *= np.minimum(1, .03 / np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-9))
         grip = spread(grip, B.fps, rnd); alone = spread(alone, B.fps, rnd)
+        if still is not None: grip *= still[:, None]; alone *= still[:, None]
         # Neither arm may be asked for more than its length.
         for _ in range(4):
             for s in "LR":

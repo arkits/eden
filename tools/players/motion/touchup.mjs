@@ -13,7 +13,31 @@ import { load, store, write } from "./touch/pack.mjs";
 import { runIn, slide } from "./touch/run.mjs";
 
 const BASE = "82c125461cef7cd37af54104641e3e954efabbc1";
+// Clips baked after BASE, as they were before any touch-up. After a full bake these are in BASE as well, so drop this.
+const LATER = "be5418a0faf6a678a095a5cb63b2014cd36fd955";
+const DRAWN = [
+	"bat_run_in",
+	"bat_turn",
+	"bat_backup",
+	"keep_rise",
+	"scoop",
+	"ramp",
+	"reverse_sweep",
+	"switch_hit",
+	"catch_leap_back",
+	"rope_parry",
+	"rope_dive",
+	"lie_ball_up",
+	"kneel_roar",
+	"hug_front",
+	"hug_side",
+	"back_pat",
+	"handshake",
+	"point_send_off",
+	"fist_small",
+];
 const kit = await load(BASE);
+const later = await load(LATER);
 const { clips } = kit;
 const add = (clip) => {
 	clips.set(clip.name, clip);
@@ -21,7 +45,10 @@ const add = (clip) => {
 };
 const edit = (name, change) => add(change(clips.get(name).clone()));
 
-edit("bowl_fast", pace);
+for (const name of [...DRAWN, "flick", "defend_front"]) add(later.clips.get(name));
+// Where the two palms meet. The movement is the same.
+kit.info.high_five = later.info.high_five;
+edit("bowl_fast", (clip) => pace(clip, later.clips.get("bowl_fast")));
 edit("bowl_spin", spin);
 edit("pull", pull);
 edit("hook", hook);
@@ -42,6 +69,7 @@ for (const name of [
 	"defend_front",
 	"sweep",
 	"slog_sweep",
+	"flick",
 ])
 	for (const clip of variants(clips.get(name))) store(kit, clip);
 edit("bat_walk", carry);

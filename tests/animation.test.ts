@@ -161,13 +161,18 @@ it.each(["R", "L"])("keeps both gloves on the handle through the backlift, strok
 	}
 });
 
-it("keeps the shirt sleeves open around both upper arms during replay recovery", async () => {
-	// Load the actual skin weights. A perfect glove position can still hide a
-	// twisted upper arm that pinches the shirt to a point.
+/** The finished body and its clothes, without their pictures. */
+async function undressed() {
 	const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 	loader.register(() => ({ name: "geometry-only", loadMaterial: async () => new THREE.MeshBasicMaterial() }));
 	const body = readFileSync("public/models/players/body.glb");
-	const { scene } = await loader.parseAsync(new Uint8Array(body).buffer, "");
+	return (await loader.parseAsync(new Uint8Array(body).buffer, "")).scene;
+}
+
+it("keeps the shirt sleeves open around both upper arms during replay recovery", async () => {
+	// Load the actual skin weights. A perfect glove position can still hide a
+	// twisted upper arm that pinches the shirt to a point.
+	const scene = await undressed();
 	const shirt = scene.getObjectByName("Shirt") as THREE.SkinnedMesh;
 	const position = shirt.geometry.attributes.position;
 	const bind = joints(scene);
@@ -417,6 +422,7 @@ function recorded(name: string) {
 			const [t, x, y, z] = !c || c.loop ? [i / 30, 0, 0, 0] : c.rootMotion[i];
 			mixer.setTime(t);
 			model.position.set(x, y, z);
+			model.rotation.y = info[name]?.rootRotation?.[i]?.[1] ?? 0;
 		},
 		point(bone: string, offset = new THREE.Vector3()) {
 			const joint = model.getObjectByName(bone);
@@ -755,6 +761,389 @@ it.each([
 		expect(Math.abs(toe.y), `toe at ${i}`).toBeLessThan(0.05);
 		expect(toe.z - point("hips").z).toBeGreaterThan(1);
 	}
+});
+
+/** Where a boot is, heel and ball, at the given seconds from a clip's own event, or from its start. */
+function steps(name: string, event?: string) {
+	const { frame, point } = recorded(name);
+	const c = info[name];
+	const start = event ? c.rootMotion.findIndex(([t]) => t === c.events[event]) : 0;
+	const per = c.rootMotion[start + 1][0] - c.rootMotion[start][0];
+	const at = (t: number) => frame(Math.round(start + t / per));
+	const boot = (side: "L" | "R") => [
+		point(`foot_${side}`, new THREE.Vector3(0, -0.1066, -0.05)),
+		point(`foot_${side}`, new THREE.Vector3(0, -0.1066, 0.135)),
+	];
+	/** How far the still end of the boot strays between two moments. */
+	const slide = (side: "L" | "R", from: number, to: number) => {
+		at(from);
+		const first = boot(side);
+		const far = [0, 0];
+		for (let t = from; t <= to + 1e-6; t += per) {
+			at(t);
+			for (const [k, p] of boot(side).entries()) far[k] = Math.max(far[k], p.distanceTo(first[k]));
+		}
+		return Math.min(...far);
+	};
+	return { at, point, boot, slide };
+}
+
+it.each(["bowl_fast", "bowl_spin"])("lets the ball go in %s over a planted front foot", (name) => {
+	expect(steps(name, "release").slide("L", -0.08, 0.06)).toBeLessThan(0.02);
+});
+
+it("folds a fast bowler over the front leg and brings them up again", () => {
+	const { at, point } = steps("bowl_fast", "release");
+	const trunk = () => {
+		const v = point("upperarm_L").lerp(point("upperarm_R"), 0.5).sub(point("hips"));
+		return THREE.MathUtils.radToDeg(Math.atan2(v.z, v.y));
+	};
+	let lowest = 0;
+	let boot = 0;
+	for (let t = 0; t < 0.6; t += 1 / 60) {
+		at(t);
+		if (t < 0.3) lowest = Math.max(lowest, trunk());
+		if (t > 0.2) boot = Math.max(boot, point("foot_L").y);
+	}
+	expect(lowest).toBeGreaterThan(70);
+	// The other leg swings through behind, at hip height off a full run.
+	expect(boot).toBeGreaterThan(0.75);
+	at(0.9);
+	expect(trunk()).toBeLessThan(25);
+});
+
+it("keeps the blade down for a second after a forward block", () => {
+	const { at, point } = steps("defend_front", "contact");
+	for (let t = 0; t <= 1; t += 1 / 60) {
+		at(t);
+		const blade = point("socket_bat", new THREE.Vector3(0, 1, 0)).sub(point("socket_bat"));
+		expect(blade.y, `${t}`).toBeLessThan(-Math.sin(THREE.MathUtils.degToRad(50)));
+	}
+});
+
+it("flicks from a wide base with the front foot already down", () => {
+	const { at, boot, slide } = steps("flick", "contact");
+	expect(slide("L", -0.07, 0.9)).toBeLessThan(0.02);
+	expect(slide("R", -0.1, 0.65)).toBeLessThan(0.04);
+	at(0);
+	expect(boot("L")[1].z - boot("R")[1].z).toBeGreaterThan(0.8);
+});
+
+// A boot, and when it is on the ground.
+type Plant = ["L" | "R", number, number];
+it.each<[string, Plant[]]>([
+	[
+		"bat_run_in",
+		[
+			["L", 0.14, 0.22],
+			["R", 0.5, 0.65],
+			["L", 0.8, 1],
+			["R", 1.15, 1.35],
+		],
+	],
+	[
+		"bat_turn",
+		[
+			["L", 0.13, 0.43],
+			["R", 0.63, 0.77],
+		],
+	],
+	[
+		"bat_backup",
+		[
+			["L", 0, 0.6],
+			["R", 0.4, 1.05],
+			["L", 1, 1.45],
+			["R", 1.45, 1.8],
+		],
+	],
+	[
+		"keep_rise",
+		[
+			["L", 0, 0.3],
+			["R", 0, 0.3],
+			["L", 0.9, 1.8],
+			["R", 0.9, 1.8],
+		],
+	],
+	[
+		"scoop",
+		[
+			["L", 0.25, 1.1],
+			["R", 0, 0.08],
+			["R", 1.72, 2.2],
+		],
+	],
+	[
+		"ramp",
+		[
+			["R", 0.26, 1],
+			["L", 0.52, 1.3],
+			["L", 1.8, 2.2],
+		],
+	],
+	[
+		"reverse_sweep",
+		[
+			["L", 0.25, 1.1],
+			["R", 1.72, 2.2],
+		],
+	],
+	[
+		"switch_hit",
+		[
+			["R", 0.23, 1],
+			["L", 1.75, 2.2],
+		],
+	],
+	[
+		"catch_leap_back",
+		[
+			["L", 0.26, 0.42],
+			["R", 0.4, 0.46],
+			["L", 2.4, 3.4],
+			["R", 2.44, 3.4],
+		],
+	],
+	[
+		"rope_parry",
+		[
+			["L", 0.26, 0.42],
+			["L", 1, 1.2],
+			["R", 1.1, 2],
+		],
+	],
+	[
+		"rope_dive",
+		[
+			["L", 0.37, 0.44],
+			["L", 2.63, 4],
+			["R", 3.37, 4],
+		],
+	],
+	[
+		"lie_ball_up",
+		[
+			["L", 0.4, 1.8],
+			["R", 0.45, 1.8],
+			["L", 2.9, 4.3],
+			["R", 3.65, 4.3],
+		],
+	],
+	[
+		"kneel_roar",
+		[
+			["L", 0.42, 1.9],
+			["R", 0.46, 2.2],
+			["L", 2.34, 3.3],
+		],
+	],
+	[
+		"hug_front",
+		[
+			["L", 0.39, 1.9],
+			["R", 0.72, 1.7],
+		],
+	],
+	[
+		"hug_side",
+		[
+			["L", 0, 2.7],
+			["R", 0, 2.7],
+		],
+	],
+	[
+		"back_pat",
+		[
+			["L", 0, 1.9],
+			["R", 0, 1.9],
+		],
+	],
+	[
+		"handshake",
+		[
+			["L", 0, 2.1],
+			["R", 0.4, 1.45],
+		],
+	],
+	[
+		"point_send_off",
+		[
+			["L", 0, 2.5],
+			["R", 0.45, 2.5],
+		],
+	],
+	[
+		"fist_small",
+		[
+			["L", 0, 1.8],
+			["R", 0, 1.8],
+		],
+	],
+])("keeps the boots where they land in %s", (name, plants) => {
+	const { slide } = steps(name);
+	for (const [side, from, to] of plants) expect(slide(side, from, to), `${side} from ${from}`).toBeLessThan(0.02);
+});
+
+/** The clips between the wickets and for two people carry more than the game reads so far. */
+const extra = info as Record<string, ClipInfo & { groundPoint?: number[]; pair?: [number, number, number] }>;
+
+it.each(["bat_run_in", "bat_turn", "bat_backup"])("has the toe of the bat on the grass at the crease in %s", (name) => {
+	const { at, point } = steps(name, "ground");
+	at(0);
+	expect(point("socket_bat", new THREE.Vector3(0, 0.86, 0)).y).toBeLessThan(0.09);
+	expect(extra[name].groundPoint?.[1]).toBeLessThan(0.09);
+	// One hand on it, and the body low.
+	expect(point("hand_R").distanceTo(point("hand_L"))).toBeGreaterThan(0.3);
+	if (name !== "bat_backup") expect(point("hips").y).toBeLessThan(0.86);
+});
+
+it("turns right round for the next run", () => {
+	const turn = info.bat_turn.rootRotation?.at(-1)?.[1] as number;
+	expect(Math.abs(turn)).toBeGreaterThan(THREE.MathUtils.degToRad(165));
+	expect(Math.abs(turn)).toBeLessThan(THREE.MathUtils.degToRad(195));
+});
+
+it("brings the keeper up from the crouch with the ball held above the head", () => {
+	const { at, point } = steps("keep_rise");
+	at(0);
+	expect(point("hips").y).toBeLessThan(0.7);
+	at(1);
+	expect(point("hips").y).toBeGreaterThan(0.9);
+	expect(point("hand_R").y).toBeGreaterThan(point("head").y + 0.15);
+});
+
+it("plays the unusual strokes the way each one is meant to go", () => {
+	const seen = Object.fromEntries(
+		["scoop", "ramp", "reverse_sweep", "switch_hit"].map((name) => {
+			const { at, point } = steps(name, "contact");
+			const middle = () => point("socket_bat", new THREE.Vector3(0, 0.69, 0));
+			at(-1 / 60);
+			const before = middle();
+			at(1 / 60);
+			const swing = middle().sub(before).multiplyScalar(30);
+			at(0);
+			const face = point("socket_bat", new THREE.Vector3(0, 0, 1)).sub(point("socket_bat"));
+			return [name, { swing, face, hips: point("hips"), blade: middle(), feet: [point("foot_L"), point("foot_R")] }];
+		}),
+	);
+	// Under the ball with an open face, off a knee for the scoop and standing up for the ramp.
+	expect(seen.scoop.face.y).toBeGreaterThan(0.8);
+	expect(seen.scoop.swing.y).toBeGreaterThan(3);
+	expect(seen.scoop.hips.y).toBeLessThan(0.65);
+	expect(seen.ramp.face.y).toBeGreaterThan(0.75);
+	expect(seen.ramp.hips.y).toBeGreaterThan(0.85);
+	expect(seen.ramp.blade.y).toBeGreaterThan(1);
+	// From the leg side to the off side, which is where an ordinary sweep comes from.
+	for (const name of ["reverse_sweep", "switch_hit"]) {
+		expect(seen[name].swing.x, name).toBeLessThan(-8);
+		expect(seen[name].face.x, name).toBeLessThan(-0.7);
+	}
+	expect(seen.reverse_sweep.hips.y).toBeLessThan(0.65);
+	// The switch has put the back foot in front.
+	expect(seen.switch_hit.feet[1].z).toBeGreaterThan(seen.switch_hit.feet[0].z + 0.4);
+});
+
+it("goes up for the ball at the rope and comes down behind it", () => {
+	const caught = steps("catch_leap_back", "grab");
+	caught.at(0);
+	expect(info.catch_leap_back.grabPoint?.[1]).toBeGreaterThan(2);
+	for (const s of ["L", "R"] as const) expect(caught.boot(s)[1].y).toBeGreaterThan(0.08);
+	let lowest = 9;
+	for (let t = 0; t < 1.5; t += 1 / 30) {
+		caught.at(t);
+		lowest = Math.min(lowest, caught.point("chest").y);
+	}
+	expect(lowest).toBeLessThan(0.3);
+	caught.at(info.catch_leap_back.duration - info.catch_leap_back.events.grab);
+	expect(caught.point("head").y).toBeGreaterThan(1.5);
+
+	const tapped = steps("rope_parry", "touch");
+	tapped.at(0);
+	expect(info.rope_parry.touchPoint?.[1]).toBeGreaterThan(2);
+	const hand = tapped.point("hand_R");
+	for (const s of ["L", "R"] as const) expect(tapped.boot(s)[1].y).toBeGreaterThan(0.08);
+	tapped.at(0.1);
+	// Back over the rope: the hand goes forward while the body goes on falling away.
+	expect(tapped.point("hand_R").z).toBeGreaterThan(hand.z + 0.1);
+	expect(info.rope_parry.rootMotion.at(-1)?.[3]).toBeLessThan(-1.4);
+
+	const beaten = steps("rope_dive");
+	beaten.at(1.3);
+	expect(beaten.point("chest").y).toBeLessThan(0.35);
+	expect(beaten.point("hand_L").z - beaten.point("hips").z).toBeGreaterThan(0.7);
+	beaten.at(info.rope_dive.duration);
+	expect(beaten.point("head").y).toBeGreaterThan(1.5);
+});
+
+/** Two people in one clip each, stood as `pair` says. */
+function meeting(name: string, other: string) {
+	const clip = extra[name];
+	const [x, z, turn] = clip.pair as [number, number, number];
+	const root = rootAt(clip, clip.events.touch);
+	const both = other === name;
+	const away = both
+		? root.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(turn))
+		: root.clone().setScalar(0);
+	const people = [
+		{ a: actor("fielder", players[0]), clip: name, at: new THREE.Vector3(), yaw: 0 },
+		{
+			a: actor("fielder", players[2]),
+			clip: other,
+			at: new THREE.Vector3(x + root.x - away.x, 0, z + root.z - away.z),
+			yaw: turn,
+		},
+	].map(({ a, clip, at, yaw }) => {
+		a.place(at.x, at.z, THREE.MathUtils.degToRad(yaw));
+		a.play(clip, { fade: 0 });
+		return a;
+	});
+	return (step: number) =>
+		people.map((a) => {
+			if (step) a.update(step);
+			a.group.updateMatrixWorld(true);
+			return (bone: string, v = new THREE.Vector3()) => a.bones[names.indexOf(bone)].localToWorld(v.clone());
+		});
+}
+
+it.each([
+	["handshake", 0.075],
+	["high_five", 0.075],
+] as const)("brings two right palms together in %s", (name, reach) => {
+	const next = meeting(name, name);
+	const c = info[name];
+	const mid = rig.rest[names.indexOf("middle_01_R")].clone().normalize().multiplyScalar(0.088);
+	let gap = 9;
+	for (let t = 0; t < c.events.touch - 1e-6; t += 1 / 60) {
+		const [one, two] = next(1 / 60);
+		gap = one("hand_R", mid).distanceTo(two("hand_R", mid));
+		expect(gap, `${t}`).toBeGreaterThan(0.02);
+	}
+	expect(gap).toBeLessThan(reach);
+});
+
+it.each([
+	["hug_front", "hug_front"],
+	["hug_side", "idle"],
+	["back_pat", "idle"],
+] as const)("puts the arm round and not through the other person in %s", (name, other) => {
+	const next = meeting(name, other);
+	const c = info[name];
+	let nearest = 9;
+	for (let t = 0; t < c.duration - 1 / 60; t += 1 / 60) {
+		const [one, two] = next(1 / 60);
+		const spine = new THREE.Line3(two("hips"), two("neck"));
+		// From the line of the spine to the shirt on the back is about 9 cm.
+		for (const s of ["L", "R"]) {
+			for (const p of [one(`hand_${s}`), one(`middle_01_${s}`), one(`forearm_${s}`)]) {
+				const near = spine.closestPointToPoint(p, true, new THREE.Vector3()).distanceTo(p);
+				expect(near, `${s} at ${t}`).toBeGreaterThan(0.09);
+				if (Math.abs(t - c.events.touch) < 0.1) nearest = Math.min(nearest, near);
+			}
+		}
+		expect(one("chest").distanceTo(two("chest"))).toBeGreaterThan(0.28);
+	}
+	expect(nearest).toBeLessThan(0.26);
 });
 
 it("folds the umpire's hands and keeps the body moving over planted feet", () => {
@@ -1407,6 +1796,7 @@ it.each([
 	["sweep", 16, ["L"]],
 	["drive_straight", 17, ["L"]],
 	["drive_cover", 17, ["L"]],
+	["flick", 0, ["L"]],
 	["defend_front", 0, ["L"]],
 ] as const)("plants the feet and meets the ball between the nodes of %s", (shot, fast, planted) => {
 	const { lines, heights } = info[shot].blendSpace as NonNullable<ClipInfo["blendSpace"]>;
@@ -1515,3 +1905,97 @@ it("keeps diving hands and head clear of the turf during AMP landing absorption"
 	}
 	expect(a.reactionActive).toBe(false);
 });
+
+/** Plays a stroke at such a ball, and gives the clip time to `see` after every sixtieth of a second. */
+function aimed(a: Actor, shot: string, [line, height]: readonly [number, number], see: (t: number) => void) {
+	const { lines, heights } = info[shot].blendSpace as NonNullable<ClipInfo["blendSpace"]>;
+	const toward = (range: readonly number[], share: number) =>
+		range[1] + (range[share < 0 ? 0 : 2] - range[1]) * Math.abs(share);
+	const stroke = {
+		line: toward(lines, line),
+		height: toward(heights, height) * a.stature,
+		step: new THREE.Vector3(),
+	};
+	a.place(0, 0, 0);
+	a.play(shot, { from: 0, fade: 0, stroke });
+	for (let t = 1 / 60; t < 1.7; t += 1 / 60) {
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		see(t);
+	}
+}
+
+it.each(BETWEEN)("keeps the blade down after a block off the middle (%d, %d)", (line, height) => {
+	const a = actor("batter", players.find((p) => p.hand === "R") as Player);
+	const at = info.defend_front.events.contact;
+	aimed(a, "defend_front", [line, height], (t) => {
+		if (t < at || t > at + 1) return;
+		const bat = a.bones[names.indexOf("socket_bat")];
+		const blade = bat.localToWorld(new THREE.Vector3(0, 1, 0)).sub(bat.getWorldPosition(new THREE.Vector3()));
+		expect(blade.y, `${t}`).toBeLessThan(-Math.sin(THREE.MathUtils.degToRad(50)));
+	});
+});
+
+it("keeps the arms out of the clothes for balls off the middle", async () => {
+	const scene = await undressed();
+	const a = actor("batter", players.find((p) => p.hand === "R") as Player);
+	/** Every so many points of a garment, following the player's own bones. */
+	const worn = (name: string, step: number, keep: (p: THREE.Vector3, n: THREE.Vector3, bones: string[]) => boolean) => {
+		const mesh = scene.getObjectByName(name) as THREE.SkinnedMesh;
+		const { position, normal, skinIndex, skinWeight } = mesh.geometry.attributes;
+		const own = mesh.skeleton.bones.map((b) => b.name);
+		const picked: number[] = [];
+		for (let i = 0; i < position.count; i += step) {
+			const bones = [0, 1, 2, 3].flatMap((k) =>
+				skinWeight.getComponent(i, k) > 0.15 ? [own[skinIndex.getComponent(i, k)]] : [],
+			);
+			const [p, n] = [position, normal].map((v) => new THREE.Vector3().fromBufferAttribute(v, i));
+			if (keep(p, n, bones)) picked.push(i);
+		}
+		mesh.skeleton = new THREE.Skeleton(
+			own.map((b) => a.bones[names.indexOf(b)]),
+			mesh.skeleton.boneInverses,
+		);
+		const spot = (i: number) => mesh.getVertexPosition(i, new THREE.Vector3());
+		const tip = new THREE.Vector3();
+		/** Which way the cloth faces, carried by the bone that holds it most. */
+		const facing = (i: number) => {
+			const bone = skinIndex.getX(i);
+			const turn = new THREE.Matrix4().multiplyMatrices(
+				mesh.skeleton.bones[bone].matrixWorld,
+				mesh.skeleton.boneInverses[bone],
+			);
+			return tip.fromBufferAttribute(normal, i).transformDirection(turn).clone();
+		};
+		return () => picked.map((i) => ({ p: spot(i), n: facing(i) }));
+	};
+	const arms = worn("Arms", 12, (_p, _n, b) => b.every((n) => /hand|thumb|index|middle|ring|pinky|forearm/.test(n)));
+	// The turned-in edges at the collar and the hem face the wrong way for telling inside from outside.
+	const trunk = (p: THREE.Vector3, n: THREE.Vector3, b: string[]) =>
+		n.x * p.x + n.z * p.z > 0 && n.y > -0.5 && !b.some((name) => /arm|sleeve/.test(name));
+	const clothes = [worn("Shirt", 3, trunk), worn("Trousers", 3, (p) => p.y > 0.3)];
+	for (const shot of ["flick", "defend_front", "drive_on", "sweep"]) {
+		for (const ball of BETWEEN) {
+			let frame = 0;
+			let deep = 0;
+			aimed(a, shot, ball, () => {
+				if (frame++ % 4) return;
+				const skin = arms();
+				const around = new THREE.Box3().setFromPoints(skin.map(({ p }) => p)).expandByScalar(0.08);
+				const cloth = clothes.flatMap((c) => c()).filter(({ p }) => around.containsPoint(p));
+				for (const { p } of skin) {
+					let near = 0.08;
+					let inside = 0;
+					for (const c of cloth) {
+						const d = c.p.distanceTo(p);
+						if (d >= near) continue;
+						near = d;
+						inside = c.p.clone().sub(p).dot(c.n);
+					}
+					deep = Math.max(deep, inside);
+				}
+			});
+			expect(deep, `${shot} ${ball}`).toBeLessThan(0.016);
+		}
+	}
+}, 30_000);

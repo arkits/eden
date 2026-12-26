@@ -103,11 +103,17 @@ Replays store the state of every shape. The farthest level of detail has none of
 The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-motion`, which holds a Python environment with NVIDIA Kimodo, the CMU BVH files and the raw clips. None of that is in the repo.
 
 1. `cmu.py` converts the motion capture used for running. `moves.py` generates the simple movements, and `keyed.py <clip>` generates the cricket actions from key poses. Each clip takes a few minutes on a CPU.
+   `drawn.py [clip ...]` draws the movements no free capture shows, in a few seconds each: the running and turning
+   between the wickets, the scoop, ramp, reverse sweep and switch hit, the falls at the rope and the hugs. Every part of
+   the body has its own keys, so hips, chest, head and hands arrive at different times.
 2. `score.py` lists every clip the game uses: which sample to keep, the bat's path, finger poses, loops and events such as ball release.
 3. `node tools/players/motion/skin.mjs` unpacks the arms, clothes and head that the next step checks against. Run it again whenever `body.glb` or `heads.glb` changes.
 4. `retarget.py` turns the raw clips into the game's skeleton and writes `tools/out/motion`.
    - The plant solver tracks heel and forefoot drift separately as the shoe rolls. Running pickups also correct pelvis roll
      and knee direction before planting. `gather` shapes the scoop or two-handed catch relative to the grab marker.
+   - `footwork.py` places the boots by hand in the two takes that skated most (`bowl_fast`, `flick`) and in every drawn
+     clip. A planted boot stays where it landed. It also folds the quick bowler over the front leg after release.
+     The times count from release or contact, or from the start of a drawn clip.
    - Arms stay human: elbows bend 9-138 degrees, forearms roll at most 78 degrees either way from thumb-up, wrists bend 62
      and tilt 30, and fast arms may not flip. `hang` in `score.py` sets where the arms rest when a player stands at ease.
    - `grip.py` finds the bat, elbows and wrists together, with both gloves fixed on the handle.
@@ -125,7 +131,9 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
      of the arm to the other, and brings it in to where `bat_idle` starts.
    - A full bake can move existing contact points by a few centimetres. `retarget.py --keep <clip> ...` bakes only the
      named clips and copies the rest from the last bake in `tools/out/motion`.
-5. `node tools/players/install.mjs anims` compresses the result into `public/models/players`.
+5. `node tools/players/install.mjs anims` compresses the result into `public/models/players`. Packing a clip again moves
+   its rotations by a rounding step. `install.mjs anims <clip> ...` puts only the named clips and their variants into the
+   shipped file, and the motion of all the others stays the same to the last byte.
 6. `node tools/players/motion/touchup.mjs` applies hand edits to the installed clips. See below.
 7. `swing.py` runs last of all, because the touch-ups start from the clips of the last full bake and undo it:
    `node tools/players/install.mjs unpack`, `python shoulder.py bat_leap`, `python swing.py`, then
@@ -133,6 +141,14 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    positions in [Arms and hands from film](#arms-and-hands-from-film). The body, the feet and the timing stay as they were,
    and the bat still meets the ball at the same point. The eight clips around each stroke follow the middle one, so they
    blend. It takes about ten minutes. Run it once only on the same clips.
+   The scoop, ramp, reverse sweep and switch hit only follow the film out of the backlift. After that the bat goes the way
+   `drawn.py` gave it, as far as the wrists can follow. It meets the ball at the same point, but may lean a little
+   differently. The ramp has its own keys (`UNDER`) for getting the bat under the ball.
+   `python refit.py bowl_spin` then takes the bowler's hand out of the shirt. It works on any finished clip, moves only
+   the arms and the bat, and holds them still at every event. Repeat it for a clip that passes through its clothes,
+   after `skin.mjs` if the clothes have changed.
+   To redo some strokes only: run `touchup.mjs`, then `install.mjs unpack`, and restore `anims.glb` and `anims.json` with
+   Git. Then name the strokes to `swing.py` and to `install.mjs anims`. The others keep the arms they have.
    Then retrain `neural.bin`, which learns from these clips.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
@@ -206,18 +222,28 @@ without the motion model. It takes a few seconds.
 - Edits start from the clips at the git revision `BASE`, never from the installed files. Running it twice gives the same bytes.
   It also undoes `swing.py`, so run step 7 again after it.
   After a full bake, commit the result, point `BASE` at that commit, and run it again. Drop an edit once the bake covers it.
+- The nineteen clips from `drawn.py` are newer than `BASE`. They come from the revision `LATER`, together with new bakes of
+  `flick`, `defend_front` and the follow-through of `bowl_fast`, so a run keeps them. To add a baked clip: install it with
+  `install.mjs anims <clip>`, commit it before `swing.py` has touched it, point `LATER` at that commit and add its name to
+  `DRAWN`. Both commits have to stay in the history of `main`, so merge such a branch without squashing it.
 - `touch/body.mjs` holds the skeleton and a two-bone solver that keeps knees and elbows folding along their own crease.
   `touch/pack.mjs` reads and writes the files the way `install.mjs` does. The other files in `touch` hold the edits.
 - `bowl_fast`: the bake let the hips stall over the back foot while the front foot glided 1.2 m along the grass, and planted
   it 0.03 s before release. The hips now carry the speed of the run-up through. The foot swings over the grass, lands heel
   first 0.12 s before release and stays put over a firm knee until the bowler hops off it. The ball leaves from the same point.
+  From the release on, the clip goes over to the later bake: the trunk folds to 80 degrees, the back foot steps through and
+  the front boot swings up behind to hip height, as a 129 km/h bowler does on film.
 - `bowl_spin`: the trunk comes up within 0.3 s of release and the eyes stay on the ball.
 - `pull`, `hook`, `cut`, `slog_mid`: the bat was already slowing at contact, so the swing runs on a new clock that peaks at
   0.4 s with the same poses. In the first three the feet met or crossed; the back foot now steps back first and the front
   foot opens after it, 0.68 m or more apart up to the ball. Both stay planted until they step home one at a time.
+- `flick`: the bake brought the feet together at the ball. In the later one the front foot presses down before it and the
+  batter turns over a wide base. A higher ball is met further forward with the toe of the bat lifted, to leave the hands
+  room in front of the body.
+- `defend_front`: the later bake keeps the blade down for a second after the ball instead of waving it.
 - `drive_straight`, `drive_cover`, `defend_front`, `sweep`: the front foot strides once, lands before the ball and stays put
   until the batter steps back. The toe of the back foot still drags, as in the bake.
-- The eight variants of those eight strokes and of `slog_sweep` (`touch/grid.mjs`) are made from the finished centre clip and
+- The eight variants of those nine strokes and of `slog_sweep` (`touch/grid.mjs`) are made from the finished centre clip and
   replace the baked ones, which carried the old faults and another clock. Each keeps the timing of the centre and reaches
   the same `lines` and `heights` with a longer or shorter stride, the hips, the trunk, the angle of the bat and the hands. All
   nine nodes stay in step, so a blend of neighbors keeps its feet planted. The other strokes keep their baked variants.
@@ -338,6 +364,11 @@ The game loads only the packed clips and their motion tables.
   passing without one. A perfect shot always gets one in a tight finish, on a third boundary in a row, off the last ball of
   an innings or in a super over. Nobody celebrates when the chase is out of reach. Both batters celebrate the winning run,
   however it was scored.
+- `src/game/rejoice.ts` moves the fielding side after a wicket and at the end of a match. Two team-mates meet the hero one
+  after the other, a pair meets behind, and the rest gather or clap from where they are.
+- To add a clip for two people, give it a `touch` event and a `touchPoint`, then name it under the right moods in
+  `GREETINGS`. `src/game/pairs.ts` stands the two so that their hands are in the same place at the touch. It also holds
+  both values for `high_five`, which has no event of its own.
 - These are general motion captures adapted to cricket. In play, the bowler turns towards the main
   umpire and the keeper and close fielders join in at slightly different times.
 

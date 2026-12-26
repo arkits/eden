@@ -12,8 +12,6 @@ export interface View {
 	stiff?: number;
 	/** Focus here with a shallow depth of field. */
 	focus?: THREE.Vector3;
-	/** How soft everything out of focus goes. */
-	blur?: number;
 	/** Carried on a shoulder rather than a tripod. 1 is a slight, natural wobble. */
 	handheld?: number;
 	/** Radians the picture leans, positive when the horizon climbs to the right. */
@@ -23,35 +21,93 @@ export type Shot = (t: number, dt: number) => View;
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-/** Seconds until the ball leaves the hand, then how far it has come on its way to the bat, 0 to 1. */
+/** Vertical field of view that shows `width` metres across a 16:9 picture at this distance. */
+export const lens = (width: number, distance: number) => (2 * Math.atan((width * 9) / 32 / distance)) / DEG;
+
+/** Metres from a point to the rope along a heading. */
+export function toRope(at: { x: number; z: number }, heading: number) {
+	const [x, z] = [Math.sin(heading) / ROPE_X, Math.cos(heading) / ROPE_Z];
+	const [px, pz] = [at.x / ROPE_X, at.z / ROPE_Z];
+	const [a, b, c] = [x * x + z * z, px * x + pz * z, px * px + pz * pz - 1];
+	return (Math.sqrt(Math.max(0, b * b - a * c)) - b) / a;
+}
+
+type Table = readonly (readonly [at: number, value: number])[];
+/** Read a table of [time, value] pairs, holding the ends. */
+export function curve(table: Table, t: number) {
+	const next = table.findIndex(([at]) => at > t);
+	const b = table.at(next) as Table[number];
+	const a = next > 0 ? (table[next - 1] as Table[number]) : b;
+	return a === b ? b[1] : lerp(a[1], b[1], (t - a[0]) / (b[0] - a[0]));
+}
+
+/** Seconds until the ball leaves the hand, then until it reaches the bat, once it is on its way. */
 export interface Moment {
 	toRelease: number;
-	flight: number;
+	toBat?: number;
 }
-/** Tightest the main camera gets, in degrees. A player with the bat needs to see where the ball pitches. */
-export const TIGHT = { watching: 3, batting: 4.2 };
-/** The operator's zoom before release, measured from television: seconds to go, angle, and where it looks along the pitch. */
-const ZOOM = [
-	[3.2, 8, -6.2],
-	[1.3, 7, -2.5],
-	[0.35, 5.7, 0.8],
-	[0, 4.8, 3],
-] as const;
+/** Metres across the striker, and where the camera looks along the pitch, by seconds from release. From television. */
+const RUN_UP: Table = [
+	[-3.2, 22.4],
+	[-1.3, 19.6],
+	[-0.35, 15.9],
+	[0, 13.4],
+];
+const RUN_UP_LOOK: Table = [
+	[-3.2, -6.2],
+	[-1.3, -2.5],
+	[-0.35, 0.8],
+	[0, 3],
+];
+/**
+ * Metres the main camera shows across the striker, by seconds from the ball reaching the bat. Pace and spin were
+ * measured from television. A player with the bat needs to see where the ball pitches, so theirs waits.
+ */
+export const PUSH = {
+	pace: [
+		[-0.6, 12.4],
+		[-0.4, 12.1],
+		[-0.2, 11.1],
+		[0, 9.4],
+		[0.2, 7.5],
+		[0.3, 6.9],
+	],
+	spin: [
+		[-1, 11.6],
+		[-0.6, 9.8],
+		[-0.4, 8.7],
+		[-0.2, 7.2],
+		[0, 5.7],
+		[0.2, 4.3],
+		[0.3, 4.2],
+	],
+	batting: [
+		[-0.6, 12.4],
+		[0, 11.7],
+		[0.3, 8.2],
+	],
+} satisfies Record<string, Table>;
+export type Push = keyof typeof PUSH;
+/** The rig trails its target by about this many seconds during a delivery. */
+const LAG = 1 / 18;
 
-/** The main camera behind the bowler's arm at one moment of a delivery. */
-export function mainView(pos: [number, number, number], { toRelease, flight }: Moment, tight = TIGHT.watching): View {
-	const i = clamp(ZOOM.findIndex(([t]) => toRelease >= t) - 1, 0, ZOOM.length - 2);
-	const [a, b] = [ZOOM[i], ZOOM[i + 1]] as [(typeof ZOOM)[number], (typeof ZOOM)[number]];
-	const k = clamp((a[0] - toRelease) / (a[0] - b[0]), 0, 1);
-	// Tight on the batter, or on the whole of their half of the pitch.
-	const end = tight < 4 ? 8.5 : 4;
-	return {
-		pos: v(...pos),
-		look: v(0, lerp(0.75, 1.05, flight), lerp(lerp(a[2], b[2], k), end, flight)),
-		fov: lerp(lerp(a[1], b[1], k), tight, flight),
-		// Ease back as the run-up starts, then keep up with the ball.
-		stiff: toRelease > 1.3 ? 2.5 : 13,
-	};
+/** The main camera behind the bowler's arm at one moment of a delivery, `past` seconds after the ball reached the bat. */
+export function mainView(pos: [number, number, number], { toRelease, toBat }: Moment, push: Push, past = 0): View {
+	const p = v(...pos);
+	const away = p.distanceTo(v(0, 0, 8.8));
+	if (toBat === undefined)
+		return {
+			pos: p,
+			look: v(0, 0.75, curve(RUN_UP_LOOK, -toRelease)),
+			fov: lens(curve(RUN_UP, -toRelease), away),
+			// Ease back as the run-up starts, then keep up with the bowler.
+			stiff: toRelease > 1.3 ? 2.5 : 13,
+		};
+	const at = past - toBat;
+	const down = smoothstep(-0.6, 0.05, at);
+	// The whole length for a player batting, until the ball has gone.
+	const z = push === "batting" ? 3 + down + 4.5 * smoothstep(0, 0.3, at) : lerp(3, 8.5, down);
+	return { pos: p, look: v(0, lerp(0.75, 1.05, down), z), fov: lens(curve(PUSH[push], at), away), stiff: 18 };
 }
 
 /** A broadcast gallery: cuts between shots, and operates each one with a little human lag. */
@@ -65,7 +121,7 @@ export class CameraRig {
 	private focus?: THREE.Vector3;
 	private shakeLevel = 0;
 	private clock = 0;
-	private next?: { shot: Shot; at: number };
+	private next?: { shot: Shot; at: number; cut: boolean };
 	/** Leave out camera shake. */
 	steady = false;
 	/** Replays come from cameras on tripods. A wobble at full speed would look wrong over slow motion. */
@@ -76,7 +132,12 @@ export class CameraRig {
 		this.shot = () => ({ pos: v(-43, 36, 63), look: v(0, 5, -9), fov: 50 });
 	}
 
-	cut(shot: Shot) {
+	/** Cut to another camera, at once or after staying on this one for a moment. */
+	cut(shot: Shot, hold = 0) {
+		if (hold) {
+			this.next = { shot, at: this.t + hold, cut: true };
+			return;
+		}
 		this.next = undefined;
 		this.shot = shot;
 		this.t = 0;
@@ -84,7 +145,7 @@ export class CameraRig {
 	}
 	/** Change the framing without a cut, so the operator pans across, after holding the old one for a moment. */
 	blend(shot: Shot, hold = 0) {
-		this.next = { shot, at: this.t + hold };
+		this.next = { shot, at: this.t + hold, cut: false };
 	}
 	shake(level: number) {
 		if (this.steady) return;
@@ -96,6 +157,7 @@ export class CameraRig {
 		this.clock += dt;
 		if (this.next && this.t >= this.next.at) {
 			this.shot = this.next.shot;
+			this.fresh ||= this.next.cut;
 			this.t = 0;
 			this.next = undefined;
 		}
@@ -117,10 +179,10 @@ export class CameraRig {
 			damp(this.look.z, w.look.z, k, dt || 1),
 		);
 		this.fov = damp(this.fov, w.fov, k, dt || 1);
-		// Hand-held life, scaled to the lens so long shots do not wobble.
+		// Hand-held life and shake, scaled to the lens so long shots do not wobble more.
 		const c = this.clock;
 		const sway = this.fov * 0.00006 * cam.position.distanceTo(this.look);
-		const sh = this.shakeLevel * this.shakeLevel * cam.position.distanceTo(this.look) * 0.004;
+		const sh = this.shakeLevel * this.shakeLevel * cam.position.distanceTo(this.look) * this.fov * 0.00035;
 		this.shakeLevel = Math.max(0, this.shakeLevel - dt * 2.6);
 		const aim = this.look.clone();
 		aim.x += Math.sin(c * 0.9) * sway + Math.sin(c * 61) * sh;
@@ -140,44 +202,95 @@ export class CameraRig {
 		// Tall or narrow windows keep the same width in shot instead of cropping the players.
 		const wide = clamp(1.5 / cam.aspect, 1, 2.6);
 		cam.fov = (2 * Math.atan(Math.tan((this.fov * Math.PI) / 360) * wide) * 180) / Math.PI;
+		// Nothing stands close to a long lens. Starting further out keeps enough depth for the folds of a shirt far away.
+		const long = 1 - smoothstep(12, 25, this.fov);
+		cam.near = clamp(cam.position.distanceTo(this.look) * 0.06 * long, 0.12, 5);
 		cam.updateProjectionMatrix();
 		cam.updateMatrixWorld();
-		this.world.setDof(this.focus, w.blur ?? 3.4);
+		this.world.setDof(this.focus);
 	}
 }
 
 type At = () => THREE.Vector3;
 
-/** Field of view, in degrees, that fits `span` metres at a distance. */
-export const angleOf = (span: number, distance: number) => (2 * Math.atan(span / 2 / distance) * 180) / Math.PI;
+/** What to keep in the picture along with the ball. */
+export interface Framing {
+	subject?: THREE.Vector3;
+	/** Metres across once the operator has settled on it. */
+	width: number;
+	/** Metres to look above the ball. */
+	up?: number;
+}
+/** The second camera's width across the striker, by seconds since the cut to it. */
+const OPEN: Table = [
+	[0, 22],
+	[0.8, 29],
+];
 
 export const shots = {
-	/** The classic gantry shot from behind the bowler's arm, zooming in with the ball. */
-	end(pos: [number, number, number], moment: () => Moment, tight?: number): Shot {
-		return () => mainView(pos, moment(), tight);
+	/**
+	 * The classic gantry shot from behind the bowler's arm. It tightens as the bowler runs in, then pushes in on the
+	 * striker as the ball arrives. A ball that beats the bat is followed through to the keeper.
+	 */
+	end(pos: [number, number, number], moment: () => Moment, push: Push, ball: At): Shot {
+		let past = 0;
+		return (_, dt) => {
+			const m = moment();
+			past = m.toBat === 0 ? past + dt : 0;
+			const w = mainView(pos, m, push, past + LAG);
+			w.look.z += past && clamp(ball().z - 9.5, 0, 14) * 0.5;
+			return w;
+		};
 	},
 	/** The same camera held still, with the batter's half of the pitch filling the picture. */
 	still(pos: [number, number, number]): Shot {
-		return () => mainView(pos, { toRelease: 0, flight: 1 }, TIGHT.batting);
+		return () => mainView(pos, { toRelease: 0, toBat: 0 }, "batting");
 	},
 	/** Over the batter's shoulder. */
 	batter(side: number): Shot {
 		return () => ({ pos: v(1.0 * side, 2.55, 17.2), look: v(0.1 * side, 0.55, -4), fov: 30, stiff: 6 });
 	},
-	/** Follow the ball from a fixed position in the stands, snapping out to `wide` metres around it. */
-	follow(pos: [number, number, number], ball: At, subject?: () => THREE.Vector3 | undefined, wide = 15): Shot {
+	/**
+	 * Follow the ball from a fixed position in the stands: wide at first, wider still while the operator finds the
+	 * ball, then in on it and whatever else matters.
+	 */
+	follow(pos: [number, number, number], ball: At, framing: () => Framing): Shot {
 		const p = v(...pos);
-		let zoom = 0;
+		const away = Math.max(12, p.distanceTo(v(0, 0, 8.8)));
+		const last = v(0, 0, 0);
+		const speed = v(0, 0, 0);
+		const lead = v(0, 0, 0);
+		let other: THREE.Vector3 | undefined;
+		let on = 0;
+		let settled = 0;
+		let up = 0;
 		return (t, dt) => {
 			const b = ball();
-			const s = subject?.();
-			zoom = damp(zoom, s ? 1 : 0, 2.2, dt);
-			const look = s ? b.clone().lerp(s.clone().setY(0.8), 0.45) : b.clone();
-			look.y = Math.max(0.6, look.y * 0.86);
-			const d = p.distanceTo(look);
-			// Tightening on the fielder.
-			const span = lerp(wide + clamp(b.y * 0.55, 0, 14), 7.6, zoom);
-			return { pos: p, look, fov: clamp(angleOf(span, d), 5, 46), stiff: t < 0.4 ? 14 : 7.5 };
+			if (t > dt * 1.5) speed.lerp(last.sub(b).divideScalar(-dt).clampLength(0, 45), 1 - Math.exp(-10 * dt));
+			last.copy(b);
+			const f = framing();
+			settled = damp(settled || f.width, f.width, 2.2, dt);
+			up = damp(up, f.up ?? 0, 2.2, dt);
+			on = damp(on, f.subject ? 1 : 0, 2.2, dt);
+			// Slide from one subject to the next. When the last one goes, the camera comes back to the ball.
+			if (f.subject) other = other ? other.lerp(f.subject, 1 - Math.exp(-3 * dt)) : f.subject.clone();
+			// Lead the ball by about as much as the rig trails.
+			const look = b.clone().addScaledVector(speed, 0.07);
+			look.y = Math.max(0.6, look.y);
+			let width = settled + clamp(b.y, 0, 25);
+			if (other) {
+				lead.subVectors(other, b).setY(0);
+				width = Math.max(width, Math.min(34, lead.length() * 1.5) * on);
+				// Never so far over that the ball leaves the picture.
+				look.addScaledVector(lead.multiplyScalar(0.45).clampLength(0, width * 0.36), on);
+				look.y = lerp(look.y, 0.8, 0.45 * on);
+			}
+			const wide = lens(curve(OPEN, t), away);
+			const close = lens(width, p.distanceTo(look));
+			const fov = clamp(wide * (close / wide) ** Math.max(smoothstep(1.3, 3.2, t), on * 0.9), 2, 46);
+			// A high ball stays in the upper part of the picture, with the ground it is coming down to below.
+			look.y += up - smoothstep(4, 14, b.y) * 0.44 * Math.tan((fov * DEG) / 2) * p.distanceTo(look);
+			return { pos: p, look, fov, stiff: 9 };
 		};
 	},
 	/**
@@ -189,12 +302,15 @@ export const shots = {
 		const pace = v(0, 0, 0);
 		const step = v(0, 0, 0);
 		let last: THREE.Vector3 | undefined;
+		let y = 0;
 		const stiff = 4;
 		return (t, dt) => {
 			const s = subject().clone();
 			step.subVectors(s, last ?? s).divideScalar(dt || 1);
 			// Anything faster is a jump to another place, not a run.
 			if (step.lengthSq() < 144) pace.lerp(step, 1 - Math.exp(-6 * dt));
+			// Pan with them, but do not nod along with every step.
+			y = last ? damp(y, s.y, 2.5, dt) : s.y;
 			last = s;
 			// Lead a moving subject by as much as the operator lags, and drift across slowly.
 			const look = s.clone().addScaledVector(pace, 1 / stiff);
@@ -202,8 +318,15 @@ export const shots = {
 			const drift = (span * 0.022 * (t - 1.2)) / d;
 			look.x += (pos.z - s.z) * drift;
 			look.z -= (pos.x - s.x) * drift;
-			look.y = s.y - drop;
-			return { pos, look, fov: angleOf(span * (1 - Math.min(t, 4) * 0.012), d), stiff, focus: s, blur: 6 };
+			look.y = y - drop;
+			return {
+				pos,
+				look,
+				fov: lens(((span * 16) / 9) * (1 - Math.min(t, 4) * 0.012), d),
+				stiff,
+				focus: s,
+				handheld: 0.3,
+			};
 		};
 	},
 	/** The same shot, with the focus pulled through the subject to the background after `at` seconds. */
@@ -234,21 +357,27 @@ export const shots = {
 		const pos = at(deg, -36, 2.4);
 		return (t) => ({ pos, look: at(deg + turn * (t - 1) * 0.55, 14, 4), fov: 4.8, stiff: 1e5 });
 	},
-	/** Low hand-held tracking shot alongside a moving subject. */
-	track(subject: At, offset: [number, number, number], fov = 30, dof = true): Shot {
+	/** Low beside the rope. With `after` it then whips round to follow the ball, `gone` seconds after the stroke. */
+	low(from: [number, number, number], at: At, width: number, after?: { ball: At; gone: () => number }): Shot {
+		const pos = v(...from);
 		return () => {
-			const s = subject().clone();
-			return {
-				pos: s
-					.clone()
-					.add(v(...offset))
-					.setY(offset[1]),
-				look: s.clone().setY(1.05),
-				fov,
-				stiff: 9,
-				focus: dof ? s : undefined,
-				handheld: 1,
-			};
+			const look = at().clone();
+			const k = after ? smoothstep(0.1, 0.5, after.gone()) : 0;
+			let across = width;
+			if (after && k > 0) {
+				const b = after.ball();
+				look.lerp(b, k).setY(Math.max(1, look.y));
+				across = lerp(width, 15 + clamp(b.y, 0, 25), k);
+			}
+			return { pos, look, fov: lens(across, pos.distanceTo(look)), stiff: 14, focus: k < 0.5 ? look : undefined };
+		};
+	},
+	/** Find something small and far away, then zoom right in on it. */
+	crash(pos: THREE.Vector3, at: THREE.Vector3, wide: number, tight: number): Shot {
+		const d = pos.distanceTo(at);
+		return (t) => {
+			const k = smoothstep(0.4, 1.7, t);
+			return { pos, look: at, fov: lens(wide * (tight / wide) ** k, d), stiff: 12, focus: at, handheld: 0.4 };
 		};
 	},
 	/**

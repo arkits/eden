@@ -10,15 +10,8 @@ const SPREAD = 16;
 /** How much of each new frame goes into the picture once it has settled. */
 const SETTLED = 0.07;
 
-/** Seconds the shutter is open: 1/100, as in the footage. */
-export const SHUTTER = 0.01;
-/** Picture heights per second at which a pan starts to smear, and at which it smears in full. */
-const WHIP = [1.3, 2.6] as const;
-
-/** How much of its true smear a pan at this speed gets. Ordinary following shots stay clean. */
-export function whip(speed: number) {
-	return THREE.MathUtils.smoothstep(speed, WHIP[0], WHIP[1]);
-}
+/** Seconds the shutter is open. In the footage a struck ball smears by about its own width, and a fast pan by 0.5%. */
+export const SHUTTER = 1 / 300;
 
 const halton = (i: number, base: number) => {
 	let f = 1;
@@ -151,10 +144,11 @@ export class TemporalScenePass extends Pass {
 			uniform float uSmear;
 			varying vec2 vUv;
 			void main() {
-				if (uSmear > 0.0) {
-					// The camera whips round. Only its turning and zooming count, so distance does not matter.
-					vec4 was = uToPast * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
-					vec2 way = (vUv - (was.xy / was.w * 0.5 + 0.5)) * uSmear;
+				vec2 size = vec2(textureSize(tPicture, 0));
+				// Only the camera's turning and zooming count, so distance does not matter.
+				vec4 was = uToPast * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+				vec2 way = (vUv - (was.xy / was.w * 0.5 + 0.5)) * uSmear;
+				if (length(way * size) > 0.5) {
 					float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
 					vec3 sum = vec3(0.0);
 					for (int i = 0; i < 8; i++) sum += min(texture2D(tPicture, vUv + way * ((float(i) + 0.5 + dither) / 8.0 - 0.5)).rgb, 8.0);
@@ -183,10 +177,9 @@ export class TemporalScenePass extends Pass {
 	};
 	private readonly now = new THREE.Matrix4();
 	private readonly dir = new THREE.Vector3();
-	private readonly corner = new THREE.Vector3();
 	private readonly smears: boolean;
 
-	/** `smears` blurs the backdrop when the camera whips round. */
+	/** `smears` blurs the backdrop as the camera pans. */
 	constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera, smears: boolean) {
 		super("TemporalScenePass");
 		this.world = scene;
@@ -218,24 +211,6 @@ export class TemporalScenePass extends Pass {
 		this.next.setSize(w, h);
 		this.resolve.uniforms.uSize?.value.set(w, h);
 		this.restart();
-	}
-
-	/** How far the shutter drags the backdrop, as a share of its movement since the last frame. */
-	private smear(toPast: THREE.Matrix4, dt: number) {
-		if (!this.smears || this.age < 2 || dt <= 0) return 0;
-		const { corner, eye } = this;
-		let far = 0;
-		for (const [x, y] of [
-			[0, 0],
-			[0.7, 0.7],
-			[-0.7, 0.7],
-			[0.7, -0.7],
-			[-0.7, -0.7],
-		] as const) {
-			corner.set(x, y, 1).applyMatrix4(toPast);
-			far = Math.max(far, Math.hypot((x - corner.x) * eye.aspect, y - corner.y) / 2);
-		}
-		return Math.min(1, SHUTTER / dt) * whip(far / dt);
 	}
 
 	override render(
@@ -284,8 +259,10 @@ export class TemporalScenePass extends Pass {
 		// Back into the same buffer, over the backdrop's own colours but keeping its depth.
 		const c = this.copy.uniforms as Record<string, THREE.IUniform>;
 		if (c.tPicture) c.tPicture.value = this.past.texture;
-		if (c.uSmear) c.uSmear.value = this.smear(u.uToPast?.value, dt);
-		c.uToPast?.value.copy(u.uToPast?.value);
+		// The share of the last frame's movement the shutter was open for. There is nothing to go by after a cut.
+		if (c.uSmear) c.uSmear.value = this.smears && this.age > 1 && dt > 0 ? Math.min(1, SHUTTER / dt) : 0;
+		// Without the half-pixel shift, which is no movement of the camera's.
+		c.uToPast?.value.copy(now).invert().premultiply(was.view);
 		this.fullscreenMaterial = this.copy;
 		renderer.setRenderTarget(target);
 		renderer.render(this.scene, this.camera);
