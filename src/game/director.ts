@@ -1350,9 +1350,12 @@ export class Director {
 		stage.camera.cut(this.closeUp(ump, { dist: 4, angle: 0.2, drop: 0.3, fov: 26 }));
 		await clock.wait(0.6);
 		if (given) {
-			ump.play("ump_out", { fade: 0.25 });
+			ump.play("ump_out", { fade: 0.25, next: "ump_idle" });
 			this.cheer(s.i.bowling, 4);
-		} else audio.sfx("ooh", 0.7);
+		} else {
+			ump.play("ump_notout", { fade: 0.25, next: "ump_idle" });
+			audio.sfx("ooh", 0.7);
+		}
 		await clock.wait(1.4);
 
 		// Either side may ask for ball-tracking.
@@ -1374,7 +1377,7 @@ export class Director {
 			const upheld = technical === "umpire's call" ? given : check.out;
 			if (aggrieved === this.o.human) this.o.watch?.review(upheld !== given);
 			hud.lower(aggrieved, `${TEAMS[aggrieved].name} review`, `On-field decision: ${given ? "out" : "not out"}`, [], 3);
-			ump.play("ump_tv", { fade: 0.25 });
+			ump.play("ump_tv", { fade: 0.25, next: "ump_idle" });
 			await clock.wait(2);
 			hud.clearLower();
 			hud.wipe(aggrieved);
@@ -1442,7 +1445,7 @@ export class Director {
 				await clock.wait(1.4);
 			}
 			given = upheld;
-			ump.play(given ? "ump_out" : "ump_idle", { fade: 0.25 });
+			ump.play(given ? "ump_out" : "ump_notout", { fade: 0.25, next: "ump_idle" });
 			await clock.wait(1.1);
 		}
 		return this.finishBall(s, given ? { runs: 0, extra, wicket: { how: "lbw", who: "striker" } } : { runs: 0, extra }, {

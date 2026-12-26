@@ -121,7 +121,7 @@ def body(name, c):
         i_, k_ = SI["Head"], SI["Neck2"]; H = G[:, i_]; z_ = H[:, :, 2]; flat = np.stack([unit(np.cross([0, 1.0, 0], z_)), np.zeros_like(z_), z_], -1); flat[:, :, 1] = np.cross(z_, flat[:, :, 0]); D = slerp(H, flat, c["level"]); G[:, k_] = slerp(G[:, k_], D @ T(H) @ G[:, k_], .5); G[:, i_] = D
     if "hang" in c: hang(G, X, c["hang"])
     t = np.arange(n) * 30 / fps - a
-    if name in reactions.UMPIRES: umpire.motion(name, G, X, t)
+    if name.startswith("ump_"): umpire.motion(name, G, X, t)
     else: reactions.apply(name, G, X, t)
     g = lambda j: G[:, SI[j]]; x = lambda j: X[:, SI[j]]
     B = Body(n); B.fps = fps; hip = x("Hips") + [0, -.018 + c.get("lift", 0), 0]
@@ -362,7 +362,7 @@ def gather(B, name, c, t):
 
 def finish(name, c):
     B = body(name, c); t = np.arange(B.n) / B.fps * 30 - B.cut[0] * 30 / B.fps; digits = finger_poses(c, t)
-    if name in reactions.UMPIRES: umpire.hold(B, name, t)
+    if name.startswith("ump_"): umpire.hold(B, name, t)
     if "event" in c:
         field.apply(B, name, (t - c["event"][1]) / 30)
         if c["event"][0] == "grab": gather(B, name, c, t)

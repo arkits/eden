@@ -205,11 +205,16 @@ plants and fits the hands to the positions in MCC Law 2.13. The signals are adap
 
 - `umpire.py` samples trial 13_27 for the wide, six and bye, 15_11 for the no-ball and 141_16 for the
   raised arm when giving a batter out. The extended fingers compensate for the relaxed curl in the mesh.
-- Trial 31_01 supplies the weight shift at rest, the sweep for four, the initial lift for a TV referral
-  and the crossed arms when reversing a decision. The four finishes across the chest within the camera shot.
+- Trial 31_01 supplies the sweep for four, the initial lift for a TV referral and the crossed arms when
+  reversing a decision. The four finishes across the chest within the camera shot.
   The review uses a fitted rectangle after the lift. Only a changed decision plays `ump_revoke`.
-- The umpire follows the ball at rest and looks ahead while signalling. The game has a bye clip available
-  for playback. The scoring model currently tracks wides and no-balls as extras.
+- At rest the hands are folded in front of the belt. `clasp.py` fits the right hand and its fingers to the
+  back of the left on the finished meshes and writes `clasp.json`. Every signal starts and ends there, and
+  an arm without a part in the signal hangs by the seam of the trousers.
+- `ump_idle` lasts ten seconds: the weight moves from one leg to the other, with a deeper breath and a glance
+  each way. These layers are keyed in `umpire.py`, over feet that stay planted. `ump_notout` shakes the head.
+- The umpire follows a moving ball at rest, looks around once it is dead and looks ahead while signalling.
+  The game has a bye clip available for playback. The scoring model currently tracks wides and no-balls as extras.
 
 ### Cricket motion calibration
 

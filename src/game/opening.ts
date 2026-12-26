@@ -284,7 +284,9 @@ export class Opening {
 		} finally {
 			main.place(-0.35, -12.9, 0);
 			leg.place(-21, 9, Math.PI / 2);
-			for (const u of [main, leg]) u.play("ump_idle", { fade: 0 });
+			main.play("ump_idle", { fade: 0 });
+			// Out of step with each other.
+			leg.play("ump_idle", { fade: 0, from: 5 });
 		}
 	}
 	/** Last words in a ring, arms round shoulders. */

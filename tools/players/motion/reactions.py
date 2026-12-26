@@ -21,7 +21,7 @@ FILES = {
 
 
 UMPIRES = {
-    "ump_idle": "31_01", "ump_revoke": "31_01", "ump_four": "31_01", "ump_tv": "31_01",
+    "ump_revoke": "31_01", "ump_four": "31_01", "ump_tv": "31_01",
     "ump_wide": "13_27", "ump_six": "13_27", "ump_bye": "13_27",
     "ump_noball": "15_11", "ump_out": "141_16",
 }

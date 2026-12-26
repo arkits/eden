@@ -404,7 +404,7 @@ function recorded(name: string) {
 	action.play();
 	return {
 		frame(i: number) {
-			const [t, x, y, z] = info[name].rootMotion[i];
+			const [t, x, y, z] = info[name].loop ? [i / 30, 0, 0, 0] : info[name].rootMotion[i];
 			mixer.setTime(t);
 			model.position.set(x, y, z);
 		},
@@ -517,6 +517,27 @@ it.each(["bowl_fast", "bowl_spin", "throw_over", "throw_under"])(
 		}
 	},
 );
+
+it("folds the umpire's hands and keeps the body moving over planted feet", () => {
+	const { frame, point } = recorded("ump_idle");
+	const seen = { hips: [] as number[], turn: [] as number[], feet: [] as number[] };
+	frame(0);
+	const start = point("foot_L");
+	for (let i = 0; i < Math.floor(info.ump_idle.duration * 30); i += 3) {
+		frame(i);
+		// One palm on the back of the other hand, in front of the belt.
+		expect(point("hand_R").distanceTo(point("hand_L"))).toBeLessThan(0.15);
+		expect(point("middle_01_R").distanceTo(point("middle_01_L"))).toBeLessThan(0.085);
+		expect(Math.abs(point("middle_01_R").x - point("hips").x)).toBeLessThan(0.08);
+		seen.hips.push(point("hips").x);
+		seen.turn.push(point("eye_L").sub(point("eye_R")).normalize().z);
+		seen.feet.push(point("foot_L").distanceTo(start));
+	}
+	const range = (v: number[]) => Math.max(...v) - Math.min(...v);
+	expect(range(seen.hips)).toBeGreaterThan(0.05);
+	expect(range(seen.turn)).toBeGreaterThan(0.35);
+	expect(Math.max(...seen.feet)).toBeLessThan(0.004);
+});
 
 it.each(["ump_wide", "ump_noball"])("holds the correct number of arms horizontal for %s", (name) => {
 	const { frame, point } = recorded(name);

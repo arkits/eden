@@ -695,6 +695,9 @@ export class Actor {
 	private finished = false;
 	private bare = false;
 	private readonly look = { yaw: 0, pitch: 0, eyeYaw: 0, eyePitch: 0 };
+	private readonly lastWatch = V();
+	/** How much an umpire cares about the ball: all of it in play, then their eyes wander. */
+	private interest = 0;
 	private life: number;
 	private blinkAt: number;
 	private readonly mood = { blink: 0, jawOpen: 0, smile: 0, effort: 0 };
@@ -1169,6 +1172,14 @@ export class Actor {
 			yaw = Math.atan2(v1.x, v1.z);
 			pitch = Math.atan2(-v1.y, Math.hypot(v1.x, v1.z));
 			far = Math.abs(yaw) > 1.75 || v1.lengthSq() < 0.09;
+		}
+		if (this.costume === "umpire" && !this.options.focus && dt > 0) {
+			const live = !!watch && this.lastWatch.distanceTo(watch) > 1.5 * dt;
+			if (watch) this.lastWatch.copy(watch);
+			this.interest = live ? 1 : Math.max(0, this.interest - dt / 1.2);
+			const share = smoothstep(0, 1, this.interest);
+			yaw *= share;
+			pitch *= share;
 		}
 		const k = 1 - Math.exp(-7 * dt);
 		look.yaw += ((far ? 0 : clamp(yaw, -1.05, 1.05)) - look.yaw) * k;

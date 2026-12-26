@@ -82,7 +82,7 @@ Clips (exact names):
   `keep_stump` (`break`).
 - Reactions: `appeal`, `celebrate_fist`, `celebrate_jump`, `celebrate_run` (loop, arms wide),
   `clap` (loop), `disappoint`, `hands_on_head`, `huddle` (loop), `high_five`.
-- Umpire: `ump_idle` (loop), `ump_out`, `ump_four`, `ump_six`, `ump_wide`, `ump_noball`, `ump_bye`,
+- Umpire: `ump_idle` (loop), `ump_notout`, `ump_out`, `ump_four`, `ump_six`, `ump_wide`, `ump_noball`, `ump_bye`,
   `ump_tv` (draws the box).
 
 Each `grab` clip also has `grabPoint` in root space.

@@ -54,7 +54,7 @@ add("bowl_fast", event=("release", 27), fps=60, still=.8, fingers=[(0, "run", "b
 add("bowl_spin", event=("release", 34), fps=60, still=.8, fingers=[(0, "relaxed", "ball"), (20, "open", "ball"), (33, "relaxed", "ball"), (35, "relaxed", "splay"), (48, "relaxed", "relaxed")])
 add("bowl_follow_idle", loop=(80, 125), hang=(-3, 9, 24, 26), fingers=[(0, "relaxed", "relaxed")])
 add("idle", loop=(80, 125), erect=(3, 20), hang=(-8, 7, 22, 24), fingers=R1); add("idle_2", loop=(100, 150), touch=True, fingers=[(0, "cup", "cup")]); add("idle_3", loop=(60, 125), fingers=[(0, "flat", "flat")])
-add("ump_idle", loop=(80, 125), erect=(4, 22), fingers=[(0, "cup", "cup")]); add("ready_2", loop=(100, 110), whole=1, erect=(4, 24), fingers=[(0, "cup", "cup")]); add("ready", loop=(60, 120), erect=(0, 20), fingers=[(0, "open", "open")]); add("keep_crouch", loop=(90, 100), whole=1, erect=(6, 26), level=.9, fingers=[(0, "cup", "cup")])
+add("ump_idle", loop=(0, 0), whole=1, fps=60, tempo=.5, erect=(4, 22), fingers=[(0, "held", "hold")]); add("ump_notout", src="ump_idle", cut=(0, 60), erect=(4, 22), fingers=[(0, "held", "hold")]); add("ready_2", loop=(100, 110), whole=1, erect=(4, 24), fingers=[(0, "cup", "cup")]); add("ready", loop=(60, 120), erect=(0, 20), fingers=[(0, "open", "open")]); add("keep_crouch", loop=(90, 100), whole=1, erect=(6, 26), level=.9, fingers=[(0, "cup", "cup")])
 add("turn_left", erect=(0, -9), cut=(27, 53), unyaw=1, fingers=R1); add("turn_right", src="turn_left", mirror=1, erect=(0, -9), cut=(27, 53), unyaw=1, fingers=R1)
 add("run_stop", erect=(0, -9), cut=(18, 62), still=.9, fingers=[(0, "run", "run"), (30, "relaxed", "relaxed")])
 CU = [(0, "open", "open"), (14, "cup", "cup"), (19, "ball", "ball"), (32, "cup", "cup")]
@@ -66,12 +66,12 @@ add("pickup_run", event=("grab", 16), still=1.2, fingers=PK); add("pickup_still"
 add("slide_stop", pick=2, event=("grab", 20), free=1, fingers=[(0, "open", "open"), (18, "open", "cup"), (23, "relaxed", "ball")])
 add("throw_over", cut=(0, 24), event=("release", 17), fps=60, still=.7, fingers=[(0, "relaxed", "ball"), (8, "open", "ball"), (16, "relaxed", "ball"), (18, "relaxed", "open"), (30, "relaxed", "relaxed")]); add("throw_under", cut=(0, 33), event=("release", 17), fps=60, still=.7, fingers=[(0, "relaxed", "ball"), (16, "relaxed", "ball"), (18, "relaxed", "open"), (30, "relaxed", "relaxed")])
 add("drop", cut=(16, 96), fingers=[(0, "cup", "cup"), (30, "open", "open"), (60, "relaxed", "relaxed")])
-add("ump_out", erect=(2, 26), fingers=[(0, "cup", "cup"), (12, "relaxed", "indicate"), (58, "relaxed", "indicate"), (76, "cup", "cup")])
+add("ump_out", erect=(2, 26), fingers=[(0, "held", "hold"), (12, "relaxed", "indicate"), (58, "relaxed", "indicate"), (76, "held", "hold")])
 for n, end in (("ump_six", 73), ("ump_wide", 69), ("ump_noball", 69), ("ump_bye", 69), ("ump_four", 89)):
     left = "signal" if n in ("ump_six", "ump_wide") else "relaxed"
-    add(n, erect=(2, 24), fingers=[(0, "cup", "cup"), (12, left, "signal"), (end - 18, left, "signal"), (end, "cup", "cup")])
-add("ump_revoke", src="ump_idle", cut=(0, 49), erect=(4, 22), fingers=[(0, "cup", "cup"), (12, "signal", "signal"), (32, "signal", "signal"), (48, "cup", "cup")])
-add("ump_tv", erect=(2, 24), fingers=[(0, "cup", "cup"), (12, "indicate", "indicate"), (55, "indicate", "indicate"), (69, "cup", "cup")])
+    add(n, erect=(2, 24), fingers=[(0, "held", "hold"), (12, left, "signal"), (end - 18, left, "signal"), (end, "held", "hold")])
+add("ump_revoke", src="ump_idle", cut=(0, 49), erect=(4, 22), fingers=[(0, "held", "hold"), (12, "signal", "signal"), (32, "signal", "signal"), (48, "held", "hold")])
+add("ump_tv", erect=(2, 24), fingers=[(0, "held", "hold"), (12, "indicate", "indicate"), (55, "indicate", "indicate"), (69, "held", "hold")])
 add("appeal", fingers=[(0, "relaxed", "relaxed"), (10, "open", "point"), (80, "open", "point"), (95, "relaxed", "relaxed")]); add("celebrate_roar", fingers=[(0, "relaxed", "relaxed"), (8, "fist", "fist"), (999, "fist", "fist")]); add("celebrate_fist", erect=(0, -14), cut=(6, 120), fingers=[(0, "relaxed", "relaxed"), (10, "fist", "fist"), (999, "fist", "fist")])
 add("appeal_turn", src="appeal", unyaw=1, fingers=CLIPS["appeal"]["fingers"])
 add("celebrate_jump", cut=(5, 90), fingers=[(0, "fist", "fist")]); add("hands_on_head", cut=(5, 120), fingers=[(0, "relaxed", "relaxed"), (14, "flat", "flat"), (999, "flat", "flat")]); add("disappoint", cut=(32, 120), fingers=R1)

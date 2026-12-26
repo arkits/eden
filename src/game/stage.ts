@@ -96,14 +96,14 @@ export class Stage {
 		this.world.reflect(this.stadium);
 		this.wickets.striker.join(this.arena);
 		this.wickets.bowler.join(this.arena);
-		const ump = (x: number, z: number, h: number, face: string) => {
+		const ump = (x: number, z: number, h: number, face: string, from = 0) => {
 			const a = this.kit.create("umpire", "ump", undefined, face);
 			a.place(x, z, h);
-			a.play("ump_idle", { fade: 0 });
+			a.play("ump_idle", { fade: 0, from });
 			scene.add(a.group);
 			return a;
 		};
-		this.umpires = { main: ump(-0.35, -12.9, 0, "H"), leg: ump(-21, 9, Math.PI / 2, "E") };
+		this.umpires = { main: ump(-0.35, -12.9, 0, "H"), leg: ump(-21, 9, Math.PI / 2, "E", 5) };
 		this.recorder = new Recorder([], []);
 	}
 

@@ -42,8 +42,12 @@ THUMB = dict(relaxed=((-.46, .80, .38), (-.27, .93, .26)))
 def onto(a, b):
     """Smallest rotation that takes direction a to direction b."""
     a, b = unit(np.asarray(a, float)), unit(np.asarray(b, float)); v = np.cross(a, b); n = np.linalg.norm(v); return Q.from_rotvec(v / max(n, 1e-9) * np.arctan2(n, a @ b)).as_matrix()
+# The umpire's folded hands, fitted to each other by clasp.py: the left is `held`, the right does the holding.
+FOLDED = pathlib.Path(__file__).parent / "clasp.json"
+CLASP = json.loads(FOLDED.read_text()) if FOLDED.exists() else {}
 def fingers(kind, s):
     """Local rotations for the fifteen finger bones of a hand."""
+    if kind in CLASP: return {f"{b}_{s}": Q.from_rotvec(r).as_matrix() for b, r in CLASP[kind].items()}
     a, spread, thumb = GRIPS[kind]; k = 1 if s == "L" else -1; H = HAND[s]; out = {}
     for i, d in enumerate(DIG):
         prev = np.eye(3); c = 0
