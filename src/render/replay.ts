@@ -17,6 +17,8 @@ export class Recorder {
 	recording = false;
 	/** Named moments, in recorded seconds. */
 	readonly marks = new Map<string, number>();
+	/** Someone to show a little to one side of where they were, so that a close look agrees with the decision. */
+	moved?: { actor: Actor; by: THREE.Vector3 };
 
 	constructor(actors: Actor[], loose: THREE.Object3D[], seconds = 14) {
 		this.actors = actors;
@@ -28,6 +30,7 @@ export class Recorder {
 	start() {
 		this.frames.length = 0;
 		this.marks.clear();
+		this.moved = undefined;
 		this.clock = 0;
 		this.recorded = 0;
 		this.recording = true;
@@ -86,6 +89,7 @@ export class Recorder {
 		const f = Math.min(Math.max(t * RATE, 0), n - 1.001);
 		const i = Math.floor(f);
 		this.draw(this.frames[i] as Float32Array, this.frames[i + 1] as Float32Array, f - i);
+		if (this.moved) this.moved.actor.group.position.add(this.moved.by);
 	}
 	private draw(A: Float32Array, B: Float32Array, k: number) {
 		const L = (j: number) => (A[j] as number) + ((B[j] as number) - (A[j] as number)) * k;

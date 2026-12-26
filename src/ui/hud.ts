@@ -3,6 +3,7 @@ import type { Action, Bind } from "../game/input.ts";
 import type { Strip } from "../game/strips.ts";
 import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 import type { VariationInfo } from "../sim/delivery.ts";
+import type { Sound } from "../sim/reviews.ts";
 import { type BatterCard, type BowlerCard, type Innings, type Match, oversText } from "../sim/rules.ts";
 import { h } from "./dom.ts";
 import { key, padBar } from "./prompts.ts";
@@ -22,6 +23,13 @@ export const figures = (b: BowlerCard) => `${b.wickets}/${b.runs}`;
 const ballClass = (l: string) =>
 	l === "W" ? "w" : l === "4" ? "b4" : l === "6" ? "b6" : /wd|nb|b$/.test(l) ? "x" : "";
 
+/** How loud the stumps microphone is, 0 to 1, this many seconds after the ball is level with the bat. */
+export function loudness(heard: Sound, t: number): number {
+	const hum = 0.05 + 0.06 * Math.abs(Math.sin(t * 675) * Math.sin(t * 325 + 1));
+	if (heard === "nothing") return hum;
+	const [at, size, width] = heard === "edge" ? [0.004, 0.9, 0.009] : [0.055, 0.42, 0.014];
+	return hum + size * Math.exp(-(((t - at) / width) ** 2)) * (0.75 + 0.25 * Math.cos((t - at) * 1500));
+}
 /** "2 reviews left" */
 export const reviewsLeft = (n: number) => (n ? `${n} review${n === 1 ? "" : "s"} left` : "No reviews left");
 
@@ -408,15 +416,15 @@ export class Hud {
 				),
 		);
 	}
-	/** What the microphone in the stumps heard, drawn up to `t` seconds after the ball passed the bat: nothing much. */
-	sound(t: number | undefined) {
+	/** What the microphone in the stumps heard, drawn up to `t` seconds after the ball passed the bat. */
+	sound(t: number | undefined, heard: Sound = "nothing", verdict?: string, note?: string) {
 		if (t === undefined) return this.show("sound", undefined);
 		const N = 60;
 		const SPAN = 0.12;
 		let el = this.slots.get("sound");
 		if (!el) {
 			const bars = Array.from({ length: N }, (_, k) =>
-				h("i", { style: { height: `${5 + 6 * Math.abs(Math.sin(k * 2.7) * Math.sin(k * 1.3 + 1))}%` } }),
+				h("i", { style: { height: `${100 * loudness(heard, ((k + 0.5) / N) * 2 * SPAN - SPAN)}%` } }),
 			);
 			el = h("div", { class: "drs sound" }, h("h3", null, "Edge check"), h("section", null, ...bars), h("p"));
 			this.show("sound", el);
@@ -425,7 +433,10 @@ export class Hud {
 		el.querySelectorAll("i").forEach((b, k) => {
 			b.classList.toggle("on", k <= to);
 		});
-		(el.querySelector("p") as HTMLElement).textContent = to < N * 0.75 ? "" : "No bat";
+		(el.querySelector("p") as HTMLElement).textContent =
+			note ?? (to < N * 0.75 ? "" : heard === "edge" ? "Spike at the bat" : "No bat");
+		if (verdict && !el.querySelector(".verdict"))
+			el.append(h("div", { class: `verdict shown ${verdict === "Out" ? "r" : "g"}` }, verdict));
 	}
 	/** Seconds left to ask for a review, on a clock of its own or in the prompt. */
 	countdown(team: TeamId | undefined, seconds = 0, left = 0) {

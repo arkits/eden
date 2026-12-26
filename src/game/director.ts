@@ -22,7 +22,6 @@ import {
 	byeChance,
 	type Contact,
 	chooseShot,
-	type LbwCheck,
 	lbwCheck,
 	offPads,
 	pastKeeper,
@@ -52,14 +51,16 @@ import { type FieldPreset, keeperSpot, keeperUp, type Position, placeField } fro
 import { type Extras, releaseReach, scorePlay, settledness, sideOf, simulateBall } from "../sim/headless.ts";
 import { type Fielder, makeFielders, Play, type PlayEvent } from "../sim/play.ts";
 import {
+	type Appeal,
 	aiReviews,
 	freshReviews,
 	lbwAppeal,
+	missAppeal,
+	nickAppeal,
 	type Review,
 	type Reviews,
-	reviewLbw,
+	reviewed,
 	spendReview,
-	umpireGives,
 } from "../sim/reviews.ts";
 import {
 	type BallResult,
@@ -142,6 +143,8 @@ const THROUGH: Partial<Record<ShotName, number>> = {
 const CHARGE = /^(loft|slog_mid|drive)/;
 /** Seconds a side has to ask for a review. */
 const REVIEW_TIME = 15;
+/** Metres of the drawn bat, from the top of the handle to the toe and across the blade. */
+const [BAT_LENGTH, BAT_WIDTH] = [0.86, 0.11];
 /** A run-out goes upstairs when the batter is short, or home, by less than this many seconds. */
 const CHECK = { short: 0.12, home: 0.3 };
 
@@ -1297,8 +1300,9 @@ export class Director {
 		});
 		const live = new LivePlay(stage, play, s.striker, s.nonStriker, s.bowler.id, stage.ball.position, s.backing);
 		const speed = Math.hypot(c.v?.x ?? 0, c.v?.z ?? 0);
+		const nick = !loose && c.quality === "edge" ? nickAppeal(c) : undefined;
 		if (loose) audio.sfx("pad", loose.off === "legbye" ? 1 : 0.4);
-		else if (c.quality === "edge") audio.sfx("bat_edge", 1);
+		else if (nick) audio.sfx("bat_edge", 1 - 0.6 * nick.doubt);
 		else if (speed > 21) audio.sfx("bat_hard", clamp(speed / 34, 0.55, 1));
 		else audio.sfx("bat_soft", 0.8);
 		if (!loose && speed > 26 && c.quality !== "mistimed") stage.camera.shake(0.35);
@@ -1389,6 +1393,13 @@ export class Director {
 		this.wander(s, 0);
 
 		const result = scorePlay(play, loose ? undefined : c, d, loose?.off);
+		if (nick?.doubt && play.caught?.role === "keeper") {
+			const catcher = play.caught.player;
+			const { out, checked } = await this.decide(s, nick);
+			return out
+				? this.finishBall(s, result, { contact: c, delivery: d, edgeBehind: true, catcher, checked })
+				: this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d, beaten: true });
+		}
 		let checked = false;
 		const { race } = play;
 		// Not if they were good enough for another run after it.
@@ -1457,7 +1468,8 @@ export class Director {
 			case "catch":
 				audio.sfx("catch", 1, pan);
 				stage.recorder.mark("moment");
-				this.cheer(s.i.bowling, 5);
+				// Nobody celebrates a faint edge until the umpire has answered.
+				if (e.fielder.role !== "keeper" || c.quality !== "edge" || !nickAppeal(c).doubt) this.cheer(s.i.bowling, 5);
 				break;
 			case "drop":
 				audio.sfx("catch", 0.4, pan);
@@ -1571,7 +1583,7 @@ export class Director {
 		hud.skippable(true);
 		await this.appeal(s);
 		stage.recorder.stop();
-		drawScreens(stage, this.match, { text: "THIRD UMPIRE", color: "#07130d", ink: "#ffb42e" });
+		this.board("Decision pending");
 		// They have stepped out to the side to see the line for themselves.
 		ump.place(...this.clearest([-6, 6, -9, 9], [-11.5, -8.5]), 0);
 		ump.play("ump_tv", { fade: 0, from: 0.15, next: "ump_idle" });
@@ -1580,8 +1592,11 @@ export class Director {
 		audio.say("review", 3);
 		await this.beat(2.1);
 		await this.replay(s.i.bowling, angles, "Third umpire");
-		const text = out ? "OUT" : "NOT OUT";
-		drawScreens(stage, this.match, { text, color: out ? "#c92a1c" : "#2f8f5b", ink: "#ffffff" });
+		// Everyone in the ground is watching the big screen.
+		stage.camera.cut(shots.glide([-14, 4, -8], [-13, 4, -7.4], [79, 14, 53], [79, 14, 53], 15, 3));
+		await this.beat(0.8);
+		this.board(out ? "Out" : "Not out");
+		await this.beat(1);
 		ump.play(out ? "ump_out" : "ump_notout", { fade: 0, next: "ump_idle" });
 		stage.camera.cut(this.closeUp(ump, { span: 1.9, angle: 0.2 }));
 		if (!out) {
@@ -1591,13 +1606,18 @@ export class Director {
 		await this.beat(out ? 0.9 : 1.6);
 		return true;
 	}
+	/** What the big screens say while a decision is being checked. */
+	private board(text: "Decision pending" | "Out" | "Not out") {
+		const color = { "Decision pending": "#07130d", Out: "#c92a1c", "Not out": "#2f8f5b" }[text];
+		drawScreens(this.stage, this.match, { text: text.toUpperCase(), color, ink: "#ffffff" });
+	}
 	/** The keeper goes up, and those around the bat with them. */
 	private async appeal(s: BallScene) {
 		const { stage, clock } = this;
 		const focus = stage.umpires.main.headPosition();
 		this.audio.sfx("appeal", 1);
 		// Distance staggers the response without consuming match RNG or changing the decision clock.
-		const calls = [{ actor: s.keeper, delay: 0.055, speed: 1.04 }];
+		const calls = DOWN.test(s.keeper.clip) ? [] : [{ actor: s.keeper, delay: 0.055, speed: 1.04 }];
 		for (const f of s.fielders) {
 			const distance = Math.hypot(f.x, f.z - STUMPS_Z);
 			const actor = stage.fielder(f.player.id);
@@ -1707,9 +1727,9 @@ export class Director {
 			const p = stage.ball.position.clone();
 			const offered = c.shot !== "leave";
 			const check = lbwCheck(d, s.side, offered);
-			const interest = m.canBeOut("lbw", extra) && lbwAppeal(rng, check);
+			const appeal = m.canBeOut("lbw", extra) ? lbwAppeal(rng, c, check) : undefined;
 			// Leg byes need a shot, and nobody runs while the umpire is being asked.
-			if (offered && !interest) {
+			if (offered && !appeal) {
 				clock.scale = 1;
 				return this.livePlay(s, d, c, p, { off: "legbye", v: offPads(rng, d, s.side) });
 			}
@@ -1719,7 +1739,7 @@ export class Director {
 			stage.arena.guard(1, true);
 			stage.freeBall({ x: rng.gauss() * 1.2, y: 0.8, z: -1.4 });
 			clock.scale = 1;
-			return this.lbw(s, d, c, path, p.z, interest ? check : undefined);
+			return this.lbw(s, d, c, path, p.z, appeal);
 		}
 
 		// Through to the keeper.
@@ -1807,6 +1827,19 @@ export class Director {
 			await clock.wait(0.35);
 			return this.finishBall(s, { runs: 0, extra: extra ?? "wide" }, { contact: c, delivery: d });
 		}
+		const shout = m.canBeOut("caught", extra) ? missAppeal(rng, c) : undefined;
+		if (shout) {
+			const { out, checked } = await this.decide(s, shout);
+			const catcher = gloves.player;
+			const wicket = { how: "caught", who: "striker", fielder: catcher.short } as const;
+			return out
+				? this.finishBall(
+						s,
+						{ runs: 0, extra, wicket },
+						{ contact: c, delivery: d, edgeBehind: true, catcher, checked },
+					)
+				: this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d, beaten: true });
+		}
 		const close = c.shot !== "leave" && c.error < 2.6;
 		if (close) {
 			audio.sfx("ooh", 0.8);
@@ -1816,27 +1849,37 @@ export class Director {
 		return this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d, beaten: close });
 	}
 
-	/** `check` is what there is to appeal about, if anyone does. */
+	/** Struck on the pads, whether or not anyone appeals. */
 	private async lbw(
 		s: BallScene,
 		d: Delivery,
 		c: Contact,
 		path: Vec3[],
 		impactZ: number,
-		check?: LbwCheck,
+		appeal?: Appeal,
 	): Promise<RecordOutcome> {
-		const { stage, clock, rng, audio } = this;
 		const extra = d.noball ? ("noball" as const) : undefined;
-		if (!check) {
-			await clock.wait(0.8);
+		if (!appeal) {
+			await this.clock.wait(0.8);
 			return this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d });
 		}
+		const { out, checked } = await this.decide(s, appeal, path, impactZ);
+		return this.finishBall(
+			s,
+			{ runs: 0, extra, wicket: out ? { how: "lbw", who: "striker" } : undefined },
+			{ contact: c, delivery: d, checked },
+		);
+	}
+
+	/** The umpire answers an appeal, and the side that did not like it may ask again. `path` and `impactZ` are for an lbw. */
+	private async decide(s: BallScene, a: Appeal, path: Vec3[] = [], impactZ = 0) {
+		const { stage, clock, rng, audio } = this;
 		const ump = stage.umpires.main;
 		s.bowlerActor.play("appeal_turn", { fade: 0.16, focus: ump.headPosition() });
 		await this.appeal(s);
 		stage.camera.cut(this.closeUp(s.bowlerActor, { span: 2.7, angle: 0.3, drop: 0.6, heading: Math.PI }));
 		await clock.wait(1.3);
-		const given = umpireGives(rng, check);
+		const given = rng.chance(a.given);
 		stage.camera.cut(this.closeUp(ump, { span: 1.9, angle: 0.2 }));
 		await clock.wait(0.6);
 		// Everything a replay needs is on the recording by now.
@@ -1852,36 +1895,28 @@ export class Director {
 		await clock.wait(1.4);
 
 		let out = given;
-		const checked = await this.askReview(s, given, check);
+		const checked = await this.askReview(s, given, a);
 		if (checked) {
 			const side = given ? s.i.batting : s.i.bowling;
-			const review = reviewLbw(check, given);
+			const review = reviewed(a, given);
 			out = review.out;
 			const left = spendReview(this.reviews, side, review);
 			if (side === this.o.human) this.o.watch?.review(review.overturned);
-			await this.upstairs(s, side, review, left, path, impactZ);
+			await this.upstairs(s, side, a, review, left, path, impactZ);
 		}
-		return this.finishBall(
-			s,
-			{ runs: 0, extra, wicket: out ? { how: "lbw", who: "striker" } : undefined },
-			{
-				contact: c,
-				delivery: d,
-				checked,
-			},
-		);
+		return { out, checked };
 	}
 
 	/** Time for the side that did not get the decision to talk about it. Do they want another look? */
-	private async askReview(s: BallScene, given: boolean, check: LbwCheck): Promise<boolean> {
+	private async askReview(s: BallScene, given: boolean, a: Appeal): Promise<boolean> {
 		const { hud, clock, stage } = this;
 		const side = given ? s.i.batting : s.i.bowling;
 		const left = this.reviews[side];
 		if (!left) return false;
 		const human = this.o.human === side;
-		const wants = !human && aiReviews(this.rng, check, given);
+		const wants = !human && aiReviews(this.rng, this.match, a, given);
 		// A computer side only stops to think when there is something in it.
-		if (!human && !wants && !(check.live && check.wickets !== "missing")) return false;
+		if (!human && !wants && a.doubt < 0.7) return false;
 		const who = given
 			? [s.batActor, stage.batter(s.nonStriker.id)]
 			: [...new Set([s.bowlerActor, s.keeper, this.captain(s)])];
@@ -1897,7 +1932,9 @@ export class Director {
 		if (human) {
 			const ask = hud.review(
 				side,
-				given ? "The umpire has given you out leg before wicket." : "The umpire has turned the appeal down.",
+				given
+					? `The umpire has given you out ${a.kind === "lbw" ? "leg before wicket" : "caught behind"}.`
+					: "The umpire has turned the appeal down.",
 				left,
 			);
 			void ask.answer.then((yes) => {
@@ -1915,11 +1952,20 @@ export class Director {
 		return answer ?? wants;
 	}
 
-	/** The third umpire goes through an lbw: any bat, then where it pitched, where it hit, and where it was going. */
-	private async upstairs(s: BallScene, side: TeamId, r: Review, left: number, path: Vec3[], impactZ: number) {
+	/** The third umpire goes through it: any bat, and for an lbw where it pitched, where it hit, and where it was going. */
+	private async upstairs(
+		s: BallScene,
+		side: TeamId,
+		a: Appeal,
+		r: Review,
+		left: number,
+		path: Vec3[],
+		impactZ: number,
+	) {
 		const { stage, hud, clock, audio } = this;
 		const { recorder, guides } = stage;
 		const ump = stage.umpires.main;
+		this.board("Decision pending");
 		hud.skippable(true);
 		hud.lower(side, `${TEAMS[side].name} review`, `On-field decision: ${r.given ? "out" : "not out"}`, [], 2.4);
 		audio.say("review", 3);
@@ -1927,29 +1973,12 @@ export class Director {
 		stage.camera.cut(this.closeUp(ump, { span: 2.1, angle: 0.2 }));
 		await this.beat(2.1);
 
-		if (!this.skipped) {
+		const live = this.skipped ? undefined : await this.edgeCheck(s, side, a, r, left);
+		if (live && a.track) {
+			const track = a.track;
 			const main = this.mainAt(s.arm);
-			hud.wipe(side);
-			await clock.wait(0.36);
-			const live = this.rewind("Third umpire");
-			// Past the bat on the longest lens, with the microphone in the stumps for company.
-			const hit = recorder.at("contact") ?? 0;
-			recorder.pose(hit);
-			const bat = stage.ball.position.clone();
-			stage.replayAt = hit - 0.12;
-			recorder.pose(stage.replayAt);
-			stage.camera.cut(shots.fixed(main, [bat.x * 0.5, 0.7, bat.z], 1.5));
-			await this.until((dt) => {
-				const t = (stage.replayAt as number) + dt * 0.09;
-				stage.replayAt = t;
-				hud.sound(t - hit);
-				return t > hit + 0.12;
-			});
-			await this.beat(0.8);
-			hud.sound(undefined);
-
 			// The main camera, stopped as the ball hits the pad, with its path so far drawn in.
-			stage.replayAt = recorder.at("moment") ?? hit;
+			stage.replayAt = recorder.at("moment") ?? 0;
 			recorder.pose(stage.replayAt);
 			stage.camera.cut(shots.still(main));
 			const impact = Math.max(
@@ -1957,14 +1986,14 @@ export class Director {
 				path.findIndex((p) => p.z >= impactZ),
 			);
 			const stop = path.findIndex((p) => p.z >= STUMPS_Z);
-			guides.showTrack(path.slice(0, stop), impact, r.wickets !== "missing");
+			guides.showTrack(path.slice(0, stop), impact, track.wickets !== "missing");
 			guides.revealTrack(0);
 			const cap = (v: string) => v[0]?.toUpperCase() + v.slice(1);
 			const tone = (v: string, good: string) => (v === good ? "r" : v === "umpire's call" ? "a" : "g");
 			const rows: Parameters<Hud["drs"]>[0] = [
-				{ label: "Pitching", value: cap(r.pitching), tone: r.pitching === "outside leg" ? "g" : "r" },
-				{ label: "Impact", value: cap(r.impact), tone: r.live ? "r" : tone(r.impact, "in line") },
-				{ label: "Wickets", value: cap(r.wickets), tone: tone(r.wickets, "hitting") },
+				{ label: "Pitching", value: cap(track.pitching), tone: track.pitching === "outside leg" ? "g" : "r" },
+				{ label: "Impact", value: cap(track.impact), tone: track.live ? "r" : tone(track.impact, "in line") },
+				{ label: "Wickets", value: cap(track.wickets), tone: tone(track.wickets, "hitting") },
 			];
 			hud.drs(rows);
 			let k = 0;
@@ -2020,6 +2049,7 @@ export class Director {
 			guides.clearTrack();
 			hud.visible(true);
 		}
+		this.board(r.out ? "Out" : "Not out");
 		stage.camera.cut(this.closeUp(ump, { span: 1.9, angle: -0.2 }));
 		hud.lower(side, r.out ? "Out" : "Not out", reviewsLeft(left), [], 2.5);
 		if (r.overturned) {
@@ -2030,6 +2060,70 @@ export class Director {
 		await this.beat(1.1);
 		// The verdict stays up for anyone who skipped the rest.
 		if (!this.skipped) hud.clearLower();
+	}
+
+	/**
+	 * Past the bat on the longest lens, with the microphone in the stumps for company. If that settles it, everything is
+	 * put back afterwards. If not, call what this returns to do so.
+	 */
+	private async edgeCheck(s: BallScene, side: TeamId, a: Appeal, r: Review, left: number) {
+		const { stage, hud, clock, audio } = this;
+		const { recorder, ball } = stage;
+		const settled = a.kind === "behind" || a.sound === "edge";
+		hud.wipe(side);
+		await clock.wait(0.36);
+		const live = this.rewind("Third umpire");
+		const hit = settled ? this.besideBat(s, a.sound === "edge") : (recorder.at("contact") ?? 0);
+		recorder.pose(hit);
+		const { x, y, z } = ball.position;
+		stage.replayAt = hit - 0.12;
+		recorder.pose(stage.replayAt);
+		stage.camera.cut(shots.fixed(this.mainAt(s.arm), settled ? [x, y, z] : [x * 0.5, 0.7, z], 1.5));
+		await this.until((dt) => {
+			const t = (stage.replayAt as number) + dt * 0.09;
+			stage.replayAt = t;
+			hud.sound(t - hit, a.sound);
+			return t > hit + 0.12;
+		});
+		await this.beat(0.8);
+		if (settled) {
+			// Back to the moment that decided it.
+			stage.replayAt = hit;
+			hud.sound(0.12, a.sound, r.out ? "Out" : "Not out", reviewsLeft(left));
+			audio.sfx(r.out ? "roar" : "ooh", 0.9);
+			audio.say(r.overturned ? "overturned" : "stands", 3);
+			await this.beat(2.2);
+			hud.wipe(side);
+			await clock.wait(0.36);
+			live();
+		}
+		hud.sound(undefined);
+		return settled ? undefined : live;
+	}
+	/**
+	 * Put the edge of the bat against the ball in every replay, or a clear gap between them: the stroke was drawn before
+	 * it was known how close it had to be. Returns when the ball is level with the bat.
+	 */
+	private besideBat({ batActor, side }: BallScene, touch: boolean): number {
+		const { recorder, ball } = this.stage;
+		let at = recorder.at("contact") ?? 0;
+		let least = Number.POSITIVE_INFINITY;
+		for (let t = at - 0.08, end = at + 0.06; t <= end; t += 1 / 480) {
+			recorder.pose(t);
+			const { off, down } = batActor.atBat(ball.position);
+			const gap = Math.hypot(off, Math.max(0, -down, down - BAT_LENGTH));
+			if (gap < least) [at, least] = [t, gap];
+		}
+		recorder.pose(at);
+		const { across } = batActor.atBat(ball.position);
+		const way = batActor.batAcross();
+		// The edge it is nearer to, or the outside one if it is in the middle.
+		const edge = Math.sign(Math.abs(across) > 0.03 ? across : way.x * side) || 1;
+		const want = edge * (BAT_WIDTH / 2 + BALL_R + (touch ? -0.004 : 0.035));
+		const by = way.multiplyScalar(across - want).clampLength(0, 0.35);
+		by.y = clamp(by.y, -0.12, 0.12);
+		recorder.moved = { actor: batActor, by };
+		return at;
 	}
 
 	// ---------------------------------------------------------------- after the ball

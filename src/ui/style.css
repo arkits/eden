@@ -706,10 +706,19 @@ kbd {
 	font-weight: 600;
 }
 .sound section {
+	position: relative;
 	display: flex;
 	align-items: center;
 	height: calc(var(--u) * 9);
 	padding: 0 calc(var(--u) * 1.4);
+}
+/* The ball is level with the bat. */
+.sound section::after {
+	content: "";
+	position: absolute;
+	inset: 0 auto 0 50%;
+	width: 2px;
+	background: var(--gold);
 }
 .sound i {
 	flex: 1;

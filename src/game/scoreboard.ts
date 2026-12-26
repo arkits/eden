@@ -27,8 +27,11 @@ export function drawScreens(stage: Stage, m: Match, banner?: { text: string; col
 		}
 		g.fillStyle = banner.ink;
 		g.textAlign = "center";
-		font(banner.text.length > 6 ? 260 : 400);
-		g.fillText(banner.text, W / 2, H / 2 + 130);
+		const px = banner.text.length > 6 ? 260 : 400;
+		font(px);
+		const fit = Math.min(1, (W - 100) / g.measureText(banner.text).width);
+		font(px * fit);
+		g.fillText(banner.text, W / 2, H / 2 + 130 * fit);
 	} else {
 		g.fillStyle = "#07130d";
 		g.fillRect(0, 0, W, H);
