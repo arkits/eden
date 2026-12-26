@@ -116,7 +116,7 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    - `refine.py` filters elbow swivel around the reach axis and seats both gloves on the handle. Its shot-specific timing
      curve moves the skeleton, bat and root travel together while keeping the impact frame fixed. Elbow keys use the
      same 30 fps clock as `score.py`. Check the follow-through again when replacing a take or changing gear.
-   - `shoulder.py` runs last. It keeps both shoulders within human range by turning each arm about its line from shoulder
+   - `shoulder.py` then keeps both shoulders within human range by turning each arm about its line from shoulder
      to wrist, clear of the shirt and the other arm. The bat and the contact point do not move. A glove may roll a little
      round the handle. It then lines the upper arm and forearm up with the elbow's crease, so the skin folds rather than
      wrings. `python shoulder.py [clip ...]` applies it to the last bake without solving the strokes again.
@@ -127,7 +127,14 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
      named clips and copies the rest from the last bake in `tools/out/motion`.
 5. `node tools/players/install.mjs anims` compresses the result into `public/models/players`.
 6. `node tools/players/motion/touchup.mjs` applies hand edits to the installed clips. See below.
-7. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
+7. `swing.py` runs last of all, because the touch-ups start from the clips of the last full bake and undo it:
+   `node tools/players/install.mjs unpack`, `python shoulder.py bat_leap`, `python swing.py`, then
+   `node tools/players/install.mjs anims`. It takes the arms, gloves and bat of the stance and of every stroke through the
+   positions in [Arms and hands from film](#arms-and-hands-from-film). The body, the feet and the timing stay as they were,
+   and the bat still meets the ball at the same point. The eight clips around each stroke follow the middle one, so they
+   blend. It takes about ten minutes. Run it once only on the same clips.
+   Then retrain `neural.bin`, which learns from these clips.
+8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
 ### Flow-matching stroke model and 2D blend-spaces
@@ -197,6 +204,7 @@ To retrain and export `public/models/players/neural.bin` after updating `anims.g
 without the motion model. It takes a few seconds.
 
 - Edits start from the clips at the git revision `BASE`, never from the installed files. Running it twice gives the same bytes.
+  It also undoes `swing.py`, so run step 7 again after it.
   After a full bake, commit the result, point `BASE` at that commit, and run it again. Drop an edit once the bake covers it.
 - `touch/body.mjs` holds the skeleton and a two-bone solver that keeps knees and elbows folding along their own crease.
   `touch/pack.mjs` reads and writes the files the way `install.mjs` does. The other files in `touch` hold the edits.
@@ -243,6 +251,29 @@ spaced phases from low hands to the top of the stroke. The files have no reliabl
 `refine.py` aligns the curves to Eden's impact and follow-through keys, fits both arms to a common handle
 and eases back into the recovery. The on-drive shares the straight-drive profile. Both lofts and the slog
 share the lofted profile. The rig supplies depth, bat orientation, foot plants and the timing of contact.
+
+### Arms and hands from film
+
+`swing.json` holds where a batter's upper arms point and where the hands are at each moment before and after the ball
+is hit. It was read off slow-motion film, tracked frame by frame with RTMW3D:
+
+- [Virat Kohli's cover drive](https://www.youtube.com/watch?v=Xy1ntclhkZM), five times slower than life. The ball is hit at 16.66 s.
+- A front-foot drive (hit at 191.17 s, half speed) and a cut (144 to 147 s) in [a CoachCricXI lesson](https://www.youtube.com/watch?v=Z29GQ8E3rxs).
+- [Suryakumar Yadav's strokes](https://www.youtube.com/watch?v=PHSvFkki7Mk): a sweep at 23.12 s, a drive at 35.42 s and a pull at 38 s.
+
+One camera shows heights and widths well and depth badly, so the forward part of each direction is a judgement. The
+numbers are rounded.
+
+- Directions and positions are in a frame halfway between the trunk and an upright one facing the same way: x to the
+  batter's left, y up, z out of the chest. Times are seconds from the ball. The hands count from between the shoulders.
+- At the top of the backlift the bottom hand's elbow is out behind the body, nearly as high as the shoulder. It drops
+  to the ribs on the way down and leads the forearm through with a bend of 30 to 45 degrees left as the bat meets the ball.
+- The hands come down close to the body, about 40 cm below the shoulders. The top hand's elbow rises as they go through.
+- The bat stays up behind the hands, its face open to the off side, until the last tenth of a second.
+- `swing.py` keeps each wrist within about 60 degrees of straight. The capture bent some past 90. The lofts and the
+  sweep go further for a few frames after the ball, and the back-foot defence holds the bottom wrist at about 65.
+- After the ball the hands rise along the captured path and the bat may turn to suit the wrists. The capture of the
+  lofted cover drive stopped the bat upright in front of the face, so it finishes over the shoulder like the straight loft.
 
 ### Bowling and fielding capture
 
