@@ -11,6 +11,7 @@ import { LivePlay } from "../src/game/liveplay.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf, rootAt } from "../src/render/motion.ts";
 import { FLESH, Muscles } from "../src/render/muscle.ts";
+import { NeuralMotion } from "../src/render/neural.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
 import { Recorder } from "../src/render/replay.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
@@ -27,11 +28,17 @@ const names = (JSON.parse(readFileSync("tools/players/rig.json", "utf8")) as { b
 );
 const joints = (root: THREE.Object3D) => names.map((name) => root.getObjectByName(name) as THREE.Bone);
 const rig = rigOf(joints(gltf.scene));
+const neuralBytes = readFileSync("public/models/players/neural.bin");
+const neural = NeuralMotion.parse(
+	neuralBytes.buffer.slice(neuralBytes.byteOffset, neuralBytes.byteOffset + neuralBytes.byteLength),
+	rig,
+);
 const kit: PlayerKit = Object.assign(Object.create(PlayerKit.prototype), {
 	rig,
 	info,
 	arms: new Arms(rig),
 	legs: new Legs(rig),
+	neural,
 	contact: new Map(),
 	motions: new Map(gltf.animations.map((c) => [c.name, new Motion(c, rig)])),
 });
@@ -405,7 +412,9 @@ function recorded(name: string) {
 	action.play();
 	return {
 		frame(i: number) {
-			const [t, x, y, z] = info[name].loop ? [i / 30, 0, 0, 0] : info[name].rootMotion[i];
+			// The clips of a blend space keep their travel elsewhere.
+			const c = info[name];
+			const [t, x, y, z] = !c || c.loop ? [i / 30, 0, 0, 0] : c.rootMotion[i];
 			mixer.setTime(t);
 			model.position.set(x, y, z);
 		},
@@ -480,9 +489,9 @@ it.each([
 		const last = samples.length - 1;
 		const scale = (heights[last] - heights[0]) / (samples[last] - samples[0]);
 		expect(heights[last] - heights[0]).toBeGreaterThan(part === "hand" ? 0.12 : 0.04);
-		// Allow the contact blend to finish before checking the rise. The elbows also have to suit the shoulders.
+		// Allow the contact blend to finish before checking the rise. The elbows also have to suit the shoulders and wrists.
 		const errors = samples.map((v, i) => Math.abs(heights[i] - heights[0] - (v - samples[0]) * scale)).slice(6);
-		expect(errors.reduce((a, b) => a + b) / errors.length, part).toBeLessThan(part === "hand" ? 0.025 : 0.04);
+		expect(errors.reduce((a, b) => a + b) / errors.length, part).toBeLessThan(part === "hand" ? 0.025 : 0.06);
 	}
 });
 
@@ -535,7 +544,7 @@ it("never lets an elbow leap while the hand is still", () => {
 	}
 });
 
-it.each(["bat_roar", "bat_pump"])("celebrates without laying an elbow across the chest (%s)", (name) => {
+it.each(["bat_roar", "bat_pump", "bat_leap"])("celebrates without laying an elbow across the chest (%s)", (name) => {
 	const { frame, point } = recorded(name);
 	for (let i = 0; i < info[name].rootMotion.length; i++) {
 		frame(i);
@@ -552,19 +561,36 @@ it.each(["bat_roar", "bat_pump"])("celebrates without laying an elbow across the
 	}
 });
 
-it("keeps the bottom hand's elbow under its own shoulder until the ball is hit", () => {
+// See "Arms and hands from film" in PLAYER_SPEC.md.
+it("swings the bottom hand's arm as batters do on film", () => {
 	for (const [name, c] of Object.entries(info)) {
 		if (!c.contactPoint) continue;
-		const { frame, point } = recorded(name);
-		const hit = c.rootMotion.findIndex(([t]) => t === c.events.contact);
-		for (let i = 0; i <= hit; i++) {
-			frame(i);
-			const chest = point("chest");
-			const axis = (x: number, y: number) => point("chest", new THREE.Vector3(x, y, 0)).sub(chest);
-			const arm = point("forearm_R").sub(point("upperarm_R")).normalize();
-			// Not laid across the collarbones, and not lifted above the shoulder.
-			expect(arm.dot(axis(1, 0)), `${name} at ${i}`).toBeLessThan(0.72);
-			expect(arm.dot(axis(0, 1)), `${name} at ${i}`).toBeLessThan(0.15);
+		for (const clip of [name, ...(c.blendSpace?.grid.flat().map((n) => n.clip) ?? [])]) {
+			const { frame, point } = recorded(clip);
+			const rate = clip === name ? 60 : 30;
+			const arm = (t: number) => {
+				frame(Math.round(t * rate));
+				const chest = point("chest");
+				const axis = (x: number, y: number) => point("chest", new THREE.Vector3(x, y, 0)).sub(chest);
+				const u = point("forearm_R").sub(point("upperarm_R")).normalize();
+				return { across: u.dot(axis(1, 0)), up: u.dot(axis(0, 1)) };
+			};
+			const own = clip === name;
+			// Out behind the body at the top of the backlift.
+			expect(arm(0.1).across, `${clip} backlift`).toBeLessThan(own ? -0.5 : -0.45);
+			for (let t = 0; t < c.events.contact - 0.01; t += 1 / 30) {
+				// Neither lifted over the shoulder nor laid across the chest on the way to the ball.
+				const { across, up } = arm(t);
+				expect(up, `${clip} at ${t.toFixed(2)}`).toBeLessThan(own ? 0.15 : 0.3);
+				expect(across, `${clip} at ${t.toFixed(2)}`).toBeLessThan(own ? 0.8 : 0.9);
+			}
+			if (!/^(drive|loft|flick|slog|sweep|defend_front)/.test(name)) continue;
+			// Down by the ribs and the hands low as the bat comes through, except as far as a wide ball has them reach. A lofted
+			// drive at a ball by the shoulders takes both up with it.
+			const lifted = /^loft.*_u$/.test(clip);
+			expect(arm(c.events.contact - 0.1).up, `${clip} downswing`).toBeLessThan(own ? -0.58 : lifted ? 0 : -0.25);
+			const between = (b: string) => (point(`${b}_L`).y + point(`${b}_R`).y) / 2;
+			expect(between("upperarm") - between("hand"), `${clip} hands`).toBeGreaterThan(own ? 0.25 : lifted ? 0 : 0.05);
 		}
 	}
 });
@@ -1426,4 +1452,66 @@ it.each([
 			}
 		}
 	}
+});
+
+it.each(["R", "L"] as const)("keeps both gloves on the handle during AMP bat-ball edge recoil (%s)", (hand) => {
+	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+	const bone = (name: string) => a.bones[names.indexOf(name)];
+	const hands = ["L", "R"].map((side) => {
+		const rest = (n: string) => rig.rest[names.indexOf(`${n}_01_${side}`)];
+		const fingers = rest("middle").clone().normalize();
+		const palm = rest("pinky").clone().sub(rest("index")).cross(fingers).normalize();
+		const grip = fingers.multiplyScalar(0.094).addScaledVector(palm, side === "L" ? 0.036 : -0.036);
+		return { bone: bone(`hand_${side}`), grip, seat: side === hand ? 0.166 : 0.07 };
+	});
+	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+	const local = new THREE.Vector3();
+	a.place(0, 0, Math.PI);
+	a.play("drive_cover", { fade: 0 });
+	for (let f = 0; f < 24; f++) a.update(1 / 60);
+	a.reactToImpact({
+		quality: "edge",
+		exitVelocity: { x: hand === "L" ? 12 : -12, y: 2, z: -20 },
+		incomingKmh: 142,
+		height: 0.68,
+	});
+	expect(a.reactionActive).toBe(true);
+	let slip = 0;
+	for (let f = 0; f < 45; f++) {
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		for (const h of hands) {
+			const seat = bat.worldToLocal(h.bone.localToWorld(local.copy(h.grip)));
+			slip = Math.max(slip, Math.hypot(seat.x, seat.y - h.seat, seat.z));
+		}
+	}
+	expect(slip).toBeLessThan(0.005);
+});
+
+it("keeps diving hands and head clear of the turf during AMP landing absorption", () => {
+	const a = actor("fielder", players[0] as Player);
+	const iHead = names.indexOf("head");
+	const iHips = names.indexOf("hips");
+	const iBall = names.indexOf("socket_ball");
+	a.place(0, 0, 0);
+	a.play("dive_L", {
+		fade: 0.08,
+		receive: { point: new THREE.Vector3(1.1, 0.35, 0.5), grab: info.dive_L.events.grab as number },
+	});
+	a.reactToDive({
+		velocity: { x: 4.5, y: 0, z: 3.5 },
+		heading: 0,
+		diveSide: 1,
+		catchHeight: 0.35,
+		isKeeper: false,
+		delay: 0.35,
+	});
+	for (let f = 0; f < 95; f++) {
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		expect(a.bones[iHead].getWorldPosition(new THREE.Vector3()).y, `head at ${f}`).toBeGreaterThan(0.06);
+		expect(a.bones[iHips].getWorldPosition(new THREE.Vector3()).y, `hips at ${f}`).toBeGreaterThan(0.08);
+		expect(a.bones[iBall].getWorldPosition(new THREE.Vector3()).y, `ball at ${f}`).toBeGreaterThan(0.02);
+	}
+	expect(a.reactionActive).toBe(false);
 });
