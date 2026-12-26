@@ -32,7 +32,7 @@ add("bat_trigger", cut=(5, 21), fps=60, bat=[(0, *SET), (6, (-.24, -.35, -.9), (
 for n, path, yw in (("drive_straight", drive, -3), ("drive_cover", drive, -24), ("drive_on", drive, 13), ("cut", cut, 0), ("pull", pull, 0), ("hook", hook, 0), ("sweep", sweep, 0), ("flick", flick, 0), ("loft_straight", loft, -4), ("loft_cover", loft, -26), ("slog_mid", slog, 0), ("defend_front", block, -6), ("defend_back", block, 0), ("late_cut", late, 0), ("leave", leave, 0)):
     rows = [(f, *(yaw([(0, a, z)], yw * min(1, f / 8) * (1 if f < 26 else max(0, 1 - (f - 26) / 25)))[0][1:])) for f, a, z in path]
     add(n, bat=rows, event=("contact", 12), fps=60, fingers=G)
-add("bat_idle", loop=(110, 120), whole=1, erect=(0, 14), level=.6, bat=[(0, *REST), (119, *REST)], fingers=G)
+add("bat_idle", loop=(110, 120), whole=1, erect=(0, 14), level=.6, resting=True, bat=[(0, *REST), (119, *REST)], fingers=G)
 add("bat_fifty", bat=[(0, *REST), (12, (-.05, -.4, .91), (0, .91, .4)), (24, (.1, .75, .65), (0, .65, -.75)), (32, (.12, .97, .2), (0, .2, -.98)), (64, (.10, .97, .2), (0, .2, -.98)), (76, (.0, .6, .8), (0, .8, -.6)), (88, (-.08, -.5, .86), (0, .86, .5)), (99, *REST)], left=[(0, 0), (10, 0), (20, 1), (80, 1), (92, 0), (99, 0)], fingers=[(0, "bat", "bat"), (10, "bat", "bat"), (20, "bat", "fist"), (80, "bat", "relaxed"), (92, "bat", "bat")])
 add("bat_bowled", bat=[(0, *TOP), (4, (-.1, .4, -.91), (-.3, -.85, -.3)), (7, (-.05, -.75, -.66), (0, -.66, .75)), (9, (0, -.94, .34), (0, .34, .94)), (13, (.02, -.35, .94), (0, .94, .35)), (22, (-.15, -.75, .64), (0, .64, .75)), (32, *SET), (80, *SET)], fingers=G)
 add("bat_run", loop=(0, 0), gait=1, erect=(0, -7), carry=1, tilt=.35, aim=(-.30, -.10, 1, .7), choke=.10, still=1.6, fingers=[(0, "bat", "run")])

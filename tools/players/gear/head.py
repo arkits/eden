@@ -13,7 +13,9 @@ def headwear(model, name, lod):
     def crown(a, t):
         c = cos(a)
         f = (1 + c) / 2
-        base = 1694 + 32 * f if not helmet else 1650 + 79 * f**0.94
+        # Clear the brow at the temples as well as at the centre of the
+        # peak. Keep the nape, ear guards and grille at their fitted heights.
+        base = 1694 + 40 * f if not helmet else 1650 + 83 * f**0.94
         if ump:
             base = 1703 + 24 * f
         # Ease the rear opening into the last two gores.
@@ -95,7 +97,7 @@ def headwear(model, name, lod):
             far = V(
                 (
                     width * sp(sin(a), 0.89),
-                    1726 - (4 if helmet else 9) - q * q * (14 if helmet else 27),
+                    1728 - q * q * (11 if helmet else 18),
                     (173 if helmet else 163)
                     + length
                     - (44 if helmet else 51) * q * q

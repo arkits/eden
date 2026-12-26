@@ -55,6 +55,46 @@ function palm(a: Actor, side: "L" | "R") {
 	return a.bones[names.indexOf(`hand_${side}`)].localToWorld(socket);
 }
 
+it.each(["R", "L"])("settles over the shoulders after a boundary (%s)", (hand) => {
+	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+	const point = (name: string) => a.bones[names.indexOf(name)].getWorldPosition(new THREE.Vector3());
+	a.play("drive_straight", { fade: 0, from: info.drive_straight.duration - 0.2, next: "bat_idle" });
+	a.watch = new THREE.Vector3(hand === "R" ? -50 : 50, 0, 40);
+	for (let i = 0; i < 310; i++) {
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		if (i < 60) continue;
+		const left = point("upperarm_L");
+		const right = point("upperarm_R");
+		const offset = point("head").sub(left.clone().lerp(right, 0.5));
+		expect(Math.hypot(offset.x, offset.z)).toBeLessThan(0.065);
+		expect(offset.y).toBeGreaterThan(0.17);
+		expect(offset.y).toBeLessThan(0.25);
+		expect(left.y - point("forearm_L").y).toBeGreaterThan(0.18);
+		expect(right.y - point("forearm_R").y).toBeGreaterThan(0.18);
+	}
+});
+
+it.each([
+	["batter", "bat_stance"],
+	["fielder", "ready"],
+	["fielder", "ready_2"],
+	["keeper", "keep_crouch"],
+] as const)("keeps the %s's eyes on a wide ball in %s", (costume, clip) => {
+	const a = actor(costume, players[1]);
+	a.play(clip, { fade: 0 });
+	const eye = a.bones[names.indexOf("eye_L")];
+	for (const x of [-24, 24]) {
+		a.watch = new THREE.Vector3(x, 0.7, 20);
+		for (let i = 0; i < 90; i++) {
+			a.update(1 / 60);
+			a.group.updateMatrixWorld(true);
+		}
+		const target = a.watch.clone().sub(eye.getWorldPosition(new THREE.Vector3()));
+		expect(eye.getWorldDirection(new THREE.Vector3()).angleTo(target)).toBeLessThan(0.035);
+	}
+});
+
 it.each(["R", "L"])("keeps both gloves on the handle through the backlift, stroke and follow-through (%s)", (hand) => {
 	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
 
@@ -80,7 +120,8 @@ it.each(["R", "L"])("keeps both gloves on the handle through the backlift, strok
 		let roll = 0;
 		const elbows = [bone("forearm_L"), bone("forearm_R")];
 		const previous = elbows.map((b) => b.getWorldPosition(new THREE.Vector3()));
-		for (let frame = 0; frame < 128; frame++) {
+		for (let frame = 0; frame < 160; frame++) {
+			if (frame === 128) a.play("bat_idle", { fade: 0.35 });
 			a.update(1 / 60);
 			for (const h of hands) {
 				const seat = bat.worldToLocal(h.bone.localToWorld(local.copy(h.grip)));

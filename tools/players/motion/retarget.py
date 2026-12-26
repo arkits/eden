@@ -64,6 +64,44 @@ def plant(heel, ball, on_h, on_b, ramp):
                 if j + q - 1 < n and not on[j + q - 1]: c[j + q - 1] += fix[-1] * e
         i = j
     return c
+
+
+# Average orientations in delivery space (yaw, pitch, roll in degrees).
+# The rig already carries the skull 37 mm forward of the neck. Copying
+# the capture's neck flexion onto that offset pushes the chin too far out.
+# Keep the side-on guard and crouches, with the eyes up the pitch.
+POSTURE = {
+    #               chest          neck           head
+    "bat_idle":    ((-9, 8, 3),    (-6, 3, 1),    (-7, 2, 0)),
+    "bat_stance":  ((-79, 36, 3),  (-49, 19, 2),  (-17, 5, 3)),
+    "bat_trigger": ((-87, 37, -3), (-50, 20, 0),  (-17, 5, 2)),
+    "ready":       ((-3, 49, 1),   (-2, 24, 1),   (-4, 2, 0)),
+    "ready_2":     ((-6, 41, -4),  (-3, 18, -1),  (-7, 2, 1)),
+    "keep_crouch": (None,          (-6, 22, 3),   (-4, 4, 1)),
+}
+
+
+def posture(B, name):
+    """Change the neutral pose without filtering out the actor's movement."""
+    for bone, target in zip(("chest", "neck", "head"), POSTURE[name]):
+        if target is None:
+            continue
+        motion = Q.from_matrix(B.r(bone))
+        neutral = Q.from_euler("YXZ", target, degrees=True)
+        B.set(bone, (neutral * motion.mean().inv() * motion).as_matrix())
+    for side, _, sign in KEYSIDE:
+        bone = "clavicle_" + side
+        rotation = B.r(bone)
+        if name.startswith("bat_"):
+            # The captured reach already depresses the shoulders. Start near
+            # the bind height and let the two-hand solve add the reach once.
+            local = T(B.r("chest")) @ rotation
+            arm = rest("upperarm_" + side) - rest(bone)
+            aim = [sign * .18, -.021, .026 if name == "bat_idle" else .052]
+            rotation = B.r("chest") @ onto(mv(local, arm).mean(0), aim) @ local
+        B.set(bone, rotation)
+
+
 def body(name, c):
     d = np.load(RAW / f"{c.get('src', name)}.npz"); k = c.get("pick", KEEP.get(c.get("src", name), 0)); G = d["G"][k].astype(float); X = d["X"][k].astype(float)
     hz = int(d["hz"]) if "hz" in d else 30
@@ -128,6 +166,8 @@ def body(name, c):
         if b_ != "hips": 
             if b_ == "head": B.set("neck", slerp(g("Neck1"), g("Neck2"), .6))
             B.set(b_, g(j))
+    if name in POSTURE:
+        posture(B, name)
     for s, S, k_ in KEYSIDE:
         f = FR[s]; hipj = f"thigh_{s}"; B.set(hipj); a0 = B.p(hipj); soft = x(S + "Leg"); knee, an = two_bone(a0, ankle[s], x(S + "Shin") - soft + a0 + g(S + "Shin")[:, :, 2] * .12, *f["l"][2:])
         side = unit(g(S + "Leg")[:, :, 0] * .5 + g(S + "Shin")[:, :, 0] * .5); bend = np.cross(unit(knee - a0), unit(an - knee)); q = np.clip(np.linalg.norm(bend, axis=-1, keepdims=True) * 3, 0, 1)
@@ -239,10 +279,15 @@ def hold_bat(B, c, t):
     for s in "LR": legs += [(B.p(f"thigh_{s}").copy(), B.p(f"shin_{s}").copy(), .085), (B.p(f"shin_{s}").copy(), B.p(f"foot_{s}").copy(), .085)]
     sh = {s: B.p(f"upperarm_{s}").copy() for s in "LR"}; el = {s: unit(B.p(f"forearm_{s}") - sh[s]) for s in "LR"}
     # The shoulder girdle follows the hands a little.
+    reach = .018 if c["name"] in POSTURE else .05
     for s in "LR":
-        v = mid - sh[s]; L = np.linalg.norm(v, axis=-1, keepdims=True); sh[s] += v / L * np.clip(L - .47, 0, .05) * (1 if s == "L" else 1 - w)
+        v = mid - sh[s]; L = np.linalg.norm(v, axis=-1, keepdims=True); sh[s] += v / L * np.clip(L - .47, 0, reach) * (1 if s == "L" else 1 - w)
         sh[s] = np.stack([gaussian_filter1d(sh[s][:, i], 1.5 * B.fps / 30) for i in range(3)], -1)
-    g = grip.solve(t, B.fps, sh, FR["L"]["l"][:2], el, mid, keys, one, (ch, B.r("chest")), B.p("head") + mv(B.r("head"), np.array([0, .10, .01])), legs, c.get("floor", .012), say=c["name"])
+    g = grip.solve(
+        t, B.fps, sh, FR["L"]["l"][:2], el, mid, keys, one, (ch, B.r("chest")),
+        B.p("head") + mv(B.r("head"), np.array([0, .10, .01])), legs, c.get("floor", .012),
+        say=c["name"], resting=c.get("resting", False),
+    )
     for s in "LR":
         free = w if s == "R" else 0 * w; B.P[:, BI[f"clavicle_{s}"]] += sh[s] - B.p(f"upperarm_{s}")
         at = g["wrist"][s] * (1 - free) + loose[s] * free; up = unit(g["elbow"][s] - sh[s]) * (1 - free) + el[s] * free

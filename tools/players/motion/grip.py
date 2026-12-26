@@ -7,9 +7,9 @@ HANDLE = np.array([0, .094, .036])                 # where the handle crosses th
 SLANT = dict(L=26.0, R=24.0)                       # the handle lies across the palm, from the heel to the first finger
 ROLL = dict(L=24.0, R=14.0)                        # the V of thumb and finger: from the spine of the bat towards the outside edge
 SEAT = dict(L=.070, R=.166)                        # how far down the handle each hand is
-def hand_on_bat(s):
+def hand_on_bat(s, slant=None):
     """The hand's frame (heel-to-finger = y, out of the palm = z) seen from the bat's (y to the toe, z out of the face)."""
-    k = 1 if s == "L" else -1; a, t = np.radians(ROLL[s]), np.radians(SLANT[s]); d = np.array([-np.sin(a), 0, np.cos(a)]); ax = np.array([0, 1.0, 0])
+    k = 1 if s == "L" else -1; a, t = np.radians(ROLL[s]), np.radians(SLANT[s] if slant is None else slant); d = np.array([-np.sin(a), 0, np.cos(a)]); ax = np.array([0, 1.0, 0])
     y = np.cos(t) * d + np.sin(t) * ax; x = -k * (np.cos(t) * ax - np.sin(t) * d); return np.stack([x, y, np.cross(x, y)], -1)
 GRIP = {s: hand_on_bat(s) for s in "LR"}
 def _un(v): return v / v.norm(dim=-1, keepdim=True).clamp_min(1e-9)
@@ -23,7 +23,7 @@ def wrist(H, e, b, k):
     zz = z - dot(z, e)[..., None] * e; c = k * torch.cross(e, b, dim=-1)
     return torch.atan2(-ez, ey), torch.atan2(-ex, (ey * ey + ez * ez).add(1e-9).sqrt()), torch.atan2(-dot(zz, b), dot(zz, c))
 RANGE = dict(bend=(-12, 46), ulnar=(16, 27), turn=(0, 72))  # middle and half-width, in degrees
-def solve(t, fps, sh, le, el0, mid, keys, one, torso, head, legs, floor=.012, say=""):
+def solve(t, fps, sh, le, el0, mid, keys, one, torso, head, legs, floor=.012, say="", resting=False):
     """sh: shoulders {s:(n,3)}; el0: the way each elbow points; mid: between the hands; keys: rows of (frame, toe direction, face, pull)."""
     D = torch.float64; tt = lambda a: torch.tensor(np.asarray(a), dtype=D); n = len(t); dt = 30 / fps
     kt = np.array([k[0] for k in keys], float)
@@ -34,8 +34,15 @@ def solve(t, fps, sh, le, el0, mid, keys, one, torso, head, legs, floor=.012, sa
     w_ax, w_fz = np.zeros(n), np.zeros(n)
     for k in keys:
         g = np.exp(-.5 * ((t - k[0]) / .75) ** 2); p = k[3] if len(k) > 3 else (.3, .1); w_ax = np.maximum(w_ax, g * p[0]); w_fz = np.maximum(w_fz, g * p[1])
+    # Between deliveries the hands relax to opposite sides of the handle.
+    # A stroke grip here crosses the wrists and pulls the top elbow up.
+    grasp = GRIP
+    if resting:
+        grasp = {s: ry(angle) @ hand_on_bat(s, 55) for s, angle in (("L", -165), ("R", -135))}
+        w_ax.fill(1.2)
+        w_fz.fill(.6)
     w_ax, w_fz, R0, T0, midt, onet = map(tt, (w_ax, w_fz, R0, T0, mid, one)); shT = {s: tt(sh[s]) for s in "LR"}; elT = {s: tt(el0[s]) for s in "LR"}
-    G = {s: tt(GRIP[s]) for s in "LR"}; off = {s: tt(np.array([0, SEAT[s], 0]) - GRIP[s] @ HANDLE) for s in "LR"}
+    G = {s: tt(grasp[s]) for s in "LR"}; off = {s: tt(np.array([0, SEAT[s], 0]) - grasp[s] @ HANDLE) for s in "LR"}
     tC, tR = tt(torso[0]), tt(torso[1]); hd = tt(head); lg = [(tt(a), tt(b), r) for a, b, r in legs]
     reach = sum(le); S0 = torch.zeros(n, 2, dtype=D)
     def basis(gap):
@@ -65,6 +72,9 @@ def solve(t, fps, sh, le, el0, mid, keys, one, torso, head, legs, floor=.012, sa
                 m, r = RANGE[nm]; x = q - rad(m); c["wrist"] = c.get("wrist", 0) + (on * (over(x.abs(), rad(r)) * 22 + x * x * .30)).sum(); c["wsm"] = c.get("wsm", 0) + (on[1:-1] * d2(q) ** 2).sum() * .35 * dt
             c["reach"] = c.get("reach", 0) + (on * over(L, reach - .012)).sum() * 5e3 + (on * over(.24 - L, 0)).sum() * 400
             c["elbow"] = c.get("elbow", 0) + (bent[s] * (1 - torch.cos(S[:, i] + S0[:, i]))).sum() * .3 + (d2(S[:, i] + S0[:, i]) ** 2).sum() * .5 * dt + (d2(el) ** 2).sum() * 1.0 * dt
+            if resting:
+                # Let each elbow hang under its own shoulder.
+                c["rest_" + s] = ((el - shT[s] - tt([-.025 * k, -.24, .07])) ** 2).sum() * 85
             for p, gap in ((w, .05), (el, .03)):
                 q = ((p - tC)[:, None] @ tR)[:, 0]; r = ((q[:, 0] / (.165 + gap)) ** 2 + (q[:, 2] / (.115 + gap)) ** 2).add(1e-9).sqrt(); c["body"] = c.get("body", 0) + (torch.relu(1 - r) ** 2 * (q[:, 1] < .30) * (q[:, 1] > -.55)).sum() * 60
         for f in (.0, .3, .5, .7, .85):

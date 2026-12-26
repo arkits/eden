@@ -535,7 +535,15 @@ export class Arms {
 		const top = this.arms[lefty ? 1 : 0],
 			bottom = this.arms[lefty ? 0 : 1];
 		const { q, delta, other, v } = this;
-		q.fromArray(p.q, this.rig.bat * 4).premultiply(top.rotation);
+		// The handle rolls in the palm as a stroke relaxes into the idle
+		// grip. Rebuild the socket offset from that rotation so the top
+		// hand stays on its seat throughout the blend.
+		q.fromArray(p.q, this.rig.bat * 4);
+		v.set(0, -0.07, 0)
+			.applyQuaternion(q)
+			.add(this.palm[lefty ? 1 : 0])
+			.toArray(p.bat);
+		q.premultiply(top.rotation);
 		other
 			.fromArray(p.bat)
 			.applyQuaternion(top.rotation)

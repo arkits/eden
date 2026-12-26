@@ -591,6 +591,7 @@ interface Flap {
 const V = () => new THREE.Vector3();
 const [v1, v2, v3] = [V(), V(), V()];
 const [q1, q2] = [new THREE.Quaternion(), new THREE.Quaternion()];
+const headInChest = new THREE.Quaternion();
 const m3 = new THREE.Matrix4();
 
 export class Actor {
@@ -960,7 +961,10 @@ export class Actor {
 	private contacts() {
 		const { kit, pose, time, options, lefty } = this;
 		const info = this.infoOf(this.clip);
-		if (this.costume === "batter" && (info.contactPoint || /^(bat_stance|bat_trigger|bat_bowled)$/.test(this.clip))) {
+		if (
+			this.costume === "batter" &&
+			(info.contactPoint || /^(bat_idle|bat_stance|bat_trigger|bat_bowled)$/.test(this.clip))
+		) {
 			let lift = 0;
 			if (options.stroke && info.contactPoint) {
 				const t = time - info.events.contact;
@@ -1061,13 +1065,21 @@ export class Actor {
 		const k = 1 - Math.exp(-7 * dt);
 		look.yaw += ((far ? 0 : clamp(yaw, -1.05, 1.05)) - look.yaw) * k;
 		look.pitch += ((far ? 0 : clamp(pitch, -0.6, 0.55)) - look.pitch) * k;
-		for (const [bone, share] of [
-			["neck", 0.38],
-			["head", 0.44],
-		] as const) {
-			turn(q, at[bone] as number, UP, look.yaw * share);
-			turn(q, at[bone] as number, X, look.pitch * share);
-		}
+		// The neck leans into a crouch while the eyes stay level. Turning
+		// about both local up axes would roll the face as the ball passes.
+		// Move the neck first, then solve the skull for the combined turn
+		// in the same frame in which we measured the target.
+		const neck = at.neck as number;
+		const head = at.head as number;
+		headInChest.fromArray(q, neck * 4).multiply(q1.fromArray(q, head * 4));
+		turn(q, neck, UP, look.yaw * 0.38);
+		turn(q, neck, X, look.pitch * 0.38);
+		q1.fromArray(q, neck * 4)
+			.invert()
+			.multiply(headInChest)
+			.toArray(q, head * 4);
+		turn(q, head, UP, look.yaw * 0.82);
+		turn(q, head, X, look.pitch * 0.82);
 		const e = 1 - Math.exp(-28 * dt);
 		look.eyeYaw += ((far ? 0 : clamp(yaw - look.yaw * 0.82, -0.42, 0.42)) - look.eyeYaw) * e;
 		look.eyePitch += ((far ? 0 : clamp(pitch - look.pitch * 0.82, -0.3, 0.3)) - look.eyePitch) * e;
