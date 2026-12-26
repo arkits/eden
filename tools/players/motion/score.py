@@ -44,7 +44,7 @@ add("bowl_run", loop=(0, 0), gait=1, erect=(0, -7), still=1.6, fingers=[(0, "run
 add("bowl_fast", event=("release", 27), fps=60, still=.8, fingers=[(0, "run", "ball"), (18, "open", "ball"), (26, "relaxed", "ball"), (28, "relaxed", "open"), (40, "relaxed", "relaxed")])
 add("bowl_spin", event=("release", 34), fps=60, still=.8, fingers=[(0, "relaxed", "ball"), (20, "open", "ball"), (33, "relaxed", "ball"), (35, "relaxed", "splay"), (48, "relaxed", "relaxed")])
 add("bowl_follow_idle", loop=(80, 125), hang=(-3, 9, 24, 26), fingers=[(0, "relaxed", "relaxed")])
-add("idle", loop=(80, 125), erect=(3, 20), hang=(-8, 7, 22, 24), fingers=R1); add("idle_2", loop=(100, 150), fingers=[(0, "cup", "cup")]); add("idle_3", loop=(60, 125), fingers=[(0, "flat", "flat")])
+add("idle", loop=(80, 125), erect=(3, 20), hang=(-8, 7, 22, 24), fingers=R1); add("idle_2", loop=(100, 150), touch=True, fingers=[(0, "cup", "cup")]); add("idle_3", loop=(60, 125), fingers=[(0, "flat", "flat")])
 add("ump_idle", loop=(80, 125), erect=(4, 22), fingers=[(0, "cup", "cup")]); add("ready_2", loop=(100, 110), whole=1, erect=(4, 24), fingers=[(0, "cup", "cup")]); add("ready", loop=(60, 120), erect=(0, 20), fingers=[(0, "open", "open")]); add("keep_crouch", loop=(90, 100), whole=1, erect=(6, 26), level=.9, fingers=[(0, "cup", "cup")])
 add("turn_left", erect=(0, -9), cut=(27, 53), unyaw=1, fingers=R1); add("turn_right", src="turn_left", mirror=1, erect=(0, -9), cut=(27, 53), unyaw=1, fingers=R1)
 add("run_stop", erect=(0, -9), cut=(18, 62), still=.9, fingers=[(0, "run", "run"), (30, "relaxed", "relaxed")])

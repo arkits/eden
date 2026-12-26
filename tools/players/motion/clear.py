@@ -92,9 +92,9 @@ def bend(B, R, P, s, wrist, out=None, hand=None):
 def store(B, R, P):
     for s in "LR":
         for b in ARM: i = BI[f"{b}_{s}"]; B.R[:, i] = R[:, i]; B.P[:, i] = P[:, i]
-def clear(B, digits, rounds=10):
-    """Move each arm away from the body, no more than it takes."""
-    R, P = pose(B, digits); cl = [cloths(R, P, t) for t in range(B.n)]; first = 0.
+def clear(B, digits, rounds=10, touch=False):
+    """Move each arm away from the body, no more than it takes. `touch` brings a hand that rests on the body back until it lies on the cloth."""
+    R, P = pose(B, digits); cl = [cloths(R, P, t) for t in range(B.n)]; first = 0.; rest_gap = .018  # Closing the loop moves a resting hand a little.
     for s in "LR":
         best = None
         for rnd in range(rounds):
@@ -103,6 +103,13 @@ def clear(B, digits, rounds=10):
             if size < .0005: break
             bend(B, R, P, s, P[:, BI[f"hand_{s}"]] + spread(push, B.fps, rnd))
         R, P = best[1:]
+        for rnd in range(6 if touch else 0):
+            back = np.zeros((B.n, 3))
+            for t in range(B.n):
+                dp, way = depth(skinned(parts()[s], R, P, t), cl[t]); back[t] = way * min(dp + rest_gap, .02) if -.08 < dp else 0
+            bend(B, R, P, s, P[:, BI[f"hand_{s}"]] + gaussian_filter1d(back, 2, axis=0))
+        for rnd in range(4 if touch else 0):
+            bend(B, R, P, s, P[:, BI[f"hand_{s}"]] + spread(np.stack([least(skinned(parts()[s], R, P, t), cl[t], rest_gap) for t in range(B.n)]), B.fps, rnd))
     store(B, R, P); return first
 def clear_bat(B, digits, free, rounds=16, gap=.012):
     """The same with both gloves on the bat: hands and bat move as one, and each elbow gives way by itself."""

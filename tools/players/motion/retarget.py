@@ -231,7 +231,7 @@ def finger_poses(c, ts):
 def finish(name, c):
     B = body(name, c); t = np.arange(B.n) / B.fps * 30 - B.cut[0] * 30 / B.fps; digits = finger_poses(c, t)
     if "bat" in c: hold_bat(B, c, t); moved = clear_bat(B, digits, np.interp(t, *zip(*c.get("left", [(0, 0)]))))
-    else: moved = clear(B, digits)
+    else: moved = clear(B, digits, touch=bool(c.get("touch")))
     if moved > .003: print(f"   {name}: hands moved {moved * 100:.1f} cm clear of the clothes")
     if c.get("carry"): carry(B, c)
     lo, hi = B.cut; R, P = B.R[lo:hi], B.P[lo:hi]; n = len(R); info = dict(loop=bool(c.get("loop")), events={})
