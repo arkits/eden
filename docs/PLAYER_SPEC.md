@@ -300,6 +300,11 @@ The game loads only the packed clips and their motion tables.
   passing without one. A perfect shot always gets one in a tight finish, on a third boundary in a row, off the last ball of
   an innings or in a super over. Nobody celebrates when the chase is out of reach. Both batters celebrate the winning run,
   however it was scored.
+- `src/game/rejoice.ts` moves the fielding side after a wicket and at the end of a match. Two team-mates meet the hero one
+  after the other, a pair meets behind, and the rest gather or clap from where they are.
+- To add a clip for two people, give it a `touch` event and a `touchPoint`, then name it under the right moods in
+  `GREETINGS`. `src/game/pairs.ts` stands the two so that their hands are in the same place at the touch. It also holds
+  both values for `high_five`, which has no event of its own.
 - These are general motion captures adapted to cricket. In play, the bowler turns towards the main
   umpire and the keeper and close fielders join in at slightly different times.
 
