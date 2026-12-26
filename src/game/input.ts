@@ -23,10 +23,10 @@ export type MenuMove = Aim | "accept" | "back" | "tab-prev" | "tab-next";
 
 /** First key in each list is the one shown on screen, and the one the player can change. */
 const DEFAULTS: Record<Bind, string[]> = {
-	up: ["ArrowUp", "KeyW"],
-	down: ["ArrowDown", "KeyS"],
-	left: ["ArrowLeft", "KeyA"],
-	right: ["ArrowRight", "KeyD"],
+	up: ["KeyW", "ArrowUp"],
+	down: ["KeyS", "ArrowDown"],
+	left: ["KeyA", "ArrowLeft"],
+	right: ["KeyD", "ArrowRight"],
 	ground: ["Space", "KeyJ"],
 	loft: ["KeyK", "ShiftLeft", "ShiftRight"],
 	defend: ["KeyL"],
@@ -190,13 +190,15 @@ export class Input {
 	}
 	/** Key shown for a binding on the keyboard. */
 	key(b: Bind) {
-		return this.bindings[b] ?? (DEFAULTS[b][0] as string);
+		// The player may have given the usual key another job.
+		const free = DEFAULTS[b].find((c) => this.codes.get(c) === b);
+		return this.bindings[b] ?? free ?? (DEFAULTS[b][0] as string);
 	}
 	/** Text for an on-screen prompt, for whatever the player last touched. */
 	prompt(b: Bind | "aim"): string[] {
 		if (this.device === "keys" || this.device === "touch")
 			return b === "aim"
-				? (["left", "up", "down", "right"] as const).map((x) => keyName(this.key(x)))
+				? (["up", "left", "down", "right"] as const).map((x) => keyName(this.key(x)))
 				: [keyName(this.key(b))];
 		const names = PAD_NAMES[this.device];
 		if (b === "aim") return ["Left stick"];

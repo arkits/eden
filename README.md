@@ -24,7 +24,7 @@ The players, kits, sponsors and in-game ground names are fictional. All five gro
 
 |                                                  | Keyboard           | Gamepad    |
 | ------------------------------------------------ | ------------------ | ---------- |
-| Aim a shot, move the landing marker              | Arrow keys or WASD | Left stick |
+| Aim a shot, move the landing marker              | WASD or arrow keys | Left stick |
 | Hit along the ground, start and release the ball | Space              | A          |
 | Loft                                             | K                  | B          |
 | Defend                                           | L                  | X          |
