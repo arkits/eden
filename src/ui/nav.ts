@@ -4,6 +4,9 @@ import type { MenuMove } from "../game/input.ts";
 const front = (root: HTMLElement) =>
 	[...root.querySelectorAll<HTMLElement>(".panel")].at(-1) ?? root.querySelector<HTMLElement>(".title") ?? undefined;
 
+/** Where focus lands when nothing has it. */
+const FIRST = ".btn, .tile";
+
 const controls = (menu: HTMLElement) =>
 	[...menu.querySelectorAll<HTMLElement>("button, a[href], input")].filter(
 		(e) => !(e as HTMLButtonElement).disabled && e.getClientRects().length > 0,
@@ -30,11 +33,11 @@ export function moveMenu(root: HTMLElement, move: MenuMove): boolean {
 	}
 	if (move === "accept") {
 		if (at) at.click();
-		else (menu.querySelector<HTMLElement>(".btn") ?? all[0])?.focus();
+		else (menu.querySelector<HTMLElement>(FIRST) ?? all[0])?.focus();
 		return true;
 	}
 	if (!at) {
-		(menu.querySelector<HTMLElement>(".btn") ?? all[0])?.focus();
+		(menu.querySelector<HTMLElement>(FIRST) ?? all[0])?.focus();
 		return true;
 	}
 	if (at instanceof HTMLInputElement && at.type === "range" && (move === "left" || move === "right")) {
@@ -69,11 +72,15 @@ export function moveMenu(root: HTMLElement, move: MenuMove): boolean {
 			? Math.abs(b.top + b.height / 2 - a.top - a.height / 2)
 			: Math.abs(b.left + b.width / 2 - a.left - a.width / 2);
 		const c = ahead * 3 + aside * 2 + centre * 0.2;
-		if (c < cost) {
+		// Of two as near as each other, the first one.
+		if (c < cost - 0.5) {
 			cost = c;
 			best = e;
 		}
 	}
+	// Stepping up or down into a row of options lands on the one that is set.
+	const row = horizontal ? null : best?.closest(".opts");
+	if (row && !row.contains(at)) best = row.querySelector<HTMLElement>('[aria-pressed="true"]') ?? best;
 	best?.focus({ preventScroll: true });
 	best?.scrollIntoView({ block: "nearest" });
 	return true;

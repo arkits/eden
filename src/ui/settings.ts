@@ -58,15 +58,14 @@ export const saveSettings = (s: Settings) => save("settings", s);
 /** A row of mutually exclusive buttons. */
 export function options<T extends string | number | boolean>(
 	legend: string,
-	items: { value: T; label: string; note?: string; cls?: string }[],
+	items: { value: T; label: string; note?: string }[],
 	value: T,
 	change: (v: T) => void,
-	cls = "",
 ) {
 	const buttons = items.map((o) => {
 		const b = h(
 			"button",
-			{ type: "button", class: o.cls ?? "", "aria-pressed": String(o.value === value) },
+			{ type: "button", "aria-pressed": String(o.value === value) },
 			o.label,
 			o.note && h("small", null, o.note),
 		);
@@ -76,7 +75,7 @@ export function options<T extends string | number | boolean>(
 		});
 		return b;
 	});
-	return h("fieldset", null, h("legend", null, legend), h("div", { class: `opts ${cls}` }, ...buttons));
+	return h("fieldset", null, h("legend", null, legend), h("div", { class: "opts" }, ...buttons));
 }
 
 const KEY_ROWS: [Bind, string][] = [

@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 const args = process.argv.slice(2);
 const draft = args.includes("--draft");
 const [url, out, ...only] = args.filter((a) => a !== "--draft");
-mkdirSync(out, { recursive: true });
+mkdirSync(`${out}/menu`, { recursive: true });
 
 /**
  * who: [group, index, x, z, heading, clip, time]. `cam` is position, target and field of view.
@@ -22,6 +22,21 @@ const batter = (over) => ({
 	focus: [0, 1.3, 8.6],
 	watch: [-3, 6, -40],
 	...over,
+});
+/** A captain in front of two of the side. They are fielding, so `bat` is the other team. */
+const squad = (bat, captain) => ({
+	venue: "marine",
+	bat,
+	who: [
+		["field", captain, 0, 0, -0.1, "idle_2", 1.2],
+		["field", 5, -0.68, -0.6, 0.2, "idle", 0.5],
+		["field", 8, 0.68, -0.6, -0.3, "idle_3", 0.6],
+	],
+	cam: [[-0.25, 1.4, 3.1], [0, 1.3, -0.3], 25],
+	focus: [0, 1.5, 0.1],
+	watch: [-0.3, 1.5, 6],
+	bokeh: 6,
+	size: [1200, 900],
 });
 const SCENES = {
 	// Batter on the right, room for the title on the left.
@@ -60,6 +75,11 @@ const SCENES = {
 	},
 	ground: { venue: "marine", who: [], cam: [[-30, 9, 58], [6, 9, -30], 52] },
 	groundDay: { venue: "shalimar", who: [], cam: [[-34, 11, 56], [4, 8, -30], 52] },
+	// The cards on the team and stadium menus. Saved as WebP in public/menu.
+	"menu/ind": squad("pak", 2),
+	"menu/pak": squad("ind", 1),
+	"menu/marine": { venue: "marine", who: [], cam: [[-30, 9, 58], [6, 9, -30], 52], size: [1200, 900] },
+	"menu/shalimar": { venue: "shalimar", who: [], cam: [[-34, 11, 56], [4, 8, -30], 52], size: [1200, 900] },
 };
 
 const browser = await chromium.launch({
@@ -74,7 +94,7 @@ for (const [name, s] of Object.entries(SCENES)) {
 	});
 	page.on("pageerror", (e) => console.log(e.message));
 	const q = draft ? "high" : "ultra";
-	await page.goto(`${url}/?auto=watch&bat=ind&overs=2&seed=4&venue=${s.venue}&q=${q}&debug`);
+	await page.goto(`${url}/?auto=watch&bat=${s.bat ?? "ind"}&overs=2&seed=4&venue=${s.venue}&q=${q}&debug`);
 	await page.waitForFunction(() => document.title === "ready", null, { timeout: 120_000 });
 	await page.addStyleTag({ content: "#ui{display:none!important}" });
 	await page.evaluate(
@@ -130,7 +150,7 @@ for (const [name, s] of Object.entries(SCENES)) {
 			};
 			run();
 		},
-		{ ...s, bokeh: draft ? 2 : 5 },
+		{ ...s, bokeh: (s.bokeh ?? 5) * (draft ? 0.4 : 1) },
 	);
 	await page.waitForFunction(() => window.posed, null, { timeout: 180_000 });
 	await page.screenshot({ path: `${out}/${name}.png` });

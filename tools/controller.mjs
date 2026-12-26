@@ -51,10 +51,11 @@ const reach = async (want, dir, limit = 14) => {
 await page.goto(base);
 await page.waitForSelector(".title", { timeout: 120_000 });
 await page.waitForTimeout(1200);
-await press("right");
+await press("up");
 await shot("title");
+expect((await focus()).startsWith("New match"), "the main menu starts on New match");
 expect(await page.locator(".padbar kbd").first().isVisible(), "controller footer on the title");
-await reach("Settings", "right");
+await reach("Settings", "down");
 await press("a");
 await shot("settings");
 for (const tab of ["Picture", "Sound", "Controls"]) {
@@ -64,19 +65,37 @@ for (const tab of ["Picture", "Sound", "Controls"]) {
 }
 await press("b");
 expect((await focus()).startsWith("Settings"), "focus returns after closing settings");
-await reach("How to play", "right");
+await reach("How to play", "down");
 await press("a");
 await shot("how-to");
 await press("b");
-await reach("Career", "right");
+await reach("Achievements", "down");
 await press("a");
-await shot("career");
+await shot("achievements");
 await press("b");
-await reach("Play", "left");
-await reach("Easy", "up");
-await reach("2", "up");
+await reach("New match", "up");
 await press("a");
-await reach("Play", "down");
+await reach("Watch", "down");
+await reach("India", "up");
+await reach("Pakistan", "right");
+await shot("team");
+await press("a");
+await reach("Mumbai", "left");
+await shot("stadium");
+await press("b");
+expect((await focus()).startsWith("Pakistan"), "going back keeps the team");
+await press("b");
+expect((await focus()).startsWith("New match"), "going back again returns to the main menu");
+for (const menu of ["Choose your team", "Choose a stadium", "Length and difficulty"]) {
+	await press("a");
+	expect(await page.getByRole("heading", { name: menu }).isVisible(), `A opens "${menu}"`);
+}
+await reach("Easy", "up");
+await reach("5", "up");
+await reach("2", "left");
+await press("a");
+await shot("length");
+await reach("Start match", "down");
 await press("a");
 await page.waitForFunction(() => document.title === "ready" || document.querySelector(".panel .btn"), null, {
 	timeout: 120_000,

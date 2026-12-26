@@ -763,6 +763,174 @@ kbd {
 	line-height: 1.5;
 	color: var(--gold);
 }
+.title .note {
+	display: flex;
+	align-items: center;
+	gap: 1.4em;
+}
+.title .link {
+	padding: 0;
+	min-height: 40px;
+}
+
+/* Main menu. One item is always lit, whichever way the player is steering. */
+.menu {
+	display: grid;
+	justify-items: start;
+	margin-left: calc(var(--u) * -1.6);
+}
+.menu button {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 calc(var(--u) * 1.6);
+	text-align: left;
+	font-weight: 800;
+	font-size: calc(var(--u) * 4.6);
+	line-height: 1;
+	padding: calc(var(--u) * 0.75) calc(var(--u) * 1.6);
+	min-height: 40px;
+}
+.menu button small {
+	font-size: calc(var(--u) * 2);
+	font-weight: 600;
+	line-height: 1.15;
+	color: var(--mute);
+}
+.menu button:focus {
+	background: var(--gold);
+	color: var(--ink);
+	outline: none;
+}
+.menu button:focus small {
+	color: inherit;
+}
+
+/* Setting up a match, one choice to a screen */
+.title.setup {
+	background: #07130df0;
+}
+.setup .in {
+	max-width: none;
+	align-content: stretch;
+	grid-template-rows: auto minmax(min-content, 1fr);
+	gap: calc(var(--u) * 2.4);
+	animation: fade 0.2s;
+}
+.setup header {
+	display: grid;
+	justify-items: start;
+	gap: calc(var(--u) * 0.6);
+}
+.setup h2 {
+	font-weight: 800;
+	font-size: calc(var(--u) * 7);
+	line-height: 0.95;
+}
+.return {
+	color: var(--mute);
+	font-weight: 700;
+	font-size: calc(var(--u) * 2.1);
+	min-height: 40px;
+	padding: 0 calc(var(--u) * 2) 0 0;
+}
+.return::before {
+	content: "";
+	display: inline-block;
+	width: 0.5em;
+	height: 0.5em;
+	margin: 0 0.4em 0.1em 0.15em;
+	border: solid;
+	border-width: 0 0 0.16em 0.16em;
+	transform: rotate(45deg);
+}
+.return:hover {
+	color: var(--ivory);
+}
+.tiles {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: calc(var(--u) * 1.6);
+	min-height: calc(var(--u) * 30);
+}
+.tile {
+	position: relative;
+	overflow: hidden;
+	display: grid;
+	align-content: end;
+	text-align: left;
+	/* Always leaves some of the picture showing. */
+	padding: calc(var(--u) * 11) 0 0;
+	background: var(--ink-2);
+}
+.tile img {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	object-position: 50% 30%;
+	filter: brightness(0.55) saturate(0.8);
+	transition: filter 0.2s;
+}
+.tile span {
+	position: relative;
+	display: grid;
+	align-content: start;
+	background: var(--t, var(--ink-3));
+	border-top: calc(var(--u) * 0.7) solid var(--t2, transparent);
+	padding: calc(var(--u) * 1.2) calc(var(--u) * 2) calc(var(--u) * 1.4);
+}
+.tile b {
+	font-weight: 800;
+	font-size: calc(var(--u) * 4.6);
+	line-height: 1;
+}
+.tile small {
+	font-weight: 600;
+	font-size: calc(var(--u) * 1.9);
+}
+.tile .where {
+	color: var(--gold);
+	font-weight: 700;
+}
+.tile:focus,
+.watch:focus {
+	outline: calc(var(--u) * 0.5) solid var(--ivory);
+	outline-offset: 0;
+}
+:is(.tile:focus, .chosen) img {
+	filter: none;
+}
+.watch {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 calc(var(--u) * 1.6);
+	background: var(--ink-3);
+	padding: calc(var(--u) * 1.1) calc(var(--u) * 2);
+	min-height: 44px;
+	font-weight: 800;
+	font-size: calc(var(--u) * 2.8);
+	text-align: left;
+}
+.watch small {
+	font-weight: 600;
+	font-size: calc(var(--u) * 1.9);
+	color: var(--mute);
+}
+.setup .form {
+	align-content: start;
+	gap: calc(var(--u) * 3);
+}
+.setup .opts button {
+	font-size: calc(var(--u) * 2.6);
+	padding: calc(var(--u) * 1.1) calc(var(--u) * 2);
+}
+.setup .play {
+	justify-self: start;
+	font-size: calc(var(--u) * 3.2);
+}
 .form {
 	display: grid;
 	gap: calc(var(--u) * 1.5);
@@ -795,15 +963,6 @@ kbd {
 .opts button[aria-pressed="true"] {
 	background: var(--ivory);
 	color: var(--ink);
-}
-.opts.teams button[aria-pressed="true"] {
-	background: var(--t);
-	color: #fff;
-	box-shadow: inset 0 calc(var(--u) * -0.5) 0 var(--t2);
-}
-.opts.teams button {
-	font-size: calc(var(--u) * 3.2);
-	font-weight: 800;
 }
 .opts button small {
 	display: block;
@@ -1162,15 +1321,6 @@ kbd.face {
 	overflow: auto;
 	user-select: text;
 }
-.btn small {
-	display: block;
-	font-weight: 600;
-	font-size: calc(var(--u) * 1.6);
-}
-.btn.resume {
-	justify-self: start;
-	text-align: left;
-}
 .title .foot {
 	display: flex;
 	justify-content: space-between;
@@ -1293,6 +1443,15 @@ kbd.face {
 	.title .in {
 		padding: 24px;
 	}
+	.tiles {
+		grid-template-columns: 1fr;
+	}
+	.chosen {
+		display: none;
+	}
+	.setup h2 {
+		font-size: calc(var(--u) * 5.4);
+	}
 	.event .slab {
 		padding-inline: 48px;
 	}
@@ -1325,15 +1484,21 @@ kbd.face {
 		font-size: 22px;
 		margin-left: 12px;
 	}
-	.title .form {
-		grid-template-columns: auto auto;
-		justify-content: start;
-		gap: 8px 28px;
+	.setup header {
+		grid-template-columns: auto 1fr;
+		align-items: center;
+		gap: 12px;
 	}
-	.title .form .btns {
-		grid-column: 1 / -1;
+	.setup h2 {
+		font-size: calc(var(--u) * 4.6);
 	}
-	.title .note {
-		display: none;
+	.setup .form {
+		gap: 10px;
+	}
+	.menu button {
+		font-size: 24px;
+		line-height: 1;
+		min-height: 38px;
+		padding-block: 5px;
 	}
 }

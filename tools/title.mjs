@@ -1,4 +1,4 @@
-// Screenshot the title screen, desktop and phone: node tools/title.mjs <url> <outdir>
+// Screenshot the menus and the start of a match, desktop and phone: node tools/title.mjs <url> <outdir>
 import { chromium } from "playwright";
 
 const [url, out] = process.argv.slice(2);
@@ -19,7 +19,21 @@ for (const [name, o] of Object.entries({
 	await page.waitForSelector(".title", { timeout: 90_000 });
 	await page.waitForTimeout(1500);
 	await page.screenshot({ path: `${out}/${name}_title.png` });
-	await page.getByRole("button", { name: "Play", exact: true }).click();
+	const tap = (name) => page.getByRole("button", { name }).click();
+	await tap("Achievements");
+	await page.waitForTimeout(400);
+	await page.screenshot({ path: `${out}/${name}_achievements.png` });
+	await tap("Done");
+	for (const [press, menu] of [
+		["New match", "team"],
+		["Pakistan", "stadium"],
+		["Marine Bay", "length"],
+	]) {
+		await tap(press);
+		await page.waitForTimeout(500);
+		await page.screenshot({ path: `${out}/${name}_${menu}.png` });
+	}
+	await tap("Start match");
 	await page.waitForTimeout(700);
 	const toss = page.getByRole("button", { name: "Bat first" });
 	if (await toss.count()) {
@@ -41,5 +55,7 @@ for (const [name, o] of Object.entries({
 		.catch((e) => console.log(name, "pause", e.message.slice(0, 200)));
 	await page.waitForTimeout(400);
 	await page.screenshot({ path: `${out}/${name}_pause.png` });
+	// Two games at once can run the graphics card out of memory.
+	await page.close();
 }
 await browser.close();

@@ -1,5 +1,5 @@
-import { TEAMS } from "../data/teams.ts";
-import { VENUES, type VenueId } from "../data/venues.ts";
+import { TEAMS, type TeamId } from "../data/teams.ts";
+import { VENUES } from "../data/venues.ts";
 import type { Bind } from "../game/input.ts";
 import { desktop, load } from "../platform.ts";
 import { ACHIEVEMENTS, type Career } from "../profile.ts";
@@ -10,7 +10,10 @@ import { options, type Settings, type SettingsHooks, saveSettings, settingsScree
 
 const REPO = "https://github.com/arkits/eden";
 
-/** Title screen and match set-up. Resolves when the player starts a match, with a save if they chose to go on with one. */
+const picture = (id: string) => `/menu/${id}.webp`;
+type Child = HTMLElement | string | false | undefined;
+
+/** Main menu and match set-up. Resolves when the player starts a match, with a save if they chose to go on with one. */
 export function titleScreen(
 	root: HTMLElement,
 	s: Settings,
@@ -25,88 +28,36 @@ export function titleScreen(
 				s[k] = v;
 				saveSettings(s);
 			};
+		const el = h("main", { class: "title" });
+		root.append(el);
 		const start = (from?: SavedMatch) => {
 			el.remove();
 			resolve(from);
 		};
-		const earned = Object.keys(career.profile.earned).length;
-		const el = h(
-			"main",
-			{ class: "title" },
-			h(
-				"div",
-				{ class: "in" },
+		const show = (cls: string, focus: string, ...body: Child[]) => {
+			el.className = `title ${cls}`;
+			el.replaceChildren(h("div", { class: "in" }, ...body));
+			el.scrollTop = 0;
+			el.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+		};
+
+		const main = (at = 0) => {
+			const earned = Object.keys(career.profile.earned).length;
+			const item = (label: string, go: () => void, note?: string) =>
+				h("button", { type: "button", onclick: go, onpointerenter: point }, label, note && h("small", null, note));
+			show(
+				"main",
+				`.menu button:nth-child(${at + 1})`,
 				h("h1", null, "Eden", h("small", null, "T20 cricket")),
-				saved &&
-					h(
-						"button",
-						{ type: "button", class: "btn resume", onclick: () => start(saved) },
-						"Continue match",
-						h("small", null, `${VENUES[saved.venue].name}. ${saved.summary}`),
-					),
 				h(
-					"form",
-					{ class: "form", onsubmit: (e: Event) => e.preventDefault() },
-					options(
-						"Your team",
-						[
-							{ value: "ind", label: TEAMS.ind.name, cls: "team-ind" },
-							{ value: "pak", label: TEAMS.pak.name, cls: "team-pak" },
-							{ value: "watch", label: "Watch", cls: "" },
-						],
-						s.team,
-						set("team"),
-						"teams",
-					),
-					options(
-						"Ground",
-						(Object.keys(VENUES) as VenueId[]).map((v) => ({
-							value: v,
-							label: VENUES[v].name,
-							note: `${VENUES[v].city}, ${VENUES[v].time}`,
-						})),
-						s.venue,
-						set("venue"),
-					),
-					options(
-						"Overs a side",
-						[
-							{ value: 2, label: "2" },
-							{ value: 5, label: "5" },
-							{ value: 10, label: "10" },
-							{ value: 20, label: "20 (full T20)" },
-							{ value: 50, label: "50 (one-day)" },
-						],
-						s.overs,
-						set("overs"),
-					),
-					options(
-						"Difficulty",
-						[
-							{ value: "easy", label: "Easy" },
-							{ value: "medium", label: "Medium" },
-							{ value: "hard", label: "Hard" },
-						],
-						s.difficulty,
-						set("difficulty"),
-					),
-					h(
-						"div",
-						{ class: "btns" },
-						h("button", { type: "button", class: "btn play", onclick: () => start() }, saved ? "New match" : "Play"),
-						h(
-							"button",
-							{ type: "button", class: "btn quiet", onclick: () => void settingsScreen(root, s, hooks) },
-							"Settings",
-						),
-						h("button", { type: "button", class: "btn quiet", onclick: () => howTo(root) }, "How to play"),
-						h(
-							"button",
-							{ type: "button", class: "btn quiet", onclick: () => careerScreen(root, career) },
-							`Career ${earned}/${ACHIEVEMENTS.length}`,
-						),
-						desktop && h("button", { type: "button", class: "btn quiet", onclick: () => desktop?.quit() }, "Quit"),
-					),
+					"nav",
+					{ class: "menu", "aria-label": "Main menu" },
+					saved && item("Continue match", () => start(saved), `${VENUES[saved.venue].name}. ${saved.summary}`),
+					item("New match", team),
+					item("Settings", () => void settingsScreen(root, s, hooks)),
+					item("How to play", () => void howTo(root)),
+					item("Achievements", () => achievements(root, career), `${earned} of ${ACHIEVEMENTS.length}`),
+					desktop && item("Quit", () => desktop?.quit()),
 				),
 				h(
 					"div",
@@ -114,21 +65,154 @@ export function titleScreen(
 					h(
 						"p",
 						{ class: "note" },
-						"Players and sponsors are fictional. ",
 						h("button", { type: "button", class: "link", onclick: () => credits(root) }, "Credits"),
-						" ",
 						desktop
-							? `Version ${desktop.version}`
+							? h("span", null, `Version ${desktop.version}`)
 							: h("a", { href: REPO, target: "_blank", rel: "noreferrer" }, "Source on GitHub"),
 					),
 					padBar(),
 				),
-			),
-		); // prettier-ignore
-		root.append(el);
-		el.querySelector<HTMLElement>(saved ? ".resume" : ".play")?.focus({ preventScroll: true });
+			);
+		};
+
+		/** One step of setting up a match, with a way back to the step before. */
+		const step = (title: string, focus: string, back: () => void, ...body: Child[]) =>
+			show(
+				"setup",
+				focus,
+				h(
+					"header",
+					null,
+					h("button", { type: "button", class: "return", "data-back": "", onclick: back }, "Back"),
+					h("h2", null, title),
+				),
+				...body,
+				padBar(),
+			);
+		const tile = (id: string, cls: string, go: () => void, ...text: Child[]) =>
+			h(
+				"button",
+				{ type: "button", class: `tile ${cls}`, "data-id": id, onclick: go, onpointerenter: point },
+				h("img", { src: picture(id), alt: "" }),
+				h("span", null, ...text),
+			);
+
+		const team = () => {
+			const pick = (t: Settings["team"]) => () => {
+				set("team")(t);
+				ground();
+			};
+			const captain = (t: TeamId) => TEAMS[t].players.find((p) => p.captain)?.name;
+			step(
+				"Choose your team",
+				`[data-id="${s.team}"]`,
+				() => main(saved ? 1 : 0),
+				h(
+					"div",
+					{ class: "tiles" },
+					...(["ind", "pak"] as const).map((t) =>
+						tile(t, `team-${t}`, pick(t), h("b", null, TEAMS[t].name), h("small", null, `Captain ${captain(t)}`)),
+					),
+				),
+				h(
+					"button",
+					{ type: "button", class: "watch", "data-id": "watch", onclick: pick("watch"), onpointerenter: point },
+					"Watch a match",
+					h("small", null, "The computer plays both sides"),
+				),
+			);
+		};
+
+		const ground = () => {
+			step(
+				"Choose a stadium",
+				`[data-id="${s.venue}"]`,
+				team,
+				h(
+					"div",
+					{ class: "tiles" },
+					...Object.values(VENUES).map((v) =>
+						tile(
+							v.id,
+							"",
+							() => {
+								set("venue")(v.id);
+								match();
+							},
+							h("small", { class: "where" }, `${v.city}, ${v.time}`),
+							h("b", null, v.name),
+							h("small", null, v.blurb),
+						),
+					),
+				),
+			);
+		};
+
+		const match = () => {
+			step(
+				s.team === "watch" ? "Match length" : "Length and difficulty",
+				".play",
+				ground,
+				h(
+					"div",
+					{ class: "tiles" },
+					h(
+						"div",
+						{ class: "form" },
+						options(
+							"Overs a side",
+							[
+								{ value: 2, label: "2" },
+								{ value: 5, label: "5" },
+								{ value: 10, label: "10" },
+								{ value: 20, label: "20 (full T20)" },
+								{ value: 50, label: "50 (one-day)" },
+							],
+							s.overs,
+							set("overs"),
+						),
+						s.team !== "watch" &&
+							options(
+								"Difficulty",
+								[
+									{ value: "easy", label: "Easy" },
+									{ value: "medium", label: "Medium" },
+									{ value: "hard", label: "Hard" },
+								],
+								s.difficulty,
+								set("difficulty"),
+							),
+						h("button", { type: "button", class: "btn play", onclick: () => start() }, "Start match"),
+					),
+					h(
+						"div",
+						{ class: "tile chosen" },
+						h("img", { src: picture(s.venue), alt: "" }),
+						h(
+							"span",
+							null,
+							h("small", { class: "where" }, `${VENUES[s.venue].city}, ${VENUES[s.venue].time}`),
+							h("b", null, VENUES[s.venue].name),
+							h(
+								"small",
+								null,
+								s.team === "watch" ? "The computer plays both sides" : `You play as ${TEAMS[s.team].name}`,
+							),
+						),
+					),
+				),
+			);
+		};
+
+		main();
+		// So the pictures are there when the menus that use them open.
+		for (const id of ["ind", "pak", ...Object.keys(VENUES)]) new Image().src = picture(id);
 	});
 }
+
+/** The mouse moves the same highlight as the keys and the controller, so only one thing is ever lit. */
+const point = (e: PointerEvent) =>
+	e.pointerType === "mouse" && (e.currentTarget as HTMLElement).focus({ preventScroll: true });
 
 /** A read-only screen with one button to close it. */
 function sheet(root: HTMLElement, title: string, ...body: (HTMLElement | string)[]): Promise<void> {
@@ -210,31 +294,15 @@ export function howTo(root: HTMLElement) {
 	);
 }
 
-function careerScreen(root: HTMLElement, career: Career) {
+function achievements(root: HTMLElement, career: Career) {
 	const { totals: t, best, earned } = career.profile;
 	const over = (b: number) => `${Math.floor(b / 6)}.${b % 6}`;
 	const stat = (label: string, value: string | number) => h("div", null, h("b", null, value), label);
 	const none = "None yet";
 	sheet(
 		root,
-		"Career",
-		h(
-			"div",
-			{ class: "totals" },
-			stat("Matches", t.matches),
-			stat("Won", t.wins),
-			stat("Runs", t.runs.toLocaleString("en")),
-			stat("Strike rate", t.balls ? Math.round((t.runs / t.balls) * 100) : 0),
-			stat("Fours", t.fours),
-			stat("Sixes", t.sixes),
-			stat("Wickets", t.wickets),
-			stat("Overs bowled", over(t.ballsBowled)),
-			stat("Economy", t.ballsBowled ? ((t.runsAgainst * 6) / t.ballsBowled).toFixed(2) : "0"),
-			stat("Best score", best.score ? `${best.score.runs} (${best.score.balls})` : none),
-			stat("Best bowling", best.bowling ? `${best.bowling.w}/${best.bowling.r}` : none),
-			stat("Perfect shots", t.perfect),
-		),
-		h("h3", null, `Achievements ${Object.keys(earned).length} of ${ACHIEVEMENTS.length}`),
+		"Achievements",
+		h("p", { class: "lede" }, `${Object.keys(earned).length} of ${ACHIEVEMENTS.length} earned`),
 		h(
 			"ul",
 			{ class: "awards" },
@@ -257,6 +325,23 @@ function careerScreen(root: HTMLElement, career: Career) {
 				);
 			}),
 		),
+		h("h3", null, "Career"),
+		h(
+			"div",
+			{ class: "totals" },
+			stat("Matches", t.matches),
+			stat("Won", t.wins),
+			stat("Runs", t.runs.toLocaleString("en")),
+			stat("Strike rate", t.balls ? Math.round((t.runs / t.balls) * 100) : 0),
+			stat("Fours", t.fours),
+			stat("Sixes", t.sixes),
+			stat("Wickets", t.wickets),
+			stat("Overs bowled", over(t.ballsBowled)),
+			stat("Economy", t.ballsBowled ? ((t.runsAgainst * 6) / t.ballsBowled).toFixed(2) : "0"),
+			stat("Best score", best.score ? `${best.score.runs} (${best.score.balls})` : none),
+			stat("Best bowling", best.bowling ? `${best.bowling.w}/${best.bowling.r}` : none),
+			stat("Perfect shots", t.perfect),
+		),
 	);
 }
 
@@ -270,6 +355,7 @@ function credits(root: HTMLElement) {
 	sheet(
 		root,
 		"Credits",
+		h("p", { class: "lede" }, "Players and sponsors are fictional."),
 		h("p", { class: "lede" }, "Made by Kindaworks. Sound effects and commentary were made with ElevenLabs."),
 		h("p", { class: "lede" }, "Models, animation and code were made with the help of AI tools."),
 		text,
