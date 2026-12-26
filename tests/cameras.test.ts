@@ -4,47 +4,131 @@ import { expect, it } from "vitest";
 import marine from "../public/models/stadiums/marine/stadium.json";
 import mcg from "../public/models/stadiums/mcg/stadium.json";
 import { Rng } from "../src/core/math.ts";
-import { type Moment, mainView, TIGHT } from "../src/game/camera.ts";
+import { CameraRig, curve, type Moment, mainView, PUSH, shots, toRope } from "../src/game/camera.ts";
 import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from "../src/game/cutaway.ts";
 import { Recorder } from "../src/render/replay.ts";
+import type { World } from "../src/render/world.ts";
+import { ropeRatio } from "../src/sim/ballistics.ts";
 
 const GANTRY = [marine, mcg].map((s) => s.cameras.end_N as [number, number, number]);
-const HELD = { toRelease: 0, flight: 1 };
+const DT = 1 / 60;
 
 /** Where a point falls in a 16:9 picture: -1 to 1 across and up. */
-function seen(pos: [number, number, number], m: Moment, tight: number, p: [number, number, number]) {
-	const w = mainView(pos, m, tight);
+function seen(pos: [number, number, number], m: Moment, p: [number, number, number]) {
+	const w = mainView(pos, m, "batting");
 	const cam = new THREE.PerspectiveCamera(w.fov, 16 / 9, 0.1, 500);
 	cam.position.copy(w.pos);
 	cam.lookAt(w.look);
 	cam.updateMatrixWorld();
 	return new THREE.Vector3(...p).project(cam);
 }
+const rig = () => {
+	const camera = new THREE.PerspectiveCamera(30, 16 / 9);
+	return { rig: new CameraRig({ camera, setDof() {} } as unknown as World), camera };
+};
+/** Metres across the picture at a distance. */
+const across = (c: THREE.PerspectiveCamera, d: number) => (Math.tan((c.fov * Math.PI) / 360) * 2 * d * 16) / 9;
 
 it("the main camera zooms in all the way from the run-up to the bat", () => {
-	const moments = [4, 3, 2, 1, 0.5, 0.2, 0].map((toRelease) => ({ toRelease, flight: 0 }));
-	for (const flight of [0.25, 0.5, 0.75, 1]) moments.push({ toRelease: 0, flight });
-	const fovs = moments.map((m) => mainView(GANTRY[0] as [number, number, number], m).fov);
-	for (let i = 2; i < fovs.length; i++) expect(fovs[i]).toBeLessThan(fovs[i - 1] as number);
-	expect(fovs.at(-1)).toBe(TIGHT.watching);
-	expect(mainView(GANTRY[0] as [number, number, number], HELD, TIGHT.batting).fov).toBeGreaterThanOrEqual(4.2);
+	for (const push of ["pace", "spin", "batting"] as const) {
+		const moments: Moment[] = [4, 3, 2, 1, 0.5, 0.2, 0].map((toRelease) => ({ toRelease }));
+		for (const toBat of [0.55, 0.35, 0.15, 0]) moments.push({ toRelease: 0, toBat });
+		const fovs = moments.map((m) => mainView(GANTRY[0] as [number, number, number], m, push).fov);
+		for (let i = 2; i < fovs.length; i++) expect(fovs[i]).toBeLessThan(fovs[i - 1] as number);
+	}
+});
+
+it("pushes in on the striker as fast as television does, for all the lag of the rig", () => {
+	const at = GANTRY[0] as [number, number, number];
+	for (const push of ["pace", "spin"] as const)
+		for (const when of [-0.4, 0, 0.25]) {
+			const { rig: r, camera } = rig();
+			const moment: Moment = { toRelease: 0 };
+			let t = -1.6;
+			r.cut(
+				shots.end(
+					at,
+					() => moment,
+					push,
+					() => new THREE.Vector3(0, 1, 9),
+				),
+			);
+			for (; t < when; t += DT) {
+				if (t > -0.7) moment.toBat = Math.max(0, -t);
+				r.update(DT);
+			}
+			const width = across(camera, camera.position.distanceTo(new THREE.Vector3(0, 0, 8.8)));
+			expect(Math.abs(width - curve(PUSH[push], when)), `${push} ${when}`).toBeLessThan(0.7);
+		}
 });
 
 it("a player batting sees the whole length and the raised bat until the ball arrives", () => {
 	for (const pos of GANTRY)
-		for (const flight of [0, 0.5, 1])
+		for (const toBat of [0.6, 0.3, 0])
 			for (const p of [
 				[1.2, 0, -1.6],
 				[-1.2, 0, 8.8],
 				[0, 0.7, 10.06],
 				[0, 2.3, 9],
 			] as [number, number, number][]) {
-				const { x, y } = seen(pos, { toRelease: 0, flight }, TIGHT.batting, p);
+				const { x, y } = seen(pos, { toRelease: 0, toBat }, p);
 				expect(Math.abs(x)).toBeLessThan(0.9);
 				expect(y).toBeLessThan(0.95);
 				// Clear of the score at the bottom.
 				expect(y).toBeGreaterThan(-0.72);
 			}
+});
+
+it("finds the rope from anywhere on the field", () => {
+	for (const at of [
+		{ x: 0, z: 0 },
+		{ x: 40, z: -30 },
+		{ x: -60, z: 10 },
+	])
+		for (let h = 0; h < 6.2; h += 0.5) {
+			const d = toRope(at, h);
+			expect(d).toBeGreaterThan(0);
+			expect(ropeRatio({ x: at.x + Math.sin(h) * d, z: at.z + Math.cos(h) * d })).toBeCloseTo(1, 5);
+		}
+});
+
+it("follows the ball without a jerk from the hit to the fielder and on to the stumps", () => {
+	const { rig: r, camera } = rig();
+	const ball = new THREE.Vector3(0, 0.5, 9);
+	let t = 0;
+	r.cut(
+		shots.follow(
+			GANTRY[0] as [number, number, number],
+			() => ball,
+			() => {
+				if (t < 1) return { width: 8 };
+				return { width: 8, subject: t < 2.4 ? new THREE.Vector3(50, 1, 29) : new THREE.Vector3(0, 0.6, 10) };
+			},
+		),
+	);
+	const was = new THREE.Vector3();
+	const now = new THREE.Vector3();
+	let pan = 0;
+	let jerk = 0;
+	for (; t < 5; t += DT) {
+		// Fielded at 2.4 seconds, and thrown in half a second later.
+		ball.x = t < 2.9 ? Math.min(48, t * 20) : Math.max(0, 48 - (t - 2.9) * 30);
+		ball.z = 9 + ball.x * 0.4;
+		r.update(DT);
+		camera.getWorldDirection(now);
+		// Share of the picture's width the view moved by.
+		const step = t ? now.angleTo(was) / ((camera.fov * camera.aspect * Math.PI) / 180) : 0;
+		if (t > 0.2) jerk = Math.max(jerk, Math.abs(step - pan));
+		pan = step;
+		was.copy(now);
+		const at = ball.clone().project(camera);
+		expect(Math.max(Math.abs(at.x), Math.abs(at.y)), `${t}`).toBeLessThan(0.95);
+	}
+	// It stops dead in the hands and pans as hard as this, but never harder.
+	expect(jerk).toBeLessThan(0.015);
+	// The wicket ends up in the middle of a tight picture.
+	expect(Math.abs(new THREE.Vector3(0, 0.6, 10).project(camera).x)).toBeLessThan(0.2);
+	expect(across(camera, camera.position.distanceTo(new THREE.Vector3(0, 0, 9)))).toBeLessThan(10);
 });
 
 it("never cuts to the same picture twice running", () => {

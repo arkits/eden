@@ -12,7 +12,7 @@ import {
 	ToneMappingMode,
 } from "postprocessing";
 import * as THREE from "three";
-import { damp } from "../core/math.ts";
+import { damp, lerp, smoothstep } from "../core/math.ts";
 import { VENUES, type VenueId } from "../data/venues.ts";
 import { Dissolve } from "./dissolve.ts";
 import type { Quality } from "./quality.ts";
@@ -72,6 +72,9 @@ class BroadcastEffect extends Effect {
 }
 
 const DIR = new THREE.Vector3();
+
+/** Size of the out of focus picture. Any larger and the samples of the widest blur stand apart as dots. */
+const BLUR_SCALE = 0.3;
 
 export class World {
 	readonly renderer: THREE.WebGLRenderer;
@@ -144,7 +147,7 @@ export class World {
 			this.composer.addPass(ao);
 		}
 		if (quality.dof) {
-			const effect = new DepthOfFieldEffect(this.camera, { focusRange: 1.6, bokehScale: 3.2, resolutionScale: 0.5 });
+			const effect = new DepthOfFieldEffect(this.camera, { resolutionScale: BLUR_SCALE });
 			const pass = new EffectPass(this.camera, effect);
 			pass.enabled = false;
 			this.dof = { effect, pass };
@@ -303,16 +306,20 @@ export class World {
 	}
 
 	/** Shallow depth of field for close-ups and replays. Pass undefined to switch it off. */
-	setDof(target?: THREE.Vector3, bokeh = 3.2) {
+	setDof(target?: THREE.Vector3) {
 		if (!this.dof) return;
 		this.dof.pass.enabled = target !== undefined;
 		if (!target) return;
+		const { effect } = this.dof;
 		const d = this.camera.position.distanceTo(target);
-		// A long lens on one person keeps only them sharp, however far off it is.
-		const span = 2 * d * Math.tan((this.camera.fov * Math.PI) / 360);
-		this.dof.effect.cocMaterial.focusDistance = d;
-		this.dof.effect.cocMaterial.focusRange = Math.min(d * 0.28, Math.max(1.1, span * 2.5));
-		this.dof.effect.bokehScale = bokeh;
+		// The near plane moves with the lens.
+		effect.mainCamera = this.camera;
+		effect.cocMaterial.focusDistance = d;
+		// Long lenses throw the background much further out of focus, and more so wide open under floodlights.
+		const long = 1 - smoothstep(4, 20, this.camera.fov);
+		// From the rope a player some metres behind stays nearly sharp, and only the stands go right off.
+		effect.cocMaterial.focusRange = Math.max(1.1, d * lerp(0.28, 0.9, long));
+		effect.bokehScale = BLUR_SCALE * this.renderer.domElement.width * lerp(0.0036, this.night ? 0.02 : 0.012, long);
 	}
 
 	render(dt: number) {
