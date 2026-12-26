@@ -67,7 +67,8 @@ Clips (exact names):
   `cut`, `pull`, `hook`, `sweep`, `flick`, `loft_straight`, `loft_cover`, `slog_mid` (big slog over
   mid-wicket), `defend_front`, `defend_back`, `late_cut`, `leave`, `bat_run` (loop, sprint carrying bat),
   `bat_slide` (reaches bat in), `bat_idle` (loop, relaxed, non-striker leaning on bat),
-  `bat_fifty` (raises bat), `bat_dejected` (loop, walks off head down), `bat_bowled` (looks back).
+  `bat_fifty` (raises bat), `bat_roar`, `bat_leap` (after a six), `bat_pump` (fist pump), `bat_walk` (loop),
+  `bat_punch` (glove punch with the other batter, `touch` + `touchPoint`), `bat_dejected` (loop, walks off head down), `bat_bowled` (looks back).
   Every shot has a `contact` event and `contactPoint`, contact 0.30-0.45 s after the clip starts.
 - Bowling: `bowl_run` (loop, run-up, 5.5 m/s, ball in hand), `bowl_fast` (gather, bound, front-foot
   landing, release, follow-through; `release` event + `releasePoint`), `bowl_spin` (short approach

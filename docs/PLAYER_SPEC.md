@@ -116,6 +116,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    - `refine.py` filters elbow swivel around the reach axis and seats both gloves on the handle. Its shot-specific timing
      curve moves the skeleton, bat and root travel together while keeping the impact frame fixed. Elbow keys use the
      same 30 fps clock as `score.py`. Check the follow-through again when replacing a take or changing gear.
+   - A full bake can move existing contact points by a few centimetres. `retarget.py --keep <clip> ...` bakes only the
+     named clips and copies the rest from the last bake in `tools/out/motion`.
 5. `node tools/players/install.mjs anims` compresses the result into `public/models/players`.
 6. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
@@ -187,6 +189,12 @@ The game loads only the packed clips and their motion tables.
 - The standing appeal blends the overhead reach from 13_10 with the existing hold and release.
   For the bowler, 83_54 supplies the legs, turn and head lead. The game mirrors the rotation for
   left-arm bowlers and applies travel relative to the initial heading.
+- `boundary.py` builds the batters' celebrations, with the bat in the left hand of a right-hander. The roar and fist
+  pump cut together moments from 79_69. The glove punch is a handshake, 141_23, with the fist closed and the bob
+  removed. Its `touch` event marks where the fist reaches furthest, so the gloves never pass through each other.
+- The leap takes its legs from 142_09. `boundary.json` times the arms: it holds the wrist and elbow height of a
+  batter celebrating at 95.4–98.4 s of a public-domain DVIDS video, who throws the bat up in about a third of a second
+  and holds it there for 1.6 s. `python boundary.py measure` followed by `npx biome format --write` refreshes it.
 - These are general motion captures adapted to cricket. In play, the bowler turns towards the main
   umpire and the keeper and close fielders join in at slightly different times.
 

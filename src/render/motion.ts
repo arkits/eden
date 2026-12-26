@@ -9,6 +9,7 @@ export interface ClipInfo {
 	contactPoint?: [number, number, number];
 	releasePoint?: [number, number, number];
 	grabPoint?: [number, number, number];
+	touchPoint?: [number, number, number];
 	rootMotion: [number, number, number, number][];
 	rootRotation?: [number, number][];
 }

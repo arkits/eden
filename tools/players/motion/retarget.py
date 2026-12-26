@@ -1,5 +1,6 @@
 """Raw motion -> the game's skeleton: limbs by IK, planted feet, the bat between the gloves, loops and events."""
 import sys, os, json, pathlib, struct
+from functools import lru_cache
 from multiprocessing import Pool
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from rigmath import *
@@ -434,7 +435,8 @@ def loop(local, off, hip, fps, c, P=None):
     if walk: res[:, [0, 2]] -= res[:, [0, 2]].mean(0)
     else: res[:, [0, 2]] -= (h[-1] - h[0])[[0, 2]] * t[:, None]
     O[:, 0] = res; print("   loop", c.get("name", ""), a, b, round(best[0], 3)); return A, O, m, float(trav / (m - 1) * fps) if walk else 0
-def glb(clips, path):
+def glb(clips, path, base=None):
+    """`base` is an earlier file whose other clips are carried over untouched."""
     J = dict(asset=dict(version="2.0", generator="eden motion"), scene=0, scenes=[dict(nodes=[0])], nodes=[], animations=[], accessors=[], bufferViews=[], buffers=[]); bin_ = bytearray()
     for i, b in enumerate(RIG): J["nodes"].append(dict(name=b["name"], translation=[float(x) for x in REST[i] - (REST[BP[i]] if BP[i] >= 0 else 0)], children=[j for j, p in enumerate(BP) if p == i]))
     for nd in J["nodes"]:
@@ -455,11 +457,17 @@ def glb(clips, path):
             a["samplers"].append(dict(input=one if static else time, output=acc(q[:1] if static else q, "VEC4"), interpolation="LINEAR")); a["channels"].append(dict(sampler=len(a["samplers"]) - 1, target=dict(node=i, path="rotation")))
             if i in keep: a["samplers"].append(dict(input=time, output=acc(O[:, i], "VEC3"), interpolation="LINEAR")); a["channels"].append(dict(sampler=len(a["samplers"]) - 1, target=dict(node=i, path="translation")))
         J["animations"].append(a)
+    if base:
+        n = struct.unpack("<I", base[12:16])[0]; O = json.loads(base[20:20 + n]); old = base[28 + n:]
+        @lru_cache(None)  # the channels of a clip share their times
+        def carry_over(i):
+            d = O["accessors"][i]; v = O["bufferViews"][d["bufferView"]]; o = v.get("byteOffset", 0); J["bufferViews"].append(dict(buffer=0, byteOffset=len(bin_), byteLength=v["byteLength"])); bin_.extend(old[o:o + v["byteLength"]]); J["accessors"].append(dict(d, bufferView=len(J["bufferViews"]) - 1)); return len(J["accessors"]) - 1
+        J["animations"] = [dict(a, samplers=[dict(q, input=carry_over(q["input"]), output=carry_over(q["output"])) for q in a["samplers"]]) for a in O["animations"] if a["name"] not in clips] + J["animations"]
     while len(bin_) % 4: bin_.append(0)
     J["buffers"] = [dict(byteLength=len(bin_))]; js = json.dumps(J, separators=(",", ":")).encode(); js += b" " * (-len(js) % 4)
     pathlib.Path(path).write_bytes(struct.pack("<III", 0x46546C67, 2, 28 + len(js) + len(bin_)) + struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(bin_), 0x004E4942) + bytes(bin_))
 if __name__ == "__main__":
-    only = sys.argv[1:]; done = {}
+    only = [a for a in sys.argv[1:] if a != "--keep"]; done = {}  # --keep: leave the clips not named here as they were baked
     for w in [w for w in only if "@" in w]:  # drive_cover@2: look at sample 2 as drive_cover_s2
         n_, k_ = w.split("@"); CLIPS[f"{n_}_s{k_}"] = dict(CLIPS[n_], src=CLIPS[n_].get("src", n_), pick=int(k_)); only.append(f"{n_}_s{k_}")
     todo = [(name, dict(c, name=name)) for name, c in CLIPS.items() if (not only or name in only) and (RAW / f"{c.get('src', name)}.npz").exists()]
@@ -473,5 +481,7 @@ if __name__ == "__main__":
         idle = finish("bat_idle", dict(CLIPS["bat_idle"], name="bat_idle"))
     if idle is not None:
         recovery.recover(done, idle)
-    glb(done, OUT / "anims.glb"); (OUT / "anims.json").write_text(json.dumps({k: {a: b for a, b in v[3].items() if a != "fps"} for k, v in done.items()}, separators=(",", ":")))
+    keep = "--keep" in sys.argv; info = {k: v for k, v in json.loads((OUT / "anims.json").read_text()).items() if k not in done} if keep else {}
+    glb(done, OUT / "anims.glb", (OUT / "anims.glb").read_bytes() if keep else None)
+    info |= {k: {a: b for a, b in v[3].items() if a != "fps"} for k, v in done.items()}; (OUT / "anims.json").write_text(json.dumps(info, separators=(",", ":")))
     print(len(done), "clips", round((OUT / "anims.glb").stat().st_size / 1e6, 2), "MB; missing", [k for k in CLIPS if k not in done])

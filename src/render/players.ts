@@ -57,7 +57,7 @@ const SHADED = Object.fromEntries(
 		.flat()
 		.map((k) => [k, true]),
 );
-const STRIDES = /^(walk|jog|sprint|bowl_run|bat_run|celebrate_run)$/;
+const STRIDES = /^(walk|jog|sprint|bowl_run|bat_run|bat_walk|celebrate_run)$/;
 const UP = new THREE.Vector3(0, 1, 0);
 
 interface Part {
@@ -1155,7 +1155,9 @@ export class Actor {
 		if (
 			watch &&
 			(this.costume !== "umpire" || this.clip === "ump_idle" || this.options.focus) &&
-			!/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_|celebrate_|high_five|clap/.test(this.clip)
+			!/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_|celebrate_|bat_(roar|leap|pump)|high_five|clap/.test(
+				this.clip,
+			)
 		) {
 			// Where the clip itself is pointing the head, in the actor's space.
 			q1.set(0, 0, 0, 1);
@@ -1230,22 +1232,22 @@ export class Actor {
 		const strain =
 			/^(appeal|bowl_(fast|spin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_take_|throw|slide|sprint|bat_run|bat_slide)/;
 		const want = {
-			smile: /celebrate_(run|fist|jump)|high_five|bat_fifty|clap|idle_3|huddle/.test(clip) ? 0.85 : 0,
-			jawOpen: /celebrate_roar/.test(clip)
+			smile: /celebrate_(run|fist|jump)|high_five|bat_(fifty|leap|punch|walk)|clap|idle_3|huddle/.test(clip) ? 0.85 : 0,
+			jawOpen: /celebrate_roar|bat_(roar|pump)/.test(clip)
 				? 1
-				: /appeal|celebrate/.test(clip)
+				: /appeal|celebrate|bat_leap/.test(clip)
 					? 0.75
 					: /sprint|bat_run|bowl_follow/.test(clip)
 						? 0.22
 						: 0.02,
 			effort:
-				strain.test(clip) || clip === "celebrate_roar"
+				strain.test(clip) || /celebrate_roar|bat_(roar|pump)/.test(clip)
 					? 0.7
 					: /disappoint|bat_bowled|hands_on_head|drop/.test(clip)
 						? 0.45
 						: 0,
 		};
-		if (clip.startsWith("appeal") || clip === "celebrate_roar") {
+		if (/^appeal|(celebrate|bat)_roar/.test(clip)) {
 			const call = smoothstep(0, 0.32, this.time) * (1 - smoothstep(1.75, 2.85, this.time));
 			want.jawOpen *= call;
 			want.effort *= call;

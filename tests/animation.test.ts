@@ -9,7 +9,7 @@ import { Rng } from "../src/core/math.ts";
 import { type Player, TEAMS } from "../src/data/teams.ts";
 import { LivePlay } from "../src/game/liveplay.ts";
 import type { Stage } from "../src/game/stage.ts";
-import { Arms, type ClipInfo, Legs, Motion, rigOf } from "../src/render/motion.ts";
+import { Arms, type ClipInfo, Legs, Motion, rigOf, rootAt } from "../src/render/motion.ts";
 import { FLESH, Muscles } from "../src/render/muscle.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
 import { Recorder } from "../src/render/replay.ts";
@@ -648,6 +648,58 @@ it("presents an upright hand and recovers from a high five without a forearm fli
 			expect(middle.getWorldPosition(new THREE.Vector3()).sub(hand).normalize().y).toBeGreaterThan(0.85);
 		}
 	}
+});
+
+it.each(["R", "L"])("lifts the bat to the crowd after a six and keeps a fist pump low after a four (%s)", (hand) => {
+	const run = (clip: string) => {
+		const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+		const at = (name: string) => a.bones[names.indexOf(name)].getWorldPosition(new THREE.Vector3()).y;
+		const seen = { gloves: -9, feet: -9, bat: -9 };
+		a.play(clip, { fade: 0 });
+		for (let t = 0; t < info[clip].duration - 1 / 60; t += 1 / 60) {
+			a.update(1 / 60);
+			a.group.updateMatrixWorld(true);
+			seen.gloves = Math.max(seen.gloves, Math.min(at("hand_L"), at("hand_R")) - at("upperarm_L"));
+			seen.feet = Math.max(seen.feet, Math.min(at("foot_L"), at("foot_R")));
+			seen.bat = Math.max(seen.bat, at("socket_bat") - at("head"));
+		}
+		return seen;
+	};
+	const [leap, roar, pump] = ["bat_leap", "bat_roar", "bat_pump"].map(run);
+	for (const { gloves, bat } of [leap, roar]) {
+		expect(gloves).toBeGreaterThan(0.18);
+		expect(bat).toBeGreaterThan(0.12);
+	}
+	expect(leap.feet).toBeGreaterThan(roar.feet + 0.1);
+	expect(pump.bat).toBeLessThan(0);
+});
+
+it.each(["RR", "RL"])("brings two batters' gloves together without pushing them through each other (%s)", (hands) => {
+	const clip = info.bat_punch;
+	const touch = clip.events.touch as number;
+	const p = clip.touchPoint as [number, number, number];
+	const root = rootAt(clip, touch);
+	const pair = [...hands].map((hand, k) => {
+		const a = actor("batter", players.find((q) => q.hand === hand) as Player);
+		const heading = k ? 0 : Math.PI;
+		const to = a.toWorld([p[0] + root.x, p[1], p[2] + root.z], heading, { x: 0, z: 0 });
+		a.place(-to.x, -to.z, heading);
+		a.play("bat_punch", { fade: 0 });
+		return { a, wrist: a.bones[names.indexOf(`hand_${hand}`)] };
+	});
+	let nearest = Number.POSITIVE_INFINITY;
+	for (let t = 0; t < clip.duration - 1 / 60; t += 1 / 60) {
+		const [one, two] = pair.map(({ a, wrist }) => {
+			a.update(1 / 60);
+			a.group.updateMatrixWorld(true);
+			return wrist.getWorldPosition(new THREE.Vector3());
+		});
+		const gap = (one as THREE.Vector3).distanceTo(two as THREE.Vector3);
+		nearest = Math.min(nearest, gap);
+	}
+	// From wrist to wrist, two closed gloves take up a little over 20 cm.
+	expect(nearest).toBeGreaterThan(0.19);
+	expect(nearest).toBeLessThan(0.28);
 });
 
 it("loads the keeper's stance with both gloves clear of the grass", () => {

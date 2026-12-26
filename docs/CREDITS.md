@@ -33,6 +33,8 @@ The pickup, catch and return throw use measurements from CMU trials 26_09, 33_01
 
 The celebration and appeal clips use the same CMU library and BVH conversion. Trials 79_69 and 142_09 supply joyful gestures, and 141_22 supplies a high-five. Eden combines an overhead reach from 13_10 with the turning hop from 83_54 for the bowler’s appeal.
 
+The batters' celebrations after a four or six use the same library: 79_69 for the roar and fist pump, 142_09 for the leap and 141_23, a handshake, for the glove punch. The arms in the leap follow a batter measured in [Team America Takes on Cricket Tournament](https://www.dvidshub.net/video/342661/team-america-takes-cricket-tournament), a public-domain video by Sgt. Woodbridge Dean Bullock via DVIDS. Use of these measurements does not imply U.S. Department of Defense endorsement.
+
 The umpires use [CMU captures](https://mocap.cs.cmu.edu/) of traffic direction (13_27), hand signals (15_11), basketball signals (31_01) and waving (141_16), adapted to the [MCC umpire signals](https://lawsofcricket.lords.org/umpire-signals) and [ICC player review protocol](https://www.icc-cricket.com/news/mens-test-match-appendix-d-decision-review-system-drs-and-third-umpire-protocol-3-player-review).
 
 The bowling delivery and wicketkeeper’s preparatory weight shift are measured from [BALTOPS Airmen, Fairford Locals Play Cricket](https://www.dvidshub.net/video/410900/baltops-airmen-fairford-locals-play-cricket), a public-domain video by Airman 1st Class Lauren O’Connor, 2nd Bomb Wing, via DVIDS. Use of these measurements does not imply U.S. Department of Defense endorsement.
