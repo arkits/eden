@@ -57,7 +57,7 @@ export class BatBlur {
 		const step = A.copy(TOE).applyMatrix4(was).distanceTo(B.copy(TOE).applyMatrix4(now));
 		// More than this in one frame is a change of scene, not a stroke.
 		const moved = this.fresh || step > 1.6 ? 0 : step * open;
-		const on = moved > 0.03;
+		const on = moved > 0.012;
 		if (on) {
 			was.decompose(P0, Q0, S0);
 			now.decompose(P1, Q1, S1);
