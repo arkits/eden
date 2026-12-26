@@ -354,6 +354,67 @@ it.each(["bowl_fast", "bowl_spin", "throw_over", "throw_under"])(
 	},
 );
 
+it.each(["ump_wide", "ump_noball"])("holds the correct number of arms horizontal for %s", (name) => {
+	const { frame, point } = recorded(name);
+	for (let i = 17; i < 46; i++) {
+		frame(i);
+		for (const side of ["L", "R"]) {
+			const reach = point(`hand_${side}`).sub(point(`upperarm_${side}`));
+			if (name === "ump_noball" && side === "L") {
+				expect(reach.y).toBeLessThan(-0.35);
+			} else {
+				expect(Math.abs(reach.y)).toBeLessThan(0.025);
+				expect(reach.x * (side === "L" ? 1 : -1)).toBeGreaterThan(0.46);
+			}
+		}
+	}
+});
+
+it.each(["ump_out", "ump_six", "ump_bye"])("makes %s legible above the hat", (name) => {
+	const { frame, point } = recorded(name);
+	for (const i of [22, 32, 43]) {
+		frame(i);
+		const head = point("head").y;
+		const finger = point("index_03_R");
+		expect(finger.y).toBeGreaterThan(head + 0.2);
+		expect(finger.sub(point("index_01_R")).normalize().y).toBeGreaterThan(0.94);
+		if (name === "ump_six") expect(point("hand_L").y).toBeGreaterThan(head + 0.2);
+		else expect(point("hand_L").y).toBeLessThan(head - 0.35);
+		const middle = point("middle_03_R").sub(point("middle_01_R")).normalize();
+		if (name === "ump_out") expect(middle.y).toBeLessThan(0);
+		else expect(middle.y).toBeGreaterThan(0.9);
+	}
+});
+
+it("sweeps twice and finishes the four signal across the chest before the cut", () => {
+	const { frame, point } = recorded("ump_four");
+	for (const i of [12, 23, 35, 49]) {
+		frame(i);
+		const wrist = point("hand_R");
+		if (i === 12 || i === 35) expect(wrist.x).toBeLessThan(-0.52);
+		else expect(wrist.x).toBeGreaterThan(0.07);
+		expect(Math.abs(wrist.y - point("chest").y)).toBeLessThan(0.18);
+	}
+});
+
+it("traces both sides of the review screen and crosses arms for a reversal", () => {
+	const tv = recorded("ump_tv");
+	const revoke = recorded("ump_revoke");
+	for (const side of ["L", "R"]) {
+		const [start, top, bottom, end] = [12, 27, 42, 55].map((i) => {
+			tv.frame(i);
+			return tv.point(`index_03_${side}`);
+		});
+		expect(Math.abs(top.x - start.x)).toBeGreaterThan(0.17);
+		expect(top.y - bottom.y).toBeGreaterThan(0.29);
+		expect(Math.abs(top.x - bottom.x)).toBeLessThan(0.05);
+		expect(Math.abs(end.x - start.x)).toBeLessThan(0.04);
+		revoke.frame(22);
+		const shoulder = revoke.point(side === "L" ? "upperarm_R" : "upperarm_L");
+		expect(revoke.point(`middle_03_${side}`).distanceTo(shoulder)).toBeLessThan(0.17);
+	}
+});
+
 it.each(["L", "R"])("lands the %s-arm bowler's appeal facing the umpire", (arm) => {
 	const player = players.find((p) => p.bowl?.arm === arm) as Player;
 	const a = actor("fielder", player);

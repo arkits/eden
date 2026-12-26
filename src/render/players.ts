@@ -1044,6 +1044,7 @@ export class Actor {
 		const watch = this.options.focus ?? this.watch;
 		if (
 			watch &&
+			(this.costume !== "umpire" || this.clip === "ump_idle") &&
 			!/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_|celebrate_|high_five|clap/.test(this.clip)
 		) {
 			// Where the clip itself is pointing the head, in the actor's space.

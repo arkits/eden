@@ -1421,8 +1421,12 @@ export class Director {
 			stage.guides.clearTrack();
 			hud.visible(true);
 			if (upheld === given && technical !== "umpire's call") this.reviews[aggrieved]--;
-			given = upheld;
 			stage.camera.cut(this.closeUp(ump, { dist: 4, angle: -0.2, drop: 0.3, fov: 26 }));
+			if (given !== upheld) {
+				ump.play("ump_revoke", { fade: 0.15 });
+				await clock.wait(1.4);
+			}
+			given = upheld;
 			ump.play(given ? "ump_out" : "ump_idle", { fade: 0.25 });
 			await clock.wait(1.1);
 		}

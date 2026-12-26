@@ -8,6 +8,10 @@ from measure_field import source
 from rigmath import Q, T, ease, mv, rz, slerp
 
 FILES = {
+    "13_27": "a39a336da6aedd372ea4f129f02a634a775853a92786510fad5a2a64356ad3ed",
+    "31_01": "771e82fd6ce8549481402c8552956b6d4c126b5d28469e3f1d0506df173305ea",
+    "15_11": "267e7fa0fc629178f68680c74cb13fc82d49933746ad359b54a0222803a57942",
+    "141_16": "d428d2c4fa8873d077537567ad32c95b9687a479a10522d314b203fddea37daf",
     "13_10": "0cae88c2ae622232040f4ea7a8251ea9b2c02f4c9e0d88610f6f5e05368a838d",
     "79_69": "35c5a46c0d1042b4eb4c0c0d5e71319abb39b50b4587b10202127ee1cb1ef579",
     "83_54": "2489bebe0187df0c4274e3819a1a275eb541756fe8fe3ee94a27807a2b0ad70a",
@@ -16,9 +20,17 @@ FILES = {
 }
 
 
+UMPIRES = {
+    "ump_idle": "31_01", "ump_revoke": "31_01", "ump_four": "31_01", "ump_tv": "31_01",
+    "ump_wide": "13_27", "ump_six": "13_27", "ump_bye": "13_27",
+    "ump_noball": "15_11", "ump_out": "141_16",
+}
+
+
 def prepare(clips):
     """Cache and verify shared takes once before the parallel bake."""
     sources = {
+        **{name: (take,) for name, take in UMPIRES.items()},
         "appeal": ("13_10",),
         "appeal_turn": ("13_10", "83_54"),
         "celebrate_roar": ("79_69",),

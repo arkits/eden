@@ -10,6 +10,7 @@ from refine import refine
 import field
 import grip
 import reactions
+import umpire
 from clear import bend, clear, clear_bat
 RAW = pathlib.Path.home() / ".cache/eden-motion/raw"; ROOT = pathlib.Path(__file__).resolve().parents[3]; OUT = ROOT / "tools/out/motion"; OUT.mkdir(parents=True, exist_ok=True)
 SN = json.loads((pathlib.Path(__file__).parent / "soma77.json").read_text()); SI = {n: i for i, n in enumerate(SN)}
@@ -79,7 +80,9 @@ def body(name, c):
     if "level" in c:  # take the sideways tilt out of the head
         i_, k_ = SI["Head"], SI["Neck2"]; H = G[:, i_]; z_ = H[:, :, 2]; flat = np.stack([unit(np.cross([0, 1.0, 0], z_)), np.zeros_like(z_), z_], -1); flat[:, :, 1] = np.cross(z_, flat[:, :, 0]); D = slerp(H, flat, c["level"]); G[:, k_] = slerp(G[:, k_], D @ T(H) @ G[:, k_], .5); G[:, i_] = D
     if "hang" in c: hang(G, X, c["hang"])
-    reactions.apply(name, G, X, np.arange(n) * 30 / fps - a)
+    t = np.arange(n) * 30 / fps - a
+    if name in reactions.UMPIRES: umpire.motion(name, G, X, t)
+    else: reactions.apply(name, G, X, t)
     g = lambda j: G[:, SI[j]]; x = lambda j: X[:, SI[j]]
     B = Body(n); B.fps = fps; hip = x("Hips") + [0, -.018 + c.get("lift", 0), 0]
     field.load_stance(name, hip, fps)
@@ -312,6 +315,7 @@ def gather(B, name, c, t):
 
 def finish(name, c):
     B = body(name, c); t = np.arange(B.n) / B.fps * 30 - B.cut[0] * 30 / B.fps; digits = finger_poses(c, t)
+    if name in reactions.UMPIRES: umpire.hold(B, name, t)
     if "event" in c:
         field.apply(B, name, (t - c["event"][1]) / 30)
         if c["event"][0] == "grab": gather(B, name, c, t)

@@ -174,6 +174,19 @@ The game loads only the packed clips and their motion tables.
 - These are general motion captures adapted to cricket. In play, the bowler turns towards the main
   umpire and the keeper and close fielders join in at slightly different times.
 
+### Umpire signals
+
+The same CMU cache supplies the upper-body movement for the umpires. The game keeps the existing foot
+plants and fits the hands to the positions in MCC Law 2.13. The signals are adaptations of general captures.
+
+- `umpire.py` samples trial 13_27 for the wide, six and bye, 15_11 for the no-ball and 141_16 for the
+  raised arm when giving a batter out. The extended fingers compensate for the relaxed curl in the mesh.
+- Trial 31_01 supplies the weight shift at rest, the sweep for four, the initial lift for a TV referral
+  and the crossed arms when reversing a decision. The four finishes across the chest within the camera shot.
+  The review uses a fitted rectangle after the lift. Only a changed decision plays `ump_revoke`.
+- The umpire follows the ball at rest and looks ahead while signalling. The game has a bye clip available
+  for playback. The scoring model currently tracks wides and no-balls as extras.
+
 ### Cricket motion calibration
 
 Eden uses published group measurements to tune its own poses and timings. No third-party animation files are
