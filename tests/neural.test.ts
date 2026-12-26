@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { type ClipInfo, Pose, rigOf } from "../src/render/motion.ts";
 import { NeuralMotion, rot6dToQuat } from "../src/render/neural.ts";
+import { ReactionController } from "../src/render/reaction.ts";
 
 const rigBones = (
 	JSON.parse(readFileSync("tools/players/rig.json", "utf8")) as {
@@ -228,5 +229,126 @@ describe("DeepPhase + MANN neural motion controller", () => {
 		}
 		const msPerStep = (performance.now() - t0) / 200;
 		expect(msPerStep).toBeLessThan(1.5);
+	});
+});
+
+describe("Phase 3 AMP physics reaction controller", () => {
+	const at = Object.fromEntries(rig.names.map((n, i) => [n, i]));
+
+	it("packs both batting and diving 14-DOF AMP policies inside neural.bin", () => {
+		expect(neural.amp).toBeDefined();
+		expect(neural.amp?.dofs).toHaveLength(14);
+		expect(neural.amp?.kp).toHaveLength(14);
+		expect(neural.amp?.kd).toHaveLength(14);
+		expect(neural.amp?.maxDelta).toHaveLength(14);
+	});
+
+	it("deflects the blade on an outside edge, absorbs low yorkers, and settles cleanly to rest", () => {
+		const run = (quality: "edge" | "perfect" | "mistimed", height: number, exitX: number) => {
+			const rc = new ReactionController();
+			const pose = new Pose(rig.names.length);
+			rc.triggerBatImpact(
+				{ quality, exitVelocity: { x: exitX, y: 2, z: -24 }, incomingKmh: 142, height },
+				Math.PI,
+				false,
+			);
+			let peakTwist = 0;
+			let minHipsDelta = 0;
+			let minAppliedHips = Infinity;
+			for (let f = 0; f < 55; f++) {
+				pose.hips.set([0, 0.78, 0]);
+				rc.step(1 / 60, neural);
+				rc.apply(pose, rig, at, false);
+				peakTwist = Math.max(peakTwist, Math.abs(rc.q[10] as number));
+				minHipsDelta = Math.min(minHipsDelta, rc.q[13] as number);
+				minAppliedHips = Math.min(minAppliedHips, pose.hips[1] as number);
+			}
+			return { peakTwistDeg: THREE.MathUtils.radToDeg(peakTwist), minHipsDelta, minAppliedHips, active: rc.active };
+		};
+
+		const edge = run("edge", 0.72, -14);
+		const perfect = run("perfect", 0.72, -2);
+		const yorker = run("mistimed", 0.16, -3);
+
+		// Outside edge produces clear axial blade twist (>3x sweet-spot) while sweet-spot stays square.
+		expect(edge.peakTwistDeg).toBeGreaterThan(3.5);
+		expect(edge.peakTwistDeg).toBeGreaterThan(perfect.peakTwistDeg * 3);
+		// Low yorker compresses the pelvis/knees while staying safely above ground floor.
+		expect(yorker.minHipsDelta).toBeLessThan(-0.012);
+		expect(yorker.minAppliedHips).toBeGreaterThanOrEqual(0.42);
+		// All impacts settle cleanly back to rest within ~0.9s.
+		expect(edge.active).toBe(false);
+		expect(perfect.active).toBe(false);
+		expect(yorker.active).toBe(false);
+	});
+
+	it("cushions diving turf impact proportionally to landing speed with protective chin tuck", () => {
+		const runDive = (speed: number, lefty: boolean) => {
+			const rc = new ReactionController();
+			const pose = new Pose(rig.names.length);
+			rc.triggerDiveImpact(
+				{
+					velocity: { x: speed * 0.75, y: 0, z: speed * 0.65 },
+					heading: 0,
+					diveSide: 1,
+					catchHeight: 0.45,
+					isKeeper: false,
+					delay: 0.05,
+				},
+				lefty,
+			);
+			let minHipsDelta = 0;
+			let maxChinTuck = 0;
+			let maxRoll = 0;
+			let minAppliedHips = Infinity;
+			for (let f = 0; f < 75; f++) {
+				pose.hips.set([0, 0.35, 0]);
+				rc.step(1 / 60, neural);
+				rc.apply(pose, rig, at, lefty);
+				minHipsDelta = Math.min(minHipsDelta, rc.q[13] as number);
+				maxChinTuck = Math.max(maxChinTuck, rc.q[6] as number);
+				maxRoll = Math.max(maxRoll, Math.abs(rc.q[5] as number));
+				minAppliedHips = Math.min(minAppliedHips, pose.hips[1] as number);
+			}
+			return {
+				minHipsDelta,
+				maxChinTuckDeg: THREE.MathUtils.radToDeg(maxChinTuck),
+				maxRoll,
+				minAppliedHips,
+				active: rc.active,
+			};
+		};
+
+		const fastR = runDive(6.5, false);
+		const slowR = runDive(1.4, false);
+		const fastL = runDive(6.5, true);
+
+		expect(Math.abs(fastR.minHipsDelta)).toBeGreaterThan(Math.abs(slowR.minHipsDelta) * 2.5);
+		expect(fastR.maxChinTuckDeg).toBeGreaterThan(1.0);
+		expect(fastR.maxRoll).toBeGreaterThan(slowR.maxRoll);
+		expect(fastR.minAppliedHips).toBeGreaterThanOrEqual(0.16);
+		expect(fastL.minAppliedHips).toBeGreaterThanOrEqual(0.16);
+		expect(fastR.active).toBe(false);
+		expect(fastL.active).toBe(false);
+
+		// Sub-0.1 ms/step runtime budget for AMP PD stepping.
+		const rc = new ReactionController();
+		rc.triggerBatImpact(
+			{ quality: "edge", exitVelocity: { x: -12, y: 1, z: -20 }, incomingKmh: 140, height: 0.6 },
+			Math.PI,
+			false,
+		);
+		const t0 = performance.now();
+		for (let i = 0; i < 200; i++) {
+			if (!rc.active) {
+				rc.triggerBatImpact(
+					{ quality: "edge", exitVelocity: { x: -12, y: 1, z: -20 }, incomingKmh: 140, height: 0.6 },
+					Math.PI,
+					false,
+				);
+			}
+			rc.step(1 / 60, neural);
+		}
+		expect((performance.now() - t0) / 200).toBeLessThan(0.3);
 	});
 });

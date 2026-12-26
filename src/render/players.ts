@@ -27,6 +27,7 @@ import {
 import { FLESH, fleshy, Muscles } from "./muscle.ts";
 import { NeuralMotion } from "./neural.ts";
 import type { Quality } from "./quality.ts";
+import { type BatImpactOptions, type DiveImpactOptions, ReactionController } from "./reaction.ts";
 import { cloth, eye, type FoldBones, hair, SHADOW_ONLY, skin, teamTint } from "./shading.ts";
 import { canvas, canvasTexture } from "./textures.ts";
 
@@ -694,6 +695,7 @@ export class Actor {
 	private transitionAge = 99;
 	private transitionSpan = 0;
 	private readonly feet = new Footing();
+	private readonly reaction = new ReactionController();
 	private readonly inertia: Inertia;
 	private readonly flaps: Flap[];
 	private readonly muscles: Muscles;
@@ -854,6 +856,7 @@ export class Actor {
 			from = matched ?? (this.time / this.infoOf(this.clip).duration) * info.duration;
 		}
 		this.chaseTime = Infinity;
+		if (!(name === "catch_prone_hold" && /^dive_/.test(this.clip))) this.reaction.reset();
 		const fade = this.motion ? (o.fade ?? 0.25) : 0;
 		this.inertia.begin(fade * 1.35);
 		this.transitionAge = 0;
@@ -906,6 +909,21 @@ export class Actor {
 	grasp(ball: THREE.Vector3, seconds: number) {
 		this.snatch = { ball, at: ball.clone(), t: 0, seconds };
 	}
+	/** Trigger a Phase 3 AMP physical bat-ball recoil / blade deflection / yorker crouch. */
+	reactToImpact(opts: BatImpactOptions) {
+		this.reaction.triggerBatImpact(opts, this.heading, this.lefty);
+	}
+
+	/** Trigger a Phase 3 AMP momentum-scaled turf-impact absorption on a dive or slide. */
+	reactToDive(opts: DiveImpactOptions) {
+		this.reaction.triggerDiveImpact(opts, this.lefty);
+	}
+
+	/** Whether an AMP physical impact or dive-absorption reaction is currently active. */
+	get reactionActive(): boolean {
+		return this.reaction.active;
+	}
+
 	/** Take over the clip's own travel from whoever was placing the player. */
 	carryOn() {
 		this.options.travel = true;
@@ -924,6 +942,7 @@ export class Actor {
 		this.lean.set(0, 0, 0);
 		this.chaseTime = Infinity;
 		this.feet.reset();
+		this.reaction.reset();
 	}
 
 	/** A clip-space point (contact, release, grab) in world space, given where the root will be. */
@@ -1192,6 +1211,10 @@ export class Actor {
 		if (shake)
 			for (const b of ["spine", "spine2", "chest"]) turn(q, at[b] as number, UP, (shake.turn * shake.weight) / 3);
 		this.gaze(dt);
+		if (this.reaction.active) {
+			this.reaction.step(dt, this.kit.neural);
+			this.reaction.apply(pose, this.kit.rig, at, this.lefty);
+		}
 		this.contacts(dt);
 		if (shake && shake.weight > 0) {
 			v2.copy(shake.along).applyAxisAngle(UP, -this.heading);
