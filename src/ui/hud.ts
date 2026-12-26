@@ -156,7 +156,12 @@ export class Hud {
 			h(
 				"div",
 				{ class: `event ${team ? `team-${team}` : ""}` },
-				h("div", { class: `slab ${cls}` }, h("h2", null, title), sub && h("p", null, sub)),
+				h(
+					"div",
+					{ class: `slab ${cls}` },
+					h("h2", { class: /[gjpqy]/.test(title) ? "tails" : "" }, title),
+					sub && h("p", null, sub),
+				),
 			),
 			2.5,
 		);

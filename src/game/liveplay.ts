@@ -3,7 +3,7 @@ import { clamp, dist2d, type Vec3, wrapAngle } from "../core/math.ts";
 import type { Player } from "../data/teams.ts";
 import { type Actor, rootAt } from "../render/players.ts";
 import { STUMPS_Z } from "../sim/ballistics.ts";
-import type { Fielder, Play, PlayEvent } from "../sim/play.ts";
+import type { Fielder, Play, PlayEvent, Spill } from "../sim/play.ts";
 import { Follower, type Stage } from "./stage.ts";
 
 interface Act {
@@ -14,7 +14,8 @@ interface Act {
 	/** Carry unspent approach speed into a landing. */
 	carry: THREE.Vector3;
 	landed?: number;
-	dropped?: boolean;
+	/** The ball got away. */
+	spilled?: Spill;
 	/** Play time at which the hands meet the ball. */
 	at: number;
 	from: THREE.Vector3;
@@ -36,6 +37,8 @@ interface State {
 	throwing: boolean;
 	/** Which way they are throwing. */
 	aim?: number;
+	/** Seconds until they react to a dropped catch. */
+	shock?: number;
 	/** Finish the clip that was running when play began, such as a bowler's follow-through. */
 	busy: boolean;
 }
@@ -55,6 +58,7 @@ export class LivePlay {
 	private runningNow = false;
 	private readonly lanes: { striker: number; nonStriker: number };
 	private slid = false;
+	private culprit?: State;
 	private struck = 0;
 
 	constructor(stage: Stage, play: Play, striker: Player, nonStriker: Player, bowlerId: string, drawn: THREE.Vector3) {
@@ -100,7 +104,6 @@ export class LivePlay {
 
 	private react(e: PlayEvent) {
 		if (e.type === "grab" || e.type === "catch") {
-			if (e.type === "grab" && !e.clean) return;
 			this.inHand = this.state(e.fielder);
 		} else if (e.type === "throw") {
 			if (this.inHand?.throwing) {
@@ -121,12 +124,29 @@ export class LivePlay {
 		} else if (e.type === "arrive") {
 			const taker = this.states.find((s) => s.f.role === (e.end === 1 ? "keeper" : "bowler"));
 			if (!e.direct && taker) this.inHand = taker;
-		} else if (e.type === "drop") {
-			// Let the hands actually meet the ball before reacting to the spill.
+		} else if (e.type === "drop" || e.type === "fumble") {
+			// The body finishes what it started while the hands go after the ball.
 			const s = this.state(e.fielder);
-			if (s.act) s.act.dropped = true;
-			else s.actor.play("drop", { fade: 0.2, travel: false });
+			const how = e.type === "drop" ? "drop" : e.how;
+			s.actor.grasp(this.stage.ball.position, how === "juggle" ? 0.75 : how === "drop" ? 0.55 : 0.4);
+			if (s.act) s.act.spilled = how;
+			if (e.fielder.plan?.again) s.act = undefined;
+			if (how === "drop") {
+				this.culprit = s;
+				this.dismay(s);
+			}
 		}
+	}
+
+	/** A catch goes down: those nearby can hardly believe it. */
+	private dismay(by: State) {
+		const at = by.actor.group.position;
+		const near = this.states
+			.filter((s) => s !== by && s.f.role === "field" && !s.f.plan && !s.actor.hidden)
+			.sort((a, b) => a.actor.group.position.distanceTo(at) - b.actor.group.position.distanceTo(at));
+		near.slice(0, 3).forEach((s, i) => {
+			s.shock = 0.28 + i * 0.17;
+		});
 	}
 
 	private begin(s: State) {
@@ -142,6 +162,8 @@ export class LivePlay {
 		const line = Math.atan2(dx, dz);
 		const left = dx * Math.cos(toBall) - dz * Math.sin(toBall);
 		const keeper = f.role === "keeper";
+		// Juggled: stay in the same shape, hands up, and go again.
+		const again = plan.again && /^(catch_(high|low)|keep_take)$/.test(actor.clip);
 		const high = plan.height > 1.58;
 		let heading = moving ? line : toBall;
 		let clip: string;
@@ -160,6 +182,7 @@ export class LivePlay {
 		else if (plan.height > 1.28) clip = "catch_high";
 		else if (plan.height > 0.6 || plan.act === "take") clip = "keep_take";
 		else clip = "catch_low";
+		if (again) [clip, heading] = [actor.clip, actor.heading];
 
 		const info = actor.infoOf(clip);
 		const { time: grab, point: reach } = actor.grabPose(clip, plan.height);
@@ -172,12 +195,16 @@ export class LivePlay {
 		const root = turned(rootAt(info, grab));
 		const to = new THREE.Vector3(plan.x, 0, plan.z).sub(turned(reach));
 		const running = clip === "pickup_run" || clip === "catch_run";
-		const rate = Math.min(grab / T, running ? clamp((f.speed * grab) / Math.max(0.1, root.length()), 0.8, 1.42) : 1);
+		const rate = Math.min(
+			(again ? 0.3 : grab) / T,
+			running ? clamp((f.speed * grab) / Math.max(0.1, root.length()), 0.8, 1.42) : 1,
+		);
 		const from = Math.max(0, grab - T * rate);
 		const point = new THREE.Vector3(plan.x, plan.height, plan.z);
 		actor.play(clip, { from, fade: Math.min(0.16, T * 0.52), travel: false, receive: { point, grab } });
 		const v1 = turned(rootAt(info, grab + 0.05).sub(rootAt(info, grab - 0.05))).multiplyScalar(10 * rate);
 		const v0 = new THREE.Vector3(f.vx, 0, f.vz);
+		if (plan.again && f.drawn) v0.set(f.drawn.vx, 0, f.drawn.vz);
 		// A planted clip cannot absorb an entire sprint in one footfall.
 		// Keep horizontal momentum through the leap and brake on landing.
 		const carry = new THREE.Vector3();
@@ -239,7 +266,11 @@ export class LivePlay {
 		}
 		if (f.plan && !s.act && s.planned !== f.plan.at) {
 			// Keep sprinting until the final stride. A slide needs more lead-in.
-			const lead = f.plan.act === "dive" ? 0.57 : clamp(2.05 / Math.max(f.speed, 1), 0.33, 0.51);
+			const lead = f.plan.again
+				? Infinity
+				: f.plan.act === "dive"
+					? 0.57
+					: clamp(2.05 / Math.max(f.speed, 1), 0.33, 0.51);
 			if (f.plan.at - play.t <= lead) this.begin(s);
 		}
 		const act = s.act;
@@ -249,7 +280,8 @@ export class LivePlay {
 			if (actor.clip === act.clip) {
 				if (play.t >= act.at) act.landed ??= play.t;
 				const elapsed = play.t - (act.landed ?? act.at);
-				const time = clamp(act.grab + elapsed * act.rate, 0, actor.infoOf(act.clip).duration);
+				const rate = elapsed > 0 ? Math.max(act.rate, 0.85) : act.rate;
+				const time = clamp(act.grab + elapsed * rate, 0, actor.infoOf(act.clip).duration);
 				actor.sync(time);
 				if (elapsed < 0) {
 					hermite(pos, act.from, act.v0, act.to, act.v1, act.at - act.began, play.t - act.began);
@@ -260,20 +292,25 @@ export class LivePlay {
 					pos.addScaledVector(act.carry, (1 - Math.exp(-5 * elapsed)) / 5);
 				}
 			}
+			if (dt > 0) f.drawn = { vx: (pos.x - was.x) / dt, vz: (pos.z - was.z) / dt };
 			f.x = pos.x;
 			f.z = pos.z;
 			f.heading = actor.heading;
 			const release = this.inHand === s ? play.releaseAt : undefined;
-			const missed = this.inHand !== s && play.t > act.at + 0.1 && f.plan?.at !== act.at;
+			const down = /dive|keep_take_|slide/.test(act.clip);
+			// See the attempt through before setting off after a ball that got away.
+			const until = !act.spilled ? 0.1 : down ? 1.35 : act.spilled === "drop" ? 0.42 : 0.24;
+			const missed = this.inHand !== s && play.t > act.at + until && f.plan?.at !== act.at;
 			if (
 				actor.done ||
 				actor.clip !== act.clip ||
-				(missed && !/dive|keep_take_|slide/.test(act.clip)) ||
+				(missed && (!down || act.spilled)) ||
 				(release !== undefined && release - play.t < 0.47 && play.t - act.at > 0.16)
 			)
 				this.release(s, dt, was);
 			if (s.act) return;
-			if (act.dropped && !f.plan && !actor.done) actor.play("drop", { fade: 0.2, travel: false });
+			// Somebody else has gone for it, so there is only the embarrassment.
+			if ((act.spilled === "drop" || act.spilled === "juggle") && !f.plan) s.shock = 0;
 		}
 		// Throwing in: start the action so it lets go when the simulation does.
 		const release = this.inHand === s ? play.releaseAt : undefined;
@@ -306,7 +343,19 @@ export class LivePlay {
 		}
 		if (f.speed < 0.6) actor.pivot(wrapAngle(f.heading - actor.heading));
 		this.turn(actor, f.heading, dt, actor.clip.startsWith("turn_") ? 4.2 : 9);
-		if (actor.clip === "drop" && !actor.done) return;
+		if (s.shock !== undefined) {
+			s.shock -= dt;
+			if (f.plan) s.shock = undefined;
+			else if (s.shock <= 0) {
+				// Pull up first, then the hands go to the head.
+				f.goal = undefined;
+				if (f.speed < 1.2) {
+					s.shock = undefined;
+					actor.play("hands_on_head", { fade: 0.3, travel: false, next: "ready" });
+				}
+			}
+		}
+		if (actor.clip === "hands_on_head" && !f.plan && f.speed < 1) return;
 		const chasing = !!f.plan && dist2d(f, f.plan) > 3 && f.plan.at - play.t > 0.65;
 		actor.locomote(f.speed, this.inHand === s ? "idle" : "ready", chasing);
 	}
@@ -359,7 +408,9 @@ export class LivePlay {
 	settle() {
 		this.stage.ballHolder = this.inHand?.actor;
 		for (const { actor } of this.states)
-			if (/jog|sprint/.test(actor.clip)) actor.play("run_stop", { fade: 0.18, next: "idle" });
+			if (actor === this.culprit?.actor && /ready|idle|walk|throw|jog/.test(actor.clip))
+				actor.play("disappoint", { fade: 0.35, travel: false, next: "idle" });
+			else if (/jog|sprint/.test(actor.clip)) actor.play("run_stop", { fade: 0.18, next: "idle" });
 			else if (actor.clip === "walk") actor.play("idle", { fade: 0.4 });
 			// The rest applaud the effort.
 			else if (actor.clip === "ready" && !actor.hidden)

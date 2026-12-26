@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import { Rng } from "../src/core/math.ts";
 import { TEAMS } from "../src/data/teams.ts";
+import { DIFFICULTY } from "../src/sim/ai.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
-import { makeFielders, Play } from "../src/sim/play.ts";
+import { dropChance, fumbleChance, makeFielders, Play, type PlayEvent } from "../src/sim/play.ts";
 
 /** Where the first chance goes for a ball struck from the crease with the keeper up to the stumps. */
 function first(vx: number, vy: number, vz: number, seed = 1) {
@@ -41,3 +42,91 @@ test("but still gets a thin edge into the gloves", () => {
 	expect(f.role).toBe("keeper");
 	expect(f.at).toBeLessThan(0.2);
 });
+
+/** Play out a struck ball. `slips` far above 1 all but guarantees a mistake. */
+function playOut(v: { x: number; y: number; z: number }, seed: number, slips: number) {
+	const players = TEAMS.ind.players;
+	const bowler = players.find((p) => p.bowl?.style === "legspin")?.id as string;
+	const fielders = makeFielders(players, bowler, placeField("balanced", 5, 1), keeperSpot(true, 1));
+	const play = new Play({ rng: new Rng(seed), from: { x: -0.2, y: 0.5, z: 8.7 }, v, fielders, slips, autoRun: 0.3 });
+	const events: (PlayEvent & { y: number })[] = [];
+	while (!play.dead) {
+		play.update(1 / 120);
+		for (const e of play.drain()) events.push({ ...e, y: play.ball.p.y });
+	}
+	return { play, events };
+}
+const SKIER = { x: 14.49, y: 9.67, z: -7.1 };
+const GROUNDED = { x: 10.31, y: 1.64, z: -7.37 };
+
+test("opponents are clumsiest on easy, and the player's own side on hard", () => {
+	const { easy, medium, hard } = DIFFICULTY;
+	for (const odds of [
+		(slips: number) => dropChance(80, { dive: false, t: 2, speed: 18 }, slips),
+		(slips: number) => dropChance(80, { dive: true, t: 0.5, speed: 30 }, slips),
+		(slips: number) => fumbleChance(80, { dive: false, speed: 15 }, slips),
+	]) {
+		expect(odds(easy.slips.theirs)).toBeGreaterThan(odds(medium.slips.theirs));
+		expect(odds(medium.slips.theirs)).toBeGreaterThan(odds(hard.slips.theirs));
+		expect(odds(easy.slips.ours)).toBeLessThan(odds(medium.slips.ours));
+		expect(odds(medium.slips.ours)).toBeLessThan(odds(hard.slips.ours));
+		expect(odds(0)).toBe(0);
+		expect(odds(1e9)).toBeLessThanOrEqual(1);
+	}
+});
+
+test("harder chances and weaker fielders spill more", () => {
+	const easy = { dive: false, t: 2, speed: 18 };
+	expect(dropChance(95, easy)).toBeLessThan(dropChance(60, easy));
+	expect(dropChance(80, easy)).toBeLessThan(dropChance(80, { ...easy, dive: true }));
+	expect(dropChance(80, easy)).toBeLessThan(dropChance(80, { ...easy, t: 0.4 }));
+	expect(dropChance(80, easy)).toBeLessThan(dropChance(80, { ...easy, speed: 34 }));
+	expect(fumbleChance(80, { dive: false, speed: 1 })).toBeLessThan(fumbleChance(80, { dive: false, speed: 20 }));
+});
+
+test("a dropped catch is not out, and nobody takes it before it lands", () => {
+	let drops = 0;
+	for (let seed = 1; seed <= 30; seed++) {
+		const { play, events } = playOut(SKIER, seed, 1e9);
+		const at = events.findIndex((e) => e.type === "drop");
+		if (at < 0) continue;
+		drops++;
+		expect(play.caught, `seed ${seed}`).toBeUndefined();
+		const next = events.slice(at + 1).filter((e) => e.type === "bounce" || e.type === "grab");
+		// Down on the grass, whether it bounces first or is gathered as it lands.
+		expect(next[0]?.y, `seed ${seed}`).toBeLessThan(0.1);
+	}
+	expect(drops).toBeGreaterThan(20);
+});
+
+test("a juggled catch can still be held at the second attempt", () => {
+	let held = 0;
+	for (let seed = 1; seed <= 60; seed++) {
+		const { play, events } = playOut(SKIER, seed, 6);
+		const juggle = events.find((e) => e.type === "fumble" && e.how === "juggle");
+		if (!juggle || !play.caught) continue;
+		held++;
+		expect(events.filter((e) => e.type === "bounce")).toHaveLength(0);
+	}
+	expect(held).toBeGreaterThan(0);
+});
+
+test("a fumble on the ground costs time, not the wicket", () => {
+	const at = (slips: number) => {
+		const { play, events } = playOut(GROUNDED, 3, slips);
+		expect(play.caught).toBeUndefined();
+		expect(events.some((e) => e.type === "fumble")).toBe(slips > 0);
+		return play.t;
+	};
+	expect(at(1e9)).toBeGreaterThan(at(0));
+});
+
+test("the ball always comes back, however badly it is fielded or wherever it stops", () => {
+	const rng = new Rng(7);
+	for (let k = 0; k < 400; k++) {
+		const [angle, pace] = [rng.range(0, Math.PI * 2), rng.range(4, 34)];
+		const v = { x: Math.sin(angle) * pace, y: rng.range(-1, 18), z: Math.cos(angle) * pace };
+		const { play } = playOut(v, k, k % 2 ? 6 : 0);
+		expect(play.t, JSON.stringify(v)).toBeLessThan(20);
+	}
+}, 60_000);

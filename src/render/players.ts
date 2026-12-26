@@ -668,6 +668,8 @@ export class Actor {
 	private stride = 1;
 	private chaseTime = Infinity;
 	private options: PlayOptions = {};
+	/** Hands still going after a ball that has just got away from them. */
+	private snatch?: { ball: THREE.Vector3; at: THREE.Vector3; t: number; seconds: number };
 	private readonly lastRoot = V();
 	private startHeading = 0;
 	private readonly socketBat: THREE.Object3D;
@@ -824,6 +826,10 @@ export class Actor {
 	sync(time: number) {
 		this.cue = time;
 	}
+	/** The ball is out of the hands: they go after it for a moment, always a little behind. Pass its live position. */
+	grasp(ball: THREE.Vector3, seconds: number) {
+		this.snatch = { ball, at: ball.clone(), t: 0, seconds };
+	}
 	setSpeed(v: number) {
 		this.speed = v;
 	}
@@ -974,7 +980,7 @@ export class Actor {
 		turn(q, at.chest as number, X, breath);
 		turn(q, at.neck as number, X, -breath * 0.8);
 		this.gaze(dt);
-		this.contacts();
+		this.contacts(dt);
 		if (STRIDES.test(this.clip) || /^(pickup_run|catch_run|run_stop)$/.test(this.clip)) {
 			this.kit.legs.plant(pose, this.feet, this.group.position, this.heading, this.width);
 		} else this.feet.reset();
@@ -1007,7 +1013,7 @@ export class Actor {
 		this.express(dt);
 	}
 
-	private contacts() {
+	private contacts(dt: number) {
 		const { kit, pose, time, options, lefty } = this;
 		const info = this.infoOf(this.clip);
 		if (
@@ -1034,12 +1040,25 @@ export class Actor {
 			}
 			kit.arms.grip(pose, lefty, lift);
 		}
+		const chase = this.reachAfter(dt);
 		const take = options.receive;
-		if (!take) return;
+		if (!take) {
+			if (chase > 0) {
+				kit.arms.receive(
+					pose,
+					lefty,
+					this.toClip(v1.copy((this.snatch as { at: THREE.Vector3 }).at)),
+					chase,
+					true,
+					0.042,
+				);
+				this.inertia.remember(pose);
+			}
+			return;
+		}
 		const t = time - take.grab;
 		const weight = smoothstep(-0.21, 0, t) * (1 - smoothstep(0, 0.15, t));
-		const point = v1.copy(take.point).sub(this.group.position).applyAxisAngle(UP, -this.heading);
-		point.set(point.x / this.width, point.y / this.stature, point.z / this.width);
+		const point = this.toClip(v1.copy(take.point));
 		const height = info.grabPoint?.[1] ?? point.y;
 		if (this.clip === "catch_high") {
 			// A high chance needs a jump. Use a ballistic arc centred on the catch.
@@ -1056,12 +1075,30 @@ export class Actor {
 		}
 		const both = this.clip !== "pickup_run" && this.clip !== "slide_stop";
 		// Curl the ball up off the grass as the hand closes.
-		const floor = (0.042 + 0.12 * smoothstep(0, 0.3, t)) / this.stature;
+		const floor = (0.042 + (chase > 0 ? 0 : 0.12 * smoothstep(0, 0.3, t))) / this.stature;
+		if (chase > 0)
+			point.lerp(this.toClip(v2.copy((this.snatch as { at: THREE.Vector3 }).at)), chase / (chase + weight));
 		const hold = /^(dive_|keep_take_[LR])/.test(this.clip)
 			? smoothstep(-0.14, 0, t) * (1 - smoothstep(0.48, 0.75, t))
 			: 0;
-		kit.arms.receive(pose, lefty, point, weight, both, floor, hold);
+		kit.arms.receive(pose, lefty, point, Math.max(weight, chase), both, floor, hold);
 		this.inertia.remember(pose);
+	}
+
+	/** A world position in the clip's own space, undoing the player's size. */
+	private toClip(p: THREE.Vector3) {
+		p.sub(this.group.position).applyAxisAngle(UP, -this.heading);
+		return p.set(p.x / this.width, p.y / this.stature, p.z / this.width);
+	}
+	/** Follow the ball that got away, and say how strongly the hands still want it. */
+	private reachAfter(dt: number) {
+		const s = this.snatch;
+		if (!s) return 0;
+		s.t += dt;
+		s.at.lerp(s.ball, 1 - Math.exp(-13 * dt));
+		if (s.t < s.seconds) return 1 - smoothstep(0.35, 1, s.t / s.seconds);
+		this.snatch = undefined;
+		return 0;
 	}
 
 	/** Lean into a change of pace or direction. */

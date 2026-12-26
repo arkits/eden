@@ -34,8 +34,14 @@ export function scorePlay(play: Play, c: Contact | undefined, d: Delivery, byes?
 	return r;
 }
 
-/** Bowl one complete AI-versus-AI ball, with no rendering. */
-export function simulateBall(rng: Rng, m: Match, venue: Venue, difficulty: Difficulty = "medium"): RecordOutcome {
+/** Bowl one complete AI-versus-AI ball, with no rendering. `slips` is how error-prone the fielders are. */
+export function simulateBall(
+	rng: Rng,
+	m: Match,
+	venue: Venue,
+	difficulty: Difficulty = "medium",
+	slips = 1,
+): RecordOutcome {
 	const i = m.current;
 	const needsBowler = !i.bowler || (i.balls % 6 === 0 && i.bowler === i.previousBowler);
 	if (needsBowler) m.setBowler(aiPickBowler(rng, m).id);
@@ -81,6 +87,7 @@ export function simulateBall(rng: Rng, m: Match, venue: Venue, difficulty: Diffi
 		fielders: makeFielders(TEAMS[i.bowling].players, bowler.id, spots, keeperSpot(spin, side)),
 		catchNotOut: !m.canBeOut("caught", extra),
 		autoRun: aiRunMargin(rng, m),
+		slips,
 	});
 	while (!play.dead) play.update(1 / 30);
 	return m.record(scorePlay(play, c, d));

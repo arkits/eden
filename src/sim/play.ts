@@ -21,10 +21,20 @@ export interface Fielder {
 	heading: number;
 	/** Where they are running to, if anywhere. */
 	goal?: { x: number; z: number; at?: number };
-	/** The picture is carrying them through a pick-up or a dive. */
+	/** The picture is carrying them through a pick-up or a dive, at this velocity. */
 	led?: boolean;
+	drawn?: { vx: number; vz: number };
 	/** Next hands-on-ball moment, so the animation can start early and meet it. */
-	plan?: { act: FielderAct; at: number; height: number; side: number; x: number; z: number };
+	plan?: {
+		act: FielderAct;
+		at: number;
+		height: number;
+		side: number;
+		x: number;
+		z: number;
+		/** Second grab at a ball they have just juggled. */
+		again?: boolean;
+	};
 	hasBall: boolean;
 }
 
@@ -33,9 +43,16 @@ export interface Runner {
 	from: 1 | -1;
 }
 
+/**
+ * How a ball gets away. Catches: popped up for a second grab, or put down.
+ * Along the ground: knocked away from the hands, or straight through them.
+ */
+export type Spill = "juggle" | "drop" | "bobble" | "through";
+
 export type PlayEvent =
 	| { type: "bounce"; speed: number }
-	| { type: "grab"; fielder: Fielder; clean: boolean }
+	| { type: "grab"; fielder: Fielder }
+	| { type: "fumble"; fielder: Fielder; how: Exclude<Spill, "drop"> }
 	| { type: "catch"; fielder: Fielder }
 	| { type: "drop"; fielder: Fielder }
 	| { type: "throw"; fielder: Fielder; end: 1 | -1 }
@@ -56,6 +73,8 @@ export interface PlayOptions {
 	catchNotOut?: boolean;
 	/** Batters decide runs themselves, with this safety margin in seconds. Undefined means only `call()` runs. */
 	autoRun?: number;
+	/** How error-prone the fielders are: scales the odds of a drop or a fumble. 1 is a fair contest, 0 never. */
+	slips?: number;
 }
 
 export const RUN_TIME = 3.05;
@@ -105,6 +124,26 @@ function stride(p: number) {
 	return 1 - (top * (1 - p) ** 2) / (2 * down);
 }
 
+/** Seconds before whoever spilled it can set off again: finish the movement, and get up off the grass. */
+const RECOVER: Record<Spill, number> = { juggle: 0, drop: 0.5, bobble: 0.28, through: 0.42 };
+const GET_UP = 1.5;
+/** Scale the odds of something that happens with chance `p`. */
+const scaleOdds = (p: number, by: number) => (p * by) / (1 - p + p * by);
+
+/** Chance of putting down a catch: diving, little time to see it, or struck flat and hard all make it harder. */
+export function dropChance(field: number, c: { dive: boolean; t: number; speed: number; again?: boolean }, slips = 1) {
+	const clumsy = 1 - field / 100;
+	if (c.again) return scaleOdds(0.24 + clumsy * 0.3, slips);
+	const hurry = clamp((0.75 - c.t) / 0.5, 0, 1);
+	const p = 0.045 + clumsy * 0.3 + (c.dive ? 0.42 : 0) + hurry * 0.3 + clamp((c.speed - 24) / 40, 0, 0.22);
+	return scaleOdds(Math.min(p, 0.88), slips);
+}
+/** Chance of fumbling a ball along the ground. One that has nearly stopped is hard to miss. */
+export function fumbleChance(field: number, c: { dive: boolean; speed: number }, slips = 1) {
+	const p = 0.012 + (1 - field / 100) * 0.07 + (c.dive ? 0.09 : 0) + clamp((c.speed - 14) / 200, 0, 0.05);
+	return scaleOdds(p * clamp(c.speed / 5, 0.2, 1), slips);
+}
+
 /** Everything from the ball leaving the bat to the ball going dead. */
 export class Play {
 	ball: Ball;
@@ -137,6 +176,10 @@ export class Play {
 	private readonly o: PlayOptions;
 	private readonly events: PlayEvent[] = [];
 	private thinkAt = 0.35;
+	/** Nobody makes a complete hash of it: this many mistakes in one passage of play. */
+	private mistakes = 2;
+	/** Whoever last let it out of their hands, and how long that costs them. */
+	private spiller?: { f: Fielder; recover: number };
 
 	constructor(o: PlayOptions) {
 		this.o = o;
@@ -170,14 +213,15 @@ export class Play {
 	private assign(delay: number) {
 		let best: typeof this.chaser;
 		for (const f of this.fielders) {
-			if (f.plan?.act === "catch" && this.dropped) continue;
-			const react = (f.role === "keeper" ? 0.14 : 0.22) + delay + (this.dropped && f === this.chaser?.f ? 0.5 : 0);
+			const react = (f.role === "keeper" ? 0.14 : 0.22) + (f === this.spiller?.f ? this.spiller.recover : delay);
 			const top = sprintOf(f);
 			for (const s of this.path) {
 				if (s.t < this.t) continue;
 				if (best && s.t >= best.at) break;
 				if (ropeRatio(s) > 0.985) break;
 				if (s.y > 2.55) continue;
+				// Once put down it is let fall: taking it on the way would be a catch after all.
+				if (this.dropped && s.bounces < 2 && s.y > 0.045) continue;
 				const t = s.t - this.t - react;
 				if (t < -0.12) continue;
 				const d = dist2d(f, s);
@@ -197,10 +241,11 @@ export class Play {
 			}
 		}
 		const end = this.path.at(-1) as Sample;
-		if (!best && ropeRatio(end) < 0.985) {
+		if (!best && ropeRatio(end) < 1) {
 			// It stops inside the rope: whoever is closest runs over and picks it up.
 			for (const f of this.fielders) {
-				const at = Math.max(end.t, this.t + 0.22 + delay + reachTime(sprintOf(f), dist2d(f, end) + 1.2));
+				const wait = f === this.spiller?.f ? this.spiller.recover : delay;
+				const at = Math.max(end.t, this.t + 0.22 + wait + reachTime(sprintOf(f), dist2d(f, end) + 1.2));
 				if (!best || at < best.at) best = { f, at, air: false, dive: false, p: { ...end, t: at, speed: 0 } };
 			}
 		}
@@ -237,6 +282,11 @@ export class Play {
 				z: p.z,
 			};
 		}
+		this.backUp();
+	}
+
+	/** Everyone who is not fielding the ball: cover the stumps, or drift towards it. */
+	private backUp() {
 		for (const f of this.fielders) {
 			if (f === this.chaser?.f) continue;
 			f.plan = undefined;
@@ -246,7 +296,9 @@ export class Play {
 				// Back up: drift towards the line of the ball.
 				const p = this.chaser.p;
 				const d = dist2d(f, p);
-				if (d < 32) f.goal = { x: f.x + (p.x - f.x) * 0.45, z: f.z + (p.z - f.z) * 0.45 };
+				// But not into the arms of whoever is fielding it.
+				const k = clamp((d - 3.5) / d, 0, 0.45);
+				if (d < 32) f.goal = { x: f.x + (p.x - f.x) * k, z: f.z + (p.z - f.z) * k };
 			}
 		}
 	}
@@ -370,17 +422,12 @@ export class Play {
 
 	private grab() {
 		const { f, air, dive, p } = this.chaser as NonNullable<typeof this.chaser>;
-		const { rng } = this.o;
-		const skill = f.player.field / 100;
+		const { rng, slips = 1 } = this.o;
+		const again = f.plan?.again;
+		const err = this.mistakes > 0;
 		if (air && !this.o.noCatch) {
-			// Hard chances: diving, little time to see it, or struck flat and hard.
-			const hurry = clamp((0.75 - p.t) / 0.5, 0, 1);
-			const chance = clamp(
-				0.86 + skill * 0.12 - (dive ? 0.5 : 0) - hurry * 0.34 - clamp((p.speed - 24) / 40, 0, 0.25),
-				0.12,
-				0.99,
-			);
-			if (!rng.chance(chance)) return this.spill(f);
+			if (err && rng.chance(dropChance(f.player.field, { dive, t: p.t, speed: p.speed, again }, slips)))
+				return this.spill(f, !dive && !again && p.y > 0.6 && rng.chance(0.4) ? "juggle" : "drop");
 			if (!this.o.catchNotOut) {
 				this.caught = f;
 				this.hold(f);
@@ -388,31 +435,73 @@ export class Play {
 				this.deadAt = this.t + 0.9;
 				return;
 			}
-		} else if (rng.chance(dive ? 0.12 : 0.012 + (1 - skill) * 0.05)) {
-			return this.spill(f);
-		}
+		} else if (err && rng.chance(fumbleChance(f.player.field, { dive, speed: p.speed }, slips)))
+			return this.spill(f, p.speed > 7 && rng.chance(dive ? 0.7 : 0.4) ? "through" : "bobble");
 		this.hold(f);
 		if (dive) this.grabbedAt += 0.85;
 		this.gather = this.gatherTime(f, f.heading, f.speed);
-		this.events.push({ type: "grab", fielder: f, clean: true });
+		this.events.push({ type: "grab", fielder: f });
 	}
 
-	private spill(f: Fielder) {
-		const wasAir = (this.chaser as { air: boolean }).air;
+	/** Out of the hands: work out where it goes, and who goes after it. */
+	private spill(f: Fielder, how: Spill) {
+		const { dive } = this.chaser as NonNullable<typeof this.chaser>;
 		const r = this.o.rng;
 		const v = this.velocity();
-		this.ball.v = { x: v.x * 0.16 + r.gauss() * 1.4, y: 1.4, z: v.z * 0.16 + r.gauss() * 1.4 };
-		this.ball.bounces = Math.max(1, this.ball.bounces);
-		if (wasAir && !this.o.noCatch) {
+		const [ax, az] = [Math.sin(f.heading), Math.cos(f.heading)];
+		// Off the hands it goes on ahead of the fielder or to one side, never back through them.
+		let [ahead, side, up, keep] = [0, 0, 0, 0];
+		if (how === "juggle") [ahead, side, up] = [r.range(0, 0.25), r.gauss() * 0.15, r.range(2.5, 3.3)];
+		else if (how === "drop") {
+			const wide = r.chance(0.35) ? r.range(1.2, 2.6) * (r.chance(0.5) ? 1 : -1) : r.gauss() * 0.4;
+			[ahead, side, up] = [r.range(0.4, 1.5), wide, r.range(-0.4, 1.7)];
+			// A dive only gets fingertips to it.
+			if (dive) [ahead, side, up, keep] = [0, r.gauss() * 0.8, r.range(0.4, 1.6), r.range(0.14, 0.32)];
+		} else if (how === "bobble") [ahead, side, up] = [r.range(0.6, 1.8), r.gauss() * 0.8, r.range(1.5, 2.7)];
+		else [side, up, keep] = [r.gauss() * 0.7, r.range(0.1, 0.9), r.range(0.45, 0.7)];
+		if (how === "bobble" && dive) [ahead, keep] = [0, r.range(0.1, 0.22)];
+		// Off someone on the move it carries some of their pace. All of it, if they are to have another go.
+		const carry = keep ? 0 : how === "juggle" ? 1 : how === "bobble" ? 0.75 : 0.68;
+		const { vx, vz } = (f.led && f.drawn) || f;
+		this.ball.v = {
+			x: vx * carry + ax * ahead + az * side + v.x * keep,
+			y: up,
+			z: vz * carry + az * ahead - ax * side + v.z * keep,
+		};
+		this.mistakes--;
+		if (how !== "juggle") this.ball.bounces = Math.max(1, this.ball.bounces);
+		if (how === "drop") {
 			this.dropped = true;
+			this.mistakes = 0;
 			this.events.push({ type: "drop", fielder: f });
-		} else this.events.push({ type: "grab", fielder: f, clean: false });
+		} else this.events.push({ type: "fumble", fielder: f, how });
+		const height = this.ball.p.y;
 		this.air = flight(this.ball);
 		this.airAt = this.t;
 		this.landed = 0;
 		this.path = this.air.path.map((p) => ({ ...p, t: p.t + this.t }));
 		f.plan = undefined;
-		this.assign(0.35);
+		if (how === "juggle") return this.regrab(f, height);
+		this.spiller = { f, recover: dive ? GET_UP : RECOVER[how] };
+		this.assign(0.15);
+	}
+
+	/** Go again at a ball popped up off the hands, as it drops back to them. */
+	private regrab(f: Fielder, height: number) {
+		const low = clamp(height - 0.12, 0.7, 1.75);
+		const top = this.path.reduce((a, b) => (b.bounces === 0 && b.y > a.y ? b : a));
+		const p = this.path.find((s) => s.t > top.t && s.y <= low && ropeRatio(s) <= 0.985);
+		if (!p) {
+			// Parried towards the rope: they cannot go again, so it is over it or down.
+			this.spiller = { f, recover: RECOVER.drop };
+			return this.assign(0.15);
+		}
+		this.chaser = { f, at: p.t, air: true, dive: false, p };
+		const act = p.y > 1.55 ? "catchHigh" : "catch";
+		const [hx, hz] = [Math.sin(f.heading), Math.cos(f.heading)];
+		f.goal = { x: p.x - hx * REACH[act], z: p.z - hz * REACH[act], at: p.t };
+		f.plan = { act, at: p.t, height: p.y, side: 1, x: p.x, z: p.z, again: true };
+		this.backUp();
 	}
 
 	private hold(f: Fielder) {

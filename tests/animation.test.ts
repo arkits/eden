@@ -14,7 +14,7 @@ import { FLESH, Muscles } from "../src/render/muscle.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
 import { Recorder } from "../src/render/replay.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
-import { makeFielders, Play } from "../src/sim/play.ts";
+import { type Fielder, makeFielders, Play } from "../src/sim/play.ts";
 
 // Exercise the shipped animation data and the same skeleton update used during
 // play, without loading textures or creating a WebGL context.
@@ -261,7 +261,7 @@ it.each([
 	const bowler = players.find((p) => p.bowl?.style === "legspin") as Player;
 	const fielders = makeFielders(players, bowler.id, placeField("balanced", 5, 1), keeperSpot(true, 1));
 	const from = new THREE.Vector3(-0.2, 0.5, 8.7);
-	const play = new Play({ rng: new Rng(10), from, v: { x, y, z }, fielders });
+	const play = new Play({ rng: new Rng(10), from, v: { x, y, z }, fielders, slips: 0 });
 	const cast = new Map(
 		fielders.map((f) => {
 			const a = actor(f.role === "keeper" ? "keeper" : "fielder", f.player);
@@ -312,6 +312,61 @@ it.each([
 	expect(a.time).toBeCloseTo(a.infoOf(a.clip).events.release, 4);
 	live.update(dt);
 	expect(stage.ballHolder).toBeUndefined();
+});
+
+it.each([
+	[14.49, 9.67, -7.1, "drop"],
+	[14.49, 9.67, -7.1, "juggle"],
+	[-24.6, 12.69, -23.66, "drop"],
+	[10.31, 1.64, -7.37, "bobble"],
+	[-14.54, 3.39, -23.21, "through"],
+] as const)("sees a mistake through and gets the ball back (%d, %d, %d: %s)", (x, y, z, how) => {
+	const bowler = players.find((p) => p.bowl?.style === "legspin") as Player;
+	const fielders = makeFielders(players, bowler.id, placeField("balanced", 5, 1), keeperSpot(true, 1));
+	const from = new THREE.Vector3(-0.2, 0.5, 8.7);
+	const play = new Play({ rng: new Rng(10), from, v: { x, y, z }, fielders, slips: 1e9 });
+	// One mistake, of the kind being looked at.
+	const inner = play as unknown as { spill(f: Fielder, how: string): void; mistakes: number };
+	const spill = inner.spill.bind(play);
+	inner.spill = (f) => {
+		spill(f, how);
+		inner.mistakes = 0;
+	};
+	const cast = new Map(
+		fielders.map((f) => {
+			const a = actor(f.role === "keeper" ? "keeper" : "fielder", f.player);
+			a.place(f.x, f.z, f.heading);
+			return [f.player.id, a];
+		}),
+	);
+	const ball = { position: from.clone() };
+	const stage = {
+		fielder: (id: string) => cast.get(id),
+		batter: () => actor("batter", players[0]),
+		ball,
+	} as unknown as Stage;
+	const live = new LivePlay(stage, play, players[0], players[1], bowler.id, from);
+	const f = play.interceptor as Fielder;
+	const a = stage.fielder(f.player.id);
+	const at = play.interceptAt as number;
+	const dt = 1 / 60;
+	let spilled = false;
+	let near = Infinity;
+	let leap = 0;
+	while (!play.dead && play.t < 20) {
+		const was = a.group.position.clone();
+		for (const e of live.update(dt)) spilled ||= e.type === "drop" || (e.type === "fumble" && e.how === how);
+		a.update(dt);
+		leap = Math.max(leap, a.group.position.distanceTo(was) / dt);
+		if (spilled && play.t < at + 0.2) {
+			for (const side of ["L", "R"] as const) near = Math.min(near, palm(a, side).distanceTo(ball.position));
+		}
+	}
+	expect(spilled).toBe(true);
+	// It comes off the hands, and whoever spilled it never jumps across the grass.
+	expect(near).toBeLessThan(0.3);
+	expect(leap).toBeLessThan(11);
+	expect(play.t).toBeLessThan(20);
 });
 
 it("keeps the planted forefoot steady at a sprint", () => {

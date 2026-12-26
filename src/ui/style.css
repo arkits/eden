@@ -338,6 +338,10 @@ button {
 	line-height: 0.86;
 	letter-spacing: -0.01em;
 }
+/* Room for letters that hang below the line. */
+.event h2.tails {
+	padding-bottom: 0.14em;
+}
 .event p {
 	position: relative;
 	font-weight: 600;

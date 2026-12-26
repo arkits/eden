@@ -180,6 +180,11 @@ export class Director {
 	private get tune() {
 		return DIFFICULTY[this.o.difficulty];
 	}
+	/** Easier games have butterfingered opponents and safe hands on the player's own side. */
+	private get slips() {
+		if (this.o.human === undefined) return 1;
+		return this.humanBats ? this.tune.slips.theirs : this.tune.slips.ours;
+	}
 	private get humanBats() {
 		return this.o.human !== undefined && this.match.current.batting === this.o.human;
 	}
@@ -437,7 +442,7 @@ export class Director {
 		const to = this.simTo;
 		if (i.balls % 6 === 0 && i.bowler && i.bowler !== i.previousBowler && !i.thisOver.length) m.setBowler(i.bowler);
 		for (;;) {
-			const r = simulateBall(this.rng, m, VENUES[this.o.venue], this.o.difficulty);
+			const r = simulateBall(this.rng, m, VENUES[this.o.venue], this.o.difficulty, this.slips);
 			if (r.overComplete || r.inningsComplete) this.o.watch?.ball(undefined, m, this.reviews);
 			if (r.inningsComplete || (r.overComplete && to === "over")) break;
 		}
@@ -1023,6 +1028,7 @@ export class Director {
 			fielders: s.fielders,
 			catchNotOut: !m.canBeOut("caught", extra),
 			autoRun: human ? (this.o.autoRun ? 0.3 : undefined) : aiRunMargin(rng, m),
+			slips: this.slips,
 		});
 		const live = new LivePlay(stage, play, s.striker, s.nonStriker, s.bowler.id, stage.ball.position);
 		const speed = Math.hypot(c.v?.x ?? 0, c.v?.z ?? 0);
@@ -1070,13 +1076,17 @@ export class Director {
 		}
 		if (c.elevation > 24 && speed > 20) this.excite(0.55, 3);
 
+		let spiller: Player | undefined;
 		await clock.each((gdt, dt) => {
 			clock.scale = damp(clock.scale, 1, 9, dt);
 			if (second && play.t > second.at) {
 				stage.camera.cut(shots.follow(second.pos, ballAt, near));
 				second = undefined;
 			}
-			for (const e of live.update(gdt)) this.onPlayEvent(e, play, s);
+			for (const e of live.update(gdt)) {
+				if (e.type === "drop") spiller = e.fielder.player;
+				this.onPlayEvent(e, play, s);
+			}
 			const p = stage.ball.position;
 			stage.world.setFocus(clamp(p.x, -74, 74), clamp(p.z, -76, 76), 16);
 			this.radar(s, true, undefined, p);
@@ -1090,6 +1100,8 @@ export class Director {
 		this.radar(s, false);
 
 		const result = scorePlay(play, c, d);
+		// Named once the ball is dead, so the card never hides the scramble.
+		if (spiller && !result.boundary && !result.wicket) hud.event("Dropped", spiller.name, "plain", s.i.bowling);
 		return this.finishBall(s, result, {
 			contact: c,
 			delivery: d,
@@ -1108,7 +1120,12 @@ export class Director {
 				if (e.speed > 9) audio.sfx("bounce", 0.18, pan);
 				break;
 			case "grab":
-				audio.sfx("catch", e.clean ? 0.45 : 0.3, pan);
+				audio.sfx("catch", 0.45, pan);
+				break;
+			case "fumble":
+				audio.sfx("catch", e.how === "juggle" ? 0.6 : 0.3, pan);
+				if (e.how === "juggle") audio.sfx("ooh", 0.7);
+				this.excite(e.how === "juggle" ? 0.6 : 0.35, 2);
 				break;
 			case "catch":
 				audio.sfx("catch", 1, pan);
@@ -1116,8 +1133,10 @@ export class Director {
 				this.cheer(s.i.bowling, 5);
 				break;
 			case "drop":
+				audio.sfx("catch", 0.4, pan);
 				audio.sfx("ooh", 1);
 				audio.say("dropped", 3);
+				if (this.humanBowls) this.input.rumble(0.5, 0.3, 180);
 				stage.recorder.mark("moment");
 				break;
 			case "arrive": {
@@ -1537,7 +1556,7 @@ export class Director {
 			} else if (x.dropped) {
 				s.bowlerActor.play("hands_on_head", { fade: 0.35, next: "bowl_follow_idle" });
 				hud.skippable(true);
-				await this.beat(0.6);
+				await this.beat(1.7);
 				await this.replay(this.replayShot(s, x.land), s.i.bowling, "moment", 1);
 			} else {
 				if (r.runs === 1) audio.say("single", 0, 0.16);
