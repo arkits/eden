@@ -18,6 +18,7 @@ import { Loader } from "./render/assets.ts";
 import { detectQuality, QUALITY, type QualityName } from "./render/quality.ts";
 import { restoreMatch, type SavedMatch, saveMatch } from "./sim/savegame.ts";
 import { log, report, tag } from "./telemetry.ts";
+import { boot } from "./ui/boot.ts";
 import { h } from "./ui/dom.ts";
 import { Hud } from "./ui/hud.ts";
 import { moveMenu } from "./ui/nav.ts";
@@ -45,6 +46,8 @@ class App {
 	private readonly auto: QualityName;
 	private readonly career = new Career();
 	private atTitle = false;
+	/** A ground has loaded since the game opened. */
+	private started = false;
 
 	constructor() {
 		const canvas = document.querySelector("#view") as HTMLCanvasElement;
@@ -105,6 +108,8 @@ class App {
 		requestAnimationFrame(this.frame);
 		await document.fonts.load('800 40px "Barlow Condensed"');
 		await document.fonts.load('italic 800 40px "Barlow Condensed"');
+		await document.fonts.load('600 40px "Barlow Condensed"');
+		boot.say("Loading");
 		const auto = q.get("auto");
 		if (auto) {
 			// Straight into a match, for tests: ?auto=ind|pak|watch&overs=2&venue=marine
@@ -138,35 +143,55 @@ class App {
 		const quality = this.settings.quality === "auto" ? this.auto : this.settings.quality;
 		const key = `${venue}:${quality}`;
 		if (this.stage && this.stageKey === key) return;
-		const bar = h("i");
-		const screen = h(
-			"div",
-			{ class: "loading", role: "status" },
-			h("h2", null, VENUES[venue].name),
-			h("p", { class: "lede" }, VENUES[venue].blurb),
-			h("div", { class: "bar" }, bar),
-		);
-		this.ui.append(screen);
+		const screen = this.started ? this.travel(venue) : boot;
 		this.stage?.dispose();
 		this.stage = undefined;
 		const t = performance.now();
 		const loader = new Loader();
-		loader.onProgress = (f) => {
-			bar.style.transform = `scaleX(${f * 0.92})`;
-		};
+		loader.onProgress = (f) => screen.progress(0.06 + f * 0.84);
 		tag("venue", venue);
 		tag("quality", quality);
-		const stage = await Stage.load(this.host, this.renderer, venue, QUALITY[quality], loader);
-		stage.setFielding("pak");
-		stage.setBatters("ind", []);
-		await stage.warmUp();
-		bar.style.transform = "scaleX(1)";
+		let stage: Stage;
+		try {
+			stage = await Stage.load(this.host, this.renderer, venue, QUALITY[quality], loader);
+			stage.setFielding("pak");
+			stage.setBatters("ind", []);
+			await stage.warmUp();
+		} catch (e) {
+			this.fail("The ground could not be loaded.", e);
+			throw e;
+		}
+		screen.progress(1);
+		this.started = true;
 		this.stage = stage;
 		this.stageKey = key;
 		this.apply();
 		log("Stadium ready", { venue, quality, seconds: Math.round((performance.now() - t) / 100) / 10 });
-		screen.classList.add("done");
-		setTimeout(() => screen.remove(), 700);
+		screen.done();
+	}
+
+	/** Shown on the way to a different ground. The first one of all loads behind the start screen. */
+	private travel(venue: VenueId) {
+		const { name, city, time, blurb } = VENUES[venue];
+		const bar = h("i");
+		const el = h(
+			"div",
+			{ class: "loading", role: "status" },
+			h("p", { class: "where" }, `${city}, ${time}`),
+			h("h2", null, name),
+			h("p", { class: "lede" }, blurb),
+			h("div", { class: "bar" }, bar),
+		);
+		this.ui.append(el);
+		return {
+			progress(f: number) {
+				bar.style.transform = `scaleX(${f})`;
+			},
+			done() {
+				el.classList.add("done");
+				setTimeout(() => el.remove(), 700);
+			},
+		};
 	}
 
 	private idleCamera() {
@@ -316,6 +341,7 @@ class App {
 
 	private fail(message: string, e: unknown) {
 		report(e, message);
+		boot.remove();
 		this.ui.append(
 			h(
 				"div",
@@ -379,6 +405,7 @@ export function start() {
 	// Models are packed with a WebAssembly codec. Some locked-down browsers turn that off.
 	const missing = !canvas.getContext("webgl2") ? "WebGL 2" : typeof WebAssembly !== "object" ? "WebAssembly" : "";
 	if (missing) {
+		boot.remove();
 		document
 			.querySelector("#ui")
 			?.append(

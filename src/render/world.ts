@@ -6,7 +6,6 @@ import {
 	Effect,
 	EffectComposer,
 	EffectPass,
-	RenderPass,
 	SMAAEffect,
 	SMAAPreset,
 	ToneMappingEffect,
@@ -19,6 +18,7 @@ import type { Quality } from "./quality.ts";
 import { shadowProxies } from "./shading.ts";
 import type { Stadium } from "./stadium.ts";
 import { StandSun } from "./standSun.ts";
+import { TemporalScenePass } from "./temporal.ts";
 
 /** Broadcast grade: mild contrast and warmth, lens vignette, sensor grain, edge softness. */
 class BroadcastEffect extends Effect {
@@ -39,13 +39,14 @@ class BroadcastEffect extends Effect {
 				vec2 d = uv - 0.5;
 				c *= 1.0 - dot(d, d) * uVignette;
 				float n = fract(sin(dot(uv * resolution + fract(time) * 61.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-				c += n * uGrain;
+				// These values are linear light, where a fixed amount would boil in the shadows.
+				c += n * uGrain * sqrt(l);
 				outputColor = vec4(clamp(c, 0.0, 1.0) * uFade, inputColor.a);
 			}`,
 			{
 				blendFunction: BlendFunction.NORMAL,
 				uniforms: new Map<string, THREE.Uniform>([
-					["uGrain", new THREE.Uniform(0.009)],
+					["uGrain", new THREE.Uniform(0.016)],
 					["uVignette", new THREE.Uniform(0.55)],
 					["uNight", new THREE.Uniform(night ? 1 : 0)],
 					["uFade", new THREE.Uniform(1)],
@@ -64,6 +65,9 @@ export class World {
 	private standSun?: StandSun;
 	private reflection?: Stadium["reflection"];
 	private readonly composer: EffectComposer;
+	private readonly picture: TemporalScenePass;
+	/** Contact shade fades out where it would be only a few pixels wide, as it flickers there. */
+	private readonly shade = new THREE.Fog(0, 1, 2);
 	private readonly dof?: { effect: DepthOfFieldEffect; pass: EffectPass };
 	private readonly lights: { light: THREE.DirectionalLight; dir: THREE.Vector3 }[] = [];
 	private readonly skies: THREE.Mesh[] = [];
@@ -89,9 +93,16 @@ export class World {
 		this.dpr = Math.min(devicePixelRatio, quality.maxDpr);
 
 		this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
-		this.composer.addPass(new RenderPass(this.scene, this.camera));
+		// Only the buffer the scene is drawn into needs several samples. The effects after it do not.
+		const { inputBuffer } = this.composer;
+		inputBuffer.samples = Math.min(quality.msaa, renderer.capabilities.maxSamples);
+		inputBuffer.dispose();
+		this.picture = new TemporalScenePass(this.scene, this.camera);
+		this.composer.addPass(this.picture);
 		if (quality.ao) {
-			const ao = new N8AOPostPass(this.scene, this.camera, 1, 1);
+			const fade = new THREE.Scene();
+			fade.fog = this.shade;
+			const ao = new N8AOPostPass(fade, this.camera, 1, 1);
 			ao.configuration.aoRadius = 0.7;
 			ao.configuration.distanceFalloff = 0.6;
 			ao.configuration.intensity = 2.6;
@@ -195,6 +206,8 @@ export class World {
 		light.shadow.radius = this.night ? 3.2 : 2;
 		light.shadow.camera.near = 1;
 		light.shadow.camera.far = 140;
+		light.layers.enableAll();
+		light.shadow.camera.layers.enableAll();
 		this.scene.add(light, light.target);
 		this.lights.push({ light, dir });
 	}
@@ -226,6 +239,7 @@ export class World {
 	}
 
 	private addSky(m: THREE.Mesh) {
+		TemporalScenePass.backdrop(m);
 		this.skies.push(m);
 		this.scene.add(m);
 	}
@@ -287,6 +301,7 @@ export class World {
 		this.scene.backgroundRotation.y = y;
 		for (const s of this.skies) s.rotation.y = y;
 		for (const l of this.lights) l.dir.set(-l.dir.x, l.dir.y, -l.dir.z);
+		this.picture.restart();
 	}
 
 	/** Shadow maps are small and sharp, so they follow the action. */
@@ -324,6 +339,10 @@ export class World {
 				light.position.set(x + dir.x * 70, dir.y * 70, z + dir.z * 70);
 			} else light.position.copy(dir).multiplyScalar(70);
 		}
+		// Distance at which 0.7 m of shade covers 10 pixels.
+		const far = (0.07 * this.renderer.domElement.height) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+		this.shade.near = far * 0.5;
+		this.shade.far = far;
 		this.renderer.info.reset();
 		this.composer.render(dt);
 		this.adapt(dt);

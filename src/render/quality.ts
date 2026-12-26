@@ -3,6 +3,8 @@ export interface Quality {
 	name: QualityName;
 	/** Upper bound on device pixel ratio. The renderer drops below it when frames run long. */
 	maxDpr: number;
+	/** Samples per pixel at the edges of shapes. */
+	msaa: 0 | 2 | 4;
 	shadowSize: number;
 	/** Floodlights that cast shadows in a night match. */
 	shadowLights: 0 | 1 | 2 | 4;
@@ -20,6 +22,7 @@ export const QUALITY: Record<QualityName, Quality> = {
 	low: {
 		name: "low",
 		maxDpr: 0.8,
+		msaa: 0,
 		shadowSize: 1024,
 		shadowLights: 1,
 		ao: false,
@@ -34,6 +37,7 @@ export const QUALITY: Record<QualityName, Quality> = {
 	medium: {
 		name: "medium",
 		maxDpr: 1,
+		msaa: 0,
 		shadowSize: 1024,
 		shadowLights: 2,
 		ao: false,
@@ -48,6 +52,7 @@ export const QUALITY: Record<QualityName, Quality> = {
 	high: {
 		name: "high",
 		maxDpr: 1.35,
+		msaa: 4,
 		shadowSize: 1536,
 		shadowLights: 4,
 		ao: true,
@@ -62,6 +67,7 @@ export const QUALITY: Record<QualityName, Quality> = {
 	ultra: {
 		name: "ultra",
 		maxDpr: 2,
+		msaa: 4,
 		shadowSize: 2048,
 		shadowLights: 4,
 		ao: true,

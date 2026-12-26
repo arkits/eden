@@ -12,6 +12,7 @@ import { type Actor, PlayerKit } from "../render/players.ts";
 import type { Quality } from "../render/quality.ts";
 import { Recorder } from "../render/replay.ts";
 import { Stadium } from "../render/stadium.ts";
+import { TemporalScenePass } from "../render/temporal.ts";
 import { loadTurf } from "../render/textures.ts";
 import { Wicket } from "../render/wicket.ts";
 import { World } from "../render/world.ts";
@@ -83,6 +84,8 @@ export class Stage {
 			this.wickets.bowler.group,
 			this.guides.group,
 		);
+		TemporalScenePass.backdrop(this.stadium.group);
+		TemporalScenePass.backdrop(this.field.group);
 		for (const m of this.stadium.solids()) this.arena.addStand(m);
 		const { crowd, info } = this.stadium;
 		crowd.bake(this.world.renderer);

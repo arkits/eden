@@ -17,6 +17,7 @@ export class BowlReflection {
 		});
 		const camera = new THREE.CubeCamera(15, 500, target);
 		camera.position.y = 8;
+		camera.layers.enableAll();
 		const clear = renderer.autoClear;
 		renderer.autoClear = true;
 		const auto = renderer.shadowMap.autoUpdate;

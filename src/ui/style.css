@@ -839,6 +839,12 @@ kbd {
 	font-size: calc(var(--u) * 9);
 	line-height: 0.88;
 }
+.loading .where {
+	font-weight: 700;
+	font-size: calc(var(--u) * 2.4);
+	color: var(--gold);
+	margin-bottom: calc(var(--u) * -1.2);
+}
 .loading .bar {
 	height: calc(var(--u) * 0.8);
 	background: var(--ink-3);
