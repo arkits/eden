@@ -10,6 +10,7 @@ sys.dont_write_bytecode = True
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import itertools
 import json
 import random
 import subprocess
@@ -167,10 +168,21 @@ def field_edge():
             box(dark, (x, 0.345, 79.13), (0.42, 0.69, 0.7))
         for z, y in [(79.26, 1.1), (79.26, 5.8)]:
             box(steel, (0, y, z), (14.4, 0.11, 0.13))
+        # Sliding screen on a pair of braced carriages. Keep every fitting
+        # outside the matte face, which needs to stay clear behind the ball.
+        for side in (-1, 1):
+            x = 7.32 * side
+            box(steel, (x, 3.32, 79.11), (0.15, 6.3, 0.24))
+            for k in range(6):
+                rod(dark, (x, 0.41 + k, 79.1), (x + side * 0.57, 0.91 + k, 79.1), 0.053)
+                rod(dark, (x + side * 0.57, 0.91 + k, 79.1), (x, 1.41 + k, 79.1), 0.053)
+            box(dark, (x + side * 0.57, 3.36, 79.1), (0.12, 6.1, 0.21))
+            rod(steel, (x, 0.29, 81.4), (x, 5.87, 79.2), 0.09)
+            box(steel, (x, 0.31, 80.1), (1.69, 0.23, 3.1))
     for j, i in enumerate([5, 21]):
         s.at(i * A)
-        h = 19.5 if M else 14.95
-        z = 95.6 if M else 102
+        h = 19.5 if M else 17.25
+        z = 95.6 if M else 104.6
         for x in [-5.45, 5.45]:
             box(dark, (x, h - 3, z + 1), (0.77, 15, 1.2))
             rod(steel, (x, h - 6, z + 1), (x, h + 4, z + 3), 0.13)
@@ -179,6 +191,28 @@ def field_edge():
         box(trim, (0, h - 4.91, z - 0.086), (17.14, 0.165, 0.22), accent)
         for x in [-8.4, 8.4]:
             box(trim, (x, h, z - 0.08), (0.13, 9.91, 0.19), cream)
+        # Scoreboard headboard, rear maintenance walk and side trusses.
+        box(dark, (0, h + 5.55, z + 0.32), (17.24, 1.3, 0.86))
+        plaque(0, h + 5.54, z - 0.131, 10.8, 1.18)
+        box(trim, (0, h + 6.23, z + 0.21), (17.45, 0.16, 1.19), cream)
+        box(steel, (0, h - 4.91, z + 1.15), (18.8, 0.26, 2.6))
+        rail(-9.32, 9.32, h - 4.78, z + 2.37, 13)
+        for side in (-1, 1):
+            x = side * 9.13
+            box(trim, (x, h + 0.68, z + 0.3), (0.19, 11.35, 0.61), cream)
+            for k in range(14):
+                rod(
+                    steel, (x, h - 4.9 + k * 0.79, z + 0.1), (side * 8.47, h - 4.5 + k * 0.79, z + 0.1), 0.076
+                )
+                rod(
+                    steel,
+                    (side * 8.47, h - 4.5 + k * 0.79, z + 0.1),
+                    (x, h - 4.11 + k * 0.79, z + 0.1),
+                    0.076,
+                )
+            for y in (-0.17, 0.17):
+                panel(trim, side * 6.96, h + 5.54 + y, z - 0.13, 2.69, 0.115, accent)
+            flag(side * 7.91, h + 6.22, z + 0.4, 3.5, 2.08)
         for y in range(9):
             box(steel, (0, h + y - 4, z + 0.83), (16.9, 0.085, 0.11))
 
@@ -248,17 +282,17 @@ def seat(x, y, z, tone):
         tone,
         sc=(0.54, 0.98, 0.98, 0.54),
     )
-    for side in (-1, 1):
-        a = x + 0.159 * side
-        quad(
-            chair,
-            (a, y - 0.445, z + 0.054),
-            (a, y - 0.445, z + 0.139),
-            (a, y, z + 0.168),
-            (a, y, z - 0.105),
-            tone,
-            sc=(0.21, 0.19, 0.33, 0.51),
-        )
+    # A pressed central pedestal, splayed where it meets the pan. One web
+    # instead of two hidden cheeks leaves room for the overhead steelwork.
+    quad(
+        chair,
+        (x - 0.074, y - 0.445, z + 0.083),
+        (x - 0.155, y, z - 0.03),
+        (x + 0.155, y, z - 0.03),
+        (x + 0.074, y - 0.445, z + 0.083),
+        tone,
+        sc=(0.16, 0.36, 0.36, 0.16),
+    )
     seats.append([*s.pt((x, y, z)), atan2(-s.out.x, -s.out.z)])
 
 
@@ -375,7 +409,8 @@ def tier(i, upper=False, palette=None, layout=None):
     if upper or not M:
         box(floor, (0, top + 0.56, end - 0.01), (2 * T * end, 1.14, 0.27), omit="d")
         box(trim, (0, top + 1.15, end - 0.01), (2 * T * end, 0.127, 0.38), cream)
-        if i % 2:
+        # The scoreboards above the garden stands have their own rooftop flags.
+        if i % 2 and (M or i not in (5, 21)):
             flag(-6, top + 1.18, end, 4.8)
     return top
 
@@ -386,6 +421,8 @@ def suite(i):
         box(concrete, (x, 5.81, 96), (0.76, 11.63, 1.44))
     box(concrete, (0, 7.86, 96.34), (2 * w, 0.63, 6.7))
     box(dark, (0, 9.81, 98), (2 * w, 3.42, 5.1))
+    # A shaded spandrel closes the gap under the suite floor.
+    panel(dark, 0, 6.81, 93.52, 2 * T * 93.52, 1.54)
     panel(glass, 0, 9.88, 94.15, 2 * w, 3.31, rng.uniform(0.74, 1.0))
     for j in range(10):
         box(
@@ -484,6 +521,33 @@ def media(i):
         plaque(0, 27.07, 87.774, 16.76, 1.81)
         for x in [-5.9, 5.9]:
             flag(x, 27, 94, 5, 2.6)
+    if i == 0:
+        # Curved broadcast balconies project over the press box. The rail,
+        # front fascia and soffit lights follow the same line in plan.
+        for level in (1, 2):
+            y = 12.82 + level * 3.96
+            z = 93.14 - level * 0.62
+
+            def balcony(k, y=y, z=z):
+                t = k / 12
+                return V((5.42 * t, y, z - 1.92 * (1 - t * t)))
+
+            for k in range(-12, 12):
+                a, b = balcony(k), balcony(k + 1)
+                p, q = V((a.x, y, z + 1.21)), V((b.x, y, z + 1.21))
+                quad(concrete, a, p, q, b)
+                quad(trim, a, b, b - Y * 0.33, a - Y * 0.33, deep)
+                quad(steel, a - Y * 0.33, b - Y * 0.33, q - Y * 0.33, p - Y * 0.33)
+                rod("M_LightStrip", a - Y * 0.29, b - Y * 0.29, 0.049, "7ddaef")
+                rod(trim, a, a + Y, 0.047, cream)
+                for h in (0.17, 0.55, 1):
+                    rod(steel, a + Y * h, b + Y * h, 0.047)
+                if k % 4 == 0:
+                    rod(trim, a - Y * 0.33, p - Y * 1.23, 0.108, cream)
+            for side in (-1, 1):
+                a = balcony(side * 12)
+                rod(steel, a + Y, a + Y + V((0, 0, 1.18)), 0.057)
+                rod(trim, a, a + Y, 0.047, cream)
     # Ventilation fins and warm downlights behind the cantilevered edge.
     for k in range(-5, 6):
         box("M_LightStrip", (1.53 * k, 24.44, 91.19), (0.66, 0.063, 0.29), "ffdeab")
@@ -494,7 +558,7 @@ def media(i):
 def bank(x, y, z, nx, ny, space=0.77):
     w = nx * space + 0.35
     h = ny * space + 0.35
-    lights.append(dict(pos=[round(v, 3) for v in s.pt((x, y, z))]))
+    lights.append({"pos": [round(v, 3) for v in s.pt((x, y, z))]})
     box(dark, (x, y, z + 0.43), (w, h, 0.53))
     for j in range(ny):
         for k in range(nx):
@@ -1097,11 +1161,30 @@ def backdrop():
                 box(trim, (0, h - 0.8, 0), (w + 0.47, 0.541, z + 0.47), accent)
         # Promenade beyond the open side and waterfront apartment blocks.
         s.at(8 * A)
+        # Stepped promenade with a lit coping, bench seating and a second
+        # guardrail on the sea side. Keep the centre clear to see the bridge.
+        for j in range(5):
+            box(concrete, (0, 0.155 + j * 0.31, 83.3 + j * 0.68), (53, 0.31, 0.69))
+            panel(trim, 0, 0.24 + j * 0.31, 82.95 + j * 0.68, 52.93, 0.075, cream)
+        box(paving, (0, 0.77, 87.98), (53, 1.54, 2.61))
+        rail(-26.46, 26.46, 1.54, 89.1, 34, 1.1, trim)
+        for x in (-21, -15, -9, -3, 3, 9, 15, 21):
+            box(dark, (x, 1.85, 87.88), (4.77, 0.53, 0.78))
+            for k in range(4):
+                box(paint, (x, 2.15, 87.61 + k * 0.18), (4.91, 0.09, 0.153), "bc8054")
+            for side in (-1, 1):
+                box("M_LightStrip", (x + side * 1.78, 1.82, 87.47), (0.82, 0.12, 0.09), "ffcc7d")
         for x in range(-33, 34, 6):
             rod(steel, (x, 0, 89), (x, 4.8, 89), 0.093, n=5)
             box("M_LightStrip", (x, 4.87, 89), (0.49, 0.44, 0.49), "ffdc99")
             box(dark, (x, 5.14, 89), (0.64, 0.134, 0.64))
             box(concrete, (x, 0.5, 89.5), (6.0, 1, 0.62))
+            lathe(steel, (x, 1.5, 89), [(0, 0.27), (0.29, 0.26), (0.62, 0.15), (1.51, 0.1)])
+            for side in (-1, 1):
+                rod(trim, (x, 3.75, 89), (x + side * 0.81, 4.58, 89), 0.058, cream)
+                box("M_LightStrip", (x + side * 0.81, 4.65, 89), (0.28, 0.37, 0.28), "ffdb92")
+                box(dark, (x + side * 0.81, 4.87, 89), (0.48, 0.088, 0.48))
+            panel("M_LightStrip", x, 1.29, 89.16, 5.91, 0.081, "48bdea")
         # Moorings with staggered sail heights and curved hulls at the waterline.
         for x, z in [(-73, 164), (-52, 220), (-31, 153), (-7, 261), (21, 140), (42, 237), (81, 170)]:
             lathe(trim, (x, 0, z), [(-1.14, 2.7, 0.72), (0.11, 4.32, 1.24), (0.29, 4.39, 1.24)], cream)
@@ -1189,15 +1272,29 @@ def dressing():
         for j in range(3):
             a = j * tau / 3
             rod(dark, (0.69 * sin(a), 3.43, 79.3 + 0.69 * cos(a)), (0, 4.74, 79.3), 0.065)
-        box(trim, (0, 4.91, 79.3), (0.476, 0.428, 0.681), cream)
-        rod(dark, (0, 4.93, 79.05), (0, 4.93, 78.48), 0.211, n=8, cap=True)
+        # Pan head, box zoom, flared matte box, recessed objective and viewfinder.
+        rod(steel, (0, 4.67, 79.3), (0, 4.87, 79.3), 0.196, n=8)
+        box(trim, (0, 5.07, 79.26), (0.56, 0.48, 0.94), cream)
+        box(dark, (0, 5.07, 78.78), (0.58, 0.5, 0.17))
+        rod(dark, (0, 5.07, 78.71), (0, 5.07, 78.39), 0.251, n=12, r2=0.318)
+        rod(trim, (0, 5.07, 78.69), (0, 5.07, 78.64), 0.222, "193554", 12, True)
+        box(dark, (0, 5.42, 79.64), (0.44, 0.32, 0.2))
+        box("M_LightStrip", (0, 5.62, 79.64), (0.11, 0.074, 0.1), "cf422f")
+        for side in (-1, 1):
+            rod(dark, (0, 4.78, 79.3), (side * 0.41, 4.61, 80), 0.034)
+            for y in (3.98, 4.53):
+                rod(steel, (side * 2, y, 80.95), (side * 2, y, 77.86), 0.054)
+            rod(steel, (side * 2, 3.44, 77.86), (side * 2, 4.53, 77.86), 0.055)
+            rod(steel, (side * 1.89, 0.15, 78), (-side * 1.89, 3.25, 78), 0.058)
+        box(trim, (0, 3.32, 77.75), (4.26, 0.45, 0.13), deep)
+        panel(trim, 0, 3.16, 77.67, 4.24, 0.055, accent)
 
 
 def pavilion():
     # Lord's, Pavilion End. Long Room arches, two tiers of members' balconies,
     # twin corner pavilions with domed lanterns and the tall central gable.
     s.at(pi)
-    ivory, slate, red = "fff3da", "405265", "ba5846"
+    ivory, slate, red = "fff3da", "425368", "f87f64"
     box(brick, (0, 9.2, 93), (48, 18.4, 16), red)
     for y in (1, 6.3, 11.1, 15.9, 18.5):
         box(trim, (0, y, 84.9), (48.3, 0.39, 0.67), ivory)
@@ -1206,23 +1303,95 @@ def pavilion():
         panel(glass, x, 3, 84.97, 2.62, 3.6)
         for j in range(12):
 
-            def arc(k, r):
+            def arc(k, r, x=x):
                 return (x + r * cos(pi * k / 12), 4.8 + r * sin(pi * k / 12), 84.88)
 
             s.face(glass, [(x, 4.8, 84.88), arc(j, 1.32), arc(j + 1, 1.32)])
             quad(trim, arc(j, 1.32), arc(j + 1, 1.32), arc(j + 1, 1.49), arc(j, 1.49), ivory)
+        # Fanlights, projecting keystones and impost blocks.
+        for j in range(1, 6):
+            rod(trim, (x, 4.8, 84.8), arc(j * 2, 1.32), 0.044, ivory)
+        box(trim, (x, 4.8, 84.75), (2.84, 0.12, 0.19), ivory)
+        box(trim, (x, 6.14, 84.68), (0.31, 0.46, 0.32), ivory)
         for dx in (-1.4, -0.48, 0.48, 1.4):
             box(trim, (x + dx, 3, 84.82), (0.12, 3.7, 0.18), ivory)
         for y in (8.65, 13.45):
             glazing(x, y, 84.92, 2.8, 3.9, 3)
-            for dx in (-1.61, 1.61):
-                rod(trim, (x + dx, y - 2.3, 82), (x + dx, y + 2.3, 82), 0.092, ivory)
+            # Open cast-iron arcade in front of the brick facade. Give the
+            # posts turned bases, moulded capitals and curved knee braces.
+            for dx in (-1.68, 1.68):
+                if dx > 0 and i != 5:
+                    continue
+                u = x + dx
+                lathe(
+                    trim,
+                    (u, y - 2.01, 81.86),
+                    [
+                        (0, 0.172),
+                        (0.28, 0.172),
+                        (0.4, 0.117),
+                        (0.56, 0.091),
+                        (3.3, 0.084),
+                        (3.42, 0.153),
+                        (3.53, 0.118),
+                        (3.92, 0.225),
+                        (4.28, 0.243),
+                    ],
+                    ivory,
+                    8,
+                )
                 for side in (-1, 1):
-                    rod(trim, (x + dx, y + 1.5, 82), (x + dx + side * 0.68, y + 2.3, 82), 0.06, ivory)
+
+                    def brace(j, u=u, side=side, y=y):
+                        a = j * pi / 16
+                        return (u + side * (1 - cos(a)), y + 1.06 + sin(a), 81.86)
+
+                    for j in range(8):
+                        rod(trim, brace(j), brace(j + 1), 0.064, ivory)
+                    rod(
+                        "M_Gilt",
+                        (u + side * 0.31, y + 1.83, 81.72),
+                        (u + side * 0.31, y + 1.83, 81.97),
+                        0.106,
+                        n=8,
+                        cap=True,
+                    )
+            for r in range(2):
+                # Stepped timber benches behind the balustrades.
+                z = 82.48 + r * 1.09
+                h = y - 1.48 + r * 0.38
+                box(paint, (x, h, z), (3.15, 0.18, 0.48), "865436")
+                box(paint, (x, h + 0.27, z + 0.22), (3.15, 0.55, 0.11), "6c3b29")
+                for dx in (-1.32, 1.32):
+                    box(dark, (x + dx, y - 1.91 + r * 0.19, z), (0.09, 0.89 + r * 0.38, 0.32))
         for y in (6.5, 11.3, 16.1):
             box(trim, (x, y, 83.34), (3.36, 0.35, 3.6), ivory)
             box(paint, (x, y, 81.5), (3.36, 0.13, 0.1), deep)
-            rail(x - 1.68, x + 1.68, y + 0.17, 81.61, 12, 1, trim)
+            box(trim, (x, y - 0.23, 81.49), (3.36, 0.11, 0.39), ivory)
+            box(trim, (x, y + 1.16, 81.52), (3.36, 0.11, 0.21), ivory)
+            for j in range(-5, 6):
+                u = x + j * 3.36 / 11
+                rod(trim, (u, y + 0.18, 81.55), (u, y + 1.15, 81.55), 0.052, ivory)
+                for side in (-1, 1):
+                    rod(trim, (u, y + 0.65, 81.55), (u + side * 0.153, y + 0.99, 81.55), 0.032, ivory, n=3)
+                    rod(trim, (u, y + 0.65, 81.55), (u + side * 0.153, y + 0.31, 81.55), 0.032, ivory, n=3)
+            for j in range(-3, 4):
+                box(trim, (x + j * 0.46, y - 0.36, 81.61), (0.186, 0.19, 0.37), ivory)
+        # Hip roof above the members' terrace, vented attic windows.
+        if abs(i) >= 2:
+            quad(
+                paint,
+                (x - 1.68, 18.67, 84.52),
+                (x - 1.68, 21.2, 91),
+                (x + 1.68, 21.2, 91),
+                (x + 1.68, 18.67, 84.52),
+                slate,
+            )
+            panel(dark, x, 17.54, 84.96, 2.42, 1.27)
+            for dx in (-1.23, -0.41, 0.41, 1.23):
+                box(trim, (x + dx, 17.54, 84.86), (0.112, 1.34, 0.22), ivory)
+            box(trim, (x, 18.21, 84.71), (2.73, 0.15, 0.48), ivory)
+    quad(paint, (-18.48, 21.2, 91), (-18.48, 18.35, 101.5), (18.48, 18.35, 101.5), (18.48, 21.2, 91), slate)
     for side in (-1, 1):
         x = side * 21
         box(brick, (x, 10.4, 89.5), (6.7, 20.8, 15), red)
@@ -1231,21 +1400,60 @@ def pavilion():
             box(trim, (x, y + 1.84, 81.82), (6.9, 0.35, 0.54), ivory)
             for dx in (-2.84, 2.84):
                 box(trim, (x + dx, y, 81.79), (0.37, 3.66, 0.53), ivory)
+            box(trim, (x, y - 1.71, 81.78), (5.42, 0.17, 0.46), ivory)
+            for dx in (-3.17, 3.17):
+                for k in range(5):
+                    box(trim, (x + dx, y - 1.54 + k * 0.76, 81.95), (0.47, 0.28, 0.24), ivory)
+        for y in (7.03, 11.88, 16.3):
+            box(trim, (x, y, 81.29), (5.37, 0.21, 1.81), ivory)
+            rail(x - 2.6, x + 2.6, y + 0.1, 80.48, 19, 0.95, trim)
+            for side in (-1, 1):
+                u = x + side * 2.54
+                rod(trim, (u, y - 0.86, 82), (u, y, 80.54), 0.13, ivory)
+                rod(trim, (u, y + 1.05, 80.48), (u, y + 1.05, 82), 0.064, ivory)
         box(trim, (x, 20.74, 85.5), (7.3, 0.48, 7.8), ivory)
-        lathe(paint, (x, 21, 85.5), [(0, 3.8), (0.7, 3.5), (2.5, 3), (3.7, 2), (4.1, 1.22)], slate, 16)
-        lathe(trim, (x, 25.1, 85.5), [(0, 1.36), (0.2, 1.15), (1.42, 1.15), (1.53, 1.38)], ivory, 12)
+        # Leaded domes, raised seams, glazed lanterns and copper cornices.
+        profile = [
+            (0, 3.76),
+            (0.38, 3.8),
+            (0.51, 3.43),
+            (1.34, 3.33),
+            (2.32, 2.93),
+            (3.2, 2.28),
+            (3.85, 1.49),
+            (4.1, 1.22),
+        ]
+        lathe(paint, (x, 21, 85.5), profile, slate, 32, smooth=True)
+        for k in range(16):
+            a = k * pi / 8
+
+            def seam(y, r, x=x, a=a):
+                return (x + r * sin(a), 21 + y, 85.5 + r * cos(a))
+
+            for p, q in itertools.pairwise(profile):
+                rod(trim, seam(*p), seam(*q), 0.052, "9ea8ae", n=3)
+        lathe(
+            trim, (x, 25, 85.5), [(0, 1.55), (0.18, 1.55), (0.29, 1.2), (1.54, 1.2), (1.69, 1.53)], ivory, 16
+        )
+        lathe(dark, (x, 25.33, 85.5), [(0, 1.211), (1.16, 1.211)], n=16)
         for k in range(8):
             a = k * pi / 4
-            rod(
-                dark,
-                (x + 1.14 * sin(a), 25.4, 85.5 + 1.14 * cos(a)),
-                (x + 1.14 * sin(a), 26.4, 85.5 + 1.14 * cos(a)),
-                0.23,
-            )
-        lathe(paint, (x, 26.6, 85.5), [(0, 1.44), (0.77, 0.95), (1.45, 0.17)], slate, 12)
+            u, v = x + 1.23 * sin(a), 85.5 + 1.23 * cos(a)
+            rod(trim, (u, 25.26, v), (u, 26.62, v), 0.102, ivory)
+        lathe(
+            paint,
+            (x, 26.67, 85.5),
+            [(0, 1.54), (0.28, 1.29), (1, 0.61), (1.49, 0.14)],
+            slate,
+            16,
+            smooth=True,
+        )
+        s.ell("M_Gilt", (x, 28.17, 85.5), (0.24, 0.28, 0.24))
         flag(x, 28, 85.5, 4.3, 2.65)
         for k in (8, 12, 16):
             box(brick, (side * k, 19.6, 87), (1, 2.6, 1), red)
+            for dx in (-0.26, 0.26):
+                lathe(paint, (side * k + dx, 21, 87), [(0, 0.21), (0.54, 0.15), (0.73, 0.21)], "a85c45", 8)
             box(trim, (side * k, 20.84, 87), (1.3, 0.36, 1.3), ivory)
     box(brick, (0, 19.1, 87), (12, 6.5, 9), red)
     glazing(0, 19.2, 82.43, 10.7, 4, 9)
@@ -1253,10 +1461,32 @@ def pavilion():
         s.face(brick, [(0, 22.3, 82.5), (side * 6, 22.3, 82.5), (0, 26.3, 82.5)], red)
         rod(trim, (side * 6.6, 22, 82.31), (0, 26.5, 82.31), 0.28, ivory)
         quad(paint, (side * 6.6, 22, 82.3), (0, 26.5, 82.3), (0, 26.5, 96), (side * 6.6, 22, 96), slate)
-    for r, z, c in ((1.38, 82.22, ivory), (1.17, 82.08, deep)):
-        rod(trim, (0, 23.41, z + 0.16), (0, 23.41, z), r, c, 32, True)
-    for dx, dy in ((-0.7, 0.46), (0.52, 0.86)):
-        rod(trim, (0, 23.41, 82), (dx, 23.41 + dy, 82), 0.07, ivory)
+        rod(trim, (side * 6.3, 21.78, 82.23), (0, 26.1, 82.23), 0.087, ivory)
+        box(trim, (side * 5.77, 19.31, 82.32), (0.37, 5.53, 0.68), ivory)
+        for j in range(10):
+            u = side * (1.76 + 0.403 * j)
+            box(trim, (u, 25.81 - abs(u) * 0.68, 82.24), (0.17, 0.29, 0.35), ivory)
+    for y in (17.13, 21.78):
+        box(trim, (0, y, 82.17), (12.32, 0.24, 0.67), ivory)
+    for r, z, c in (
+        (1.55, 82.03, ivory),
+        (1.42, 81.91, deep),
+        (1.29, 81.86, "edc577"),
+        (1.23, 81.8, "fff3dd"),
+    ):
+        rod(trim, (0, 23.47, z + 0.19), (0, 23.47, z), r, c, 48, True)
+    for k in range(60):
+        a = k * pi / 30
+        r = 0.88 if k % 5 == 0 else 1.12
+        rod(
+            dark,
+            (r * sin(a), 23.47 + r * cos(a), 81.74),
+            (1.18 * sin(a), 23.47 + 1.18 * cos(a), 81.74),
+            0.044 if k % 5 == 0 else 0.022,
+        )
+    for dx, dy in ((-0.63, 0.41), (0.53, 0.92)):
+        rod(dark, (0, 23.47, 81.68), (dx, 23.47 + dy, 81.68), 0.086, n=6, r2=0.025)
+    rod("M_Gilt", (0, 23.47, 81.69), (0, 23.47, 81.53), 0.122, n=12, cap=True)
     flag(0, 26, 87, 7, 3.8)
     plaque(0, 16.62, 81.39, 9, 1.2)
 
@@ -1284,20 +1514,42 @@ def media_centre():
         (17, 7.9, 99),
         (17, 7.9, 94, 1),
         (16.2, 7.2, 90, 1.65),
-        (15, 6.2, 88.7, 1.8),
-        (14.4, 5.9, 89.1, 1.8),
+        (15.7, 6.5, 88.74, 1.8),
+        (15.12, 5.74, 88.4, 1.8),
+        (14.65, 5.47, 88.62, 1.8),
+        (14.4, 5.38, 89.1, 1.8),
     ]
-    for a, b in zip(profile, profile[1:]):
+    for a, b in itertools.pairwise(profile):
         for k in range(64):
             quad(paint, ring(k, *a), ring(k + 1, *a), ring(k + 1, *b), ring(k, *b), "fafbff", smooth=True)
+    for k in range(64):
+        a, b = ring(k, *profile[-1]), ring(k + 1, *profile[-1])
+        rod(dark, a, b, 0.145, n=6)
+        if k % 4 == 0:
+            for p, q in itertools.pairwise(profile):
+                rod(trim, ring(k, *p), ring(k, *q), 0.048, "c6d5dc")
+    # Service gallery and the linking bridge between the stair cores.
+    box(steel, (0, 12.14, 99), (18.8, 0.47, 3.93))
+    box(dark, (0, 13.78, 100), (15.4, 3.27, 4.58))
+    rail(-9.37, 9.37, 12.38, 97.12, 17, 1.06)
+    for j in range(-4, 5):
+        x = j * 1.5
+        panel(glass, x, 13.61, 97.66, 1.4, 2.09)
+        box(trim, (x - 0.73, 13.61, 97.56), (0.12, 2.3, 0.23), cream)
+    for side in (-1, 1):
+        for k in range(-3, 4):
+            x = side * 9 + 2.69 * sin(k * pi / 8)
+            z = 100 - 2.69 * cos(k * pi / 8)
+            rod(trim, (x, 5, z), (x, 15, z), 0.105, cream)
+        rod(trim, (side * 9, 10.8, 99), (side * 14, 16.8, 95), 0.42, cream, n=10)
     for k in range(32):
         top = ring(k, *profile[-1])
         bot = ring(-k, *profile[-1])
         quad(glass, top, ring(k + 1, *profile[-1]), ring(-k - 1, *profile[-1]), bot, "83b9d3")
         if 0 < k < 31 and k % 2 == 0:
             rod(trim, top, bot, 0.063, cream)
-    for y in (19.8, 22, 24.2):
-        box(trim, (0, y, 89.02 - (y - 22) * 1.8 / 5.9), (28, 0.14, 0.18), cream)
+    for y in (19.7, 24.3):
+        box(trim, (0, y, 89.01 - (y - 22) * 1.8 / 5.38), (27.22, 0.17, 0.21), cream)
     plaque(0, 15.86, 89.86, 7, 0.91)
 
 
@@ -1325,11 +1577,40 @@ def awning(i, height, front, rear, arch=0):
         rod(trim, p - Y * 0.62, q - Y * 0.62, 0.11, deep)
         for v in (0.22, 0.62, 1):
             rod(steel, point(a, v), point(b, v), 0.119)
+    # Dropped lattice girder at the leading edge. The bottom chord follows
+    # the camber and steps back so its depth reads from pitch level.
+    for j in range(-6, 6):
+        a, b = j / 6, (j + 1) / 6
+        p, q = point(a, 0.063) - Y * 1.93, point(b, 0.063) - Y * 1.93
+        top = point((a + b) / 2, 0) - Y * 0.57
+        rod(trim, p, q, 0.123, cream)
+        for v in (p, q):
+            rod(trim, v, top, 0.077, cream, n=3)
+        if j % 2 == 0:
+            rod(steel, p, point(a, 0.22), 0.088)
+    # Louvered rear windbreak with forked column heads, stepped to the
+    # height of each tier.
+    sill = 13.35 if height < 20 else 19.55
+    w = T * rear
+    # The upper deck in Melbourne has a deeper, enclosed concourse.
+    if height > 30:
+        sill = 34.1
+    for side in (-1, 1):
+        p = point(side, 1)
+        rod(trim, (0, sill, rear - 0.42), point(side * 0.7, 1) - V((0, 0, 0.42)), 0.19, cream)
+        rod(trim, (side * w, sill, rear - 0.47), p - V((0, 0, 0.47)), 0.22, cream)
+        rod(steel, (side * w, sill, rear - 0.42), point(side * 0.7, 1) - V((0, 0, 0.42)), 0.15)
+    for j in range(6):
+        y = sill + 0.17 + j * (height - 2.5 - sill) / 5
+        box(steel, (0, y, rear - 0.23), (2 * w, 0.113, 0.39), omit="blr")
+    for k in range(-6, 6):
+        p, q = point(k / 6, 1), point((k + 1) / 6, 1)
+        quad(dark, (p.x, sill, rear), p, q, (q.x, sill, rear), 0.84)
     for u in (-1, 0):
         p = point(u, 1)
         rod(steel, (p.x, 0, p.z), p, 0.34, n=8)
 
-        def beam(t, lower):
+        def beam(t, lower, u=u):
             return point(u, t) - Y * (0.18 + lower * (0.35 + 2.5 * t))
 
         for k in range(8):
@@ -1337,6 +1618,10 @@ def awning(i, height, front, rear, arch=0):
             rod(steel, beam(a, 1), beam(b, 1), 0.17)
             rod(trim, beam(a, k % 2), beam(b, 1 - k % 2), 0.112, cream)
             rod(steel, beam(a, 0), beam(b, 0), 0.109)
+        # The paired diagonals triangulate the soffit in plan.
+        for side in (1,) if u == -1 else (-1, 1):
+            rod(trim, beam(0.66, 1), point(u + side * 0.46, 0.4), 0.105, cream)
+            rod(steel, beam(0.66, 1), point(u + side * 0.46, 0.86), 0.096)
     if i % 2 == 0:
         flag(0, height - 2.1 + arch, rear, 4)
 
@@ -1350,6 +1635,18 @@ def mast(i, height, distance, nx, ny):
         rod(steel, (side * nx * 0.4, height, distance), (side * nx * 0.4, height + ny, distance), 0.16)
         box("M_LightStrip", (side * nx * 0.4, height + ny, distance), (0.36, 0.37, 0.36), "ff3737")
     rail(-nx / 2, nx / 2, height, distance + 1.8, 12, 1.1)
+    for y in (height - 5.9, height - 4.8, height - 0.3):
+        rod(steel, (0, y - 0.13, distance), (0, y + 0.13, distance), 1.64, n=16)
+    for side in (-1, 1):
+        for k in range(4):
+            x = side * (k + 0.5) * nx / 8
+            rod(steel, (side * 1.26, height - 4.8, distance), (x, height, distance - 1.35), 0.119)
+        rod(
+            steel,
+            (side * nx / 2, height, distance + 1.63),
+            (side * nx / 2, height + ny, distance - 1.42),
+            0.161,
+        )
     bank(0, height + ny / 2 + 0.28, distance - 1.85, nx, ny, 0.97)
 
 
@@ -1363,13 +1660,30 @@ def melbourne(i):
         tier(i, True, pal, (94, 12.8, 8, 0.72))
     # The deep upper bowl rises behind two narrow members' levels.
     box(concrete, (0, 10.45, 107), (21, 20.9, 4))
-    glazing(0, 21.72, 105.08, 20.65, 2.86, 10)
-    box(trim, (0, 23.33, 105.12), (20.75, 0.56, 1.63), cream)
-    box("M_LightStrip", (0, 23.01, 104.43), (20.4, 0.13, 0.22), "ffcf83")
+    # Set the suites clear of the concrete core. The members' level has
+    # a projecting balcony and a continuous illuminated lip below the seats.
+    glazing(0, 21.72, 104.52, 20.6, 2.86, 10)
+    box(trim, (0, 23.33, 104.45), (20.55, 0.56, 2.92), cream)
+    box("M_LightStrip", (0, 23.01, 102.99), (20.28, 0.13, 0.22), "ffcf83")
+    box(dark, (0, 20.08, 104.15), (20.41, 0.43, 3.26))
+    rail(-10.08, 10.08, 20.28, 102.65, 11, 0.88, trim)
+    for j in range(-2, 3):
+        x = j * 4
+        box(trim, (x, 21.67, 103.82), (0.19, 3.12, 1.39), cream, omit="btd")
+        rod(steel, (x, 19.96, 102.64), (x, 18.57, 105.15), 0.13)
+    panel("M_LightStrip", 0, 20.16, 102.49, 20.14, 0.074, "61cdca")
     tier(i, True, pal, (105.6, 23.68, 7, 1.05))
     for side in (-1, 1):
         rod(concrete, (side * 10, 0, 115), (side * 10, 34, 115), 0.72, n=6)
-    panel(dark, 0, 32.6, 115, 22.72, 4.26)
+    panel(dark, 0, 32.55, 115, 22.64, 3.41)
+    for j in range(-2, 3):
+        x = j * 4.41
+        box(trim, (x, 32.55, 114.79), (0.23, 3.41, 0.55), cream)
+        rod(trim, (x, 34.18, 114.79), (x, 34.22, 118), 0.16, cream)
+    for y in (32.2, 32.72, 33.24, 33.76):
+        box(steel, (0, y, 114.87), (22.46, 0.16, 0.29), omit="blr")
+    box(trim, (0, 34.18, 114.85), (22.59, 0.32, 0.43), cream)
+    panel("M_LightStrip", 0, 31.35, 114.72, 22.4, 0.11, "74cde1")
     north = 8 <= i < 24
     awning(i, 39 if north else 37, 90 if north else 93, 118, 1.54 if north else 0)
     if north:
@@ -1381,7 +1695,8 @@ def melbourne(i):
         for x in (-2.8, 2.8):
             rod(steel, (x, 33.5, 92), (x, 38 if north else 37, 94), 0.17)
     if i in (0, 16):
-        plaque(0, 23.58, 104.17, 20.51, 1.92)
+        box(dark, (0, 23.58, 102.96), (20.34, 1.95, 0.35))
+        plaque(0, 23.58, 102.76, 20.24, 1.92)
 
 
 def table_mountain():
@@ -1412,40 +1727,181 @@ def table_mountain():
         (300, 24),
         (335, 9),
     ]
-    # Sample the long slopes more densely than the narrow ledges. Vary the
-    # direction of each spur as it descends into the foothills.
-    levels = [*np.linspace(0, 0.7, 24), 0.72, 0.76, 0.79, 0.81, 0.86, 0.89, 0.94, 0.98, 1]
+    # The ravines fan out below the escarpment. A lip in the radial profile
+    # at each hard rock bed creates ledges that catch the low side light.
+    levels = [
+        *np.linspace(0, 0.65, 32),
+        0.68,
+        0.70,
+        0.73,
+        0.76,
+        0.77,
+        0.8,
+        0.83,
+        0.87,
+        0.88,
+        0.91,
+        0.94,
+        0.96,
+        0.97,
+        1,
+    ]
     rock = s.material("M_Ridge", "ffffff", 0.94, 0, "sandstone_blocks_04", 16)
+    terrain = random.Random(601)
     previous = None
     for x in range(-335, 336):
-        h = np.interp(x, *zip(*profile)) + rng.uniform(-0.5, 0.5)
+        height = np.interp(x, *zip(*profile)) + 0.29 * sin(x * 0.62) + terrain.uniform(-0.32, 0.32)
         row = []
         for k, t in enumerate(levels):
-            cliff = max(0, t - 0.7) / 0.3
-            u = x + 11 * sin(5 * t + x * 0.03)
-            spur = 6 * sin(u * 0.08) + 3 * sin(u * 0.19 + t * 7) + sin(x * 0.58 + 16 * t)
-            r = 184 + 153 * min(1, t / 0.74) ** 1.35 + 19 * t + (1 - 0.88 * cliff) * spur
-            y = (
-                t * h
-                + (1 - cliff) * (sin(0.15 * x + t * 11) + 0.6 * sin(0.57 * x + 18 * t))
-                + rng.uniform(-0.36, 0.36)
+            u = x + 10 * sin(4 * t + x * 0.028) + 3 * cos(9 * t + x * 0.12)
+            ridge = sin(u * 0.114) + 0.57 * cos(u * 0.23 + t * 7) + 0.27 * sin(u * 0.67 - t * 12)
+            fluting = sin(x * 0.37 + t * 3) + 0.48 * sin(x * 0.91 - t * 6)
+            cliff = min(1, max(0, (t - 0.58) / 0.2))
+            ledge = 1.3 + sin(x * 0.12 + t * 44) if t in (0.76, 0.87, 0.96) else 0
+            r = 179 + 148 * min(1, t / 0.74) ** 1.47 + 25 * t + ledge
+            r += (1 - cliff) * (-9 * ridge) + cliff * (2.9 * fluting + 4 * sin(x * 0.14)) * min(
+                1, 0.21 + 5 * (1 - t)
             )
-            row.append((x, y, r + rng.uniform(-0.85, 0.85)))
-            if k and previous:
-                points = [previous[k - 1], previous[k], row[k], row[k - 1]]
-                face = t > 0.72 + 0.024 * sin(x / 7) + 0.015 * cos(x / 4)
-                if face:
-                    colour = ["79757b", "868080", "767278", "88817b"][k % 4]
-                else:
-                    colour = "596145" if t > 0.53 + 0.1 * sin(x / 14 + t * 31) else "3c503b"
-                quad(
-                    rock if face else grass,
-                    *points,
-                    dim(colour, rng.uniform(0.88, 1.11)),
-                    uv=[(px / 19, (py + pz * 0.35) / 19) for px, py, pz in points],
-                    smooth=True,
-                )
+            y = t * height + (1 - cliff) * min(1, t * 8) * (5.2 * ridge + 1.1 * sin(x * 0.86 + 25 * t))
+            y += cliff * min(1, 14 * (1 - t)) * (1.27 * sin(x * 0.12) + 0.95 * cos(x * 0.23 + t * 9))
+            row.append((x, y + terrain.uniform(-0.34, 0.34), r + terrain.uniform(-0.91, 0.91)))
+            if not k or not previous:
+                continue
+            points = [previous[k - 1], previous[k], row[k], row[k - 1]]
+            # Broken outcrops emerge between the gullies, becoming continuous
+            # high up. Warped UVs disguise the regular courses of the stone.
+            exposure = t + 0.058 * ridge + 0.047 * fluting + terrain.uniform(-0.043, 0.043)
+            face = exposure > 0.696 or t > 0.825
+            if face:
+                colour = "7c797c" if t in (0.77, 0.88, 0.97) else "979394" if t > 0.75 else "827e77"
+                shade = 0.83 + 0.23 * fluting + 0.16 * cos(x * 0.16)
+            else:
+                colour = "c7b582" if exposure > 0.54 else "93b884" if exposure > 0.37 else "638872"
+                shade = 0.77 + 0.21 * ridge + 0.12 * sin(u * 0.35)
+            quad(
+                rock if face else grass,
+                *points,
+                dim(colour, shade * terrain.uniform(0.76, 1.22)),
+                uv=[((a + sin(b * 0.23)) / 11, (b + c * 0.41 + sin(a * 0.37)) / 12) for a, b, c in points],
+                smooth=True,
+            )
         previous = row
+
+    # Overlapping wooded spurs in the middle distance; their different
+    # distances leave a succession of silhouettes in the atmospheric haze.
+    for j in range(2):
+        previous = None
+        for x in range(-190, 191):
+            z = 179 + 42 * j + 6 * sin(x * 0.08)
+            h = 16 + 11 * j + 6 * sin(x * 0.034 + j * 2.6) + 2.1 * cos(x * 0.13) + terrain.uniform(-0.9, 0.9)
+            row = [(x, 0, z - 29), (x, h * 0.68, z - 18 + terrain.uniform(-3, 3)), (x, h, z), (x, 0, z + 28)]
+            if previous:
+                for k in range(3):
+                    quad(
+                        grass,
+                        previous[k],
+                        previous[k + 1],
+                        row[k + 1],
+                        row[k],
+                        dim("739457" if j else "598059", terrain.uniform(0.63, 1.15)),
+                        smooth=True,
+                    )
+            previous = row
+
+
+def bank_stairs(m, rise, base):
+    # A continuous stepped aisle along the left edge of the bank.
+    for j in range(36):
+        z = 82 + j * 2 / 3
+        y = base + rise * (z - 82)
+        box(m, (-z * T + 0.77, y + 0.086, z + 1 / 3), (1.47, 0.24, 0.67), omit="bd")
+        panel(trim, -z * T + 0.77, y + 0.17, z - 0.005, 1.42, 0.052, cream)
+        if j % 6 == 0:
+            a = (-z * T + 1.52, y + 0.22, z)
+            b = (-(z + 4) * T + 1.52, y + 0.22 + 4 * rise, z + 4)
+            rod(steel, a, V(a) + Y, 0.043)
+            rod(steel, V(a) + Y, V(b) + Y, 0.055)
+            rod(steel, b, V(b) + Y, 0.043)
+
+
+def picnic_table(x, y, z):
+    # Planked top, trestles, two benches and a sun umbrella.
+    parasol(x, y, z)
+    for j in range(-2, 3):
+        box(paint, (x, y + 0.84, z + j * 0.176), (2.48, 0.1, 0.163), "bd8554")
+    for side in (-1, 1):
+        a = x + side * 0.87
+        box(trim, (a, y + 0.32, z), (0.12, 0.14, 2.13), deep)
+        for direction in (-1, 1):
+            rod(trim, (a, y + 0.81, z + direction * 0.22), (a, y - 0.32, z + direction * 0.79), 0.098, deep)
+        box(paint, (x, y + 0.445, z + side * 0.89), (2.48, 0.11, 0.39), "cf995f")
+    box(trim, (x + 0.72, y + 1.08, z), (0.48, 0.36, 0.36), deep)
+    box(trim, (x + 0.72, y + 1.29, z), (0.51, 0.09, 0.39), cream)
+
+
+def garden_bank(i):
+    bank_stairs(concrete, 0.35, 0.4)
+    box(concrete, (0, 0.2, 82), (16.15, 0.4, 0.5))
+    for j in range(6):
+        a = 82 + 4 * j
+        b = a + 4
+        y = 0.4 + 1.4 * j
+        # Flatten the lawns for the tables. Retaining walls take most of
+        # the rise between them and double as spectator benches.
+        quad(grass, (-a * T, y, a), (-b * T, y + 0.54, b), (b * T, y + 0.54, b), (a * T, y, a), "defca2")
+        box(concrete, (0, y + 0.94, b), (2 * b * T, 0.93, 0.26))
+        box(trim, (0, y + 1.41, b), (2 * b * T, 0.13, 0.44), cream)
+        for x in (-4.5, 0.64, 5.68):
+            if (j + int(x) + i) % 3:
+                picnic_table(x + 0.51 * sin(i + j + x), y + 0.27, a + 2)
+    rail(-10.4, 10.4, 8.8, 106, 12, 1.15)
+    for x in (-8, 8):
+        flag(x, 8.8, 106, 4.46)
+    if i % 2:
+        # Timber shade deck overlooking the lawn.
+        box(paint, (0, 4.4, 109), (21, 8.8, 6), "556b53")
+        for k in range(-3, 4):
+            x = k * 2.9
+            for z in (106.94, 111.18):
+                box(trim, (x, 10.04, z), (0.19, 2.62, 0.19), cream)
+                for side in (-1, 1):
+                    rod(trim, (x, 10.43, z), (x + side * 0.9, 11.29, z), 0.079, cream)
+            box(trim, (x, 11.47, 109), (0.13, 0.22, 6.2), cream)
+            if k % 2:
+                for h, d in ((0.45, 0.84), (0.45, -0.84), (0.81, 0)):
+                    box(paint, (x, 8.8 + h, 109 + d), (2.41, 0.13, 0.52), "b98159")
+                    for side in (-1, 1):
+                        box(trim, (x + side * 0.91, 8.8 + h / 2, 109 + d), (0.12, h, 0.29), deep)
+        for k in range(11):
+            box(paint, (0, 11.55, 106.2 + 0.56 * k), (18.66, 0.14, 0.32), "52755e")
+        for z in (106.94, 111.18):
+            box(trim, (0, 11.27, z), (18.58, 0.21, 0.19), cream)
+        return
+    # Whitewashed garden pavilion with a swept parapet and a hipped roof.
+    x = -1.5
+    box(paint, (x, 5.87, 111.5), (11.8, 11.74, 6.9), cream)
+    for side in (-1, 1):
+        p = (x + side * 6.44, 11.74, 107.35)
+        q = (x + side * 4, 14, 111.5)
+        quad(trim, p, q, (x, 14, 111.5), (x, 11.74, 107.35), "355957")
+        s.face(trim, [p, (p[0], 11.74, 115.65), q], "274648")
+        quad(trim, (p[0], 11.74, 115.65), q, (x, 14, 111.5), (x, 11.74, 115.65), "355957")
+        for k in range(10):
+
+            def gable(t, side=side):
+                return V((x + side * t * 3, 12 + 3.05 * (1 - t) + 0.37 * sin(2 * pi * t), 107.31))
+
+            a, b = gable(k / 10), gable((k + 1) / 10)
+            quad(paint, (a.x, 11.68, a.z), a, b, (b.x, 11.68, b.z), cream)
+            rod(trim, a, b, 0.138, deep)
+        for k in (1.95, 4.31):
+            panel(dark, x + side * k, 10.3, 108, 1.53, 2.21)
+            box(trim, (x + side * k, 10.35, 107.92), (0.091, 2.22, 0.18), cream)
+    rod(trim, (x, 13.34, 107.28), (x, 13.34, 107.12), 0.48, deep, 16, True)
+    box(trim, (x, 11.77, 107.6), (13, 0.23, 1.53), cream)
+    for k in range(-3, 4):
+        box(trim, (x + k * 2.08, 10.27, 107.18), (0.16, 3.07, 0.16), cream)
+    plaque(x, 11.75, 106.78, 2.44, 0.6, title=4)
 
 
 def international_bowl(city):
@@ -1482,20 +1938,7 @@ def international_bowl(city):
         if city == "lords" and i in (15, 16, 17):
             continue
         if city == "newlands" and i in (7, 8, 23, 24):
-            quad(grass, (-82 * T, 0.4, 82), (-106 * T, 8.8, 106), (106 * T, 8.8, 106), (82 * T, 0.4, 82))
-            box(concrete, (0, 0.2, 82), (16.15, 0.4, 0.5))
-            for j in range(1, 7):
-                z = 82 + j * 3.5
-                y = 0.4 + (z - 82) * 0.35
-                box(concrete, (0, y, z), (2 * z * T, 0.31, 0.25))
-                for x in (-5, 0, 5):
-                    if rng.random() < 0.4:
-                        x += rng.uniform(-0.9, 0.9)
-                        parasol(x, y - 0.54, z - 1.55)
-                        box(trim, (x, y - 0.06, z - 1.55), (2.21, 0.14, 0.85), cream)
-                        for offset in (-0.85, 0.85):
-                            box(concrete, (x + offset, y - 0.36, z - 1.55), (0.18, 0.55, 0.6))
-            rail(-10.4, 10.4, 8.8, 106, 12, 1.15)
+            garden_bank(i)
             continue
         pal = (
             ["38634c", "466356", "7b9a75", "355943", "597769", "405b58"]
@@ -1540,6 +1983,45 @@ def international_bowl(city):
             tower(i)
 
 
+def garden_gallery(i):
+    # Low garden arcade with a chhatri over the centre bay. Keep the
+    # roofline below the neighbouring sails and the trees behind them.
+    bank_stairs(stone, 0.34125, 0.3)
+    box(brick, (0, 5.95, 110.23), (18.81, 11.9, 6.94))
+    for k in range(-3, 4):
+        x = k * 2.65
+        arch(x, 8.5, 106.34, 2.42, 3.08, True)
+        box(tiles, (x, 12.11, 106.89), (2.65, 0.3, 2.9))
+        box(stone, (x, 12.3, 106.89), (2.65, 0.13, 3.25))
+        panel("M_Glaze", x, 12.11, 105.4, 2.63, 0.24, accent)
+        for j in range(-3, 4):
+            u = x + 0.36 * j
+            quad(
+                "M_Gilt",
+                (u - 0.14, 12.11, 105.35),
+                (u, 12.21, 105.35),
+                (u + 0.14, 12.11, 105.35),
+                (u, 12.01, 105.35),
+            )
+        for side in (-1, 1):
+            u = x + side * 1.02
+            rod(stone, (u, 11.39, 106.39), (u, 12.01, 105.54), 0.124)
+        if k:
+            for j in (-1, 0, 1):
+                u = x + 0.87 * j
+                box(tiles, (u, 12.65, 105.84), (0.54, 0.61, 0.59))
+                box(stone, (u, 12.93, 105.84), (0.62, 0.13, 0.73))
+    box(stone, (0, 12.06, 110.36), (19.23, 0.36, 7.36))
+    if i != 7:
+        cupola(0, 12.24, 109.22, 1.87, 16, True)
+    else:
+        for side in (-1, 1):
+            cupola(side * 6.64, 12.24, 109.22, 1.19, 12, True)
+    for x in (-6, 6):
+        flag(x, 8.5, 105.16, 5.42, 2.46)
+    rail(-10.4, 10.4, 8.49, 105.92, 11, 0.95)
+
+
 def original_bowl():
     for i in range(32):
         s.at(i * A)
@@ -1573,14 +2055,7 @@ def original_bowl():
                             for side in (-1, 1):
                                 box(tiles, (x + side * 0.82, y - 0.39, z - 1.72), (0.23, 0.52, 0.52))
                             box(stone, (x, y - 0.12, z - 1.72), (2.18, 0.127, 0.56))
-                for j in range(26):
-                    z = 82 + j * 0.908
-                    box(
-                        stone, (-z * T + 0.65, 0.47 + 0.34125 * (z - 82), z), (1.368, 0.351, 0.919), omit="bd"
-                    )
-                rail(-10.4, 10.4, 8.49, 105.92, 11, 0.95)
-                flag(-6, 8.5, 105.96, 5, 2.46)
-                flag(6, 8.5, 105.96, 5, 2.46)
+                garden_gallery(i)
                 continue
             tier(i)
             if i not in (5, 21, 4, 12, 20, 28, 1, 9, 25):
@@ -1602,13 +2077,13 @@ def build(city):
         international_bowl(city)
     print("SPECTATORS", len(seats), flush=True)
     path = PUBLIC / "stadiums" / city
-    cams = dict(
-        end_N=[-0.8, 15.35, -74.9],
-        end_S=[0.8, 15.35, 74.9],
-        side_E=[70.2, 9.1, 2.3],
-        side_W=[-70.2, 9.1, -2.3],
-        beauty=[[55, 42, -66] if M else [-43, 36, 63], [0, 5, 4 if M else -9]],
-    )
+    cams = {
+        "end_N": [-0.8, 15.35, -74.9],
+        "end_S": [0.8, 15.35, 74.9],
+        "side_E": [70.2, 9.1, 2.3],
+        "side_W": [-70.2, 9.1, -2.3],
+        "beauty": [[55, 42, -66] if M else [-43, 36, 63], [0, 5, 4 if M else -9]],
+    }
     sun = [0.52, 0.77, -0.37] if M else [0.78, 0.438, 0.447]
     if city == "lords":
         cams["beauty"] = [[-24, 32, 69], [0, 6, -19]]
@@ -1618,7 +2093,7 @@ def build(city):
     elif city == "newlands":
         cams["beauty"] = [[68, 29, 17], [-14, 10, 0]]
         sun = [0.7, 0.61, -0.37]
-    meta = dict(lights=lights, cameras=cams, sun=sun)
+    meta = {"lights": lights, "cameras": cams, "sun": sun}
     if "--draft" not in sys.argv:
         s.bake(
             {
