@@ -14,7 +14,7 @@ import { keeperSpot, placeField } from "../src/sim/field.ts";
 import { makeFielders, Play } from "../src/sim/play.ts";
 
 // Exercise the shipped animation data and the same skeleton update used during
-// play, without loading any meshes, textures, or WebGL resources.
+// play, without loading textures or creating a WebGL context.
 const bytes = readFileSync("public/models/players/anims.glb");
 const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(new Uint8Array(bytes).buffer, "");
 const info = JSON.parse(readFileSync("public/models/players/anims.json", "utf8")) as Record<string, ClipInfo>;
@@ -133,6 +133,13 @@ it.each(["R", "L"])("keeps both gloves on the handle through the backlift, strok
 			}
 			for (const [i, b] of elbows.entries()) {
 				b.getWorldPosition(local);
+				if (frame >= 117 && frame < 128) {
+					const shoulder = bone(i === 0 ? "upperarm_L" : "upperarm_R").getWorldPosition(new THREE.Vector3());
+					expect(shoulder.y - local.y, name).toBeGreaterThan(0.16);
+					bone("chest").worldToLocal(shoulder);
+					expect(shoulder.y, name).toBeGreaterThan(0.13);
+					expect(Math.abs(shoulder.x), name).toBeGreaterThan(0.17);
+				}
 				jump = Math.max(jump, local.distanceTo(previous[i]));
 				previous[i].copy(local);
 			}
@@ -140,6 +147,64 @@ it.each(["R", "L"])("keeps both gloves on the handle through the backlift, strok
 		expect(slip, name).toBeLessThan(0.005);
 		expect(jump, name).toBeLessThan(0.18);
 		expect(roll, name).toBeLessThan(Math.PI / 3);
+	}
+});
+
+it("keeps the shirt sleeves open around both upper arms during replay recovery", async () => {
+	// Load the actual skin weights. A perfect glove position can still hide a
+	// twisted upper arm that pinches the shirt to a point.
+	const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+	loader.register(() => ({ name: "geometry-only", loadMaterial: async () => new THREE.MeshBasicMaterial() }));
+	const body = readFileSync("public/models/players/body.glb");
+	const { scene } = await loader.parseAsync(new Uint8Array(body).buffer, "");
+	const shirt = scene.getObjectByName("Shirt") as THREE.SkinnedMesh;
+	const position = shirt.geometry.attributes.position;
+	const bind = joints(scene);
+	const a = actor("batter", players[0]);
+	const bone = (name: string) => a.bones[names.indexOf(name)];
+	const sleeves = ["L", "R"].map((side) => {
+		const upper = `upperarm_${side}`;
+		const fore = `forearm_${side}`;
+		const origin = bind[names.indexOf(upper)].getWorldPosition(new THREE.Vector3());
+		const axis = bind[names.indexOf(fore)].position.clone().normalize();
+		const band = [];
+		// Sample a band around the middle of the sleeve in the bind pose.
+		for (let i = 0; i < position.count; i++) {
+			const d = new THREE.Vector3().fromBufferAttribute(position, i).sub(origin);
+			const along = d.dot(axis);
+			const radius = d.addScaledVector(axis, -along).length();
+			if (along > 0.075 && along < 0.145 && radius < 0.1) band.push({ i, radius });
+		}
+		expect(band.length).toBeGreaterThan(100);
+		return { upper: bone(upper), fore: bone(fore), band };
+	});
+	shirt.skeleton = new THREE.Skeleton(
+		shirt.skeleton.bones.map((b) => bone(b.name)),
+		shirt.skeleton.boneInverses,
+	);
+	const recorder = new Recorder([a], []);
+	for (const [name, clip] of Object.entries(info)) {
+		if (!clip.contactPoint) continue;
+		a.play(name, { fade: 0, from: 1.45, travel: false });
+		recorder.start();
+		for (let i = 0; i < 54; i++) {
+			a.update(1 / 60);
+			recorder.capture(1 / 60);
+		}
+		recorder.stop();
+		for (let frame = 3; frame < 53; frame += 3) {
+			recorder.pose((frame + 0.5) / 60);
+			a.group.updateMatrixWorld(true);
+			for (const { upper, fore, band } of sleeves) {
+				const center = upper.getWorldPosition(new THREE.Vector3());
+				const axis = fore.getWorldPosition(new THREE.Vector3()).sub(center).normalize();
+				const collapsed = band.filter(({ i, radius }) => {
+					const d = shirt.getVertexPosition(i, new THREE.Vector3()).sub(center);
+					return d.addScaledVector(axis, -d.dot(axis)).length() < radius * 0.55;
+				});
+				expect(collapsed.length / band.length, `${name} ${upper.name} frame ${frame}`).toBeLessThan(0.1);
+			}
+		}
 	}
 });
 

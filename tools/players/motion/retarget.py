@@ -10,6 +10,7 @@ from refine import refine
 import field
 import grip
 import reactions
+import recovery
 import umpire
 from clear import bend, clear, clear_bat
 RAW = pathlib.Path.home() / ".cache/eden-motion/raw"; ROOT = pathlib.Path(__file__).resolve().parents[3]; OUT = ROOT / "tools/out/motion"; OUT.mkdir(parents=True, exist_ok=True)
@@ -466,5 +467,11 @@ if __name__ == "__main__":
     with Pool(min(10, os.cpu_count() or 1)) as pool: made = pool.starmap(finish, todo, chunksize=1)
     for (name, _), clip in zip(todo, made):
         done[name] = clip; i = clip[3]; print(name, i["duration"], i.get("speed", ""), {k: v for k, v in i.items() if k.endswith("Point")}, flush=True)
+    # A filtered stroke bake also needs the resting grip as a reference.
+    idle = done.get("bat_idle")
+    if idle is None and any("contact" in clip[3]["events"] for clip in done.values()):
+        idle = finish("bat_idle", dict(CLIPS["bat_idle"], name="bat_idle"))
+    if idle is not None:
+        recovery.recover(done, idle)
     glb(done, OUT / "anims.glb"); (OUT / "anims.json").write_text(json.dumps({k: {a: b for a, b in v[3].items() if a != "fps"} for k, v in done.items()}, separators=(",", ":")))
     print(len(done), "clips", round((OUT / "anims.glb").stat().st_size / 1e6, 2), "MB; missing", [k for k in CLIPS if k not in done])
