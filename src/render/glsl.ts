@@ -71,7 +71,7 @@ vec3 eTurf(vec2 w, vec2 toCam, float detail) {
 		vec2 s = vec2(abs(w.x - floor(w.x / STRIP + 0.5) * STRIP), abs(w.y));
 		float rough = (live - 0.47) * 2.4 + (eNoise(w * 5.0) - 0.5) * 0.7;
 		float filled = min(length((s - vec2(0.45, 8.75)) / vec2(0.85, 0.3)), length((s - vec2(0.3, 9.85)) / vec2(0.7, 0.2)));
-		c = mix(c, vec3(0.075, 0.068, 0.06), (1.0 - smoothstep(0.45, 1.05, filled + rough)) * smoothstep(0.45, 0.6, wear) * 0.8);
+		c = mix(c, vec3(0.135, 0.118, 0.082), (1.0 - smoothstep(0.3, 1.3, filled + rough)) * smoothstep(0.45, 0.6, wear) * 0.7);
 	}
 	return c * detail;
 }

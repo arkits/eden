@@ -4,6 +4,7 @@ import { clamp, smoothstep, type Vec3 } from "../core/math.ts";
 import { type Player, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
+import { BatBlur } from "./batblur.ts";
 import {
 	Arms,
 	type ClipInfo,
@@ -237,7 +238,7 @@ export class PlayerKit {
 			m.normalMap = shirt ? this.folds.shirt : this.folds.trousers;
 			m.normalScale.setScalar(shirt ? 1.7 : 1.25);
 			cloth(m, shirt ? "shirt" : "trousers", this.foldBones, this.folds);
-		} else if (n === "M_Headwear" || n === "M_Pads") teamTint(m, new THREE.Color(TINT[side]));
+		} else if (n === "M_Headwear" || n === "M_Pads") teamTint(m, new THREE.Color(TINT[side]), n === "M_Pads");
 		else if (n === "M_Skin") {
 			const want = new THREE.Color((this.heads[head] as HeadInfo).skin);
 			m.color.setRGB(want.r / ARM.r, want.g / ARM.g, want.b / ARM.b);
@@ -692,6 +693,7 @@ export class Actor {
 	private readonly velocity = V();
 	private readonly lean = V();
 	private bat?: THREE.Object3D;
+	private batBlur?: BatBlur;
 	private finished = false;
 	private bare = false;
 	private readonly look = { yaw: 0, pitch: 0, eyeYaw: 0, eyePitch: 0 };
@@ -782,6 +784,8 @@ export class Actor {
 		if (this.bat) return;
 		this.bat = this.kit.bat.clone();
 		this.socketBat.add(this.bat);
+		this.batBlur = new BatBlur(this.bat);
+		this.group.add(this.batBlur.object);
 	}
 	/** Bowlers hand their cap to the umpire before an over. */
 	capOff(off: boolean) {
@@ -1294,6 +1298,11 @@ export class Actor {
 		this.blob.position.y = 0.012;
 	}
 
+	/** Smear the bat for as long as the shutter is open. Call after posing, with the viewer's own time step. */
+	expose(dt: number) {
+		if (this.group.visible) this.batBlur?.update(dt);
+	}
+
 	/** Everything a replay needs to redraw this moment. */
 	get poseSize() {
 		return 20 + this.bones.length * 4 + this.muscles.state.length;
@@ -1359,6 +1368,7 @@ export class Actor {
 
 	dispose() {
 		this.group.removeFromParent();
+		this.batBlur?.dispose();
 		for (const o of this.parts.own) o.dispose();
 	}
 }

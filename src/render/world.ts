@@ -12,16 +12,29 @@ import {
 	ToneMappingMode,
 } from "postprocessing";
 import * as THREE from "three";
+import { damp } from "../core/math.ts";
 import { VENUES, type VenueId } from "../data/venues.ts";
 import { Dissolve } from "./dissolve.ts";
 import type { Quality } from "./quality.ts";
-import { shadowProxies } from "./shading.ts";
+import { shadowProxies, softShadowEdges } from "./shading.ts";
 import { sky } from "./sky.ts";
 import type { Stadium } from "./stadium.ts";
 import { StandSun } from "./standSun.ts";
 import { TemporalScenePass } from "./temporal.ts";
 
-/** Broadcast grade: mild contrast and warmth, lens vignette, sensor grain, edge softness. */
+/**
+ * How dark each floodlight's shadow is at night, and how wide its soft edge. A ring of lamps under the
+ * roof fills shadows in from every side; towers throw clear, crossed ones.
+ */
+const NIGHT_SHADOW: Record<VenueId, { dark: number; blur: number }> = {
+	marine: { dark: 0.5, blur: 6 },
+	mcg: { dark: 0.58, blur: 5 },
+	shalimar: { dark: 0.8, blur: 4 },
+	lords: { dark: 0.8, blur: 4 },
+	newlands: { dark: 1, blur: 3.2 },
+};
+
+/** Broadcast grade. Match cameras are set up neutral, so this only balances the tone curve before it. */
 class BroadcastEffect extends Effect {
 	constructor(night: boolean) {
 		super(
@@ -31,24 +44,25 @@ class BroadcastEffect extends Effect {
 			void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
 				vec3 c = inputColor.rgb;
 				float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-				c = mix(vec3(l), c, 1.15);
 				// Gentle S-curve.
-				c = mix(c, c * c * (3.0 - 2.0 * c), 0.42);
-				vec3 sh = mix(vec3(1.02, 1.0, 0.97), vec3(0.95, 1.0, 1.07), uNight);
-				vec3 hi = mix(vec3(1.03, 1.0, 0.95), vec3(0.99, 1.0, 1.02), uNight);
+				c = mix(c, c * c * (3.0 - 2.0 * c), 0.15);
+				vec3 sh = mix(vec3(1.01, 1.0, 0.985), vec3(0.97, 1.0, 1.04), uNight);
+				vec3 hi = mix(vec3(1.02, 1.0, 0.97), vec3(1.0), uNight);
 				c *= mix(sh, hi, smoothstep(0.0, 0.7, l));
 				vec2 d = uv - 0.5;
 				c *= 1.0 - dot(d, d) * uVignette;
 				float n = fract(sin(dot(uv * resolution + fract(time) * 61.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
 				// These values are linear light, where a fixed amount would boil in the shadows.
 				c += n * uGrain * sqrt(l);
+				// Under lights the black level sits a little above zero.
+				c += vec3(0.0024, 0.0028, 0.0036) * uNight * (1.0 - l);
 				outputColor = vec4(clamp(c, 0.0, 1.0) * uFade, inputColor.a);
 			}`,
 			{
 				blendFunction: BlendFunction.NORMAL,
 				uniforms: new Map<string, THREE.Uniform>([
-					["uGrain", new THREE.Uniform(0.016)],
-					["uVignette", new THREE.Uniform(0.55)],
+					["uGrain", new THREE.Uniform(0.004)],
+					["uVignette", new THREE.Uniform(0.06)],
 					["uNight", new THREE.Uniform(night ? 1 : 0)],
 					["uFade", new THREE.Uniform(1)],
 				]),
@@ -56,6 +70,8 @@ class BroadcastEffect extends Effect {
 		);
 	}
 }
+
+const DIR = new THREE.Vector3();
 
 export class World {
 	readonly renderer: THREE.WebGLRenderer;
@@ -76,6 +92,9 @@ export class World {
 	private readonly skies: THREE.Mesh[] = [];
 	private readonly focus = new THREE.Vector3();
 	private focusRadius = 15;
+	/** The patch of ground the shadow maps cover now, on its way to the focus. */
+	private readonly patch = { x: 0, z: 0, r: 15 };
+	private readonly lastEye = { at: new THREE.Vector3(), dir: new THREE.Vector3() };
 	/** Frame rate the resolution scaling tries to hold. */
 	targetFps = 60;
 	private dpr: number;
@@ -100,6 +119,7 @@ export class World {
 		renderer.shadowMap.enabled = true;
 		renderer.shadowMap.type = THREE.PCFShadowMap;
 		shadowProxies(renderer);
+		softShadowEdges();
 		renderer.toneMapping = THREE.NoToneMapping;
 		renderer.info.autoReset = false;
 		this.dpr = Math.min(devicePixelRatio, quality.maxDpr);
@@ -109,7 +129,7 @@ export class World {
 		const { inputBuffer } = this.composer;
 		inputBuffer.samples = Math.min(quality.msaa, renderer.capabilities.maxSamples);
 		inputBuffer.dispose();
-		this.picture = new TemporalScenePass(this.scene, this.camera);
+		this.picture = new TemporalScenePass(this.scene, this.camera, quality.name !== "low");
 		this.composer.addPass(this.picture);
 		if (quality.ao) {
 			const fade = new THREE.Scene();
@@ -138,7 +158,7 @@ export class World {
 					// Sunlit whites are bright but should not glow.
 					luminanceThreshold: this.night ? 1.05 : 1.7,
 					luminanceSmoothing: 0.25,
-					intensity: 0.75,
+					intensity: this.night ? 0.38 : 0.5,
 					radius: 0.78,
 				}),
 			);
@@ -223,7 +243,8 @@ export class World {
 		light.shadow.mapSize.set(size, size);
 		light.shadow.bias = -0.0006;
 		light.shadow.normalBias = 0.018;
-		light.shadow.radius = this.night ? 3.2 : 2;
+		light.shadow.radius = this.night ? NIGHT_SHADOW[this.venue].blur : 2;
+		light.shadow.intensity = this.night ? NIGHT_SHADOW[this.venue].dark : 1;
 		light.shadow.camera.near = 1;
 		light.shadow.camera.far = 140;
 		light.layers.enableAll();
@@ -275,7 +296,7 @@ export class World {
 		this.picture.restart();
 	}
 
-	/** Shadow maps are small and sharp, so they follow the action. */
+	/** Shadow maps are small and sharp, so they follow the action: at once on a cut, else at a glide. */
 	setFocus(x: number, z: number, radius = 15) {
 		this.focus.set(x, 0, z);
 		this.focusRadius = radius;
@@ -295,7 +316,20 @@ export class World {
 	render(dt: number) {
 		this.adapt(dt);
 		if (this.outgrown) this.resize();
-		const r = this.focusRadius;
+		const { patch, lastEye } = this;
+		const dir = this.camera.getWorldDirection(DIR);
+		const cut =
+			dir.angleTo(lastEye.dir) > (this.camera.fov * Math.PI) / 360 ||
+			this.camera.position.distanceToSquared(lastEye.at) > 9;
+		lastEye.at.copy(this.camera.position);
+		lastEye.dir.copy(dir);
+		// The ball can outrun a slow glide, so never fall far behind it.
+		const rate = cut ? 1e6 : 4 + Math.hypot(this.focus.x - patch.x, this.focus.z - patch.z) * 0.5;
+		patch.x = damp(patch.x, this.focus.x, rate, dt);
+		patch.z = damp(patch.z, this.focus.z, rate, dt);
+		// Whole half metres: each size lays its texels differently, and creeping through them would shimmer.
+		patch.r = damp(patch.r, this.focusRadius, rate, dt);
+		const r = Math.round(patch.r * 2) / 2;
 		for (const { light, dir } of this.lights) {
 			if (light.castShadow) {
 				const c = light.shadow.camera;
@@ -306,8 +340,8 @@ export class World {
 				}
 				// Snap to whole texels so edges do not crawl while the focus moves.
 				const texel = (2 * r) / light.shadow.mapSize.x;
-				const x = Math.round(this.focus.x / texel) * texel;
-				const z = Math.round(this.focus.z / texel) * texel;
+				const x = Math.round(patch.x / texel) * texel;
+				const z = Math.round(patch.z / texel) * texel;
 				light.target.position.set(x, 0, z);
 				light.position.set(x + dir.x * 70, dir.y * 70, z + dir.z * 70);
 			} else light.position.copy(dir).multiplyScalar(70);

@@ -86,6 +86,7 @@ export class Stage {
 		);
 		TemporalScenePass.backdrop(this.stadium.group);
 		TemporalScenePass.backdrop(this.field.group);
+		if (this.stadium.pyro) scene.add(this.stadium.pyro.object);
 		for (const m of this.stadium.solids()) this.arena.addStand(m);
 		const { crowd, info } = this.stadium;
 		crowd.bake(this.world.renderer);
@@ -235,11 +236,15 @@ export class Stage {
 		this.camera.tripod = this.replayAt !== undefined;
 		this.camera.update(dt);
 		const cam = this.world.camera;
-		this.ball.update(gdt, cam);
+		this.ball.update(gdt, cam, dt);
 		this.field.update(this.time, cam);
 		this.stadium.frame(cam, this.world.renderer.domElement.height, this.farEnd);
 		this.frustum.setFromProjectionMatrix(this.m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-		for (const a of this.allActors) a.cull(cam, this.frustum, this.world.quality);
+		const smears = this.world.quality.name !== "low";
+		for (const a of this.allActors) {
+			a.cull(cam, this.frustum, this.world.quality);
+			if (smears) a.expose(dt);
+		}
 		this.world.render(dt);
 	}
 

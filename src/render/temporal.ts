@@ -10,6 +10,16 @@ const SPREAD = 16;
 /** How much of each new frame goes into the picture once it has settled. */
 const SETTLED = 0.07;
 
+/** Seconds the shutter is open: 1/100, as in the footage. */
+export const SHUTTER = 0.01;
+/** Picture heights per second at which a pan starts to smear, and at which it smears in full. */
+const WHIP = [1.3, 2.6] as const;
+
+/** How much of its true smear a pan at this speed gets. Ordinary following shots stay clean. */
+export function whip(speed: number) {
+	return THREE.MathUtils.smoothstep(speed, WHIP[0], WHIP[1]);
+}
+
 const halton = (i: number, base: number) => {
 	let f = 1;
 	let r = 0;
@@ -129,11 +139,28 @@ export class TemporalScenePass extends Pass {
 		name: "Temporal copy",
 		depthTest: false,
 		depthWrite: false,
-		uniforms: { tPicture: { value: null as THREE.Texture | null } },
+		uniforms: {
+			tPicture: { value: null as THREE.Texture | null },
+			uToPast: { value: new THREE.Matrix4() },
+			uSmear: { value: 0 },
+		},
 		vertexShader: VERTEX,
 		fragmentShader: /* glsl */ `
 			uniform sampler2D tPicture;
+			uniform mat4 uToPast;
+			uniform float uSmear;
+			varying vec2 vUv;
 			void main() {
+				if (uSmear > 0.0) {
+					// The camera whips round. Only its turning and zooming count, so distance does not matter.
+					vec4 was = uToPast * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+					vec2 way = (vUv - (was.xy / was.w * 0.5 + 0.5)) * uSmear;
+					float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+					vec3 sum = vec3(0.0);
+					for (int i = 0; i < 8; i++) sum += min(texture2D(tPicture, vUv + way * ((float(i) + 0.5 + dither) / 8.0 - 0.5)).rgb, 8.0);
+					gl_FragColor = vec4(sum / 8.0, 1.0);
+					return;
+				}
 				ivec2 p = ivec2(gl_FragCoord.xy), top = textureSize(tPicture, 0) - 1;
 				vec3 c = texelFetch(tPicture, p, 0).rgb;
 				vec3 n = texelFetch(tPicture, min(p + ivec2(0, 1), top), 0).rgb, s = texelFetch(tPicture, max(p - ivec2(0, 1), 0), 0).rgb;
@@ -156,11 +183,15 @@ export class TemporalScenePass extends Pass {
 	};
 	private readonly now = new THREE.Matrix4();
 	private readonly dir = new THREE.Vector3();
+	private readonly corner = new THREE.Vector3();
+	private readonly smears: boolean;
 
-	constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+	/** `smears` blurs the backdrop when the camera whips round. */
+	constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera, smears: boolean) {
 		super("TemporalScenePass");
 		this.world = scene;
 		this.eye = camera;
+		this.smears = smears;
 		this.needsSwap = false;
 		this.needsDepthTexture = true;
 		this.needsDepthBlit = true;
@@ -189,12 +220,35 @@ export class TemporalScenePass extends Pass {
 		this.restart();
 	}
 
-	override render(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget) {
+	/** How far the shutter drags the backdrop, as a share of its movement since the last frame. */
+	private smear(toPast: THREE.Matrix4, dt: number) {
+		if (!this.smears || this.age < 2 || dt <= 0) return 0;
+		const { corner, eye } = this;
+		let far = 0;
+		for (const [x, y] of [
+			[0, 0],
+			[0.7, 0.7],
+			[-0.7, 0.7],
+			[0.7, -0.7],
+			[-0.7, -0.7],
+		] as const) {
+			corner.set(x, y, 1).applyMatrix4(toPast);
+			far = Math.max(far, Math.hypot((x - corner.x) * eye.aspect, y - corner.y) / 2);
+		}
+		return Math.min(1, SHUTTER / dt) * whip(far / dt);
+	}
+
+	override render(
+		renderer: THREE.WebGLRenderer,
+		target: THREE.WebGLRenderTarget,
+		_output: THREE.WebGLRenderTarget | null,
+		dt = 0,
+	) {
 		const { eye, world, was, now, dir } = this;
 		const u = this.resolve.uniforms as Record<string, THREE.IUniform>;
 		eye.updateMatrixWorld();
 		eye.getWorldDirection(dir);
-		const jump = dir.angleTo(was.dir) > (eye.fov * Math.PI) / 360 || Math.abs(Math.log(eye.fov / was.fov)) > 0.3;
+		const jump = dir.angleTo(was.dir) > (eye.fov * Math.PI) / 360 || Math.abs(Math.log(eye.fov / was.fov)) > 0.5;
 		if (jump || eye.position.distanceToSquared(was.at) > 9) this.restart();
 
 		// Aim the whole picture up to half a pixel off centre.
@@ -228,7 +282,10 @@ export class TemporalScenePass extends Pass {
 		[this.past, this.next] = [this.next, this.past];
 
 		// Back into the same buffer, over the backdrop's own colours but keeping its depth.
-		(this.copy.uniforms.tPicture as THREE.IUniform).value = this.past.texture;
+		const c = this.copy.uniforms as Record<string, THREE.IUniform>;
+		if (c.tPicture) c.tPicture.value = this.past.texture;
+		if (c.uSmear) c.uSmear.value = this.smear(u.uToPast?.value, dt);
+		c.uToPast?.value.copy(u.uToPast?.value);
 		this.fullscreenMaterial = this.copy;
 		renderer.setRenderTarget(target);
 		renderer.render(this.scene, this.camera);

@@ -1,13 +1,63 @@
 import * as THREE from "three";
+import { SHUTTER } from "./temporal.ts";
 import type { World } from "./world.ts";
 
 const TRAIL = 18;
 const DIR = new THREE.Vector3();
+const [V, SIGHT, BACK] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+const R = 0.036;
+
+/** The ball while the shutter is open: a round-ended smear from where it was to where it is. */
+function smear() {
+	const m = new THREE.Mesh(
+		new THREE.PlaneGeometry(2, 2),
+		new THREE.ShaderMaterial({
+			name: "Ball smear",
+			transparent: true,
+			depthWrite: false,
+			side: THREE.DoubleSide,
+			uniforms: {
+				uFrom: { value: new THREE.Vector3() },
+				uTo: { value: new THREE.Vector3() },
+				uR: { value: R },
+				uAlpha: { value: 1 },
+			},
+			vertexShader: /* glsl */ `
+				uniform vec3 uFrom, uTo;
+				uniform float uR;
+				varying vec3 vP;
+				void main() {
+					vec3 a = (viewMatrix * vec4(uFrom, 1.0)).xyz, b = (viewMatrix * vec4(uTo, 1.0)).xyz;
+					vec2 way = (b.xy / b.z - a.xy / a.z) * b.z;
+					float l = length(way);
+					vec2 d = l > 1e-5 ? way / l : vec2(1.0, 0.0);
+					vec3 p = position.x < 0.0 ? a : b;
+					p.xy += (d * position.x + vec2(-d.y, d.x) * position.y) * uR * 1.15;
+					vP = vec3(position.x < 0.0 ? -1.15 : l / uR + 1.15, position.y * 1.15, l / uR);
+					gl_Position = projectionMatrix * vec4(p, 1.0);
+				}`,
+			fragmentShader: /* glsl */ `
+				uniform float uAlpha;
+				varying vec3 vP;
+				void main() {
+					float d = length(vec2(vP.x - clamp(vP.x, 0.0, vP.z), vP.y));
+					float edge = max(0.18, fwidth(d));
+					gl_FragColor = vec4(vec3(0.98, 0.97, 0.93), uAlpha * (1.0 - smoothstep(1.0 - edge, 1.0 + edge * 0.5, d)));
+				}`,
+		}),
+	);
+	m.frustumCulled = false;
+	m.renderOrder = 3;
+	m.visible = false;
+	return m;
+}
 
 /** The white ball: seam and spin up close, a readable size and a faint streak from the stands. */
 export class BallView {
 	readonly object: THREE.Object3D;
 	private readonly trail: THREE.Mesh;
+	private readonly smear = smear();
+	private readonly skins: THREE.Material[] = [];
 	private readonly points: THREE.Vector3[] = [];
 	private readonly last = new THREE.Vector3();
 	private readonly spinAxis = new THREE.Vector3(1, 0, 0);
@@ -27,6 +77,7 @@ export class BallView {
 			mat.emissiveMap = mat.map;
 			mat.emissiveIntensity = 0.32;
 			mesh.material = mat;
+			this.skins.push(mat);
 			mesh.castShadow = true;
 		});
 		this.object.add(m);
@@ -50,7 +101,7 @@ export class BallView {
 		this.trail.frustumCulled = false;
 	}
 	addTo(world: World) {
-		world.scene.add(this.object, this.trail);
+		world.scene.add(this.object, this.trail, this.smear);
 	}
 	get position() {
 		return this.object.position;
@@ -59,10 +110,20 @@ export class BallView {
 		this.points.length = 0;
 	}
 
-	update(gdt: number, cam: THREE.PerspectiveCamera) {
+	/** `gdt` is game time and `dt` the time that passed on the viewer's clock. */
+	update(gdt: number, cam: THREE.PerspectiveCamera, dt = gdt) {
 		const p = this.object.position;
 		const moved = p.distanceTo(this.last);
+		BACK.subVectors(this.last, p);
 		this.last.copy(p);
+		// In slow motion the ball covers less ground while the shutter is open.
+		const open = moved < 3 && dt > 0 ? Math.min(1, SHUTTER / dt) : 0;
+		const { uFrom, uTo, uR, uAlpha } = (this.smear.material as THREE.ShaderMaterial).uniforms as Record<
+			"uFrom" | "uTo" | "uR" | "uAlpha",
+			THREE.IUniform
+		>;
+		uTo.value.copy(p);
+		uFrom.value.copy(p).addScaledVector(BACK, open);
 		if (moved > 0.0005) this.object.children[0]?.rotateOnWorldAxis(this.spinAxis, this.spin * gdt);
 		if (this.rolling && gdt > 0) {
 			// Turning over at the pace it covers the ground.
@@ -75,6 +136,16 @@ export class BallView {
 		const px = (0.072 / (2 * d * Math.tan((cam.fov * Math.PI) / 360))) * 900;
 		const s = Math.max(1, Math.min(4.2, 7.4 / px));
 		this.object.scale.setScalar(s);
+
+		// Length of the smear across the line of sight, in balls.
+		const long =
+			V.crossVectors(BACK, SIGHT.subVectors(cam.position, p).divideScalar(d)).length() * (open / (2 * R * s));
+		uR.value = R * s;
+		// The longer it is, the thinner the white is spread, but never so thin that it gets lost.
+		uAlpha.value = Math.max(0.62, 1 / (1 + 0.35 * Math.max(0, long - 0.5)));
+		this.smear.visible = this.object.visible && long > 0.15;
+		// Past about a ball's length the ball itself no longer shows. It still casts its shadow.
+		for (const m of this.skins) m.colorWrite = m.depthWrite = !(this.smear.visible && long > 0.9);
 
 		if (gdt > 0) this.points.unshift(p.clone());
 		if (moved > 3) this.points.length = 0;

@@ -89,18 +89,30 @@ export function cloth(
 	m.customProgramCacheKey = () => `cloth-${part}`;
 }
 
-/** Team colour on the masked parts of the equipment. The mask is in the base colour's alpha. */
-export function teamTint(m: THREE.MeshStandardMaterial, tint: THREE.Color) {
+/**
+ * Team colour on the masked parts of the equipment. The mask is in the base colour's alpha. On `pads` the
+ * canes, wings, lining, knee rolls and straps take it too, picked by their place on the sheet (SHEETS in
+ * tools/players/gear/geometry.py), because the gloves on the same sheet stay white.
+ * The piping and strap edges take it as well: thin white parts sparkle from the main camera.
+ */
+export function teamTint(m: THREE.MeshStandardMaterial, tint: THREE.Color, pads: boolean) {
 	m.onBeforeCompile = (s) => {
 		s.uniforms.uTint = { value: tint };
 		s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec3 uTint;").replace(
 			"#include <map_fragment>",
 			`#include <map_fragment>
+			${
+				pads
+					? `vec2 eSheet = vMapUv * 2048.0;
+			if (eSheet.y < 1350.0 && (eSheet.x < 1340.0 || eSheet.y < 432.0)) diffuseColor.a = 1.0;
+			if (eSheet.x < 800.0 && eSheet.y > 1606.0 && eSheet.y < 1890.0) diffuseColor.a = 0.95;`
+					: ""
+			}
 			diffuseColor.rgb *= mix(vec3(1.0), uTint, diffuseColor.a);
 			diffuseColor.a = 1.0;`,
 		);
 	};
-	m.customProgramCacheKey = () => "team-tint";
+	m.customProgramCacheKey = () => (pads ? "team-tint-pads" : "team-tint");
 }
 
 /** Light scatters under skin: red creeps past the terminator, and thin edges glow against a floodlight. */
@@ -169,6 +181,23 @@ export function eye(m: THREE.MeshStandardMaterial) {
 		);
 	};
 	m.customProgramCacheKey = () => "eye";
+}
+
+/**
+ * Shadow maps cover only the ground around the action. Shadows fade out towards the edge of that patch, so
+ * they do not vanish at a line when it moves on. Changes three's own shader source, so call it before
+ * anything is compiled.
+ */
+export function softShadowEdges() {
+	const end = "return mix( 1.0, shadow, shadowIntensity );";
+	const chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
+	if (chunk.includes("eInside")) return;
+	if (!chunk.includes(end)) throw new Error("three's shadow chunk has changed");
+	THREE.ShaderChunk.shadowmap_pars_fragment = chunk.replaceAll(
+		end,
+		`vec2 eInside = min(shadowCoord.xy, 1.0 - shadowCoord.xy);
+		return mix(1.0, shadow, shadowIntensity * smoothstep(0.0, 0.09, min(eInside.x, eInside.y)));`,
+	);
 }
 
 /** Drawn into shadow maps only. One light mesh per player stands in for a dozen detailed ones. */
