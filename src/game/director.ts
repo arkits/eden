@@ -55,6 +55,7 @@ import {
 import type { Reviews } from "../sim/savegame.ts";
 import { type Hud, howOut } from "../ui/hud.ts";
 import { type Shot, shots } from "./camera.ts";
+import { celebration, occasion, type Solo } from "./celebration.ts";
 import { Clock } from "./clock.ts";
 import type { Action, Input } from "./input.ts";
 import { LivePlay } from "./liveplay.ts";
@@ -143,6 +144,8 @@ export class Director {
 	private ballsSeen = 0;
 	/** Balls the player has taken part in, rather than simulated. */
 	private played = 0;
+	/** How a batter last celebrated, so that the next one differs. */
+	private savoured?: Solo;
 	private midOver = false;
 	private onAction?: (a: Action) => void;
 	private runup = 0;
@@ -254,21 +257,25 @@ export class Director {
 	private heading = (a: Actor) => () => a.heading;
 	/** Close-up of one player, from whichever side has nobody standing in the way. */
 	private closeUp(a: Actor, o: { dist: number; angle: number; height?: number; fov: number; drop?: number }): Shot {
-		const at = a.group.position;
-		const others = this.stage.allActors.filter((b) => b !== a && b.group.visible);
+		const tries = [o.angle, -o.angle, o.angle * 2.2, -o.angle * 2.2, 0, 1, -1];
+		const angle = this.clearAngle(a.group.position, a.heading, o.dist, tries, a);
+		return shots.close(this.face(a), this.heading(a), { ...o, angle });
+	}
+
+	/** The first of these angles around a subject that nobody stands in the way of, or the least blocked. */
+	private clearAngle(at: { x: number; z: number }, heading: number, dist: number, tries: number[], ...skip: Actor[]) {
+		const others = this.stage.allActors.filter((b) => !skip.includes(b) && b.group.visible);
 		const blocked = (angle: number) => {
-			const [x, z] = [Math.sin(a.heading + angle), Math.cos(a.heading + angle)];
+			const [x, z] = [Math.sin(heading + angle), Math.cos(heading + angle)];
 			// People near the lens or on the line to the subject; further back they are only background.
 			return others.reduce((sum, { group: { position: p } }) => {
 				const along = (p.x - at.x) * x + (p.z - at.z) * z;
 				const off = Math.abs((p.x - at.x) * z - (p.z - at.z) * x);
-				const near = along > 0.35 && along < o.dist + 0.6;
+				const near = along > 0.35 && along < dist + 0.6;
 				return sum + (near ? Math.max(0, 0.45 + along * 0.17 - off) : 0);
 			}, 0);
 		};
-		const tries = [o.angle, -o.angle, o.angle * 2.2, -o.angle * 2.2, 0, 1, -1];
-		const angle = tries.reduce((best, k) => (blocked(k) < blocked(best) - 0.05 ? k : best));
-		return shots.close(this.face(a), this.heading(a), { ...o, angle });
+		return tries.reduce((best, k) => (blocked(k) < blocked(best) - 0.05 ? k : best));
 	}
 
 	// ---------------------------------------------------------------- match
@@ -1496,6 +1503,7 @@ export class Director {
 		if (r.wicket) this.input.rumble(0.9, 0.6, 320);
 		hud.score(m);
 		const ump = stage.umpires.main;
+		const when = occasion(m, r);
 
 		if (r.wicket) await this.wicket(s, r, outCard, x);
 		else {
@@ -1515,14 +1523,20 @@ export class Director {
 			} else if (r.boundary) {
 				hud.skippable(true);
 				const six = r.boundary === 6;
-				s.bowlerActor.play(six ? "hands_on_head" : "disappoint", { fade: 0.35, next: "bowl_follow_idle" });
+				const floored = when === "won" || when === "big" || (six && when === "routine");
+				s.bowlerActor.play(when === "lost" ? "celebrate_fist" : floored ? "hands_on_head" : "disappoint", {
+					fade: 0.35,
+					next: "bowl_follow_idle",
+				});
 				// The replay only needs the shot. Leave the celebration out of its limited recording.
 				stage.recorder.stop();
 				hud.batterCard(s.i.batting, strikerCard, 3);
-				// A milestone brings its own salute.
-				const together = !out.milestone && this.rng.chance(0.45);
-				if (six || !together) await this.savour(s, six);
-				if (together) await this.punchGloves(s);
+				if (when === "won") await this.victory(s);
+				else {
+					const plan = celebration(this.rng, when, six ? 6 : 4, { milestone: !!out.milestone, last: this.savoured });
+					if (plan.solo) await this.savour(s, plan.solo);
+					if (plan.together) await this.punchGloves(s);
+				}
 				if (six || this.rng.chance(0.45))
 					await this.replay(this.replayShot(s, x.land), s.i.batting, six ? "contact" : "contact", six ? 2.6 : 1.7);
 				ump.play(six ? "ump_six" : "ump_four", { fade: 0, next: "ump_idle" });
@@ -1547,6 +1561,8 @@ export class Director {
 					await this.beat(1.7);
 				} else await this.beat(0.65);
 			}
+			// The chase can also end with a scampered single or a wide.
+			if (when === "won" && (r.extra || !r.boundary)) await this.victory(s);
 		}
 		if (out.milestone) await this.milestone(s, strikerCard, out.milestone);
 		if (out.hatTrick) {
@@ -1570,16 +1586,34 @@ export class Director {
 			.reduce((best, at) => (room(at) > room(best) + 0.05 ? at : best));
 	}
 
-	/** The batter enjoys a boundary. Sixes go up in the air, fours get a clenched fist. */
-	private async savour(s: BallScene, six: boolean) {
+	/** The batter alone after a boundary: a celebration, or a walk down the pitch when there is little to celebrate. */
+	private async savour(s: BallScene, clip: Solo) {
+		this.savoured = clip;
 		const a = s.batActor;
-		const clip = six ? this.rng.pick(["bat_leap", "bat_roar", "bat_leap", "bat_roar", "bat_pump"]) : "bat_pump";
 		const x = 0.9 * s.side;
+		const speed = a.infoOf(clip).speed;
+		const angle = this.rng.range(0.25, 0.6) * s.side;
 		a.place(...this.clearest([x, -x], [7.4, 4.6], a), Math.PI);
+		if (speed) {
+			a.play(clip, { fade: 0, from: 0.1 });
+			this.stage.camera.cut(this.closeUp(a, { dist: this.rng.range(4.2, 4.8), angle, drop: 0.3, fov: 27 }));
+			const length = 2;
+			let t = 0;
+			this.clock
+				.each((gdt) => {
+					if (this.skipped || this.stage.replayAt !== undefined || a.clip !== clip) return true;
+					t += gdt;
+					a.group.position.z -= speed * gdt;
+					if (t >= length) a.play("bat_idle", { fade: 0.35 });
+					return t >= length;
+				})
+				.catch(() => {});
+			await this.beat(length);
+			return;
+		}
 		// The cut hides the join, so open on the first movement.
 		const from = clip === "bat_leap" ? 0.3 : 0.1;
 		a.play(clip, { fade: 0, from, next: "bat_idle" });
-		const angle = this.rng.range(0.25, 0.6) * s.side;
 		this.stage.camera.cut(
 			// Leave room above the helmet for the bat.
 			clip === "bat_pump"
@@ -1587,6 +1621,34 @@ export class Director {
 				: this.closeUp(a, { dist: 5.4, angle, height: -0.5, drop: 0, fov: 28 }),
 		);
 		await this.beat(a.infoOf(clip).duration - from - (clip === "bat_pump" ? 0 : 0.5));
+	}
+
+	/** The winning runs: both batters let go together, then meet in the middle. */
+	private async victory(s: BallScene) {
+		const { stage, hud } = this;
+		stage.recorder.stop();
+		hud.skippable(true);
+		this.cheer(s.i.batting, 8);
+		const partner = stage.batter(s.nonStriker.id);
+		const [x, z] = this.clearest([0, 2.4, -2.4], [5, 2.5], s.batActor, partner);
+		// The striker's card covers the left of the picture.
+		s.batActor.place(x - 0.95, z, Math.PI);
+		partner.place(x + 0.95, z - 0.9, Math.PI);
+		s.batActor.play("bat_leap", { fade: 0, from: 0.3, next: "bat_idle" });
+		partner.play("bat_roar", { fade: 0, from: 0.1, next: "bat_idle" });
+		const mid = { x, z: z - 1 };
+		const dist = 7.5;
+		const angle = Math.PI + this.clearAngle(mid, Math.PI, dist, [0.2, -0.2, 0.5, -0.5, 0.9, -0.9], s.batActor, partner);
+		const from = (d: number): [number, number, number] => [
+			mid.x + Math.sin(angle) * d,
+			1.1,
+			mid.z + Math.cos(angle) * d,
+		];
+		stage.camera.cut(
+			shots.handheld(shots.glide(from(dist), from(dist - 0.8), [x, 1.45, mid.z], [x, 1.45, mid.z - 0.6], 30, 3.2)),
+		);
+		await this.beat(2.6);
+		await this.punchGloves(s);
 	}
 
 	/** The two batters walk up to each other in the middle and punch gloves. */

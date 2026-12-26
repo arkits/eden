@@ -1243,7 +1243,7 @@ export class Actor {
 		const strain =
 			/^(appeal|bowl_(fast|spin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_take_|throw|slide|sprint|bat_run|bat_slide)/;
 		const want = {
-			smile: /celebrate_(run|fist|jump)|high_five|bat_(fifty|leap|punch|walk)|clap|idle_3|huddle/.test(clip) ? 0.85 : 0,
+			smile: /celebrate_(run|fist|jump)|high_five|bat_(fifty|leap|punch)|clap|idle_3|huddle/.test(clip) ? 0.85 : 0,
 			jawOpen: /celebrate_roar|bat_(roar|pump)/.test(clip)
 				? 1
 				: /appeal|celebrate|bat_leap/.test(clip)

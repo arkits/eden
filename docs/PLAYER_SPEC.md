@@ -202,6 +202,10 @@ The game loads only the packed clips and their motion tables.
   and holds it there for 1.6 s. `python boundary.py measure` followed by `npx biome format --write` refreshes it.
 - `clap.py` places the arms for `clap` and `idle_3`, the slow clap between balls, over the generated body. The right hand
   strikes across the left palm. If the hand meshes change, reset `SKIN` so that the palms touch without sinking in.
+- `src/game/celebration.ts` picks the batters' celebration from the state of the match. The leap and roar are mostly for
+  big moments: a tight finish, a third boundary in a row, the last ball of an innings or a super over. Routine fours get
+  a walk or a fist pump, a chase out of reach gets a walk, and a lost match a slow one with the head down. Both batters
+  celebrate the winning run, however it was scored.
 - These are general motion captures adapted to cricket. In play, the bowler turns towards the main
   umpire and the keeper and close fielders join in at slightly different times.
 
