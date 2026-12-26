@@ -1325,7 +1325,7 @@ export class Director {
 			}
 			return elapsed >= 0.5;
 		});
-		stage.camera.cut(shots.track(() => s.bowlerActor.group.position, [1.5, 1.7, -4.6], 34));
+		stage.camera.cut(shots.handheld(shots.track(() => s.bowlerActor.group.position, [1.5, 1.7, -4.6], 34)));
 		await clock.wait(1.3);
 		let given = check.out
 			? rng.chance(0.9)

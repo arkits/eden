@@ -11,6 +11,8 @@ export interface View {
 	stiff?: number;
 	/** Focus here with a shallow depth of field. */
 	focus?: THREE.Vector3;
+	/** Carried on a shoulder rather than a tripod. 1 is a slight, natural wobble. */
+	handheld?: number;
 }
 export type Shot = (t: number, dt: number) => View;
 
@@ -76,6 +78,16 @@ export class CameraRig {
 		aim.x += Math.sin(c * 0.9) * sway + Math.sin(c * 61) * sh;
 		aim.y += Math.sin(c * 1.27 + 2) * sway * 0.7 + Math.sin(c * 73 + 1) * sh;
 		cam.lookAt(aim);
+		if (w.handheld && !this.steady) {
+			// Breathing and weight shifts, with a faint tremor on top. In radians for a 34 degree lens,
+			// so that a longer lens wobbles by the same amount in the picture.
+			const h = w.handheld * (this.fov / 34);
+			cam.rotateY(
+				(Math.sin(c * 5.3) * 0.0042 + Math.sin(c * 8.9 + 1.3) * 0.0021 + Math.sin(c * 37 + 0.4) * 0.0006) * h,
+			);
+			cam.rotateX((Math.sin(c * 6.7 + 2.1) * 0.0036 + Math.sin(c * 11.3) * 0.0019 + Math.sin(c * 43) * 0.0006) * h);
+			cam.rotateZ((Math.sin(c * 4.1 + 0.7) * 0.0045 + Math.sin(c * 7.9 + 2.6) * 0.002) * h);
+		}
 		// Tall or narrow windows keep the same width in shot instead of cropping the players.
 		const wide = clamp(1.5 / cam.aspect, 1, 2.6);
 		cam.fov = (2 * Math.atan(Math.tan((this.fov * Math.PI) / 360) * wide) * 180) / Math.PI;
@@ -161,6 +173,10 @@ export const shots = {
 				focus: dof ? s : undefined,
 			};
 		};
+	},
+	/** The same shot from an operator holding the camera. */
+	handheld(shot: Shot, amount = 1): Shot {
+		return (t, dt) => ({ ...shot(t, dt), handheld: amount });
 	},
 	fixed(pos: [number, number, number], look: At | [number, number, number], fov: number, dof = false): Shot {
 		return () => {
