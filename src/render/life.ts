@@ -13,14 +13,14 @@ interface ClipProfile {
 }
 
 const PROFILES: Record<string, ClipProfile> = {
-	idle: { gain: 0.72, armScale: 0.75, hipsScale: 0.65, neckScale: 0.7 },
-	idle_2: { gain: 0.72, armScale: 0.75, hipsScale: 0.65, neckScale: 0.7 },
-	ready: { gain: 0.62, armScale: 0.55, hipsScale: 0.5, neckScale: 0.55 },
-	ready_2: { gain: 0.62, armScale: 0.55, hipsScale: 0.5, neckScale: 0.55 },
-	bat_idle: { gain: 0.65, armScale: 0.45, hipsScale: 0.5, neckScale: 0.65 },
-	bat_stance: { gain: 0.42, armScale: 0.25, hipsScale: 0.35, neckScale: 0.35 },
-	keep_crouch: { gain: 0.48, armScale: 0.12, hipsScale: 0.2, neckScale: 0.4 },
-	ump_idle: { gain: 0.65, armScale: 0.0, hipsScale: 0.15, neckScale: 0.55 },
+	idle: { gain: 0.92, armScale: 0.85, hipsScale: 0.65, neckScale: 0.85 },
+	idle_2: { gain: 0.92, armScale: 0.85, hipsScale: 0.65, neckScale: 0.85 },
+	ready: { gain: 0.72, armScale: 0.55, hipsScale: 0.5, neckScale: 0.65 },
+	ready_2: { gain: 0.72, armScale: 0.55, hipsScale: 0.5, neckScale: 0.65 },
+	bat_idle: { gain: 0.78, armScale: 0.45, hipsScale: 0.5, neckScale: 0.75 },
+	bat_stance: { gain: 0.45, armScale: 0.25, hipsScale: 0.35, neckScale: 0.35 },
+	keep_crouch: { gain: 0.52, armScale: 0.12, hipsScale: 0.2, neckScale: 0.45 },
+	ump_idle: { gain: 0.85, armScale: 0.0, hipsScale: 0.15, neckScale: 0.75 },
 };
 
 const N_DOF = 12;

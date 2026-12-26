@@ -926,7 +926,17 @@ export class Director {
 		const total = timeToRelease(s.runUp, release);
 		const meter = s.spin ? METER.spin : METER.pace;
 		const pin = () => clamp(1 - (total - t) / meter, 0, 1);
-		b.play(s.spin ? "jog" : "bowl_run", { fade: 0.25, lean });
+		const bowlSpec = s.bowler.bowl;
+		const deliveryOpts = bowlSpec
+			? {
+					style: bowlSpec.style,
+					variation: plan.variation,
+					effort: plan.effort,
+					pace: bowlSpec.pace,
+					length: lengthName(plan.target.z),
+				}
+			: undefined;
+		b.play(s.spin ? "jog" : "bowl_run", { fade: 0.25, lean, delivery: deliveryOpts });
 		let pressed: number | undefined;
 		if (this.humanBowls) {
 			this.onAction = (a) => {
@@ -953,7 +963,7 @@ export class Director {
 				b.group.position.z += approachSpeed(s.runUp, t) * gdt;
 				if (b.group.position.z >= s.clipZ) {
 					b.group.position.z = s.clipZ;
-					b.play(s.clip, { fade: 0.12, speed: rate, lean, next: "bowl_follow_idle" });
+					b.play(s.clip, { fade: 0.12, speed: rate, lean, delivery: deliveryOpts, next: "bowl_follow_idle" });
 				}
 			} else if (b.time >= release) released = true;
 			for (const f of s.fielders) {

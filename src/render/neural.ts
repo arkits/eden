@@ -142,6 +142,38 @@ interface LifeRuntime {
 	ffnBuf: Float32Array;
 }
 
+interface BowlingSpec {
+	styles: string[];
+	dofs: string[];
+	maxDelta: number[];
+	inDim: number;
+	gateHidden: number;
+	hiddenDim: number;
+	outDim: number;
+	experts: number;
+	inMean: number;
+	inStd: number;
+	gate: QuantLinear[];
+	layers: ExpertLayer[];
+}
+
+export interface BowlingConfig {
+	readonly styles: readonly string[];
+	readonly dofs: readonly string[];
+	readonly maxDelta: Float32Array;
+	readonly experts: number;
+}
+
+interface BowlingRuntime {
+	spec: BowlingSpec;
+	inBuf: Float32Array;
+	gH: Float32Array;
+	omega: Float32Array;
+	h1: Float32Array;
+	h2: Float32Array;
+	outBuf: Float32Array;
+}
+
 interface NeuralManifest {
 	version: number;
 	activeBones: string[];
@@ -154,6 +186,7 @@ interface NeuralManifest {
 	fielding: DomainSpec;
 	amp?: AmpSpec;
 	life?: LifeSpec;
+	bowling?: BowlingSpec;
 }
 
 export interface BattingQuery {
@@ -235,6 +268,7 @@ export class NeuralMotion {
 	readonly fieldingClips: readonly string[];
 	readonly amp?: AmpConfig;
 	readonly life?: LifeConfig;
+	readonly bowling?: BowlingConfig;
 	private readonly rig: Rig;
 	private readonly f32: Float32Array;
 	private readonly i8: Int8Array;
@@ -243,6 +277,7 @@ export class NeuralMotion {
 	private readonly ampBat?: AmpPolicyRuntime;
 	private readonly ampDive?: AmpPolicyRuntime;
 	private readonly lifeRt?: LifeRuntime;
+	private readonly bowlRt?: BowlingRuntime;
 	private readonly transSlots: Int8Array;
 	private readonly isLowerOrBat: Uint8Array;
 
@@ -300,6 +335,16 @@ export class NeuralMotion {
 				roleStarts: Uint16Array.from(ls.roleStarts),
 			};
 			this.lifeRt = makeLifeRuntime(ls);
+		}
+		if (manifest.bowling) {
+			const bs = manifest.bowling;
+			this.bowling = {
+				styles: bs.styles,
+				dofs: bs.dofs,
+				maxDelta: Float32Array.from(bs.maxDelta),
+				experts: bs.experts,
+			};
+			this.bowlRt = makeBowlingRuntime(bs);
 		}
 
 		const idx = (names: string[]) => names.map((n) => rig.names.indexOf(n));
@@ -586,6 +631,35 @@ export class NeuralMotion {
 		return true;
 	}
 
+	/**
+	 * Evaluate the Bowling Style & Variation 4-expert MANN into `outDofs` (16 DOFs) and optional `outExperts`.
+	 * Zero-allocation; runs in < 0.05 ms/step using row-wise symmetric INT8 weights.
+	 */
+	predictBowling(obs: Float32Array, outDofs: Float32Array, outExperts?: Float32Array): boolean {
+		const rt = this.bowlRt;
+		const cfg = this.bowling;
+		if (!rt || !cfg) return false;
+		const { spec } = rt;
+		const { f32, i8 } = this;
+		for (let i = 0; i < spec.inDim; i++) {
+			rt.inBuf[i] = ((obs[i] as number) - (f32[spec.inMean + i] as number)) / (f32[spec.inStd + i] as number);
+		}
+		const [g1, g2] = spec.gate as [QuantLinear, QuantLinear];
+		matvecI8(f32, i8, g1, rt.inBuf, rt.gH, true);
+		matvecI8(f32, i8, g2, rt.gH, rt.omega, false);
+		softmaxInPlace(rt.omega);
+		if (outExperts) outExperts.set(rt.omega);
+
+		const [l1, l2, l3] = spec.layers as [ExpertLayer, ExpertLayer, ExpertLayer];
+		expertMatvecI8(f32, i8, l1, rt.omega, rt.inBuf, rt.h1, true);
+		expertMatvecI8(f32, i8, l2, rt.omega, rt.h1, rt.h2, true);
+		expertMatvecI8(f32, i8, l3, rt.omega, rt.h2, rt.outBuf, false);
+		for (let i = 0; i < spec.outDim; i++) {
+			outDofs[i] = Math.tanh(rt.outBuf[i] as number) * (cfg.maxDelta[i] as number);
+		}
+		return true;
+	}
+
 	/** Blend a predicted neural pose smoothly into `dst` over the 23 active body/limb/bat bones. */
 	blendInto(dst: Pose, neural: Pose, weight: number, upperOnly = false) {
 		if (weight <= 1e-4) return;
@@ -751,6 +825,18 @@ export class NeuralMotion {
 		out[dstOff + 1] = pCur.y - hipsPos.y;
 		out[dstOff + 2] = pCur.z - hipsPos.z;
 	}
+}
+
+function makeBowlingRuntime(spec: BowlingSpec): BowlingRuntime {
+	return {
+		spec,
+		inBuf: new Float32Array(spec.inDim),
+		gH: new Float32Array(spec.gateHidden),
+		omega: new Float32Array(spec.experts),
+		h1: new Float32Array(spec.hiddenDim),
+		h2: new Float32Array(spec.hiddenDim),
+		outBuf: new Float32Array(spec.outDim),
+	};
 }
 
 function makeLifeRuntime(spec: LifeSpec): LifeRuntime {

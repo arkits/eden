@@ -65,6 +65,7 @@ const studio = {
 	kit,
 	cast,
 	THREE,
+	TEAMS,
 	clear() {
 		for (const a of cast) a.dispose();
 		cast.length = 0;
