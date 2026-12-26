@@ -17,7 +17,7 @@ describe("shutter blur", () => {
 	it("thins the bat out as it moves faster, but never loses it", () => {
 		expect(batAlpha(0.03)).toBeCloseTo(0.85);
 		expect(batAlpha(0.1)).toBeLessThan(batAlpha(0.05));
-		expect(batAlpha(1)).toBeGreaterThan(0.3);
+		expect(batAlpha(1)).toBeGreaterThan(0.25);
 	});
 });
 

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { smoothstep } from "../core/math.ts";
 import { SHUTTER } from "./temporal.ts";
 
-const COPIES = 5;
+const COPIES = 7;
 /** A layer neither pass over the scene draws. The bat still casts its shadow from there. */
 const SHADOW_LAYER = 2;
 /** The toe of the bat, measured from the grip. */
@@ -20,7 +20,7 @@ const [Q0, Q1, Q] = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Q
 const M = new THREE.Matrix4();
 
 /** How solid each copy is when the toe has moved this many metres while the shutter was open. */
-export const batAlpha = (moved: number) => 0.85 - 0.47 * smoothstep(0.03, 0.16, moved);
+export const batAlpha = (moved: number) => 0.85 - 0.55 * smoothstep(0.03, 0.16, moved);
 
 /** A bat swung hard is a blur: a few faint copies spread over the time the shutter is open. */
 export class BatBlur {
