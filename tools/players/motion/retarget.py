@@ -9,7 +9,9 @@ from scipy.ndimage import gaussian_filter1d
 from score import CLIPS, KEEP
 from refine import refine
 import clap
+import drawn
 import field
+import footwork
 import grip
 import reactions
 import recovery
@@ -106,6 +108,9 @@ def posture(B, name):
         B.set(bone, rotation)
 
 
+STEPS = footwork.STEPS | {k: c["boots"] for k, c in drawn.CLIPS.items() if "boots" in c}
+
+
 def body(name, c):
     d = np.load(RAW / f"{c.get('src', name)}.npz"); k = c.get("pick", KEEP.get(c.get("src", name), 0)); G = d["G"][k].astype(float); X = d["X"][k].astype(float)
     hz = int(d["hz"]) if "hz" in d else 30
@@ -125,9 +130,13 @@ def body(name, c):
     t = np.arange(n) * 30 / fps - a
     if name.startswith("ump_"): umpire.motion(name, G, X, t)
     else: reactions.apply(name, G, X, t)
+    # Seconds from the event the steps are timed to. A drawn clip counts from its start.
+    steps = None if name not in STEPS else t / 30 if name in drawn.CLIPS else (t - c["event"][1]) / 30
+    if steps is not None: footwork.trunk(STEPS[name], G, X, steps)
     g = lambda j: G[:, SI[j]]; x = lambda j: X[:, SI[j]]
     B = Body(n); B.fps = fps; hip = x("Hips") + [0, -.018 + c.get("lift", 0), 0]
     field.load_stance(name, hip, fps)
+    if steps is not None: footwork.travel(STEPS[name], hip, steps)
     if name == "pickup_run":
         # The generated crouch rolls the pelvis almost 50 degrees, putting
         # each boot across the opposite knee. Keep the upper-body lean, but
@@ -158,6 +167,7 @@ def body(name, c):
         fix[:, 1] = -np.where(on, np.minimum(heel[:, 1], ball[:, 1]), 0); fix[:, 1] = gaussian_filter1d(np.where(on, fix[:, 1], -low), 1.2 * fps / 30)
         ankle[s] = sole + fix + A[:, :, 1] * ANK; foot[s] = A
         after = ankle[s] - A[:, :, 1] * ANK; under = np.minimum(np.minimum((after - A[:, :, 2] * .06)[:, 1], (after + A[:, :, 2] * .19)[:, 1]), 0); ankle[s][:, 1] -= under * .9
+    led = footwork.feet(STEPS[name], ankle, foot, steps, hip[0] * [1, 0, 1])[:, None] if steps is not None else np.zeros((n, 1))
     # Keep the pelvis within reach of both feet.
     if not c.get("free"):
         drop = np.zeros(n)
@@ -173,8 +183,9 @@ def body(name, c):
     if name in POSTURE:
         posture(B, name)
     for s, S, k_ in KEYSIDE:
-        f = FR[s]; hipj = f"thigh_{s}"; B.set(hipj); a0 = B.p(hipj); soft = x(S + "Leg"); knee, an = two_bone(a0, ankle[s], x(S + "Shin") - soft + a0 + g(S + "Shin")[:, :, 2] * .12, *f["l"][2:])
-        side = unit(g(S + "Leg")[:, :, 0] * .5 + g(S + "Shin")[:, :, 0] * .5); bend = np.cross(unit(knee - a0), unit(an - knee)); q = np.clip(np.linalg.norm(bend, axis=-1, keepdims=True) * 3, 0, 1)
+        f = FR[s]; hipj = f"thigh_{s}"; B.set(hipj); a0 = B.p(hipj); soft = x(S + "Leg"); pole = x(S + "Shin") - soft + g(S + "Shin")[:, :, 2] * .12; side = unit(g(S + "Leg")[:, :, 0] * .5 + g(S + "Shin")[:, :, 0] * .5)
+        if steps is not None: pole += led * (footwork.knees(g("Hips"), foot[s]) * .4 - pole); side = unit(side + led * (g("Hips")[:, :, 0] - side))
+        knee, an = two_bone(a0, ankle[s], a0 + pole, *f["l"][2:]); bend = np.cross(unit(knee - a0), unit(an - knee)); q = np.clip(np.linalg.norm(bend, axis=-1, keepdims=True) * 3, 0, 1)
         hinge = unit(side * (1 - q) + unit(bend) * q)
         B.set(hipj, yn(knee - a0, hinge) @ f["th"].T); B.set(f"shin_{s}", yn(an - knee, hinge) @ f["sh"].T, knee); B.set(f"foot_{s}", foot[s], an)
         tb = T(g(S + "Foot")) @ g(S + "ToeBase"); C = ry(FR[s]["toe"]); B.set(f"toe_{s}", foot[s] @ (C @ tb @ C.T))
@@ -290,7 +301,7 @@ def hold_bat(B, c, t):
     g = grip.solve(
         t, B.fps, sh, FR["L"]["l"][:2], el, mid, keys, one, (ch, B.r("chest")),
         B.p("head") + mv(B.r("head"), np.array([0, .10, .01])), legs, c.get("floor", .012),
-        say=c["name"], resting=c.get("resting", False),
+        say=c["name"], resting=c.get("resting", False), hold=c.get("hold", 1),
     )
     for s in "LR":
         free = w if s == "R" else 0 * w; B.P[:, BI[f"clavicle_{s}"]] += sh[s] - B.p(f"upperarm_{s}")
@@ -376,6 +387,10 @@ def finish(name, c):
     lo, hi = B.cut; R, P = B.R[lo:hi], B.P[lo:hi]; n = len(R); info = dict(loop=bool(c.get("loop")), events={})
     if name in field.DIVES:
         field.dive_travel(P, B.fps)
+    def heading():
+        f = R[:, 0] @ np.array([0, 0, 1.0]); return gaussian_filter1d(np.unwrap(np.arctan2(f[:, 0], f[:, 2])), 1.5)
+    if c.get("unyaw"):  # the travel and the turn both count from where the clip faces first
+        U = Q.from_rotvec([0, -heading()[0], 0]).as_matrix(); R, P = U @ R, P @ U.T
     # Fingers.
     local = np.einsum("tbji,tbjk->tbik", R[:, [max(p, 0) for p in BP]], R); local[:, 0] = R[:, 0]; off = np.einsum("tbji,tbj->tbi", R[:, [max(p, 0) for p in BP]], P - P[:, [max(p, 0) for p in BP]]); off[:, 0] = P[:, 0]
     keep = {i for i, b in enumerate(BN) if b in ("hips",)} | ({BI["socket_bat"]} if B.fixed.get("socket_bat") else set())
@@ -387,8 +402,8 @@ def finish(name, c):
     for bone, m in digits.items(): local[:, BI[bone]] = m[lo:hi]
     unyaw = c.get("unyaw")
     if unyaw:
-        f = R[:, 0] @ np.array([0, 0, 1.0]); y = gaussian_filter1d(np.unwrap(np.arctan2(f[:, 0], f[:, 2])), 1.5); U = Q.from_rotvec(np.outer(-y, [0, 1.0, 0])).as_matrix(); local[:, 0] = U @ local[:, 0]
-        info["rootRotation"] = [[round(i / B.fps, 5), round(float(v - y[0]), 5)] for i, v in enumerate(y)]
+        y = heading(); U = Q.from_rotvec(np.outer(-y, [0, 1.0, 0])).as_matrix(); local[:, 0] = U @ local[:, 0]
+        info["rootRotation"] = [[round(i / B.fps, 5), round(float(v), 5)] for i, v in enumerate(y)]
     if c.get("loop"):
         local, off, n, speed = loop(local, off, P[:, 0], B.fps, c, P); B.fps *= c.get("tempo", 1); speed *= c.get("tempo", 1)
         if speed: info["speed"] = round(speed, 3)
@@ -399,7 +414,11 @@ def finish(name, c):
             i = int(round(f * B.fps / 30)); info["events"][ev] = round(i / B.fps, 5); q = P[i] - o[i]; r = R[i]; k = lambda b_, v: q[BI[b_]] + r[BI[b_]] @ np.array(v)
             cup = lambda: sum(q[BI[f"hand_{s}"]] + r[BI[f"hand_{s}"]] @ HAND[s] @ np.array([0, .11, .045]) for s in "LR") / 2; ball = lambda: q[BI["socket_ball"]]
             q[BI["socket_ball"]] = q[BI["hand_R"]] + r[BI["hand_R"]] @ (rest("socket_ball") - rest("hand_R"))
-            info[ev + "Point"] = [round(float(v), 5) for v in (k("socket_bat", (0, c.get("sweet", .69), .018)) if ev == "contact" else cup() if c.get("cup") else ball())]
+            palm = lambda: q[BI["hand_R"]] + r[BI["hand_R"]] @ HAND["R"] @ np.array([0, .085, .018])
+            info[ev + "Point"] = [round(float(v), 5) for v in (palm() if "pair" in c else k("socket_bat", (0, c.get("sweet", .69), .018)) if ev == "contact" else k("socket_bat", (0, .86, 0)) if ev == "ground" else cup() if c.get("cup") else ball())]
+    if "pair" in c:
+        x, _, z = info["touchPoint"]
+        info["pair"] = [round(2 * x, 3), round(2 * z, 3), 180] if c["pair"] == "meet" else list(c["pair"])
     info["duration"] = round((n - 1) / B.fps, 5); info["fps"] = B.fps
     if "bat" in c: refine(name, local, off, info)
     if name in field.DIVES: field.land(local, off, info)

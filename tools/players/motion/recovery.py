@@ -12,7 +12,8 @@ from rigmath import BI, HAND, Q, REST, T, ease, mv, slerp, unit
 # Blocks and leaves hold the bat out for longer.
 HOLD = {
     "drive_on": 28, "drive_cover": 20, "drive_straight": 20, "loft_straight": 31,
-    "loft_cover": 18, "defend_back": 37, "late_cut": 31, "leave": 32, "cut": 22,
+    "loft_cover": 18, "defend_back": 37, "defend_front": 43, "late_cut": 31, "leave": 32, "cut": 22,
+    "ramp": 24, "reverse_sweep": 27,
 }
 MID_GRIP = (SEAT["L"] + SEAT["R"]) / 2
 

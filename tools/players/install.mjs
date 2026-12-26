@@ -1,11 +1,13 @@
-// Final packing for the game: node tools/players/install.mjs [body] [anims]
+// Final packing for the game: node tools/players/install.mjs [body] [anims [clip ...]]
 // body   drops the shirt and trouser colours and normals, which the game loads per team instead
-// anims  compresses tools/out/motion/anims.glb, keeping its even sampling
-import { copyFileSync, statSync } from "node:fs";
+// anims  compresses tools/out/motion/anims.glb, keeping its even sampling. With clips named, only those and their
+//        blend-space variants go into the shipped file, and the others keep every byte of their motion
+import { copyFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS, EXTMeshoptCompression } from "@gltf-transform/extensions";
 import { prune } from "@gltf-transform/functions";
 import { MeshoptDecoder, MeshoptEncoder } from "meshoptimizer";
+import { splice } from "./splice.mjs";
 
 await MeshoptEncoder.ready;
 await MeshoptDecoder.ready;
@@ -18,7 +20,7 @@ const wants = (n) => (n === "unpack" ? only.includes(n) : !only.length || only.i
 const size = (f) => console.log(f, (statSync(f).size / 1e6).toFixed(2), "MB");
 
 if (wants("unpack")) {
-	const { mkdirSync, readFileSync, writeFileSync } = await import("node:fs");
+	const { mkdirSync } = await import("node:fs");
 	mkdirSync("tools/out/motion", { recursive: true });
 	const d = await io.read(`${dir}anims.glb`);
 	const rig = JSON.parse(readFileSync("tools/players/rig.json", "utf8")).bones;
@@ -38,7 +40,8 @@ if (wants("unpack")) {
 	let byteLength = 0;
 	const put = (acc, mm = false) => {
 		const arr = acc.getArray();
-		const f32 = arr instanceof Float32Array ? arr : Float32Array.from(arr);
+		// The packed rotations are whole numbers.
+		const f32 = acc.getNormalized() ? Float32Array.from(arr, (x) => x / 32767) : Float32Array.from(arr);
 		const buf = Buffer.from(f32.buffer, f32.byteOffset, f32.byteLength);
 		bufferViews.push({ buffer: 0, byteOffset: byteLength, byteLength: buf.byteLength });
 		chunks.push(buf);
@@ -127,7 +130,25 @@ if (wants("anims")) {
 	d.createExtension(EXTMeshoptCompression)
 		.setRequired(true)
 		.setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
-	await io.write(`${dir}anims.glb`, d);
-	copyFileSync("tools/out/motion/anims.json", `${dir}anims.json`);
+	const some = only.filter((n) => !["unpack", "body", "anims"].includes(n));
+	if (some.length) {
+		const read = (f) => JSON.parse(readFileSync(f, "utf8"));
+		const [info, fresh] = [read(`${dir}anims.json`), read("tools/out/motion/anims.json")];
+		const names = new Set();
+		for (const n of some) {
+			if (!fresh[n]) throw new Error(`No clip called ${n}`);
+			info[n] = fresh[n];
+			names.add(n);
+			for (const node of fresh[n].blendSpace?.grid.flat() ?? []) names.add(node.clip);
+		}
+		writeFileSync(
+			`${dir}anims.glb`,
+			splice(readFileSync(`${dir}anims.glb`), Buffer.from(await io.writeBinary(d)), names),
+		);
+		writeFileSync(`${dir}anims.json`, JSON.stringify(info));
+	} else {
+		await io.write(`${dir}anims.glb`, d);
+		copyFileSync("tools/out/motion/anims.json", `${dir}anims.json`);
+	}
 	size(`${dir}anims.glb`);
 }
