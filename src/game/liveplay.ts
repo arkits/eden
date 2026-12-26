@@ -265,9 +265,10 @@ export class LivePlay {
 		});
 	}
 
-	/** Is it going over their head too fast to get back for? Then it is one hand and a leap. */
+	/** Is it going over their head too fast to get back for, or out over the rope? Then it is one hand and a leap. */
 	private leaps({ f }: State) {
 		const { act, height, again, relay } = f.plan as NonNullable<Fielder["plan"]>;
+		if (act === "leap" || act === "ropeLeap") return true;
 		if (act !== "catchHigh" || again || relay || height < 2.2 || f.role !== "field" || f.speed > 2) return false;
 		const v = this.play.velocity();
 		return Math.hypot(v.x, v.z) > -1.7 * v.y;
@@ -302,8 +303,10 @@ export class LivePlay {
 		} else if (plan.act.startsWith("pickup") && plan.height < 0.27) {
 			clip = moving ? "pickup_run" : "pickup_still";
 			if (!moving && Math.hypot(dx, dz) > 0.5) heading = line;
-		} else if (leaps) clip = "catch_leap";
-		else if (plan.act === "catchLow" && !plan.again && plan.height < 0.45 && !keeper) {
+		} else if (leaps) {
+			clip = "catch_leap";
+			if (plan.act === "leap") heading = fallInside(plan, heading);
+		} else if (plan.act === "catchLow" && !plan.again && plan.height < 0.45 && !keeper) {
 			clip = "catch_scoop";
 			heading = toBall;
 		} else if (high) clip = "catch_high";
@@ -550,7 +553,7 @@ export class LivePlay {
 					actor.play("bat_slide", { from, fade: 0.12, travel: false, next: "bat_idle" });
 					const miss = start + end * gone - p.z;
 					r.act = { z: p.z, dir: end, run: play.runs, from, miss, want: miss, over };
-					this.strideIn(r, r.act, 0);
+					this.strideIn(r, r.act, dt);
 					continue;
 				}
 				bias = start - play.runnerZ(wait)[r.who];
@@ -558,17 +561,18 @@ export class LivePlay {
 			r.body.follow(r.lane, z[r.who], dir > 0 ? 0 : Math.PI, dt, 3.4, 9, bias);
 			if (play.running && !play.turning) {
 				actor.play("bat_run", { fade: 0.16, speed: 0.95 });
-				if (!tight && !play.wantsMore && dir * (dir * CREASE_Z - p.z) < EASE) this.ground(r, dir);
-			} else if (play.runout && actor.clip === "bat_run") this.ground(r, dir);
+				if (!tight && !play.wantsMore && dir * (dir * CREASE_Z - p.z) < EASE) this.ground(r, dir, dt);
+			} else if (play.runout && actor.clip === "bat_run") this.ground(r, dir, dt);
 			else if (actor.clip === "bat_run") actor.play("bat_idle", { fade: 0.3 });
 		}
 	}
 
 	/** Slide the bat in and slow down over the last few strides. */
-	private ground(r: Runner, dir: number) {
+	private ground(r: Runner, dir: number, dt: number) {
 		const { actor } = r.body;
 		actor.play("bat_ground", { fade: 0.14, travel: false, next: "bat_idle" });
-		r.act = { z: actor.group.position.z, dir, run: this.play.runs, from: 0, miss: 0, want: 0 };
+		// This frame has moved them already.
+		r.act = { z: actor.group.position.z, dir, run: this.play.runs, from: dt, miss: 0, want: 0 };
 	}
 	/** Carry a batter through the end of a run. False once they have to turn for another. */
 	private strideIn({ body: { actor }, lane }: Runner, act: NonNullable<Runner["act"]>, dt: number) {
@@ -643,6 +647,15 @@ const overBy = ({ spare }: Race) => (spare < 0 ? -clamp(-spare * 5, 0.3, 1) : cl
 /** Play time at which whoever has just gathered the throw breaks the wicket, if there is any point in doing so. */
 export const bailsOff = ({ race, runout, t }: Play) =>
 	runout || (race && race.spare > -DIVE.short && race.spare < 0.3) ? (race?.at ?? t + 0.2) : undefined;
+
+/** Metres a fielder goes backwards in a leap, from the catch to lying flat. */
+const FALL = 2.5;
+/** The way to face for a leap at `at`, turned from `heading` just enough to come down on the right side of the rope. */
+function fallInside(at: { x: number; z: number }, heading: number) {
+	const room = (h: number) => ropeGap({ x: at.x - Math.sin(h) * FALL, z: at.z - Math.cos(h) * FALL });
+	const ways = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6].map((by) => heading + by);
+	return ways.find((h) => room(h) > 0.9) ?? ways.reduce((a, b) => (room(b) > room(a) ? b : a));
+}
 
 /** A smooth path from a to b in `T` seconds, leaving at v0 and arriving at v1. */
 function hermite(

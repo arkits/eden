@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { Rng } from "../src/core/math.ts";
-import { battingStyle, runUp } from "../src/data/styles.ts";
+import { approachSpeed, battingStyle, runUp, timeToRelease } from "../src/data/styles.ts";
 import { isSpin, TEAMS } from "../src/data/teams.ts";
 import { VENUES } from "../src/data/venues.ts";
 import { simulateBall } from "../src/sim/headless.ts";
@@ -69,15 +69,22 @@ test("every player bats and bowls in their own rhythm, the same each time", () =
 		expect(battingStyle(p).trigger).toBeLessThanOrEqual(0.6);
 		expect(battingStyle(p).hold).toBeGreaterThanOrEqual(0);
 		expect(battingStyle(p).hold).toBeLessThanOrEqual(0.12);
+		// The bat is up and moving well before the batter does.
+		expect(battingStyle(p).pickup, p.id).toBeGreaterThan(battingStyle(p).trigger + 0.3);
 	}
 	expect(new Set(all.map((p) => JSON.stringify(battingStyle(p)))).size).toBeGreaterThan(40);
 	for (const p of all.filter((x) => x.bowl)) {
-		const { length, speed, build } = runUp(p);
+		const { length, speed, build, rate } = runUp(p);
 		const spin = p.bowl && isSpin(p.bowl);
 		expect(length, p.id).toBeGreaterThan(spin ? 3.5 : 12);
 		expect(length, p.id).toBeLessThan(spin ? 6 : 19);
 		expect(speed, p.id).toBeGreaterThan(spin ? 2.8 : 4.6);
 		expect(speed, p.id).toBeLessThan(spin ? 3.8 : 6.3);
 		expect(build, p.id).toBeGreaterThan(0.8);
+		expect(Math.abs(rate - 1), p.id).toBeLessThan(0.07);
+		// Running it out step by step takes as long as the timing marker is told.
+		let [t, gone] = [0, 0];
+		for (; gone < length; t += 1 / 240) gone += approachSpeed(runUp(p), t) / 240;
+		expect(timeToRelease(runUp(p), 0.5), p.id).toBeCloseTo(t + 0.5 / rate, 1);
 	}
 });

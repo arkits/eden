@@ -5,11 +5,14 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { expect, test } from "vitest";
 import { Rng } from "../src/core/math.ts";
 import { type Player, TEAMS } from "../src/data/teams.ts";
+import type { Joy } from "../src/game/celebration.ts";
 import { LivePlay } from "../src/game/liveplay.ts";
+import { meeting } from "../src/game/pairs.ts";
+import { Rejoicing, Triumph } from "../src/game/rejoice.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf } from "../src/render/motion.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
-import { ropeGap } from "../src/sim/ballistics.ts";
+import { CREASE_Z, ropeGap } from "../src/sim/ballistics.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
 import { type FielderAct, makeFielders, Play, type PlayEvent } from "../src/sim/play.ts";
 
@@ -118,3 +121,106 @@ test("everything that can happen at the rope plays out on screen, and the ball a
 	// Fielders know where the rope is. Treading on it is a rarity.
 	expect(seen.carried ?? 0).toBeLessThan(BALLS * 0.1);
 }, 120_000);
+
+test("a leap at the rope gets a hand to the ball, and whoever holds on comes down inside", () => {
+	const rng = new Rng(5);
+	let held = 0;
+	for (let k = 0; k < 14; k++) {
+		const v = new THREE.Vector3();
+		let who: string | undefined;
+		do {
+			const [angle, up, pace] = [rng.range(-1.9, 1.9), rng.range(0.4, 0.8), rng.range(28, 37)];
+			const flat = Math.cos(up) * pace;
+			v.set(Math.sin(angle) * flat, Math.sin(up) * pace, -Math.cos(angle) * flat);
+			who = start(v, k).fielders.find((f) => f.plan?.act === "leap")?.player.id;
+		} while (!who);
+		const ball = new THREE.Vector3();
+		const last = draw(v, k, (play, stage, events) => {
+			const a = stage.fielder(who);
+			const plan = play.fielders.find((f) => f.player.id === who)?.plan;
+			if (plan?.act === "leap") ball.set(plan.x, plan.height, plan.z);
+			if (events.some((e) => e.type === "leap")) {
+				expect(a.clip).toBe("catch_leap");
+				expect(a.handPosition(new THREE.Vector3()).distanceTo(ball), `ball ${k}`).toBeLessThan(0.25);
+			}
+			if (play.caught) expect(ropeGap(a.group.position), `ball ${k}`).toBeGreaterThan(0.2);
+		});
+		if (last.caught) held++;
+	}
+	expect(held).toBeGreaterThan(2);
+}, 120_000);
+
+/** Metres between the palms of two people meeting for a high five. */
+const handGap = (a: Actor, b: Actor) =>
+	a.handPosition(new THREE.Vector3()).distanceTo(b.handPosition(new THREE.Vector3()));
+/** Watch them until all is done, and tell of every pair of hands at the moment they meet. */
+function watch(cast: Actor[], step: (dt: number) => boolean, limit: number) {
+	const dt = 1 / 60;
+	const was = cast.map((a) => a.group.position.clone());
+	const clips = cast.map((a) => a.clip);
+	const changes = cast.map(() => 0);
+	const gaps: number[] = [];
+	const { touch } = meeting(cast[0] as Actor, "high_five");
+	let t = 0;
+	for (let done = false; !done; t += dt) {
+		expect(t).toBeLessThan(limit);
+		done = step(dt);
+		const before = cast.map((a) => a.time);
+		for (const a of cast) {
+			a.update(dt);
+			a.group.updateMatrixWorld(true);
+		}
+		const meet = cast.filter(
+			(a, k) => a.clip === "high_five" && (before[k] as number) < touch && a.time >= touch && a.time < touch + 0.05,
+		);
+		for (const a of meet) gaps.push(Math.min(...meet.filter((b) => b !== a).map((b) => handGap(a, b))));
+		cast.forEach((a, k) => {
+			const p = was[k] as THREE.Vector3;
+			// Nobody jumps from one place to another.
+			expect(p.distanceTo(a.group.position) / dt, `${k} at ${t}`).toBeLessThan(8.5);
+			p.copy(a.group.position);
+			if (a.clip !== clips[k]) changes[k] = (changes[k] as number) + 1;
+			clips[k] = a.clip;
+		});
+	}
+	return { gaps, changes };
+}
+
+test("team-mates run to whoever took the wicket, and their hands meet", () => {
+	const side = [...actors.values()];
+	const field = makeFielders(players, bowler.id, placeField("balanced", 5, 1), keeperSpot(true, 1));
+	const kinds: Joy[] = ["clap", "five", "sprint"];
+	for (let k = 0; k < 12; k++) {
+		const rng = new Rng(k);
+		for (const f of field) {
+			const a = actors.get(f.player.id) as Actor;
+			a.place(f.x, f.z, f.heading);
+			a.play("ready", { fade: 0 });
+		}
+		const bowled = actors.get(bowler.id) as Actor;
+		bowled.place(0.8, -CREASE_Z + 4, 0);
+		const hero = k % 3 === 2 ? rng.pick(side) : bowled;
+		const delight = rng.pick(["stroll", "fist", "roar", "jump", "wings", "dash"] as const);
+		const party = new Rejoicing(rng, side, hero, bowled, kinds[k % 3] as Joy, delight);
+		const { gaps, changes } = watch(side, (dt) => party.step(dt), 25);
+		expect(gaps.length, `wicket ${k}`).toBeGreaterThanOrEqual(4);
+		for (const gap of gaps) expect(gap, `wicket ${k}`).toBeLessThan(0.16);
+		// Up, on their way, there, and whatever they do on arrival. Not back and forth between running and standing.
+		for (const n of changes) expect(n, `wicket ${k}`).toBeLessThan(16);
+		for (const a of side)
+			for (const b of side)
+				if (a !== b) expect(a.group.position.distanceTo(b.group.position), `wicket ${k}`).toBeGreaterThan(0.5);
+	}
+}, 120_000);
+
+test("the winners close their huddle once the last of them have met", () => {
+	const side = [...actors.values()];
+	const party = new Triumph(new Rng(3), side, 0, 0);
+	const { gaps } = watch(side, (dt) => party.step(dt), 15);
+	expect(gaps.length).toBe(6);
+	for (const gap of gaps) expect(gap).toBeLessThan(0.16);
+	for (const a of side) {
+		expect(a.clip).toBe("huddle");
+		expect(Math.hypot(a.group.position.x, a.group.position.z)).toBeLessThan(1.3);
+	}
+});

@@ -1,0 +1,398 @@
+import { clamp, damp, type Rng, wrapAngle } from "../core/math.ts";
+import type { Actor } from "../render/players.ts";
+import type { Delight, Joy } from "./celebration.ts";
+import { DOWN } from "./liveplay.ts";
+import { meeting, standWith } from "./pairs.ts";
+
+/** What two team-mates do when they meet. */
+const GREETINGS: Record<Joy, string[]> = {
+	clap: ["high_five"],
+	five: ["high_five"],
+	sprint: ["high_five"],
+};
+/** What those who are left over do once they get there. */
+const ARRIVALS = ["clap", "celebrate_fist", "celebrate_roar"];
+/** Clip time a greeting opens at: the arm is still coming up. */
+const OPEN = 0.3;
+
+/** Metres between two people passing. */
+const APART = 0.62;
+
+/** What the one everybody is running to does first. `run` is seconds on the move, at up to `top` m/s. */
+const DELIGHTS: Record<Delight, { run: number; top: number; gait: string; clip: string }> = {
+	stroll: { run: 1.5, top: 1.5, gait: "walk", clip: "celebrate_fist" },
+	fist: { run: 0, top: 0, gait: "", clip: "celebrate_fist" },
+	roar: { run: 0, top: 0, gait: "", clip: "celebrate_roar" },
+	jump: { run: 0, top: 0, gait: "", clip: "celebrate_jump" },
+	wings: { run: 1.5, top: 4.2, gait: "celebrate_run", clip: "celebrate_roar" },
+	dash: { run: 2.1, top: 5.8, gait: "sprint", clip: "celebrate_jump" },
+};
+
+interface Spot {
+	x: number;
+	z: number;
+	/** Which way to look once there. */
+	heading: number;
+}
+
+/** Somebody on their way to a spot, which may itself be moving. */
+export class Walker {
+	readonly actor: Actor;
+	/** They stay put until the spot has moved well away, so that they do not dither between running and standing. */
+	there = false;
+	private pace = 0;
+	private readonly top: number;
+	private readonly gait?: string;
+
+	constructor(actor: Actor, top: number, gait?: string) {
+		this.actor = actor;
+		this.top = top;
+		this.gait = gait;
+	}
+
+	/** One step nearer, round anyone standing in between. True once there. */
+	go(to: Spot, dt: number, around: readonly Actor[]) {
+		const { actor } = this;
+		if (DOWN.test(actor.clip) && !actor.done) return false;
+		const p = actor.group.position;
+		let [dx, dz] = [to.x - p.x, to.z - p.z];
+		const d = Math.hypot(dx, dz);
+		if (this.there && d > 1.2) this.there = false;
+		if (this.there) {
+			this.turn(to.heading, dt, 6);
+			return true;
+		}
+		// Slow down in time to stop on it.
+		this.pace = damp(this.pace, Math.min(this.top, Math.sqrt(5 * d) + 0.25), 7, dt);
+		const step = this.pace * dt;
+		if (d < Math.max(0.06, step)) {
+			p.set(to.x, 0, to.z);
+			this.there = true;
+			this.pace = 0;
+			return true;
+		}
+		dx /= d;
+		dz /= d;
+		for (const { group } of around) {
+			const [ox, oz] = [group.position.x - p.x, group.position.z - p.z];
+			const along = ox * dx + oz * dz;
+			if (along < 0 || along > Math.min(d, 3)) continue;
+			const off = ox * dz - oz * dx;
+			const push = Math.max(0, 0.85 - Math.abs(off)) * (off > 0 ? -1.4 : 1.4);
+			[dx, dz] = [dx + dz * push, dz - dx * push];
+		}
+		const k = step / Math.hypot(dx, dz);
+		p.x += dx * k;
+		p.z += dz * k;
+		// Brushing past is as close as it gets.
+		for (const { group } of around) {
+			const [ox, oz] = [p.x - group.position.x, p.z - group.position.z];
+			const gap = Math.hypot(ox, oz);
+			if (gap > APART || gap < 0.01) continue;
+			const out = Math.min(APART - gap, 3 * dt) / gap;
+			p.x += ox * out;
+			p.z += oz * out;
+		}
+		this.turn(d < 0.5 ? to.heading : Math.atan2(dx, dz), dt, 7);
+		if (this.gait && this.pace > 3.4) actor.play(this.gait, { fade: 0.2 });
+		else actor.locomote(this.pace, "idle");
+		return false;
+	}
+	turn(to: number, dt: number, rate: number) {
+		const { actor } = this;
+		actor.heading += clamp(wrapAngle(to - actor.heading), -rate * dt, rate * dt);
+	}
+}
+
+/** `guest` goes up to `host`, and they do something together. */
+export class Greeting {
+	readonly host: Actor;
+	readonly guest: Walker;
+	done = false;
+	/** Clip time, once they have begun. */
+	private t?: number;
+	private readonly clip: string;
+
+	constructor(host: Actor, guest: Walker, clip: string) {
+		this.host = host;
+		this.guest = guest;
+		this.clip = clip;
+	}
+
+	get on() {
+		return this.t !== undefined && !this.done;
+	}
+	has(a: Actor) {
+		return this.host === a || this.guest.actor === a;
+	}
+	/** `heading` is the way the host faces for it, from where they stand or are about to. `free`: the host has time for it. */
+	step(at: Spot, free: boolean, dt: number, around: readonly Actor[]) {
+		const { host, guest, clip } = this;
+		if (this.done) return;
+		const { x, z } = standWith(host, guest.actor, clip, at.heading, at);
+		const spot = { x, z, heading: at.heading + Math.PI };
+		if (this.t === undefined) {
+			if (guest.go(spot, dt, around) && free) this.begin(0.25);
+			return;
+		}
+		this.t += dt;
+		const { touch } = meeting(host, clip);
+		if (this.t < touch) {
+			// Whatever is left of the turn and of the last step is gone by the time the hands meet.
+			const k = Math.min(1, dt / Math.max(dt, touch - 0.1 - this.t));
+			host.heading += wrapAngle(at.heading - host.heading) * k;
+			guest.actor.heading += wrapAngle(spot.heading - guest.actor.heading) * k;
+			const p = guest.actor.group.position;
+			p.x += (x - p.x) * k;
+			p.z += (z - p.z) * k;
+		}
+		if (this.t > touch + 0.75) this.done = true;
+	}
+	/** Straight to it, when a cut hides how they got there. */
+	cut(at: Spot, from = OPEN) {
+		const { host, guest, clip } = this;
+		const { x, z } = standWith(host, guest.actor, clip, at.heading, at);
+		host.place(at.x, at.z, at.heading);
+		guest.actor.place(x, z, at.heading + Math.PI);
+		guest.there = true;
+		this.begin(0, from);
+	}
+	private begin(fade: number, from = OPEN) {
+		this.t = from;
+		for (const a of [this.host, this.guest.actor])
+			a.play(this.clip, { from, fade, travel: false, next: a === this.host ? "idle" : "clap" });
+	}
+}
+
+/**
+ * The fielding side after a wicket. Whoever took it lets go, and the nearest come up one at a time to meet them. Two more
+ * meet each other, the rest gather behind, and those further off clap where they are as the news reaches them.
+ */
+export class Rejoicing {
+	/** Which way the hero goes, or faces. */
+	readonly away: number;
+	private readonly hero: Actor;
+	private readonly delight: Delight;
+	/** Flat out after a dive: they come to the catcher, who gets up in their own time. */
+	private lying: boolean;
+	private readonly down: boolean;
+	private t = 0;
+	/** Seconds on their feet, and seconds stood still. */
+	private up = 0;
+	private still = 0;
+	private pace = 0;
+	/** Everyone meeting the hero, nearest first, on alternate sides. */
+	private readonly fans: { greeting: Greeting; side: number }[] = [];
+	/** Those who meet each other: two behind the hero, or the bowler and someone near them when the hero is far away. */
+	private readonly pairs: { greeting: Greeting; host: Walker; spot: () => Spot }[] = [];
+	private readonly ring: { walker: Walker; clip: string }[] = [];
+	private readonly far: { actor: Actor; delay: number; clip: string }[];
+	private readonly cast: Actor[];
+
+	constructor(rng: Rng, side: Actor[], hero: Actor, bowler: Actor, kind: Joy, delight: Delight) {
+		this.hero = hero;
+		this.delight = delight;
+		this.lying = this.down = DOWN.test(hero.clip) && !hero.done;
+		const at = hero.group.position;
+		const deep = Math.hypot(at.x, at.z) > 24;
+		this.away = this.down
+			? hero.heading
+			: deep
+				? Math.atan2(-at.x, -at.z)
+				: Math.atan2(at.x > 0.2 ? 1 : at.x < -0.2 ? -1 : rng.pick([-1, 1]), 0.35);
+		const gap = (a: Actor, b: Actor) => a.group.position.distanceTo(b.group.position);
+		const others = side.filter((a) => a !== hero).sort((a, b) => gap(a, hero) - gap(b, hero));
+		// The bowler is first there, unless it is right across the ground.
+		if (bowler !== hero) {
+			others.splice(others.indexOf(bowler), 1);
+			if (gap(bowler, hero) < 25) others.unshift(bowler);
+			else {
+				const near = [...others].sort((a, b) => gap(a, bowler) - gap(b, bowler))[0] as Actor;
+				others.splice(others.indexOf(near), 1);
+				const { x, z } = bowler.group.position;
+				const heading = Math.atan2(near.group.position.x - x, near.group.position.z - z);
+				this.meet(rng, kind, new Walker(bowler, 0), new Walker(near, 4), () => ({ x, z, heading }));
+				bowler.play("celebrate_fist", { fade: 0.3, travel: false, next: "clap" });
+			}
+		}
+		const jog = { clap: 2.8, five: 4.6, sprint: 6.4 }[kind];
+		const mates = others.splice(0, kind === "clap" ? 3 : 6);
+		const walker = (a: Actor, k: number) =>
+			new Walker(a, jog * rng.range(0.92, 1.08), k % 2 && kind !== "clap" ? "celebrate_run" : undefined);
+		const right = mates[0] ? wrapAngle(this.bearing(mates[0]) - this.away) > 0 : true;
+		mates.slice(0, 2).forEach((a, k) => {
+			const greeting = new Greeting(hero, walker(a, k), rng.pick(GREETINGS[kind]));
+			this.fans.push({ greeting, side: right === (k === 0) ? 1 : -1 });
+		});
+		const rest = mates.slice(2);
+		const [one, two] = rest;
+		if (rest.length > 2 && one && two) {
+			this.meet(rng, kind, walker(one, 0), walker(two, 1), () => {
+				const { x, z, heading } = this.around(Math.PI - 0.75, 2.6);
+				// Side on to the hero, for the camera beyond.
+				return { x, z, heading: heading + Math.PI / 2 };
+			});
+			rest.splice(0, 2);
+		}
+		rest.forEach((a, k) => {
+			this.ring.push({ walker: walker(a, k), clip: rng.pick(ARRIVALS) });
+		});
+		this.far = others.map((actor, k) => ({
+			actor,
+			delay: 0.15 + gap(actor, hero) * 0.018,
+			clip: k % 3 ? "clap" : "celebrate_fist",
+		}));
+		this.cast = [hero, ...mates];
+	}
+
+	private meet(rng: Rng, kind: Joy, host: Walker, guest: Walker, spot: () => Spot) {
+		this.pairs.push({ greeting: new Greeting(host.actor, guest, rng.pick(GREETINGS[kind])), host, spot });
+	}
+	private bearing(a: Actor) {
+		const [p, q] = [a.group.position, this.hero.group.position];
+		return Math.atan2(p.x - q.x, p.z - q.z);
+	}
+	/** Where the hero stands to meet somebody on one side: half turned, so both can be seen. */
+	private facing(side: number): Spot {
+		const { x, z } = this.hero.group.position;
+		return { x, z, heading: this.away + side * 1.2 };
+	}
+	/** A place `far` metres from the hero, at an angle from the way they face, looking at them. */
+	private around(by: number, far: number): Spot {
+		const { x, z } = this.hero.group.position;
+		const a = this.away + by;
+		return { x: x + Math.sin(a) * far, z: z + Math.cos(a) * far, heading: a + Math.PI };
+	}
+
+	/** True once everybody has arrived and nothing is left to do. */
+	step(dt: number): boolean {
+		this.t += dt;
+		this.lead(dt);
+		for (let k = this.far.length - 1; k >= 0; k--) {
+			const { actor, delay, clip } = this.far[k] as (typeof this.far)[number];
+			if (this.t < delay) continue;
+			if (!DOWN.test(actor.clip)) actor.play(clip, { fade: 0.35, travel: false, next: "clap" });
+			this.far.splice(k, 1);
+		}
+		const free = this.still > 0.9;
+		const busy = this.fans.some(({ greeting }) => greeting.on);
+		const near = (a: Actor) => this.cast.filter((b) => b !== a);
+		let first = true;
+		for (const [k, { greeting, side }] of this.fans.entries()) {
+			if (this.t < 0.25 + k * 0.15) continue;
+			const { guest } = greeting;
+			greeting.step(this.facing(side), free && first && (!busy || greeting.on), dt, near(guest.actor));
+			// Waiting for their turn.
+			if (guest.there && !greeting.on && !greeting.done && /^(run_stop|idle)$/.test(guest.actor.clip))
+				guest.actor.play("clap", { fade: 0.3 });
+			first &&= greeting.done;
+		}
+		let all = first && !this.far.length;
+		for (const { greeting, host, spot } of this.pairs) {
+			if (this.t < 0.5) all = false;
+			else if (!greeting.done) {
+				const at = spot();
+				const there = host.there || host.go(at, dt, near(host.actor));
+				const { x, z } = there ? host.actor.group.position : at;
+				if (there && !greeting.on) host.turn(at.heading, dt, 5);
+				greeting.step({ x, z, heading: at.heading }, there, dt, near(greeting.guest.actor));
+				all &&= greeting.done;
+			}
+		}
+		this.ring.forEach(({ walker, clip }, k) => {
+			if (this.t < 0.6 + k * 0.15) return;
+			const was = walker.there;
+			if (!walker.go(this.around(Math.PI + 0.35 + k * 0.7, 1.7), dt, near(walker.actor))) all = false;
+			else if (!was) walker.actor.play(clip, { fade: 0.25, travel: false, next: "clap" });
+		});
+		return all;
+	}
+
+	/** The one with the wicket. */
+	private lead(dt: number) {
+		const { hero } = this;
+		const { run, top, gait, clip } = DELIGHTS[this.delight];
+		if (this.lying) {
+			if (!hero.done && DOWN.test(hero.clip)) return;
+			this.lying = false;
+			hero.play(clip, { fade: 0.35, travel: false, next: "idle" });
+		}
+		this.up += dt;
+		const moving = !this.down && this.up > 0.25 && this.up < run;
+		this.pace = damp(this.pace, moving ? top : 0, moving ? 4 : 5, dt);
+		if (!this.down && !this.fans.some(({ greeting }) => greeting.on || greeting.done))
+			hero.heading += clamp(wrapAngle(this.away - hero.heading), -5 * dt, 5 * dt);
+		if (moving) hero.play(gait, { fade: 0.22 });
+		else if (this.up > 0.25 && this.pace < Math.max(0.6, top * 0.4)) {
+			if (!this.still && !this.down) hero.play(clip, { fade: 0.25, travel: false, next: "idle" });
+			this.still += dt;
+		}
+		const p = hero.group.position;
+		p.x += Math.sin(hero.heading) * this.pace * dt;
+		p.z += Math.cos(hero.heading) * this.pace * dt;
+	}
+
+	/** The picture is about to cut to `a`: open on them meeting somebody, if they have not yet. */
+	cut(a: Actor) {
+		if (this.lying) return;
+		const pair = this.pairs.find(({ greeting }) => greeting.has(a));
+		if (pair) {
+			if (!pair.greeting.on && !pair.greeting.done) pair.greeting.cut(pair.spot());
+			return;
+		}
+		if (this.fans.some(({ greeting }) => greeting.on)) return;
+		const next = this.fans.find(({ greeting }) => !greeting.done && greeting.has(a));
+		if (!next) return;
+		this.pace = 0;
+		this.up = Math.max(this.up, DELIGHTS[this.delight].run);
+		this.still ||= 1;
+		next.greeting.cut(this.facing(next.side));
+	}
+}
+
+/** The winners: most in a huddle, and three pairs who meet beside it before they close the ring. */
+export class Triumph {
+	private readonly pairs: { greeting: Greeting; at: Spot; home: { walker: Walker; spot: Spot }[] }[] = [];
+
+	constructor(rng: Rng, side: Actor[], x: number, z: number) {
+		const angle = (k: number) => turn + (k / side.length) * Math.PI * 2;
+		const spot = (a: number, far: number, facing: number): Spot => ({
+			x: x + Math.sin(a) * far,
+			z: z + Math.cos(a) * far,
+			heading: a + facing,
+		});
+		const turn = rng.range(0, Math.PI * 2);
+		// Close enough for each hand to reach the next shoulder.
+		const far = 0.34 / Math.sin(Math.PI / side.length);
+		side.forEach((actor, k) => {
+			const { x, z, heading } = spot(angle(k), far, Math.PI);
+			actor.place(x, z, heading);
+			actor.play("huddle", { fade: 0, from: (k * 0.31) % 3 });
+		});
+		for (let k = 0; k < 3; k++) {
+			const home = [0, 1].map((i) => ({
+				walker: new Walker(side[k * 3 + i] as Actor, 2.4),
+				spot: spot(angle(k * 3 + i), far, Math.PI),
+			}));
+			const [host, guest] = home.map((h) => h.walker) as [Walker, Walker];
+			const greeting = new Greeting(host.actor, guest, rng.pick(GREETINGS.five));
+			// Next to the gap they left, each pair a little behind the last.
+			const at = spot(angle(k * 3 + 0.5), far + 1.4, Math.PI / 2);
+			greeting.cut(at, k * 0.3);
+			guest.there = false;
+			this.pairs.push({ greeting, at, home });
+		}
+	}
+	/** True once the ring is closed. */
+	step(dt: number) {
+		let all = true;
+		for (const { greeting, at, home } of this.pairs) {
+			if (!greeting.done) greeting.step(at, true, dt, []);
+			for (const { walker, spot } of home) {
+				if (!greeting.done || !walker.go(spot, dt, [])) all = false;
+				else walker.actor.play("huddle", { fade: 0.35 });
+			}
+		}
+		return all;
+	}
+}
