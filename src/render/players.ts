@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { clamp, smoothstep, type Vec3 } from "../core/math.ts";
+import { clamp, damp, smoothstep, type Vec3 } from "../core/math.ts";
 import { type Player, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
@@ -579,9 +579,18 @@ function partName(mesh: THREE.Object3D): string {
 	throw new Error(`Unknown player part ${mesh.name}`);
 }
 
-/** The bat and ball come with three levels of detail side by side; keep them switched by distance. */
+/** Switches by apparent size, so that a long lens gets the detail it can see. */
+class PropLod extends THREE.LOD {
+	override update(camera: THREE.PerspectiveCamera) {
+		const { zoom } = camera;
+		camera.zoom = 0.22 / Math.tan((camera.fov * Math.PI) / 360);
+		super.update(camera);
+		camera.zoom = zoom;
+	}
+}
+/** The bat and ball come with three levels of detail side by side. The distances are for a 25 degree lens. */
 function lodProp(scene: THREE.Object3D): THREE.Object3D {
-	const lod = new THREE.LOD();
+	const lod = new PropLod();
 	const meshes: THREE.Object3D[] = [];
 	scene.traverse((o) => {
 		if ((o as THREE.Mesh).isMesh) meshes.push(o);
@@ -625,6 +634,8 @@ export interface PlayOptions {
 	receive?: { point: THREE.Vector3; grab: number };
 	/** Look at a specific point instead of tracking the ball. */
 	focus?: THREE.Vector3;
+	/** Trunk leaning to the actor's left, in radians, or to the right for a left-hander. */
+	lean?: number;
 	/** Shake hands. Everything here may change from frame to frame. */
 	shake?: Handshake;
 	/** Clip to settle into afterwards. */
@@ -728,6 +739,8 @@ export class Actor {
 	private readonly was = V();
 	private readonly velocity = V();
 	private readonly lean = V();
+	/** The lean asked for by the clip, eased in and out. */
+	private tilt = 0;
 	private bat?: THREE.Object3D;
 	private batBlur?: BatBlur;
 	private finished = false;
@@ -1047,7 +1060,8 @@ export class Actor {
 			const pace = Math.hypot(this.velocity.x, this.velocity.z);
 			if (pace > 0.4) {
 				const want = clamp(pace / (info.speed * this.stature), 0.5, 1.9);
-				stride = clamp(want ** 0.45, 0.8, 1.2);
+				// Bowlers run in on short, quick steps.
+				stride = clamp(want ** 0.45, 0.8, this.clip === "bowl_run" ? 0.9 : 1.2);
 				rate = want / stride;
 				if (rate > 1) rate = 1 + (rate - 1) * (0.35 + 0.65 * this.kit.grounded(this.clip, this.time / info.duration));
 			}
@@ -1308,11 +1322,11 @@ export class Actor {
 		const weight = smoothstep(-0.21, 0, t) * (1 - smoothstep(0, 0.15, t));
 		const point = this.toClip(v1.copy(take.point));
 		const height = info.grabPoint?.[1] ?? point.y;
-		if (this.clip === "catch_high") {
+		if (/^catch_(high|leap)$/.test(this.clip)) {
 			// A high chance needs a jump. Use a ballistic arc centred on the catch.
 			const jump = clamp(point.y - height - 0.12, 0, 0.69);
 			const edge = Math.abs(t) - Math.sqrt(jump / 4.905);
-			if (jump > 0 && edge > 0 && edge < 0.2) {
+			if (this.clip === "catch_high" && jump > 0 && edge > 0 && edge < 0.2) {
 				const cushion = Math.sin((Math.PI * edge) / 0.2) * Math.min(0.095, jump * 0.4);
 				kit.legs.stretch(pose, 1, cushion);
 			}
@@ -1362,10 +1376,12 @@ export class Actor {
 		this.lean.lerp(v2, 1 - Math.exp(-6 * dt));
 		const spine = this.at.spine as number;
 		const { q } = this.pose;
-		if (Math.abs(this.lean.x) + Math.abs(this.lean.z) < 1e-4) return;
+		this.tilt = damp(this.tilt, (this.options.lean ?? 0) * (this.lefty ? -1 : 1), 6, dt);
+		const side = this.lean.x + this.tilt;
+		if (Math.abs(side) + Math.abs(this.lean.z) < 1e-4) return;
 		// Lean above the pelvis so the planted leg stays fixed. Convert from
 		// the facing direction into the moving hips' local frame.
-		v2.set(this.lean.z, 0, -this.lean.x).applyQuaternion(q1.fromArray(q, this.kit.rig.hips * 4).invert());
+		v2.set(this.lean.z, 0, -side).applyQuaternion(q1.fromArray(q, this.kit.rig.hips * 4).invert());
 		const angle = v2.length();
 		pre(q, spine, v2.normalize(), angle);
 	}

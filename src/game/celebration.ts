@@ -77,7 +77,7 @@ export function winners(last: Gesture[] = []): [Solo, Solo] {
 	return [one, two];
 }
 
-/** How the fielding side takes a wicket: a clap and a walk in, a round of high fives, or everyone sprinting after someone. */
+/** How the fielding side takes a wicket: a clap and a walk in, a round of greetings, or everyone sprinting after someone. */
 export type Joy = "clap" | "five" | "sprint";
 
 /** Read the match just after a wicket. `runs` is what the batter had made, `special` a catch or a stop to remember. */
@@ -94,3 +94,15 @@ export function joy(rng: Rng, m: Match, o: { runs: number; hatTrick?: boolean; s
 	// The first few matter most.
 	return roll < (i.wickets <= 2 ? 0.45 : 0.25) ? "sprint" : roll < 0.8 ? "five" : "clap";
 }
+
+/** What the one who took it does first: a few steps and a fist, a roar on the spot, arms out like wings, a long sprint. */
+export type Delight = "stroll" | "fist" | "roar" | "jump" | "wings" | "dash";
+/** Repeats are weights. */
+const DELIGHT: Record<Joy, Delight[]> = {
+	clap: ["stroll", "fist"],
+	five: ["stroll", "stroll", "fist", "roar", "roar", "jump", "wings"],
+	sprint: ["dash", "dash", "wings", "roar", "jump"],
+};
+/** Never the same twice running. */
+export const delight = (rng: Rng, kind: Joy, last?: Delight): Delight =>
+	rng.pick(DELIGHT[kind].filter((d) => d !== last));

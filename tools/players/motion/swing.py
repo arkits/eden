@@ -15,6 +15,7 @@ import numpy as np
 import torch
 from scipy.interpolate import BSpline, PchipInterpolator
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
+from scipy.spatial.transform import RotationSpline
 
 import grip
 import shoulder
@@ -32,11 +33,17 @@ PLAN = {
     "loft_straight": ("front", .2), "loft_cover": ("front", .2), "flick": ("front", 0), "slog_mid": ("front", -.06),
     "slog_sweep": ("front", -.06), "sweep": ("front", -.10), "defend_front": ("front", 0), "defend_back": ("block", 1), "cut": ("back", -.08),
     "late_cut": ("back", -.10), "pull": ("back", -.12), "hook": ("back", -.14), "leave": ("back", -.24),
-    "bat_bowled": ("front", .04),
+    "bat_bowled": ("front", .04), "scoop": ("front", -.22), "ramp": ("back", -.30), "reverse_sweep": ("front", -.30),
+    "switch_hit": ("front", -.30),
 }
 # The capture for this one stops the bat upright in front of the face, which no wrist can do. It finishes over the
 # shoulder like the other loft.
 FINISH = {"loft_cover": "loft_straight"}
+# drawn.py asks for more than a wrist can do in these, so the bat need not meet the ball at the angle it had.
+DRAWN = "scoop", "ramp", "reverse_sweep", "switch_hit"
+# How the ramp gets its bat under the ball: seconds before it, where the toe points and which way the blade faces. Out to
+# the off side first and then level in front, so the wrists never have to turn over.
+UNDER = (-.2, ((-.70, .60, .25), (-.40, -.10, -.90))), (-.1, ((-.72, .10, .65), (-.40, .40, -.80)))
 READY = "bat_stance", "bat_trigger"
 MISS = .3  # seconds into bat_bowled when the ball goes past the bat
 # In a straight-bat stroke the blade lags behind the hands, with its face open to the off side: seconds before the ball,
@@ -95,12 +102,13 @@ def nearest(points, clothes):
     return tt(at), tt(way), tt(on)
 
 
-def swing(r, p, fps, clothes, arms, hands, want, turn, left, meet=None, hit=None, legs=(), pace=None, loft=False, lead=False, say=""):
+def swing(r, p, fps, clothes, arms, hands, want, turn, left, meet=None, hit=None, legs=(), pace=None, loft=False, lead=False, loose=False, say=""):
     """Solve the bat's path, how the gloves sit on it and both elbows together.
 
     arms: the way each upper arm should point {side: (direction, weight)}. hands: where the hands should be, and weight.
     want: the bat's turn, with weight `turn`. left: across the chest. pace: how fast
-    the toe should go in each frame, or nothing. loft: whether both elbows open as they do in a lofted drive. meet: where the ball is on frame `hit`, when the bat strikes it. lead: whether to meet it with the bat turned as in `want`."""
+    the toe should go in each frame, or nothing. loft: whether both elbows open as they do in a lofted drive. meet: where the ball is on frame `hit`, when the bat strikes it. lead: whether to meet it with the bat turned as in `want`.
+    loose: whether the hands and the bat may shift to suit the wrists as they meet it."""
     n, dt = len(r), 1 / fps
     P0, R0 = p[:, BAT].copy(), r[:, BAT].copy()
     bone = {s: [BI[f"{b}_{s}"] for b in ("upperarm", "forearm", "hand")] for s in "LR"}
@@ -248,7 +256,7 @@ def swing(r, p, fps, clothes, arms, hands, want, turn, left, meet=None, hit=None
         if meet is not None:
             t = torch.arange(n, dtype=D) - hit
             near_hit = torch.exp(-.5 * (t / (.012 * fps)) ** 2)
-            c["ball"] = 3e4 * ((P[hit] + R[hit] @ SWEET - tt(meet)) ** 2).sum() + (300 if lead else 4e3) * ((P[hit] - tt(meet - want[hit] @ SWEET.numpy() if lead else P0[hit])) ** 2).sum() + (15 if lead else 60) * (near_hit * (W ** 2).sum(-1)).sum()
+            c["ball"] = 3e4 * ((P[hit] + R[hit] @ SWEET - tt(meet)) ** 2).sum() + (20 if loose else 300 if lead else 4e3) * ((P[hit] - tt(meet - want[hit] @ SWEET.numpy() if lead else P0[hit])) ** 2).sum() + (3 if loose else 15 if lead else 60) * (near_hit * (W ** 2).sum(-1)).sum()
         return c
 
     def round_the_arm(cur):
@@ -392,6 +400,8 @@ def stroke(name, r, p, info, clothes, lead=None, finish=None, meet=None):
     place = (place + (after[hit] - place[hit]) * near) * share + after * (1 - share)
     want = bat
     firm = 3 * ease((time + .2) / .2)
+    # After the ball the hands rise as they were captured, or stay where the film has them.
+    pull = 1.2 + (8 if name.startswith("loft_") else 15) * ease((time - .02) / .1) * (1 - share[:, 0])
     if lead:
         r0, p0, fps0 = lead
         at = np.clip(np.round(np.arange(len(r)) * fps0 / fps).astype(int), 0, len(r0) - 1)
@@ -399,9 +409,10 @@ def stroke(name, r, p, info, clothes, lead=None, finish=None, meet=None):
         F0 = trunk(p0, 34 if kind == "front" else None)
         arms = {s: (mv(F @ T(F0), upper(p0, s)), 2.5 + 3.5 * follow + 3 * late) for s in "LR"}
         # A defensive bat stays as straight to a high ball as to a low one, which also keeps the hands clear of the body.
+        # A flick does that by lifting the toe.
         solved = F @ T(F0) @ r0[:, BAT]
         other = np.broadcast_to(T(solved[hit]) @ want[hit], want.shape)
-        want = solved @ slerp(np.broadcast_to(np.eye(3), want.shape), other, near[:, 0] * (0 if name.startswith("defend_front") else .5))
+        want = solved @ slerp(np.broadcast_to(np.eye(3), want.shape), other, near[:, 0] * dict(defend_front=0, flick=1).get(name.split("__")[0], .5))
         place = middle(p, "upperarm") + mv(F @ T(F0), middle(p0, "hand") - middle(p0, "upperarm"))
         there = meet + want[hit] @ (T(r0[hit, BAT]) @ (middle(p0, "hand") - p0[:, BAT])[hit] - SWEET.numpy())
         place = place + (there - place[hit]) * near
@@ -416,6 +427,12 @@ def stroke(name, r, p, info, clothes, lead=None, finish=None, meet=None):
         opened = np.stack([np.cross(lag, z), lag, z], -1)
         want = slerp(want, opened, ease((time + .36) / .1) * (1 - ease((time + .1) / .1)))
         firm = 3 * ease((time + .36) / .1)
+    elif name == "ramp":
+        turns = [want[0], *(np.stack([np.cross(toe, z), toe, z], -1) for toe, z in (unit(np.array(x)) for _, x in UNDER)), want[hit]]
+        way = RotationSpline([time[0], *(x for x, _ in UNDER), 0], Q.from_matrix(np.stack(turns)))
+        want = np.where((time < 0)[:, None, None], way(np.minimum(time, 0)).as_matrix(), want)
+        firm = 5 * ease((time - until) / .1) + 8 * (1 - ease((time - time[0]) / .15))
+        pull = np.maximum(pull, 6 * ease((time - until) / .1))
     turn = .8 + firm * (1 if lead else 1 - ease((time - .03) / .12)) + 4 * late
     if lead:
         # The game mixes these clips, so their bats must agree as they meet the ball.
@@ -430,15 +447,13 @@ def stroke(name, r, p, info, clothes, lead=None, finish=None, meet=None):
         # touchup.mjs timed these to be at their fastest as they meet the ball. Mixing clips costs a little of it.
         toe = p[:, BAT] + r[:, BAT] @ [0, .86, 0]
         pace = np.linalg.norm(np.diff(toe, axis=0, prepend=toe[:1]), axis=1) * fps * ((time > -.12) & (time < .07)) * (1.04 if lead else 1)
-    # After the ball the hands rise as they were captured, or stay where the film has them.
-    pull = 1.2 + (8 if name.startswith("loft_") else 15) * ease((time - .02) / .1) * (1 - share[:, 0])
     if name.startswith("defend_front"):
         # A dead bat does not bounce.
         pull = np.maximum(pull, 1.2 + 14 * ease((time + .12) / .08))
     if lead:
         pull = np.maximum(pull, 4)
     return swing(r, p, fps, clothes, arms, (place, pull), want, turn, F[:, :, 0],
-                 meet, hit, limbs(p), pace, name.startswith("loft_"), lead is not None, name)
+                 meet, hit, limbs(p), pace, name.startswith("loft_"), lead is not None, name in DRAWN, name)
 
 
 def ready(name, r, p, info, clothes):

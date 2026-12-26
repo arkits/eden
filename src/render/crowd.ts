@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { damp, Rng } from "../core/math.ts";
+import { damp, Rng, type Vec3 } from "../core/math.ts";
 import { type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import { crowdSides, VENUES, type VenueId } from "../data/venues.ts";
 import { CAST, LIGHT, type People, SKIN } from "./people.ts";
@@ -499,6 +499,31 @@ export class Crowd {
 	favour(home: boolean, seconds: number) {
 		this.happy = home ? 1 : -1;
 		this.upset = seconds;
+	}
+	/** Someone with a reason to cheer near a point, and well inside a group of them: the middle of their chest. */
+	supporter(p: Vec3): THREE.Vector3 {
+		const { seat, count } = this.seats;
+		const happy: THREE.Vector3[] = [];
+		for (let i = 0; i < count; i++) {
+			if (this.upset > 0 && (this.visitor[i] ? -1 : 1) !== this.happy) continue;
+			const at = new THREE.Vector3().fromArray(seat, i * 4);
+			happy.push(at.set(at.x * this.flipped, at.y, at.z * this.flipped));
+		}
+		const best = new THREE.Vector3(p.x, p.y, p.z);
+		const nearest = () => {
+			const gap = happy.map((h) => h.distanceToSquared(best));
+			best.copy(happy[gap.indexOf(gap.reduce((a, b) => Math.min(a, b), Number.POSITIVE_INFINITY))] ?? best);
+		};
+		nearest();
+		// The nearest may be at the edge of their block. Step towards the middle of those around.
+		for (let k = 0; k < 2; k++) {
+			const near = happy.filter((h) => h.distanceToSquared(best) < 100);
+			best.set(0, 0, 0);
+			for (const h of near) best.addScaledVector(h, 1 / near.length);
+			nearest();
+		}
+		best.y += 1;
+		return best;
 	}
 	/** The whole ground turns round when the bowling changes ends. */
 	turn(far: boolean) {

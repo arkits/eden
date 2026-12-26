@@ -1,5 +1,5 @@
 // The eight variants round a stroke: the same swing on the same clock, taken to another line and height.
-import { about, B, Clip, clamp, ease, vec, window } from "./body.mjs";
+import { about, B, Clip, clamp, ease, quat, vec, window } from "./body.mjs";
 import { clearTurf, follow, leaning, TRUNK } from "./moves.mjs";
 
 const SWEET = vec(0, 0.69, 0.018);
@@ -9,13 +9,16 @@ const sides = ["L", "R"];
 
 /** How each stroke reaches. `foot` strides to the ball between `go` and comes home between `home`; the other one follows
  * a little. `body` is the share of the line the hips cover, and `sink` how far they may drop or rise for the height.
- * `tilt` is the share of the rest of the height that comes from the angle of the bat. */
+ * `tilt` is the share of the rest of the height that comes from the angle of the bat, and `ahead` how many
+ * metres further forward the bat meets the ball for each metre of height. Such a bat only lifts its toe: it does not
+ * lean over with the trunk. */
 const FRONT = { foot: "L", other: 0, body: 0.56, sink: [-0.13, 0.07], tilt: 0 };
 const BACK = { foot: "R", other: 0.15, body: 0.4, sink: [-0.11, 0.05], tilt: 0.45 };
 const REACH = {
 	drive_straight: { ...FRONT, go: [0, 0.24], home: [1.35, 1.62] },
 	drive_cover: { ...FRONT, go: [0.1, 0.3], home: [1.25, 1.5] },
 	defend_front: { ...FRONT, body: 0.72, go: [0.06, 0.27], home: [1.66, 1.9] },
+	flick: { ...FRONT, go: [0.1, 0.31], home: [1.54, 1.84], tilt: 0.55, ahead: 0.7, sink: [-0.13, 0.12] },
 	sweep: { ...FRONT, go: [0.02, 0.2], home: [1.28, 1.52], sink: [0, 0] },
 	slog_sweep: { ...FRONT, go: [0.02, 0.2], home: [1.28, 1.52], sink: [0, 0] },
 	slog_mid: { ...FRONT, go: [0.18, 0.36], home: [1.4, 1.64], tilt: 0.3 },
@@ -27,13 +30,17 @@ const away = (t, go, home) => ease((t - go[0]) / (go[1] - go[0])) * (1 - ease((t
 
 /** Meet the ball `by` further along each axis than the stroke does. */
 function reach(clip, name, by, plan) {
-	const { foot, other, body, sink, tilt, go, home, trail = go, back = home } = plan;
+	const { foot, other, body, sink, tilt, ahead = 0, go, home, trail = go, back = home } = plan;
 	const hit = clip.info.events.contact;
 	const frames = Array.from({ length: Math.round(((clip.frames.length - 1) / clip.fps) * FPS) + 1 }, (_, i) =>
 		clip.sample(i / FPS),
 	);
 	const out = new Clip(name, { loop: false, events: clip.info.events, stroke: clip.name }, FPS, frames);
-	const aim = clip.event("contact").at("socket_bat", SWEET).add(by);
+	const aim = clip
+		.event("contact")
+		.at("socket_bat", SWEET)
+		.add(by)
+		.add(vec(0, 0, ahead * by.y));
 	const hips = vec(by.x * body, clamp(by.y * 0.5, ...sink), by.z);
 	const low = clamp(-by.y, -0.3, 0.3);
 	const feet = [];
@@ -67,8 +74,9 @@ function reach(clip, name, by, plan) {
 	const swing = (b, on, angle, move) => {
 		if (on <= 0) return b;
 		const grip = b.at("socket_bat");
-		const blade = b.at("socket_bat", SWEET).sub(grip);
-		const turn = about(vec(-blade.z, 0, blade.x).normalize(), angle * on);
+		const upright = quat().slerp(lean, on);
+		const blade = b.at("socket_bat", SWEET).sub(grip).applyQuaternion(upright);
+		const turn = about(vec(-blade.z, 0, blade.x).normalize(), angle * on).multiply(upright);
 		const hands = sides.map((s) => [
 			b.at(`hand_${s}`).sub(grip).applyQuaternion(turn).add(grip).addScaledVector(move, on),
 			turn.clone().multiply(b.R[B[`hand_${s}`]]),
@@ -88,7 +96,9 @@ function reach(clip, name, by, plan) {
 	};
 	const met = out.event("contact").clone();
 	const short = aim.clone().sub(met.at("socket_bat", SWEET));
-	const blade = met.at("socket_bat", SWEET).sub(met.at("socket_bat"));
+	const lean = quat();
+	if (ahead) lean.copy(clip.event("contact").R[B.socket_bat]).multiply(met.R[B.socket_bat].clone().invert());
+	const blade = met.at("socket_bat", SWEET).sub(met.at("socket_bat")).applyQuaternion(lean);
 	const angle = clamp((short.y * tilt) / Math.hypot(blade.x, blade.z), -0.45, 0.45);
 	const move = short.clone();
 	for (let k = 0; k < 8; k++) move.add(aim.clone().sub(swing(met.clone(), 1, angle, move).at("socket_bat", SWEET)));

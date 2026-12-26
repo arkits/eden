@@ -23,8 +23,8 @@ def wrist(H, e, b, k):
     zz = z - dot(z, e)[..., None] * e; c = k * torch.cross(e, b, dim=-1)
     return torch.atan2(-ez, ey), torch.atan2(-ex, (ey * ey + ez * ez).add(1e-9).sqrt()), torch.atan2(-dot(zz, b), dot(zz, c))
 RANGE = dict(bend=(-12, 46), ulnar=(16, 27), turn=(0, 72))  # middle and half-width, in degrees
-def solve(t, fps, sh, le, el0, mid, keys, one, torso, head, legs, floor=.012, say="", resting=False):
-    """sh: shoulders {s:(n,3)}; el0: the way each elbow points; mid: between the hands; keys: rows of (frame, toe direction, face, pull)."""
+def solve(t, fps, sh, le, el0, mid, keys, one, torso, head, legs, floor=.012, say="", resting=False, hold=1):
+    """sh: shoulders {s:(n,3)}; el0: the way each elbow points; mid: between the hands; keys: rows of (frame, toe direction, face, pull); hold: how firmly the hands keep to mid."""
     D = torch.float64; tt = lambda a: torch.tensor(np.asarray(a), dtype=D); n = len(t); dt = 30 / fps
     kt = np.array([k[0] for k in keys], float)
     from scipy.interpolate import PchipInterpolator
@@ -64,7 +64,7 @@ def solve(t, fps, sh, le, el0, mid, keys, one, torso, head, legs, floor=.012, sa
     def cost(T, W, S, Z):
         R, P, A = pose(T, W, S, Z); y, z = R[..., 1], R[..., 2]; c = {}; c["roll"] = (Z ** 2).sum() * 1.6 + over(Z.abs(), .3).sum() * 60 + (d2(Z) ** 2).sum() * .5 * dt
         c["key"] = (w_ax * ((y - R0[..., 1]) ** 2).sum(-1)).sum() * 9 + (w_fz * ((z - R0[..., 2]) ** 2).sum(-1)).sum() * 5
-        grip = P + y * .118; c["mid"] = ((grip - midt) ** 2).sum() * 18
+        grip = P + y * .118; c["mid"] = ((grip - midt) ** 2).sum() * 18 * hold
         pts = torch.stack([P, P + y * .84, P + y * .45 + z * .25], 1); c["smooth"] = (d3(pts) ** 2).sum() * 30 * dt + (d2(pts) ** 2).sum() * 1.2 * dt
         for i, (s, k) in enumerate((("L", 1), ("R", -1))):
             H, w, el, e, b, L = A[s]; on = wide if s == "L" else 1 - onet; bend, uln, turn = wrist(H, e, b, k)
