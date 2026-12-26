@@ -66,6 +66,8 @@ export class Stage {
 	private readonly m4 = new THREE.Matrix4();
 	private time = 0;
 	private castKey = "";
+	/** The bails of each wicket at rest, and its lights. */
+	private readonly bails: { parts: THREE.Object3D[]; home: THREE.Vector3[]; led: THREE.MeshStandardMaterial[] }[];
 
 	private constructor(p: Pick<Stage, "world" | "stadium" | "field" | "kit" | "wickets">) {
 		this.world = p.world;
@@ -97,6 +99,15 @@ export class Stage {
 		this.world.reflect(this.stadium);
 		this.wickets.striker.join(this.arena);
 		this.wickets.bowler.join(this.arena);
+		this.bails = [this.wickets.striker, this.wickets.bowler].map(({ parts, group }) => {
+			const led = new Set<THREE.MeshStandardMaterial>();
+			group.traverse((o) => {
+				const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+				if (m?.name === "M_StumpLED") led.add(m);
+			});
+			const loose = parts.slice(3);
+			return { parts: loose, home: loose.map((p) => p.position.clone()), led: [...led] };
+		});
 		const ump = (x: number, z: number, h: number, face: string, from = 0) => {
 			const a = this.kit.create("umpire", "ump", undefined, face);
 			a.place(x, z, h);
@@ -206,8 +217,14 @@ export class Stage {
 	/** Advance animation. `gdt` is game time, `dt` real time. */
 	update(gdt: number, dt: number) {
 		this.time += dt;
-		if (this.replayAt !== undefined) this.recorder.pose(this.replayAt);
-		else {
+		if (this.replayAt !== undefined) {
+			this.recorder.pose(this.replayAt);
+			// A recording holds where the bails were, not their lights, and the lights are what a line decision goes by.
+			for (const { parts, home, led } of this.bails) {
+				const off = parts.some((p, i) => p.position.distanceToSquared(home[i] as THREE.Vector3) > 0.004 ** 2);
+				for (const m of led) m.emissiveIntensity = off ? 7 : 0;
+			}
+		} else {
 			const ball = this.ball.object.visible ? this.ball.position : undefined;
 			for (const a of this.allActors) {
 				a.watch = a === this.ballHolder ? undefined : ball;
@@ -296,9 +313,10 @@ export class Follower {
 		this.ox = this.actor.group.position.x - x;
 		this.oz = this.actor.group.position.z - z;
 	}
-	follow(x: number, z: number, heading: number, dt: number, rate = 5, turn = 11) {
+	/** `bias` is how far off the simulated Z to settle. */
+	follow(x: number, z: number, heading: number, dt: number, rate = 5, turn = 11, bias = 0) {
 		this.ox = damp(this.ox, 0, rate, dt);
-		this.oz = damp(this.oz, 0, rate, dt);
+		this.oz = damp(this.oz, bias, rate, dt);
 		this.actor.group.position.set(x + this.ox, 0, z + this.oz);
 		const by = wrapAngle(heading - this.actor.heading);
 		this.actor.pivot(by);

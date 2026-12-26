@@ -406,6 +406,34 @@ button {
 	font-weight: 800;
 }
 
+/* A line of numbers in the corner */
+.strip {
+	position: absolute;
+	left: calc(var(--u) * 2.4);
+	top: max(calc(var(--u) * 2), env(safe-area-inset-top));
+	display: flex;
+	align-items: baseline;
+	gap: calc(var(--u) * 1.6);
+	background: var(--ink);
+	border-left: calc(var(--u) * 0.5) solid var(--gold);
+	padding: calc(var(--u) * 0.5) calc(var(--u) * 1.4) calc(var(--u) * 0.6);
+	white-space: nowrap;
+	font-weight: 600;
+	font-size: calc(var(--u) * 1.8);
+	color: var(--mute);
+	animation: slide-l 0.5s var(--ease);
+}
+.strip b {
+	color: var(--gold);
+	font-weight: 700;
+}
+.strip strong {
+	color: var(--ivory);
+	font-weight: 800;
+	font-size: 1.35em;
+	line-height: 1;
+}
+
 /* Replay */
 .wipe {
 	position: absolute;
@@ -550,6 +578,11 @@ kbd {
 	transform: translateX(-50%);
 	width: calc(var(--u) * 34);
 }
+/* The delivery menu can reach down past the middle of a short window, so the hints go beside it. */
+.menu-balls ~ .hints {
+	left: calc(var(--u) * 28);
+	top: calc(var(--u) * 7.5);
+}
 .meter p {
 	font-weight: 700;
 	text-align: center;
@@ -647,6 +680,59 @@ kbd {
 	justify-content: center;
 	font-size: calc(var(--u) * 4);
 	font-weight: 800;
+}
+
+.drs > p {
+	padding: calc(var(--u) * 0.7) calc(var(--u) * 1.4);
+	border-top: 1px solid #ffffff1a;
+	text-align: center;
+	font-weight: 600;
+}
+.sound section {
+	display: flex;
+	align-items: center;
+	height: calc(var(--u) * 9);
+	padding: 0 calc(var(--u) * 1.4);
+}
+.sound i {
+	flex: 1;
+	margin-right: 1px;
+	background: #63dd95;
+	opacity: 0;
+}
+.sound i.on {
+	opacity: 1;
+}
+.sound > p {
+	min-height: calc(var(--u) * 3.6);
+}
+.countdown {
+	position: absolute;
+	left: calc(var(--u) * 5);
+	bottom: calc(var(--u) * 13);
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 1.6);
+	background: var(--ink);
+	border-left: calc(var(--u) * 0.9) solid var(--t2, var(--gold));
+	padding-right: calc(var(--u) * 2.4);
+}
+.countdown p {
+	display: grid;
+	font-weight: 600;
+	font-size: calc(var(--u) * 1.9);
+}
+.secs {
+	display: grid;
+	place-items: center;
+	min-width: 2em;
+	font-size: calc(var(--u) * 4.4);
+	font-weight: 800;
+	line-height: 1;
+}
+.countdown .secs {
+	background: var(--t, var(--ink-2));
+	padding: calc(var(--u) * 1.1) 0;
 }
 
 /* Panels */
@@ -1696,6 +1782,38 @@ kbd.face {
 	}
 	.touch :is(.stick, .pads) {
 		bottom: calc(var(--u) * 19);
+	}
+	/* The score takes three rows here, and the buttons across the top leave no room beside them. */
+	.meter {
+		bottom: calc(var(--u) * 20.5);
+	}
+	.is-touch .meter {
+		bottom: calc(var(--u) * 20.5 + 146px);
+	}
+	.strip {
+		left: 8px;
+		top: calc(max(calc(var(--u) * 2), env(safe-area-inset-top)) + max(32px, calc(var(--u) * 3.4)) + 8px);
+	}
+	.menu-balls {
+		left: 8px;
+	}
+	.speed {
+		right: 8px;
+	}
+	.menu-balls,
+	.speed {
+		top: calc(max(calc(var(--u) * 2), env(safe-area-inset-top)) + max(32px, calc(var(--u) * 3.4)) + var(--u) * 5);
+	}
+	.menu-balls ~ .hints {
+		left: calc(var(--u) * 2.4);
+		top: 48%;
+	}
+	.drs {
+		right: 8px;
+	}
+	.countdown {
+		left: 8px;
+		bottom: calc(var(--u) * 38);
 	}
 	.title .in {
 		--side: 24px;

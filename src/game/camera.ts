@@ -149,7 +149,7 @@ export class CameraRig {
 type At = () => THREE.Vector3;
 
 /** Field of view, in degrees, that fits `span` metres at a distance. */
-const angleOf = (span: number, distance: number) => (2 * Math.atan(span / 2 / distance) * 180) / Math.PI;
+export const angleOf = (span: number, distance: number) => (2 * Math.atan(span / 2 / distance) * 180) / Math.PI;
 
 export const shots = {
 	/** The classic gantry shot from behind the bowler's arm, zooming in with the ball. */

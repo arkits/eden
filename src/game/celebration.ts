@@ -3,7 +3,8 @@ import type { BallResult, Match } from "../sim/rules.ts";
 
 /** What a boundary means to the batting side. */
 export type Occasion = "won" | "big" | "routine" | "flat" | "lost";
-export type Solo = "bat_leap" | "bat_roar" | "bat_pump" | "bat_dejected";
+/** `bat_walk` is no gesture at all: a stroll down the pitch, bat in hand. */
+export type Solo = "bat_leap" | "bat_roar" | "bat_pump" | "bat_dejected" | "bat_walk";
 /** `bat_punch` is the glove punch with the other batter. */
 export type Gesture = Solo | "bat_punch";
 
@@ -32,7 +33,10 @@ export function occasion(m: Match, r: BallResult): Occasion {
 /** Repeats are weights. */
 const GESTURES: Record<"big" | "routine", Record<4 | 6, Gesture[]>> = {
 	big: { 4: ["bat_pump", "bat_roar"], 6: ["bat_leap", "bat_leap", "bat_roar"] },
-	routine: { 4: ["bat_pump", "bat_punch"], 6: ["bat_pump", "bat_roar", "bat_leap"] },
+	routine: {
+		4: ["bat_walk", "bat_walk", "bat_pump", "bat_punch"],
+		6: ["bat_walk", "bat_walk", "bat_walk", "bat_pump", "bat_roar", "bat_leap"],
+	},
 };
 /** How often the partner comes down to punch gloves afterwards. */
 const PARTNER = { big: { 4: 0.6, 6: 0.7 }, routine: { 4: 0, 6: 0.3 } };
@@ -71,4 +75,22 @@ export function winners(last: Gesture[] = []): [Solo, Solo] {
 		(g) => !last.includes(g),
 	);
 	return [one, two];
+}
+
+/** How the fielding side takes a wicket: a clap and a walk in, a round of high fives, or everyone sprinting after someone. */
+export type Joy = "clap" | "five" | "sprint";
+
+/** Read the match just after a wicket. `runs` is what the batter had made, `special` a catch or a stop to remember. */
+export function joy(rng: Rng, m: Match, o: { runs: number; hatTrick?: boolean; special?: boolean }): Joy {
+	const i = m.current;
+	if (m.result) return m.result.winner === i.bowling ? "sprint" : "clap";
+	const rr = m.requiredRate;
+	const closing = rr !== undefined && m.ballsLeft <= 24 && rr < 15;
+	if (o.hatTrick || o.special || o.runs >= 45 || i.superOver || closing) return "sprint";
+	const roll = rng.next();
+	// Settled already, one way or the other, or only a tail-ender.
+	const over = rr !== undefined && (rr > 16 || rr < 3);
+	if (over || (i.wickets >= 8 && o.runs < 12)) return roll < 0.7 ? "clap" : "five";
+	// The first few matter most.
+	return roll < (i.wickets <= 2 ? 0.45 : 0.25) ? "sprint" : roll < 0.8 ? "five" : "clap";
 }

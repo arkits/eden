@@ -1,5 +1,6 @@
 import { type Player, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
 import type { Action, Bind } from "../game/input.ts";
+import type { Strip } from "../game/strips.ts";
 import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 import type { VariationInfo } from "../sim/delivery.ts";
 import { type BatterCard, type BowlerCard, type Innings, type Match, oversText } from "../sim/rules.ts";
@@ -20,6 +21,9 @@ export const figures = (b: BowlerCard) => `${b.wickets}/${b.runs}`;
 
 const ballClass = (l: string) =>
 	l === "W" ? "w" : l === "4" ? "b4" : l === "6" ? "b6" : /wd|nb|b$/.test(l) ? "x" : "";
+
+/** "2 reviews left" */
+export const reviewsLeft = (n: number) => (n ? `${n} review${n === 1 ? "" : "s"} left` : "No reviews left");
 
 export interface Stat {
 	label: string;
@@ -210,6 +214,20 @@ export class Hud {
 			seconds,
 		); // prettier-ignore
 	}
+	/** A line of numbers in the corner, away from the score and the controls. */
+	strip(s: Strip | undefined, seconds = 4.5) {
+		this.show(
+			"strip",
+			s &&
+				h(
+					"div",
+					{ class: "strip" },
+					h("b", null, s.title),
+					...s.items.map((x) => h("span", null, h("strong", null, x.value), ` ${x.label}`)),
+				),
+			seconds,
+		);
+	}
 	clearLower() {
 		this.show("lower", undefined);
 	}
@@ -236,8 +254,10 @@ export class Hud {
 			5,
 		);
 	}
-	replay(on: boolean) {
-		this.show("replay", on ? h("div", { class: "replay" }, "Replay") : undefined);
+	replay(on: boolean, label = "Replay") {
+		// They share a corner.
+		if (on) this.strip(undefined);
+		this.show("replay", on ? h("div", { class: "replay" }, label) : undefined);
 	}
 	skippable(on: boolean) {
 		this.show(
@@ -354,7 +374,12 @@ export class Hud {
 		}
 	}
 
-	drs(rows: { label: string; value: string; tone: "r" | "g" | "a" }[] | undefined, shown = 0, verdict?: string) {
+	drs(
+		rows: { label: string; value: string; tone: "r" | "g" | "a" }[] | undefined,
+		shown = 0,
+		verdict?: string,
+		note?: string,
+	) {
 		this.show(
 			"drs",
 			rows &&
@@ -371,8 +396,49 @@ export class Hud {
 						),
 					),
 					verdict && h("div", { class: `verdict shown ${verdict === "Out" ? "r" : "g"}` }, verdict),
+					note && h("p", null, note),
 				),
 		);
+	}
+	/** What the microphone in the stumps heard, drawn up to `t` seconds after the ball passed the bat: nothing much. */
+	sound(t: number | undefined) {
+		if (t === undefined) return this.show("sound", undefined);
+		const N = 60;
+		const SPAN = 0.12;
+		let el = this.slots.get("sound");
+		if (!el) {
+			const bars = Array.from({ length: N }, (_, k) =>
+				h("i", { style: { height: `${5 + 6 * Math.abs(Math.sin(k * 2.7) * Math.sin(k * 1.3 + 1))}%` } }),
+			);
+			el = h("div", { class: "drs sound" }, h("h3", null, "Edge check"), h("section", null, ...bars), h("p"));
+			this.show("sound", el);
+		}
+		const to = ((t + SPAN) / (2 * SPAN)) * N;
+		el.querySelectorAll("i").forEach((b, k) => {
+			b.classList.toggle("on", k <= to);
+		});
+		(el.querySelector("p") as HTMLElement).textContent = to < N * 0.75 ? "" : "No bat";
+	}
+	/** Seconds left to ask for a review, on a clock of its own or in the prompt. */
+	countdown(team: TeamId | undefined, seconds = 0, left = 0) {
+		if (!team) return this.show("countdown", undefined);
+		const text = String(Math.max(0, Math.ceil(seconds)));
+		const el =
+			this.root.querySelector<HTMLElement>(".secs") ??
+			(() => {
+				const secs = h("b", { class: "secs" });
+				this.show(
+					"countdown",
+					h(
+						"div",
+						{ class: `countdown team-${team}` },
+						secs,
+						h("p", null, h("span", null, "Review?"), h("span", null, reviewsLeft(left))),
+					),
+				);
+				return secs;
+			})();
+		if (el.textContent !== text) el.textContent = text;
 	}
 	versus(a: TeamId, b: TeamId, line: string) {
 		const side = (id: TeamId, text: string) =>
@@ -450,33 +516,30 @@ export class Hud {
 			),
 		);
 	}
-	review(text: string, seconds: number): { answer: Promise<boolean>; close: () => void } {
-		let close = () => {};
+	/** Ask the player. The caller runs the clock, with `countdown`, and closes this when it is up. */
+	review(team: TeamId, text: string, left: number): { answer: Promise<boolean>; close: (yes: boolean) => void } {
+		let close = (_: boolean) => {};
 		const answer = this.ask<boolean>("side", (done) => {
-			const t = setTimeout(() => done(false), seconds * 1000);
-			const end = (v: boolean) => {
-				clearTimeout(t);
-				done(v);
-			};
-			close = () => end(true);
+			close = done;
 			return h(
 				"div",
-				{ class: "card narrow" },
-				h("header", null, h("h2", null, "Review it?")),
+				{ class: `card narrow review team-${team}` },
+				h("header", null, h("h2", null, "Review it?"), h("b", { class: "secs" })),
 				h(
 					"div",
 					{ class: "body" },
 					h("p", { class: "lede" }, text),
+					h("p", { class: "lede" }, reviewsLeft(left)),
 					h(
 						"div",
 						{ class: "btns" },
-						h("button", { class: "btn", onclick: () => end(true) }, "Review"),
-						h("button", { class: "btn quiet", "data-back": "", onclick: () => end(false) }, "Accept"),
+						h("button", { class: "btn", onclick: () => done(true) }, "Review"),
+						h("button", { class: "btn quiet", "data-back": "", onclick: () => done(false) }, "Accept"),
 					),
 				),
 			);
 		});
-		return { answer, close };
+		return { answer, close: (yes) => close(yes) };
 	}
 
 	private innings(i: Innings) {

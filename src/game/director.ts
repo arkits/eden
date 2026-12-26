@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { AudioDesk } from "../audio/audio.ts";
 import { type Line, versus } from "../audio/lines.ts";
 import { clamp, damp, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
+import { battingStyle, type RunUp, runUp } from "../data/styles.ts";
 import { isSpin, type Player, type Sides, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
 import { crowdSides, VENUES, type VenueId } from "../data/venues.ts";
 import type { BallReport } from "../profile.ts";
@@ -20,11 +21,13 @@ import { BALL_R, CREASE_Z, newBall, ROPE_X, ROPE_Z, STUMPS_Z, stepAir } from "..
 import {
 	type Contact,
 	chooseShot,
+	type LbwCheck,
 	lbwCheck,
 	playShot,
 	readBall,
 	resolveMiss,
 	type ShotIntent,
+	type ShotName,
 	suitability,
 	type TimingCue,
 	timingCue,
@@ -44,6 +47,16 @@ import { type FieldPreset, keeperSpot, type Position, placeField } from "../sim/
 import { releaseReach, scorePlay, settledness, sideOf, simulateBall } from "../sim/headless.ts";
 import { type Fielder, makeFielders, Play } from "../sim/play.ts";
 import {
+	aiReviews,
+	freshReviews,
+	lbwAppeal,
+	type Review,
+	type Reviews,
+	reviewLbw,
+	spendReview,
+	umpireGives,
+} from "../sim/reviews.ts";
+import {
 	type BallResult,
 	type BatterCard,
 	type BowlerCard,
@@ -53,17 +66,17 @@ import {
 	oversText,
 	type RecordOutcome,
 } from "../sim/rules.ts";
-import type { Reviews } from "../sim/savegame.ts";
-import { type Hud, howOut } from "../ui/hud.ts";
-import { type Moment, type Shot, shots, TIGHT } from "./camera.ts";
-import { celebration, type Gesture, occasion, type Solo, winners } from "./celebration.ts";
+import { type Hud, howOut, reviewsLeft } from "../ui/hud.ts";
+import { angleOf, type Moment, type Shot, shots, TIGHT } from "./camera.ts";
+import { celebration, type Gesture, type Joy, joy, occasion, type Solo, winners } from "./celebration.ts";
 import { Clock } from "./clock.ts";
-import { type Cutaway, type OverShot, pickCutaway, pickOverShot } from "./cutaway.ts";
+import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from "./cutaway.ts";
 import type { Action, Input } from "./input.ts";
-import { LivePlay } from "./liveplay.ts";
+import { BackingUp, bailsOff, DOWN, LivePlay } from "./liveplay.ts";
 import { Opening, type Scene } from "./opening.ts";
 import { drawScreens } from "./scoreboard.ts";
 import { STANCE_Z, type Stage } from "./stage.ts";
+import { pickStrip, type Strip } from "./strips.ts";
 
 export interface MatchOptions {
 	overs: number;
@@ -95,8 +108,37 @@ const CUES: Record<TimingCue, [color: number, size: number]> = {
 	now: [0x1fff5a, 1.35],
 	late: [0xff4d3d, 1],
 };
-const RUNUP = { pace: 15, spin: 4.6 };
+/**
+ * Seconds of release meter: the pin sets off this long before the ball is let go. The same for every bowler of a kind,
+ * however long their own run-up, so nobody is harder to time than anybody else.
+ */
+const METER = { pace: 15 / 5.4 + 1.2, spin: 4.6 / 3.3 + 1.43 };
 const IDEAL = 0.86;
+/** Seconds from the ball reaching the keeper's gloves to the bails coming off. */
+const STUMPING = 0.2;
+/** Seconds before release at which the non-striker starts to back up. */
+const BACK_UP = 1.1;
+/** How fast the bat comes up after a hard hit, for the strokes whose clips are slower than the real thing. */
+const THROUGH: Partial<Record<ShotName, number>> = {
+	loft_straight: 1.7,
+	loft_cover: 1.1,
+	slog_mid: 1.2,
+	slog_sweep: 1.3,
+	pull: 1.7,
+	hook: 1.7,
+	cut: 1.4,
+	flick: 1.4,
+	drive_straight: 1.45,
+	drive_cover: 1.45,
+	drive_on: 1.45,
+};
+
+/** Strokes a batter goes down the pitch for. */
+const CHARGE = /^(loft|slog_mid|drive)/;
+/** Seconds a side has to ask for a review. */
+const REVIEW_TIME = 15;
+/** A run-out goes upstairs when the batter is short, or home, by less than this many seconds. */
+const CHECK = { short: 0.2, home: 0.1 };
 
 interface BallScene {
 	i: Innings;
@@ -112,6 +154,8 @@ interface BallScene {
 	batActor: Actor;
 	keeper: Actor;
 	keeperAt: Position;
+	backing: BackingUp;
+	runUp: RunUp;
 	from: Vec3;
 	/** Bowler's root position when the delivery clip starts, and when the run-up starts. */
 	clip: "bowl_fast" | "bowl_spin";
@@ -130,7 +174,24 @@ interface Angle {
 	to: number;
 	rate(t: number): number;
 }
+/** What is known about a ball besides its result. */
+interface Detail {
+	contact: Contact;
+	delivery: Delivery;
+	dropped?: boolean;
+	beaten?: boolean;
+	edgeBehind?: boolean;
+	catcher?: Player;
+	/** Whoever threw the wicket down. */
+	thrower?: Player;
+	land?: Vec3;
+	/** The third umpire has been through it already, so it needs no other replay. */
+	checked?: boolean;
+}
 type Miss = "bowled" | "pads" | "keeper" | "stumped" | "playedOn";
+
+/** Hit hard, off the middle or near it. */
+const big = (c: Contact) => c.quality !== "edge" && Math.hypot(c.v?.x ?? 0, c.v?.y ?? 0, c.v?.z ?? 0) > 21;
 
 const V = (p: Vec3) => new THREE.Vector3(p.x, p.y, p.z);
 
@@ -163,7 +224,11 @@ export class Director {
 	private played = 0;
 	/** The last celebration and the delivery it followed, so that the next one differs and leaves a gap. */
 	private savoured?: { gestures: Gesture[]; ball: number };
+	/** Deliveries since the last strip of numbers. */
+	private quiet = 0;
 	private midOver = false;
+	/** The ball being bowled or just finished. */
+	private scene?: BallScene;
 	private onAction?: (a: Action) => void;
 	/** Where the main camera is in its zoom. */
 	private moment: Moment = { toRelease: 0, flight: 0 };
@@ -255,6 +320,13 @@ export class Director {
 		await this.clock.wait(seconds, () => this.skipped);
 		this.canSkip = false;
 	}
+	/** Do something every frame until it is over, or the player has seen enough. */
+	private async until(step: (dt: number) => boolean) {
+		if (this.skipped) return;
+		this.canSkip = true;
+		await this.clock.each((_, dt) => step(dt) || this.skipped);
+		this.canSkip = false;
+	}
 	private endSkip() {
 		this.skipped = false;
 		this.canSkip = false;
@@ -327,11 +399,15 @@ export class Director {
 		const { stage } = this;
 		const who = pickCutaway(this.dice, after, this.lastCut);
 		this.lastCut = who;
+		const partner = stage.batter(s.nonStriker.id);
+		if (who === "chat") {
+			stage.camera.cut(this.confer([s.batActor, partner], [0, 1.4, -1.4], [3, 0, -3]));
+			return this.beat(seconds + 0.6);
+		}
 		// Not the ones on the rope, who are looking away from every lens.
 		const field = s.fielders
 			.filter((f) => f.role === "field" && Math.hypot(f.x, f.z) < 50)
 			.map((f) => stage.fielder(f.player.id));
-		const captain = TEAMS[s.i.bowling].players.find((p) => p.captain) as Player;
 		const ball = stage.ball.position;
 		const nearest = field.reduce(
 			(a, b) => (b.group.position.distanceTo(ball) < a.group.position.distanceTo(ball) ? b : a),
@@ -340,15 +416,41 @@ export class Director {
 		const actor = {
 			bowler: s.bowlerActor,
 			striker: s.batActor,
-			partner: stage.batter(s.nonStriker.id),
+			partner,
 			keeper: s.keeper,
 			fielder: nearest,
-			captain: stage.fielder(captain.id),
+			captain: this.captain(s),
 			crowd: undefined,
 		}[who];
+		const busy = pickBusy(this.dice, who);
+		if (busy) actor?.play(busy.clip, { fade: 0, from: busy.from, next: who === "bowler" ? "idle" : "bat_idle" });
 		const angle = this.dice.range(0.2, 0.5) * this.dice.pick([1, -1]);
 		stage.camera.cut(actor ? this.closeUp(actor, { span: this.dice.range(1.3, 1.7), angle }) : this.crowdShot());
 		await this.beat(seconds);
+	}
+
+	private captain(s: BallScene) {
+		return this.stage.fielder((TEAMS[s.i.bowling].players.find((p) => p.captain) as Player).id);
+	}
+	/** Bring a few of them together to talk, somewhere with room around it. */
+	private confer(who: Actor[], xs: number[], zs: number[]): Shot {
+		const [x, z] = this.clearest(xs, zs, ...who);
+		const mid = new THREE.Vector3(x, 1.62, z);
+		const side = this.dice.pick([0.5, -0.5]);
+		const shot = this.fromRope(() => mid, Math.PI, 2.1, [side, side * 1.7, side * 0.4, -side], who, 0.35);
+		const { pos } = shot(0, 0);
+		const lens = Math.atan2(pos.x - x, pos.z - z);
+		// Across the picture from each other, with any others at the back, and all of them open to the camera.
+		const apart = who.length > 2 ? 0.8 : 0.55;
+		who.forEach((a, k) => {
+			const at = lens + 1.35 + (k / (who.length - 1)) * (2 * Math.PI - 2.7);
+			const heading = at + Math.PI + clamp(wrapAngle(lens - at - Math.PI), -0.5, 0.5);
+			a.place(x + Math.sin(at) * apart, z + Math.cos(at) * apart, heading);
+		});
+		who.forEach((a, k) => {
+			a.play("talk", { fade: 0, from: k * 2.1, focus: who[(k + 1) % who.length]?.headPosition() });
+		});
+		return shot;
 	}
 
 	// ---------------------------------------------------------------- match
@@ -379,7 +481,7 @@ export class Director {
 		this.syncBatters();
 		this.hud.score(this.match);
 		drawScreens(this.stage, this.match);
-		this.reviews[i.batting] = this.reviews[i.bowling] = 1;
+		Object.assign(this.reviews, freshReviews(i));
 		this.marker.x = 0.12;
 		this.marker.z = LENGTHS.good;
 	}
@@ -498,7 +600,7 @@ export class Director {
 		const to = this.simTo;
 		if (i.balls % 6 === 0 && i.bowler && i.bowler !== i.previousBowler && !i.thisOver.length) m.setBowler(i.bowler);
 		for (;;) {
-			const r = simulateBall(this.rng, m, VENUES[this.o.venue], this.o.difficulty, this.slips);
+			const r = simulateBall(this.rng, m, VENUES[this.o.venue], this.o.difficulty, this.slips, this.reviews);
 			if (r.overComplete || r.inningsComplete) this.o.watch?.ball(undefined, m, this.reviews);
 			if (r.inningsComplete || (r.overComplete && to === "over")) break;
 		}
@@ -617,6 +719,7 @@ export class Director {
 	/** Put everyone in place for the next ball. */
 	private setScene(bowler: Player, preview = false): BallScene {
 		const { stage, match: m } = this;
+		this.scene = undefined;
 		const i = m.current;
 		const striker = m.striker.player;
 		const nonStriker = m.nonStriker.player;
@@ -624,7 +727,7 @@ export class Director {
 		const spin = isSpin(bowler.bowl as NonNullable<Player["bowl"]>);
 		const arm = bowler.bowl?.arm === "L" ? -1 : 1;
 		const preset = this.humanBowls ? this.preset : this.aiPreset;
-		const spots = placeField(preset, m.maxOutside, side);
+		const spots = placeField(preset, m.maxOutside, side, spin);
 		const keeperAt = keeperSpot(spin, side);
 		const fielders = makeFielders(TEAMS[i.bowling].players, bowler.id, spots, keeperAt);
 		stage.wickets.striker.reset();
@@ -650,7 +753,7 @@ export class Director {
 		batActor.place(-0.2 * side, STANCE_Z, Math.PI);
 		batActor.play("bat_stance", { fade: 0 });
 		const ns = stage.batter(nonStriker.id);
-		ns.place(-1.45 * arm, -CREASE_Z - 0.25, 0);
+		ns.place(-1.45 * arm, -CREASE_Z - BackingUp.START, 0);
 		ns.play("bat_idle", { fade: 0 });
 		// Far enough across that the hat never hides a short ball on the stumps from the main camera.
 		stage.umpires.main.place(-0.7 * arm, -13.1, 0);
@@ -667,7 +770,8 @@ export class Director {
 		const from = { x: 0.46 * arm, y: rp[1], z: -STUMPS_Z + releaseReach(spin) };
 		const startX = from.x - (rp[0] + at.x) * arm * bowlerActor.width;
 		const clipZ = from.z - (rp[2] + at.z) * bowlerActor.width;
-		const runZ = clipZ - (spin ? RUNUP.spin : RUNUP.pace);
+		const approach = runUp(bowler);
+		const runZ = clipZ - approach.length;
 		bowlerActor.place(startX, runZ, 0);
 		bowlerActor.play("idle", { fade: 0 });
 		stage.ballHolder = bowlerActor;
@@ -691,12 +795,30 @@ export class Director {
 			batActor,
 			keeper: stage.fielder((fielders[0] as Fielder).player.id),
 			keeperAt,
+			backing: new BackingUp(ns),
+			runUp: approach,
 			from,
 			clip,
 			startX,
 			clipZ,
 			runZ,
 		};
+	}
+
+	/** The non-striker makes their own way back to the crease while everyone else gets on with things. */
+	private wander(s: BallScene, after: number) {
+		const { backing } = s;
+		const { stage, clock } = this;
+		let t = 0;
+		clock
+			.each((gdt) => {
+				if (backing.ran || this.scene !== s || !/^bat_(walk|idle)$/.test(backing.actor.clip)) return true;
+				if (stage.replayAt !== undefined) return;
+				t += gdt;
+				if (t < after) backing.wait(gdt);
+				else backing.back(gdt);
+			})
+			.catch(() => {});
 	}
 
 	/** Where the main camera stands: over the bowling arm. */
@@ -723,6 +845,7 @@ export class Director {
 
 		const plan = await this.preBall(s);
 		if (!plan) return undefined;
+		this.scene = s;
 		if (plan.noball) {
 			// Overstep where everyone can see it.
 			for (const k of ["clipZ", "runZ"] as const) s[k] += 0.4;
@@ -734,15 +857,17 @@ export class Director {
 		stage.record();
 		const b = s.bowlerActor;
 		// Off the mark at half pace, up to full speed inside a second or so.
-		const speed = s.spin ? 3.3 : 5.4;
-		const build = 1.2;
+		const { speed, build } = s.runUp;
 		const release = b.infoOf(s.clip).events.release as number;
 		const total = (s.clipZ - s.runZ) / speed + build / 4 + release;
+		const meter = s.spin ? METER.spin : METER.pace;
+		const pin = () => clamp(1 - (total - t) / meter, 0, 1);
+		const { trigger } = battingStyle(s.striker);
 		b.play(s.spin ? "jog" : "bowl_run", { fade: 0.25 });
 		let pressed: number | undefined;
 		if (this.humanBowls) {
 			this.onAction = (a) => {
-				if (a === "ground" && t > 0.35) pressed ??= t / total;
+				if (a === "ground" && t > 0.35) pressed ??= pin();
 			};
 		}
 		for (const f of s.fielders)
@@ -780,8 +905,9 @@ export class Director {
 				a.group.position.set(f.x - Math.sin(h) * k, 0, f.z - Math.cos(h) * k);
 				if (k === 0) a.play("ready", { fade: 0.3 });
 			}
-			if (t > total - 0.35 && s.batActor.clip === "bat_stance") s.batActor.play("bat_trigger", { fade: 0.15 });
-			if (this.humanBowls) hud.meter(pressed ?? t / total, IDEAL);
+			if (total - t < BACK_UP) s.backing.forward(gdt);
+			if (t > total - trigger && s.batActor.clip === "bat_stance") s.batActor.play("bat_trigger", { fade: 0.15 });
+			if (this.humanBowls) hud.meter(pressed ?? pin(), IDEAL);
 			if (this.humanBats) this.showAim(s);
 			if (cam !== this.batCam) {
 				cam = this.batCam;
@@ -944,6 +1070,8 @@ export class Director {
 		let swingEnd = 1;
 		let nudged = 0;
 		let swingFrom = 0;
+		/** Share of the stroke spent waiting for the ball with the bat up. */
+		let swingHold = 0;
 		let swingContact = 0;
 		const step = new THREE.Vector3();
 		let t = 0;
@@ -974,17 +1102,22 @@ export class Director {
 			}
 			meets = k / 480;
 			const remaining = Math.max(0.03, hit ? meets - t : lead);
+			// Some wait at the top of the backlift, then come down faster. The bat still arrives when it was going to.
+			const hold = Math.min(battingStyle(s.striker).hold * scale, remaining * 0.35);
+			const down = remaining - hold;
 			// A late stroke shortens the backlift. Keep the downswing near the
 			// captured tempo rather than fast-forwarding the entire body.
 			swingContact = when;
-			swingFrom = Math.max(0, when - remaining * clamp(0.3 / remaining, 0.85, 1.55));
+			swingFrom = Math.max(0, when - down * clamp(0.3 / down, 0.85, 1.55));
+			swingHold = hold / remaining;
 			at.sub(rootAt(info, swingFrom, undefined, blend));
 			a.play(contact.shot, {
 				from: swingFrom,
 				fade: Math.min(0.13, remaining * 0.52),
-				speed: (when - swingFrom) / remaining,
+				speed: (when - swingFrom) / down,
 				stroke: hit ? { height: hitAt.y, line: a.clipLine(hitAt, Math.PI), step } : undefined,
 				until: when,
+				through: hit && big(contact) ? THROUGH[contact.shot] : undefined,
 				next: "bat_idle",
 			});
 			const root = a.group.position;
@@ -995,6 +1128,8 @@ export class Director {
 				clamp(hitAt.z - want.z - root.z, -0.3, 0.3),
 			);
 			if (contact.shot === "leave") nudge.set(0, 0, 0);
+			// Down the pitch to a spinner and beaten: that takes them out of their ground.
+			else if (!hit && s.spin && CHARGE.test(contact.shot)) nudge.z = -0.45;
 			swingStart = t;
 			swingEnd = t + remaining;
 			nudged = 0;
@@ -1032,7 +1167,7 @@ export class Director {
 			}
 			if (contact && swingContact > 0) {
 				const u = clamp((t - swingStart) / (swingEnd - swingStart), 0, 1);
-				s.batActor.sync(swingFrom + (swingContact - swingFrom) * u);
+				s.batActor.sync(swingFrom + (swingContact - swingFrom) * Math.max(0, (u - swingHold) / (1 - swingHold)));
 				// Complete the step before impact so the front foot can take the weight.
 				// Match the 70 ms lead-foot plant in the drive and loft clips.
 				// Use clip time so changes to the game clock keep the foot still.
@@ -1058,6 +1193,7 @@ export class Director {
 				if (!contact && t > ideal + 0.2 * scale) decide({ kind: "leave", angle: 0 }, 0, 1);
 			} else if (!contact && t >= aiAt) decide(ai as ShotIntent, aiOff, 1);
 			this.moment.flight = clamp(t / meets, 0, 1);
+			s.backing.forward(gdt);
 			place(contact?.v || contact?.playedOn ? Math.min(t, meets) : t);
 			common();
 			return contact !== undefined && t >= meets;
@@ -1137,7 +1273,7 @@ export class Director {
 			autoRun: human ? (this.o.autoRun ? 0.3 : undefined) : aiRunMargin(rng, m),
 			slips: this.slips,
 		});
-		const live = new LivePlay(stage, play, s.striker, s.nonStriker, s.bowler.id, stage.ball.position);
+		const live = new LivePlay(stage, play, s.striker, s.nonStriker, s.bowler.id, stage.ball.position, s.backing);
 		const speed = Math.hypot(c.v?.x ?? 0, c.v?.z ?? 0);
 		if (c.quality === "edge") audio.sfx("bat_edge", 1);
 		else if (speed > 21) audio.sfx("bat_hard", clamp(speed / 34, 0.55, 1));
@@ -1156,6 +1292,8 @@ export class Director {
 		const near = () => {
 			const f = play.interceptor;
 			if (!f || (play.interceptAt ?? 99) - play.t > 1.6) return undefined;
+			// Once it is on its way in, there is nothing to see back there.
+			if (play.thrown || (play.holder && play.holder !== f)) return undefined;
 			return new THREE.Vector3(f.x, 1, f.z);
 		};
 		const main = this.mainAt(s.arm);
@@ -1182,6 +1320,10 @@ export class Director {
 		if (c.elevation > 24 && speed > 20) this.excite(0.55, 3);
 
 		let spiller: Player | undefined;
+		/** Taken right down by the turf: the hands, where, and whether it had bounced just before. */
+		let low: { by: Actor; at: THREE.Vector3; height: number; bounced: boolean } | undefined;
+		let bounces = 0;
+		let bouncedAt = 0;
 		await clock.each((gdt, dt) => {
 			clock.scale = damp(clock.scale, 1, 9, dt);
 			if (overhead) {
@@ -1194,6 +1336,19 @@ export class Director {
 			}
 			for (const e of live.update(gdt)) {
 				if (e.type === "drop") spiller = e.fielder.player;
+				if (e.type === "bounce") {
+					bounces++;
+					bouncedAt = play.t;
+				}
+				if (e.type === "catch" || e.type === "grab") {
+					const height = e.fielder.plan?.height ?? 1;
+					const bounced = e.type === "grab";
+					const claim = bounces === 1 && play.t - bouncedAt < 0.1 && height < 0.25 && c.elevation > 3;
+					if (bounced ? claim : height < 0.35) {
+						low = { by: stage.fielder(e.fielder.player.id), at: stage.ball.position.clone(), height, bounced };
+						stage.recorder.mark("moment");
+					}
+				}
 				this.onPlayEvent(e, play, s, c);
 			}
 			const p = stage.ball.position;
@@ -1208,7 +1363,31 @@ export class Director {
 		hud.hints(undefined);
 		this.radar(s, false);
 
+		this.wander(s, 0);
+
 		const result = scorePlay(play, c, d);
+		let checked = false;
+		const { race } = play;
+		// Not if they were good enough for another run after it.
+		const lately = stage.recorder.duration - (stage.recorder.at("bails") ?? 0) < 2.2;
+		const close = low as typeof low | undefined;
+		if (race && lately && !result.boundary && race.spare > -CHECK.short && race.spare < CHECK.home) {
+			const { who, end } = race;
+			const batter = stage.batter((who === "striker" ? s.striker : s.nonStriker).id);
+			checked = await this.thirdUmpire(s, "Run out", !!play.runout, [
+				this.frameByFrame(() => this.alongCrease(batter.group.position.x, end, -0.15), "bails"),
+			]);
+		} else if (
+			close &&
+			(close.bounced
+				? !result.runs && !result.wicket && this.dice.chance(0.5)
+				: result.wicket?.how === "caught" && this.dice.chance((0.36 - close.height) * 9))
+		) {
+			const { by, at: hands, bounced } = close;
+			const facing = Math.atan2(-hands.x, STANCE_Z - hands.z);
+			const shot = () => this.fromRope(() => hands, facing, 1.5, [1.1, -1.1, 0.7, -0.7, 1.5, -1.5], [by], 0.1);
+			checked = await this.thirdUmpire(s, "Clean catch", !bounced, [this.frameByFrame(shot, "moment")]);
+		}
 		// Named once the ball is dead, so the card never hides the scramble.
 		if (spiller && !result.boundary && !result.wicket) hud.event("Dropped", spiller.name, "plain", s.i.bowling);
 		return this.finishBall(s, result, {
@@ -1217,7 +1396,9 @@ export class Director {
 			dropped: play.dropped,
 			edgeBehind: play.caught?.role === "keeper",
 			catcher: play.caught?.player,
+			thrower: play.runout?.fielder.player,
 			land,
+			checked,
 		});
 	}
 
@@ -1254,13 +1435,37 @@ export class Director {
 				if (this.humanBowls) this.input.rumble(0.5, 0.3, 180);
 				stage.recorder.mark("moment");
 				break;
+			case "lob":
+				audio.sfx("catch", 0.7, pan);
+				audio.sfx("ooh", 0.9);
+				stage.recorder.mark("lob");
+				this.excite(0.8, 3);
+				break;
 			case "arrive": {
-				const w = e.end === 1 ? stage.wickets.striker : stage.wickets.bowler;
-				if (e.direct || play.runout) {
+				const broken = () => {
 					audio.sfx("stumps", 1);
-					if (!e.direct) w.sweep(e.end, 0.35);
-					stage.recorder.mark("moment");
-				} else audio.sfx("catch", 0.5, pan);
+					// The last time counts, should there be two.
+					stage.recorder.marks.delete("bails");
+					stage.recorder.mark("bails");
+				};
+				if (e.direct) {
+					broken();
+					break;
+				}
+				audio.sfx("catch", 0.5, pan);
+				const at = bailsOff(play);
+				if (at === undefined) break;
+				const w = e.end === 1 ? stage.wickets.striker : stage.wickets.bowler;
+				const due = this.clock.now + at - play.t;
+				this.clock
+					.each(() => this.clock.now >= due)
+					.then(
+						() => {
+							w.sweep(e.end, 0.35);
+							broken();
+						},
+						() => {},
+					);
 				break;
 			}
 			case "boundary": {
@@ -1278,6 +1483,7 @@ export class Director {
 				});
 				void audio.music(six ? "sting_six" : "sting_four");
 				stage.stadium.flash(six ? "#ffb42e" : TEAMS[team].primary);
+				if (six) stage.stadium.flames();
 				drawScreens(stage, this.match, {
 					text: six ? "SIX" : "FOUR",
 					color: six ? "#ffb42e" : TEAMS[team].primary,
@@ -1289,6 +1495,80 @@ export class Director {
 			}
 		}
 	}
+	/** From square of the wicket, level with the crease, on the side `x` is. `pan` is metres towards the stumps. */
+	private alongCrease(x: number, end: 1 | -1, pan: number): Shot {
+		return shots.fixed([x > 0 ? 8 : -8, 0.7, end * CREASE_Z], [0, 0.5, end * (CREASE_Z + pan)], 17);
+	}
+	/** So slowly past one moment that it all but stops there. */
+	private frameByFrame(shot: () => Shot, mark: string): Angle {
+		const at = (this.stage.recorder.at(mark) ?? 0) + 0.03;
+		return {
+			shot,
+			from: at - 0.75,
+			to: at + 0.3,
+			rate: (t) => {
+				const near = Math.abs(t - at);
+				return near < 0.015 ? 0.02 : near < 0.14 ? 0.1 : 0.4;
+			},
+		};
+	}
+	/**
+	 * Too close to call, so the umpire asks for the pictures while the scoreboard waits. They only show what has been
+	 * decided already. False if nobody stayed to watch.
+	 */
+	private async thirdUmpire(s: BallScene, what: string, out: boolean, angles: Angle[]): Promise<boolean> {
+		if (this.skipped) return false;
+		const { stage, hud, audio } = this;
+		const ump = stage.umpires.main;
+		hud.skippable(true);
+		await this.appeal(s);
+		stage.recorder.stop();
+		drawScreens(stage, this.match, { text: "THIRD UMPIRE", color: "#07130d", ink: "#ffb42e" });
+		// They have stepped out to the side to see the line for themselves.
+		ump.place(...this.clearest([-6, 6, -9, 9], [-11.5, -8.5]), 0);
+		ump.play("ump_tv", { fade: 0, from: 0.15, next: "ump_idle" });
+		stage.camera.cut(this.closeUp(ump, { span: 2.1, angle: 0.2 }));
+		hud.lower(s.i.bowling, "Third umpire", `${what}?`, [], 2.4);
+		audio.say("review", 3);
+		await this.beat(2.1);
+		await this.replay(s.i.bowling, angles, "Third umpire");
+		const text = out ? "OUT" : "NOT OUT";
+		drawScreens(stage, this.match, { text, color: out ? "#c92a1c" : "#2f8f5b", ink: "#ffffff" });
+		ump.play(out ? "ump_out" : "ump_notout", { fade: 0, next: "ump_idle" });
+		stage.camera.cut(this.closeUp(ump, { span: 1.9, angle: 0.2 }));
+		if (!out) {
+			hud.event("Not out", what === "Clean catch" ? "It bounced first" : "Just in time", "plain", s.i.batting);
+			audio.sfx("ooh", 0.8);
+		}
+		await this.beat(out ? 0.9 : 1.6);
+		return true;
+	}
+	/** The keeper goes up, and those around the bat with them. */
+	private async appeal(s: BallScene) {
+		const { stage, clock } = this;
+		const focus = stage.umpires.main.headPosition();
+		this.audio.sfx("appeal", 1);
+		// Distance staggers the response without consuming match RNG or changing the decision clock.
+		const calls = [{ actor: s.keeper, delay: 0.055, speed: 1.04 }];
+		for (const f of s.fielders) {
+			const distance = Math.hypot(f.x, f.z - STUMPS_Z);
+			const actor = stage.fielder(f.player.id);
+			if (f.role === "field" && distance < 26 && !DOWN.test(actor.clip))
+				calls.push({ actor, delay: 0.09 + distance * 0.009, speed: 1.01 - distance * 0.004 });
+		}
+		const start = clock.real;
+		await clock.each(() => {
+			const elapsed = clock.real - start;
+			for (let i = calls.length - 1; i >= 0; i--) {
+				const { actor, delay, speed } = calls[i];
+				if (elapsed < delay) continue;
+				actor.play("appeal", { fade: 0.22, speed, focus });
+				calls.splice(i, 1);
+			}
+			return elapsed >= 0.5;
+		});
+	}
+
 	/** A good moment for one side. */
 	private cheer(team: TeamId, seconds: number, scale = 1) {
 		this.excite(this.crowdFor(team) * scale, seconds);
@@ -1315,6 +1595,7 @@ export class Director {
 		const extra = d.noball ? ("noball" as const) : undefined;
 		let how: Miss = c.playedOn ? "playedOn" : resolveMiss(rng, d, c.shot, s.side, s.spin);
 		if (how === "stumped" && (!m.canBeOut("stumped", extra) || !s.spin)) how = "keeper";
+		this.wander(s, 0.9);
 		let t = t0;
 		const zAt = (z: number) =>
 			Math.max(
@@ -1397,6 +1678,22 @@ export class Director {
 		const shuffle = point.clone().sub(keeper.toWorld(reach.toArray())).setY(0).clampLength(0, 1.6);
 		const began = t;
 		const lead = Math.max(0.02, arrive - t);
+		// Even if the foot gets back in time, the keeper may have the bails off to ask.
+		const asks =
+			how === "keeper" &&
+			s.spin &&
+			CHARGE.test(c.shot) &&
+			!wide &&
+			m.canBeOut("stumped", extra) &&
+			this.dice.chance(0.6);
+		const tight = asks || (how === "stumped" && this.dice.chance(0.55));
+		// The back foot has to be where the decision says it is when the bails come off.
+		const foot = CREASE_Z + (asks ? 0.2 : tight ? -0.17 : -0.35);
+		const drag = (dt: number) => {
+			if (!asks && how !== "stumped") return;
+			const by = foot - s.batActor.backFoot(1, asks);
+			if (asks || by < 0) s.batActor.group.position.z += clamp(by * (1 - Math.exp(-14 * dt)), -2.4 * dt, 2.4 * dt);
+		};
 		keeper.play(clip, {
 			from: Math.max(0, grab - lead),
 			fade: Math.min(0.15, lead / 2),
@@ -1408,6 +1705,7 @@ export class Director {
 			clock.scale = damp(clock.scale, 1, 3, dt);
 			const p = path[Math.min(path.length - 1, Math.round(t * 480))] as Vec3;
 			keeper.group.position.copy(start).addScaledVector(shuffle, smoothstep(began, arrive, t));
+			drag(gdt);
 			keeper.sync(clamp(grab + t - arrive, 0, grab));
 			stage.ball.position.set(p.x, p.y, p.z);
 			if (t >= arrive) stage.ballHolder = keeper;
@@ -1416,22 +1714,30 @@ export class Director {
 		audio.sfx("catch", 0.7);
 		clock.scale = 1;
 
-		if (how === "stumped") {
-			keeper.play("keep_stump", { fade: 0.1, travel: false });
-			await clock.wait(0.34);
+		if (asks || how === "stumped") {
+			// Straight from the gloves to the bails: the clip opens with a gather they have already made.
+			const off = keeper.infoOf("keep_stump").events.break as number;
+			keeper.play("keep_stump", { from: off - STUMPING, fade: 0.1, travel: false });
+			await clock.each((gdt) => {
+				drag(gdt);
+				return keeper.clip !== "keep_stump" || keeper.time >= off;
+			});
 			stage.recorder.mark("moment");
 			stage.wickets.striker.sweep(-1, 0.35);
 			audio.sfx("stumps", 0.9);
-			this.cheer(s.i.bowling, 6);
+			this.cheer(s.i.bowling, asks ? 2 : 6);
 			await clock.wait(0.5);
+			const side = -s.side;
+			const checked =
+				tight &&
+				(await this.thirdUmpire(s, "Stumped", !asks, [
+					this.frameByFrame(() => this.alongCrease(side, 1, 0.4), "moment"),
+				]));
+			const by = (s.fielders[0] as Fielder).player.short;
 			return this.finishBall(
 				s,
-				{
-					runs: 0,
-					extra,
-					wicket: { how: "stumped", who: "striker", fielder: (s.fielders[0] as Fielder).player.short },
-				},
-				{ contact: c, delivery: d },
+				{ runs: 0, extra, wicket: asks ? undefined : { how: "stumped", who: "striker", fielder: by } },
+				{ contact: c, delivery: d, checked },
 			);
 		}
 		if (wide) {
@@ -1448,54 +1754,23 @@ export class Director {
 	}
 
 	private async lbw(s: BallScene, d: Delivery, c: Contact, path: Vec3[], impactZ: number): Promise<RecordOutcome> {
-		const { stage, hud, clock, match: m, rng, audio } = this;
+		const { stage, clock, match: m, rng, audio } = this;
 		const extra = d.noball ? ("noball" as const) : undefined;
 		const check = lbwCheck(d, s.side, c.shot !== "leave");
-		const line =
-			check.pitching !== "outside leg" &&
-			(check.impact === "in line" || (check.impact === "outside off" && c.shot === "leave"));
-		const possible = m.canBeOut("lbw", extra);
-		const interest = possible && (check.out || (line && check.wickets !== "missing") || rng.chance(0.22));
-		if (!interest) {
+		if (!m.canBeOut("lbw", extra) || !lbwAppeal(rng, check)) {
 			await clock.wait(0.8);
 			return this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d });
 		}
 		const ump = stage.umpires.main;
-		const focus = ump.headPosition();
-		s.bowlerActor.play("appeal_turn", { fade: 0.16, focus });
-		audio.sfx("appeal", 1);
-		// Let the keeper lead the cordon. Distance staggers the response
-		// without consuming match RNG or changing the decision clock.
-		const calls = [{ actor: s.keeper, delay: 0.055, speed: 1.04 }];
-		for (const f of s.fielders) {
-			const distance = Math.hypot(f.x, f.z - STUMPS_Z);
-			if (f.role === "field" && distance < 26)
-				calls.push({
-					actor: stage.fielder(f.player.id),
-					delay: 0.09 + distance * 0.009,
-					speed: 1.01 - distance * 0.004,
-				});
-		}
-		const start = clock.real;
-		await clock.each(() => {
-			const elapsed = clock.real - start;
-			for (let i = calls.length - 1; i >= 0; i--) {
-				const { actor, delay, speed } = calls[i];
-				if (elapsed < delay) continue;
-				actor.play("appeal", { fade: 0.22, speed, focus });
-				calls.splice(i, 1);
-			}
-			return elapsed >= 0.5;
-		});
+		s.bowlerActor.play("appeal_turn", { fade: 0.16, focus: ump.headPosition() });
+		await this.appeal(s);
 		stage.camera.cut(this.closeUp(s.bowlerActor, { span: 2.7, angle: 0.3, drop: 0.6, heading: Math.PI }));
 		await clock.wait(1.3);
-		let given = check.out
-			? rng.chance(0.9)
-			: line && check.wickets === "umpire's call"
-				? rng.chance(0.35)
-				: rng.chance(0.05);
+		const given = umpireGives(rng, check);
 		stage.camera.cut(this.closeUp(ump, { span: 1.9, angle: 0.2 }));
 		await clock.wait(0.6);
+		// Everything a replay needs is on the recording by now.
+		stage.recorder.stop();
 		if (given) {
 			ump.play("ump_out", { fade: 0.25, next: "ump_idle" });
 			this.cheer(s.i.bowling, 4);
@@ -1506,125 +1781,196 @@ export class Director {
 		}
 		await clock.wait(1.4);
 
-		// Either side may ask for ball-tracking.
-		const aggrieved = given ? s.i.batting : s.i.bowling;
-		let review = false;
-		if (this.reviews[aggrieved]) {
-			if (this.o.human === aggrieved) {
-				const ask = hud.review(
-					given ? "The umpire has given you out leg before wicket." : "The umpire has turned the appeal down.",
-					6,
-				);
-				this.onAction = (a) => a === "review" && ask.close();
-				review = await ask.answer;
-				this.onAction = undefined;
-			} else review = given ? !check.out && rng.chance(0.75) : check.out && rng.chance(0.6);
+		let out = given;
+		const checked = await this.askReview(s, given, check);
+		if (checked) {
+			const side = given ? s.i.batting : s.i.bowling;
+			const review = reviewLbw(check, given);
+			out = review.out;
+			const left = spendReview(this.reviews, side, review);
+			if (side === this.o.human) this.o.watch?.review(review.overturned);
+			await this.upstairs(s, side, review, left, path, impactZ);
 		}
-		if (review) {
-			const technical = line ? check.wickets : "missing";
-			const upheld = technical === "umpire's call" ? given : check.out;
-			if (aggrieved === this.o.human) this.o.watch?.review(upheld !== given);
-			hud.lower(aggrieved, `${TEAMS[aggrieved].name} review`, `On-field decision: ${given ? "out" : "not out"}`, [], 3);
-			audio.say("review", 3);
-			ump.play("ump_tv", { fade: 0.25, next: "ump_idle" });
-			await clock.wait(2);
-			hud.clearLower();
-			hud.wipe(aggrieved);
+		return this.finishBall(
+			s,
+			{ runs: 0, extra, wicket: out ? { how: "lbw", who: "striker" } : undefined },
+			{
+				contact: c,
+				delivery: d,
+				checked,
+			},
+		);
+	}
+
+	/** Time for the side that did not get the decision to talk about it. Do they want another look? */
+	private async askReview(s: BallScene, given: boolean, check: LbwCheck): Promise<boolean> {
+		const { hud, clock, stage } = this;
+		const side = given ? s.i.batting : s.i.bowling;
+		const left = this.reviews[side];
+		if (!left) return false;
+		const human = this.o.human === side;
+		const wants = !human && aiReviews(this.rng, check, given);
+		// A computer side only stops to think when there is something in it.
+		if (!human && !wants && !(check.live && check.wickets !== "missing")) return false;
+		const who = given
+			? [s.batActor, stage.batter(s.nonStriker.id)]
+			: [...new Set([s.bowlerActor, s.keeper, this.captain(s)])];
+		stage.camera.cut(this.confer(who, [0, 1.6, -1.6], [4.5, 2, 6.5]));
+		const takes = this.dice.range(2.4, wants ? 4.5 : 3);
+		let t = 0;
+		let answer: boolean | undefined;
+		const step = (dt: number) => {
+			t += dt;
+			hud.countdown(side, REVIEW_TIME - t, left);
+			return answer !== undefined || t >= (human ? REVIEW_TIME : takes) || this.simTo !== undefined;
+		};
+		if (human) {
+			const ask = hud.review(
+				side,
+				given ? "The umpire has given you out leg before wicket." : "The umpire has turned the appeal down.",
+				left,
+			);
+			void ask.answer.then((yes) => {
+				answer = yes;
+			});
+			this.onAction = (a) => a === "review" && ask.close(true);
+			await clock.each((_, dt) => step(dt));
+			this.onAction = undefined;
+			if (answer === undefined) ask.close(false);
+		} else {
+			hud.skippable(true);
+			await this.until(step);
+		}
+		hud.countdown(undefined);
+		return answer ?? wants;
+	}
+
+	/** The third umpire goes through an lbw: any bat, then where it pitched, where it hit, and where it was going. */
+	private async upstairs(s: BallScene, side: TeamId, r: Review, left: number, path: Vec3[], impactZ: number) {
+		const { stage, hud, clock, audio } = this;
+		const { recorder, guides } = stage;
+		const ump = stage.umpires.main;
+		hud.skippable(true);
+		hud.lower(side, `${TEAMS[side].name} review`, `On-field decision: ${r.given ? "out" : "not out"}`, [], 2.4);
+		audio.say("review", 3);
+		ump.play("ump_tv", { fade: 0.25, next: "ump_idle" });
+		stage.camera.cut(this.closeUp(ump, { span: 2.1, angle: 0.2 }));
+		await this.beat(2.1);
+
+		if (!this.skipped) {
+			const main = this.mainAt(s.arm);
+			hud.wipe(side);
 			await clock.wait(0.36);
+			const live = this.rewind("Third umpire");
+			// Past the bat on the longest lens, with the microphone in the stumps for company.
+			const hit = recorder.at("contact") ?? 0;
+			recorder.pose(hit);
+			const bat = stage.ball.position.clone();
+			stage.replayAt = hit - 0.12;
+			recorder.pose(stage.replayAt);
+			stage.camera.cut(shots.fixed(main, [bat.x * 0.5, 0.7, bat.z], 1.5));
+			await this.until((dt) => {
+				const t = (stage.replayAt as number) + dt * 0.09;
+				stage.replayAt = t;
+				hud.sound(t - hit);
+				return t > hit + 0.12;
+			});
+			await this.beat(0.8);
+			hud.sound(undefined);
+
+			// The main camera, stopped as the ball hits the pad, with its path so far drawn in.
+			stage.replayAt = recorder.at("moment") ?? hit;
+			recorder.pose(stage.replayAt);
+			stage.camera.cut(shots.still(main));
 			const impact = Math.max(
 				4,
 				path.findIndex((p) => p.z >= impactZ),
 			);
 			const stop = path.findIndex((p) => p.z >= STUMPS_Z);
-			stage.guides.showTrack(path.slice(0, stop), impact, check.wickets !== "missing");
-			hud.visible(false);
-			for (const a of stage.allActors) a.hidden = true;
-			stage.ball.object.visible = false;
-			let k = 0;
-			stage.guides.revealTrack(0);
-			stage.camera.cut(() => {
-				const e = smoothstep(0, 1, k);
-				return {
-					pos: new THREE.Vector3(
-						THREE.MathUtils.lerp(0.5, 0.12, e),
-						THREE.MathUtils.lerp(2.6, 1.05, e),
-						THREE.MathUtils.lerp(-13, 5.4, e),
-					),
-					look: new THREE.Vector3(0, 0.45, 11),
-					fov: 30,
-					stiff: 1e5,
-				};
-			});
-			const tone = (v: string, good: string) =>
-				(v === good ? "r" : v === "umpire's call" ? "a" : "g") as "r" | "g" | "a";
+			guides.showTrack(path.slice(0, stop), impact, r.wickets !== "missing");
+			guides.revealTrack(0);
 			const cap = (v: string) => v[0]?.toUpperCase() + v.slice(1);
-			const rows = [
-				{
-					label: "Pitching",
-					value: cap(check.pitching),
-					tone: check.pitching === "outside leg" ? ("g" as const) : ("r" as const),
-				},
-				{ label: "Impact", value: cap(check.impact), tone: tone(check.impact, "in line") },
-				{ label: "Wickets", value: cap(check.wickets), tone: tone(check.wickets, "hitting") },
+			const tone = (v: string, good: string) => (v === good ? "r" : v === "umpire's call" ? "a" : "g");
+			const rows: Parameters<Hud["drs"]>[0] = [
+				{ label: "Pitching", value: cap(r.pitching), tone: r.pitching === "outside leg" ? "g" : "r" },
+				{ label: "Impact", value: cap(r.impact), tone: tone(r.impact, "in line") },
+				{ label: "Wickets", value: cap(r.wickets), tone: tone(r.wickets, "hitting") },
 			];
-			hud.drs(rows, 0);
-			await clock.each((_, dt) => {
-				k = Math.min(1, k + dt / 3.4);
-				stage.guides.revealTrack(k);
-				return k >= 1;
-			});
-			for (let n = 1; n <= 3; n++) {
+			hud.drs(rows);
+			let k = 0;
+			/** Draw the path on to `to`, half of it being up to the pad. */
+			const draw = (to: number, seconds: number) =>
+				this.until((dt) => {
+					k = Math.min(to, k + (dt * 0.5) / seconds);
+					guides.revealTrack(k);
+					return k >= to;
+				});
+			await draw(0.5, 1.5);
+			for (const n of [1, 2]) {
 				hud.drs(rows, n);
-				await clock.wait(0.75);
+				await this.beat(0.8);
 			}
-			hud.drs(rows, 3, upheld ? "Out" : "Not out");
-			audio.sfx(upheld ? "roar" : "ooh", 0.9);
-			audio.say(upheld === given ? "stands" : "overturned", 3);
-			await clock.wait(2);
+
+			// Everyone out of the way, and in from there to the stumps.
+			live();
+			hud.visible(false);
+			const cast = [...stage.allActors.filter((a) => !a.hidden)];
+			for (const a of cast) a.hidden = true;
+			stage.ball.object.visible = false;
+			const from = new THREE.Vector3(...main);
+			const to = new THREE.Vector3(0.12, 1.05, 5.4);
+			let fly = 0;
+			stage.camera.cut(() => {
+				const e = smoothstep(0, 1, fly);
+				const pos = from.clone().lerp(to, e);
+				const look = new THREE.Vector3(0, THREE.MathUtils.lerp(1.05, 0.45, e), THREE.MathUtils.lerp(4, 11, e));
+				return { pos, look, fov: angleOf(THREE.MathUtils.lerp(5.4, 3, e), pos.distanceTo(look)), stiff: 1e5 };
+			});
+			await this.until((dt) => {
+				fly = Math.min(1, fly + dt / 1.7);
+				return fly >= 1;
+			});
+			await draw(1, 0.9);
+			hud.drs(rows, 3);
+			await this.beat(0.9);
+			hud.drs(
+				rows,
+				3,
+				r.out ? "Out" : "Not out",
+				`${r.umpiresCall ? "Umpire's call. " : ""}${reviewsLeft(left)}`, // prettier-ignore
+			);
+			audio.sfx(r.out ? "roar" : "ooh", 0.9);
+			audio.say(r.overturned ? "overturned" : "stands", 3);
+			await this.beat(2.2);
 			hud.drs(undefined);
-			hud.wipe(aggrieved);
+			hud.wipe(side);
 			await clock.wait(0.36);
-			for (const a of stage.allActors) a.hidden = false;
+			for (const a of cast) a.hidden = false;
 			stage.ball.object.visible = true;
-			stage.guides.clearTrack();
+			guides.clearTrack();
 			hud.visible(true);
-			if (upheld === given && technical !== "umpire's call") this.reviews[aggrieved] = 0;
-			stage.camera.cut(this.closeUp(ump, { span: 1.9, angle: -0.2 }));
-			if (given !== upheld) {
-				ump.play("ump_revoke", { fade: 0.15 });
-				await clock.wait(1.4);
-			}
-			given = upheld;
-			ump.play(given ? "ump_out" : "ump_notout", { fade: 0.25, next: "ump_idle" });
-			await clock.wait(1.1);
 		}
-		return this.finishBall(s, given ? { runs: 0, extra, wicket: { how: "lbw", who: "striker" } } : { runs: 0, extra }, {
-			contact: c,
-			delivery: d,
-		});
+		stage.camera.cut(this.closeUp(ump, { span: 1.9, angle: -0.2 }));
+		hud.lower(side, r.out ? "Out" : "Not out", reviewsLeft(left), [], 2.5);
+		if (r.overturned) {
+			ump.play("ump_revoke", { fade: 0.15 });
+			await this.beat(1.4);
+		}
+		ump.play(r.out ? "ump_out" : "ump_notout", { fade: 0.25, next: "ump_idle" });
+		await this.beat(1.1);
+		hud.clearLower();
 	}
 
 	// ---------------------------------------------------------------- after the ball
 
-	private async finishBall(
-		s: BallScene,
-		r: BallResult,
-		x: {
-			contact: Contact;
-			delivery: Delivery;
-			dropped?: boolean;
-			beaten?: boolean;
-			edgeBehind?: boolean;
-			catcher?: Player;
-			land?: Vec3;
-		},
-	): Promise<RecordOutcome> {
+	private async finishBall(s: BallScene, r: BallResult, x: Detail): Promise<RecordOutcome> {
 		const { stage, hud, clock, match: m, audio } = this;
 		clock.scale = 1;
 		hud.meter(undefined);
 		const strikerCard = m.striker;
 		const outCard = r.wicket?.who === "nonStriker" ? m.nonStriker : strikerCard;
 		const bowlerCard = m.bowlerCard as BowlerCard;
+		r.kmh ??= Math.round(x.delivery.kmh);
 		const out = m.record(r);
 		if (this.o.human) this.played++;
 		this.o.watch?.ball(
@@ -1648,7 +1994,11 @@ export class Director {
 		const ump = stage.umpires.main;
 		const when = occasion(m, r);
 
-		if (r.wicket) await this.wicket(s, r, outCard, x);
+		const strip = pickStrip(m, r, this.quiet++);
+		if (strip) this.quiet = 0;
+		if (!r.wicket) hud.strip(strip);
+
+		if (r.wicket) await this.wicket(s, r, outCard, x, !!out.hatTrick, strip);
 		else {
 			drawScreens(stage, m);
 			if (r.extra) {
@@ -1873,7 +2223,7 @@ export class Director {
 	}
 
 	/** Hand the stage over to the recording. Call what this returns to put the live picture back as it was. */
-	private rewind(): () => void {
+	private rewind(label?: string): () => void {
 		const { stage, hud } = this;
 		const { recorder, ballHolder } = stage;
 		recorder.stop();
@@ -1881,7 +2231,7 @@ export class Director {
 		stage.ballHolder = undefined;
 		stage.ball.streak = false;
 		hud.visible(false);
-		hud.replay(true);
+		hud.replay(true, label);
 		hud.clearLower();
 		return () => {
 			stage.replayAt = undefined;
@@ -1894,41 +2244,118 @@ export class Director {
 	}
 
 	/** Slow motion from one angle after another, between two wipes. */
-	private async replay(team: TeamId, angles: Angle[]) {
+	private async replay(team: TeamId, angles: Angle[], label?: string) {
 		const { stage, hud, clock } = this;
 		const { recorder } = stage;
 		if (this.skipped || recorder.at("contact") === undefined) return;
 		recorder.stop();
 		hud.wipe(team);
 		await clock.wait(0.36);
-		const live = this.rewind();
+		const live = this.rewind(label);
 		for (const { shot, from, to, rate } of angles) {
 			if (this.skipped) break;
 			const end = Math.min(recorder.duration, to);
 			stage.replayAt = Math.max(0, from);
 			recorder.pose(stage.replayAt);
 			stage.camera.cut(shot());
-			this.canSkip = true;
-			await clock.each((_, dt) => {
+			await this.until((dt) => {
 				const t = stage.replayAt as number;
 				stage.replayAt = t + dt * rate(t);
 				const p = s2(stage);
 				stage.world.setFocus(p.x, p.z, 12);
-				return this.skipped || stage.replayAt >= end;
+				return stage.replayAt >= end;
 			});
-			this.canSkip = false;
 		}
 		hud.wipe(team);
 		await clock.wait(0.36);
 		live();
 	}
 
-	private async wicket(
-		s: BallScene,
-		r: BallResult,
-		card: BatterCard,
-		x: { edgeBehind?: boolean; catcher?: Player; land?: Vec3 },
-	) {
+	/**
+	 * Whoever took the wicket, and the nearest of their team-mates with them. A big one has them all sprinting after the
+	 * hero. Most bring everyone in for high fives, and some are worth no more than a clap. Returns the way the hero goes.
+	 */
+	private celebrate(hero: Actor, kind: Joy): number {
+		const { stage, clock } = this;
+		const at = hero.group.position;
+		const deep = Math.hypot(at.x, at.z) > 24;
+		// Flat out on the grass after a dive: they come to the catcher, who gets up in their own time.
+		let lying = DOWN.test(hero.clip) && !hero.done;
+		const down = lying;
+		const away = down
+			? hero.heading
+			: deep
+				? Math.atan2(-at.x, -at.z)
+				: Math.atan2(at.x > 0.2 ? 1 : at.x < -0.2 ? -1 : this.dice.pick([-1, 1]), 0.35);
+		const roar = this.dice.pick(
+			kind === "sprint" ? ["celebrate_roar", "celebrate_jump"] : ["celebrate_fist", "celebrate_roar", "celebrate_fist"],
+		);
+		const others = stage.fieldingSide
+			.filter((a) => a !== hero)
+			.sort((a, b) => a.group.position.distanceTo(at) - b.group.position.distanceTo(at));
+		const mates = others.slice(0, kind === "clap" ? 3 : 6);
+		others.slice(mates.length).forEach((a, k) => {
+			if (!DOWN.test(a.clip)) a.play(k % 3 ? "clap" : "celebrate_fist", { fade: 0.4, next: "clap" });
+		});
+		const { run, top } = { clap: { run: 0, top: 0 }, five: { run: 1.1, top: 3.4 }, sprint: { run: 2.3, top: 5.8 } }[
+			kind
+		];
+		let t = 0;
+		let up = 0;
+		let pace = 0;
+		clock
+			.each((gdt) => {
+				if (stage.replayAt !== undefined) return true;
+				t += gdt;
+				let moving = t < 2;
+				if (lying) {
+					moving = true;
+					if (hero.done || !DOWN.test(hero.clip)) {
+						lying = false;
+						hero.play(roar, { fade: 0.35, travel: false, next: "celebrate_fist" });
+					}
+				} else if (!down) {
+					up += gdt;
+					hero.heading += clamp(wrapAngle(away - hero.heading), -5 * gdt, 5 * gdt);
+					if (up > 0.25 && up < run) {
+						pace = damp(pace, top, 4, gdt);
+						hero.play(kind === "sprint" ? "sprint" : "celebrate_run", { fade: 0.22 });
+					} else {
+						pace = damp(pace, 0, 5, gdt);
+						if (up > 0.25 && pace < 2.4 && !/^celebrate_(roar|jump|fist)$/.test(hero.clip))
+							hero.play(roar, { fade: 0.25, travel: false, next: "celebrate_fist" });
+					}
+				}
+				at.x += Math.sin(hero.heading) * pace * gdt;
+				at.z += Math.cos(hero.heading) * pace * gdt;
+				const near = down ? 1.6 : 1.2;
+				mates.forEach((a, k) => {
+					const p = a.group.position;
+					// Fan out in front of the hero, leaving a gap for the camera.
+					const ring = away + (k - (mates.length - 1) / 2) * 0.72 + Math.PI;
+					const gx = at.x + Math.sin(ring) * near;
+					const gz = at.z + Math.cos(ring) * near;
+					const d = Math.hypot(gx - p.x, gz - p.z);
+					if (d > 0.35) {
+						moving = true;
+						const to = d > 1.5 ? Math.atan2(gx - p.x, gz - p.z) : Math.atan2(at.x - p.x, at.z - p.z);
+						a.heading += clamp(wrapAngle(to - a.heading), -7 * gdt, 7 * gdt);
+						if (t < 0.3 + k * 0.12) return;
+						const jog = kind === "clap" ? 2.6 : kind === "five" ? 4.6 : 6.4;
+						a.play(kind === "clap" ? "jog" : k % 2 || kind === "sprint" ? "sprint" : "celebrate_run", { fade: 0.22 });
+						const step = Math.min(d, Math.min(jog, 2.2 + d * 1.6) * gdt);
+						p.x += ((gx - p.x) / d) * step;
+						p.z += ((gz - p.z) / d) * step;
+					} else if (/_run|sprint|jog/.test(a.clip))
+						a.play((["high_five", "celebrate_fist", "clap"] as const)[k % 3] as string, { fade: 0.25, next: "clap" });
+				});
+				return !moving || this.skipped;
+			})
+			.catch(() => {});
+		return away;
+	}
+
+	private async wicket(s: BallScene, r: BallResult, card: BatterCard, x: Detail, hatTrick: boolean, strip?: Strip) {
 		const { stage, hud, audio, match: m, clock } = this;
 		const how = r.wicket?.how;
 		const team = s.i.bowling;
@@ -1958,65 +2385,22 @@ export class Director {
 			"";
 		hud.event("Out", `${card.player.name}. ${label}`, "out");
 
-		// Celebration: whoever took it wheels away, arms out, and the nearest teammates chase them down.
 		const hero =
 			how === "caught" && x.catcher && x.catcher.role !== "wk" && !x.edgeBehind
 				? stage.fielder(x.catcher.id)
-				: s.bowlerActor;
-		const at = hero.group.position;
-		const deep = Math.hypot(at.x, at.z) > 24;
-		const away = deep
-			? Math.atan2(-at.x, -at.z)
-			: Math.atan2(at.x > 0.2 ? 1 : at.x < -0.2 ? -1 : this.rng.pick([-1, 1]), 0.35);
-		const roar = this.rng.pick(["celebrate_roar", "celebrate_jump", "celebrate_roar", "celebrate_fist"]);
-		const mates = stage.fieldingSide
-			.filter((a) => a !== hero)
-			.sort((a, b) => a.group.position.distanceTo(at) - b.group.position.distanceTo(at))
-			.slice(0, 6);
-		if (hero !== s.bowlerActor && !mates.includes(s.bowlerActor))
+				: x.thrower
+					? stage.fielder(x.thrower.id)
+					: s.bowlerActor;
+		const away = this.celebrate(hero, joy(this.dice, m, { runs: card.runs, hatTrick, special: DOWN.test(hero.clip) }));
+		if (hero !== s.bowlerActor && !/_run|sprint/.test(s.bowlerActor.clip))
 			s.bowlerActor.play("celebrate_fist", { fade: 0.3, next: "clap" });
-		let t = 0;
-		let pace = 0;
-		clock
-			.each((gdt) => {
-				if (stage.replayAt !== undefined) return true;
-				t += gdt;
-				let moving = t < 2;
-				if (t > 0.25 && t < 1.9) {
-					pace = damp(pace, 4.7, 4, gdt);
-					hero.heading += clamp(wrapAngle(away - hero.heading), -5 * gdt, 5 * gdt);
-					hero.play("celebrate_run", { fade: 0.22 });
-				} else if (hero.clip === "celebrate_run" && pace > 0.6) {
-					pace = damp(pace, 0, 5, gdt);
-					if (pace < 2.4) hero.play(roar, { fade: 0.25, travel: false, next: "celebrate_fist" });
-				} else pace = damp(pace, 0, 7, gdt);
-				at.x += Math.sin(hero.heading) * pace * gdt;
-				at.z += Math.cos(hero.heading) * pace * gdt;
-				mates.forEach((a, k) => {
-					const p = a.group.position;
-					// Fan out in front of the hero, leaving a gap for the camera.
-					const ring = hero.heading + (k - (mates.length - 1) / 2) * 0.72 + Math.PI;
-					const gx = at.x + Math.sin(ring) * 1.2;
-					const gz = at.z + Math.cos(ring) * 1.2;
-					const d = Math.hypot(gx - p.x, gz - p.z);
-					if (d > 0.35) {
-						moving = true;
-						const to = d > 1.5 ? Math.atan2(gx - p.x, gz - p.z) : Math.atan2(at.x - p.x, at.z - p.z);
-						a.heading += clamp(wrapAngle(to - a.heading), -7 * gdt, 7 * gdt);
-						if (t < 0.3 + k * 0.12) return;
-						a.play(k % 2 ? "sprint" : "celebrate_run", { fade: 0.22 });
-						const step = Math.min(d, Math.min(5.9, 2.2 + d * 1.6) * gdt);
-						p.x += ((gx - p.x) / d) * step;
-						p.z += ((gz - p.z) / d) * step;
-					} else if (/_run|sprint/.test(a.clip))
-						a.play((["high_five", "celebrate_fist", "clap"] as const)[k % 3] as string, { fade: 0.25, next: "clap" });
-				});
-				return !moving || this.skipped;
-			})
-			.catch(() => {});
 		await this.beat(0.25);
 		// The taker on the run with everyone after them, the bowler, the stands, then the batter.
-		stage.camera.cut(this.closeUp(hero, { span: 2.6, angle: 0.3, drop: 0.55, heading: away }));
+		stage.camera.cut(
+			DOWN.test(hero.clip) && !hero.done
+				? this.closeUp(hero, { span: 3, angle: 0.5, drop: -0.35, heading: away })
+				: this.closeUp(hero, { span: 2.6, angle: 0.3, drop: 0.55, heading: away }),
+		);
 		await this.beat(2.1);
 		stage.camera.cut(this.closeUp(s.bowlerActor, { span: 1.8, angle: 0.3 }));
 		await this.beat(1.3);
@@ -2037,12 +2421,16 @@ export class Director {
 					: how === "bowled"
 						? shots.fixed([0.95 * s.side, 0.75, 12.6], [0, 0.55, 9.4], 34)
 						: shots.fixed([-1.4 * s.side, 1.25, 14.6], [0.1, 0.8, 8.6], 32);
-		const last = this.slowly(second, "moment", 0.9, 1.35);
+		// A relay on the rope is worth seeing from the lob.
+		const mark = how === "runout" ? "bails" : how === "caught" && stage.recorder.at("lob") ? "lob" : "moment";
+		const last = this.slowly(second, mark, mark === "lob" ? 1.9 : 0.9, 1.35);
 		const across = () => shots.fixed([-26, 5, end * 15], [0, 0.6, end * 9.4], 8);
-		await this.replay(team, [how === "runout" ? this.slowly(across, "moment", 0.6, 1.6) : this.endOn(s), last]);
+		if (!x.checked)
+			await this.replay(team, [how === "runout" ? this.slowly(across, mark, 0.6, 1.6) : this.endOn(s), last]);
 
 		// The long walk.
 		if (!this.skipped) {
+			hud.strip(strip);
 			gone.place(8, 6, Math.PI / 2);
 			gone.play("bat_dejected", { fade: 0 });
 			stage.camera.cut(shots.track(() => gone.group.position, [3.6, 1.3, 1.6], 30));

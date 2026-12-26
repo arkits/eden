@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { expect, it } from "vitest";
 import marine from "../public/models/stadiums/marine/stadium.json";
 import mcg from "../public/models/stadiums/mcg/stadium.json";
 import { Rng } from "../src/core/math.ts";
 import { type Moment, mainView, TIGHT } from "../src/game/camera.ts";
-import { type Cutaway, type OverShot, pickCutaway, pickOverShot } from "../src/game/cutaway.ts";
+import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from "../src/game/cutaway.ts";
 import { Recorder } from "../src/render/replay.ts";
 
 const GANTRY = [marine, mcg].map((s) => s.cameras.end_N as [number, number, number]);
@@ -61,7 +62,34 @@ it("never cuts to the same picture twice running", () => {
 		last = next;
 		over = end;
 	}
-	expect(seenShots.size).toBe(11);
+	expect(seenShots.size).toBe(12);
+});
+
+it("only gives players between balls something to do that they have a clip for", () => {
+	const clips = JSON.parse(readFileSync("public/models/players/anims.json", "utf8")) as Record<
+		string,
+		{ duration: number }
+	>;
+	const rng = new Rng(4);
+	const seen = new Set<string>();
+	for (const who of ["striker", "partner", "bowler", "keeper", "crowd", "chat"] as const)
+		for (let i = 0; i < 60; i++) {
+			const busy = pickBusy(rng, who);
+			if (!busy) continue;
+			seen.add(`${who} ${busy.clip}`);
+			// Enough left of it for the whole of the shot.
+			expect(clips[busy.clip]?.duration, busy.clip).toBeGreaterThan(busy.from + 1.7);
+		}
+	expect([...seen].sort()).toEqual([
+		"bowler bowl_wipe",
+		"partner bat_gloves",
+		"partner bat_helmet",
+		"partner bat_look",
+		"striker bat_gloves",
+		"striker bat_helmet",
+		"striker bat_look",
+		"striker bat_rehearse",
+	]);
 });
 
 it("a long play or review never wipes the delivery from the recording", () => {

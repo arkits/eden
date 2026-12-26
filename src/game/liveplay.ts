@@ -1,9 +1,9 @@
 import * as THREE from "three";
-import { clamp, dist2d, type Vec3, wrapAngle } from "../core/math.ts";
+import { clamp, damp, dist2d, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import type { Player } from "../data/teams.ts";
 import { type Actor, rootAt } from "../render/players.ts";
-import { STUMPS_Z } from "../sim/ballistics.ts";
-import type { Fielder, Play, PlayEvent, Spill } from "../sim/play.ts";
+import { CREASE_Z, STUMPS_Z } from "../sim/ballistics.ts";
+import type { Fielder, Play, PlayEvent, Race, Spill } from "../sim/play.ts";
 import { Follower, type Stage } from "./stage.ts";
 
 interface Act {
@@ -28,6 +28,8 @@ interface Act {
 	root: THREE.Vector3;
 	heading: number;
 	began: number;
+	/** Where the hands meet the ball. */
+	point: THREE.Vector3;
 }
 interface State {
 	f: Fielder;
@@ -43,12 +45,76 @@ interface State {
 	busy: boolean;
 }
 
+/** Clips that end up on the grass, so getting out of them takes a while. */
+export const DOWN = /dive|keep_take_|slide|catch_(leap|scoop|prone)/;
+/** Batters dive when they would be home, or short, by less than this many seconds. */
+const DIVE = { short: 0.45, home: 0.17 };
+/** Seconds into the dive at which the bat is at full stretch, and how far ahead of the hips its toe is then. */
+const STRETCH = 0.5;
+const REACH = 1.7;
+/** Metres from the crease at which a batter with time to spare starts to ground the bat. */
+const EASE = 3.3;
+
+/** One batter between the wickets. */
+interface Runner {
+	who: "striker" | "nonStriker";
+	body: Follower;
+	lane: number;
+	/**
+	 * The last strides of a run, which move the body themselves. `miss` is what is left to make up by full stretch, which
+	 * eases to `want`. `over` is how far past the crease the bat is meant to be by then.
+	 */
+	act?: { z: number; dir: number; run: number; from: number; miss: number; want: number; over?: number };
+}
+
+/** The non-striker walks in with the bowler, leaves the crease as the ball does, and wanders back if there is no run. */
+export class BackingUp {
+	/** Metres behind the crease they set off from, so that they are still in it at release. */
+	static readonly START = 1.5;
+	private pace = 0;
+	readonly actor: Actor;
+	private home = false;
+	/** They have gone for a run, so there is nothing to wander back from. */
+	ran = false;
+	constructor(actor: Actor) {
+		this.actor = actor;
+	}
+	forward(dt: number) {
+		this.actor.play("bat_walk", { fade: 0.3 });
+		this.step(1.5, dt);
+	}
+	wait(dt: number) {
+		if (this.actor.clip === "bat_walk") this.actor.play("bat_idle", { fade: 0.35 });
+		this.step(0, dt);
+	}
+	back(dt: number) {
+		const { actor } = this;
+		if (this.home || actor.group.position.z < -CREASE_Z - 0.4) {
+			this.home = true;
+			return this.wait(dt);
+		}
+		// Round in a small arc, away from the pitch.
+		let by = wrapAngle(Math.PI - actor.heading);
+		if (Math.abs(by) > 3) by = Math.sign(actor.group.position.x) * Math.abs(by);
+		actor.heading += clamp(by, -3.2 * dt, 3.2 * dt);
+		actor.play("bat_walk", { fade: 0.3 });
+		this.step(Math.abs(by) > 0.5 ? 0.8 : 1.3, dt);
+	}
+	private step(to: number, dt: number) {
+		this.pace = damp(this.pace, to, 5, dt);
+		const { group, heading } = this.actor;
+		group.position.x += Math.sin(heading) * this.pace * dt;
+		group.position.z += Math.cos(heading) * this.pace * dt;
+	}
+}
+
 /** Draws a live ball: matches fielders' hands, the ball and the runners to the simulation. */
 export class LivePlay {
 	private readonly stage: Stage;
 	readonly play: Play;
 	private readonly states: State[];
-	private readonly runners: { striker: Follower; nonStriker: Follower };
+	private readonly runners: Runner[];
+	private readonly backing: BackingUp;
 	private readonly ballOffset = new THREE.Vector3();
 	private inHand?: State;
 	private released = false;
@@ -56,12 +122,18 @@ export class LivePlay {
 	/** The physics engine has the ball. */
 	private wild = false;
 	private runningNow = false;
-	private readonly lanes: { striker: number; nonStriker: number };
-	private slid = false;
 	private culprit?: State;
 	private struck = 0;
 
-	constructor(stage: Stage, play: Play, striker: Player, nonStriker: Player, bowlerId: string, drawn: THREE.Vector3) {
+	constructor(
+		stage: Stage,
+		play: Play,
+		striker: Player,
+		nonStriker: Player,
+		bowlerId: string,
+		drawn: THREE.Vector3,
+		backing = new BackingUp(stage.batter(nonStriker.id)),
+	) {
 		this.stage = stage;
 		this.play = play;
 		stage.ballHolder = undefined;
@@ -69,10 +141,13 @@ export class LivePlay {
 			const actor = stage.fielder(f.player.id);
 			return { f, actor, throwing: false, busy: f.player.id === bowlerId && /^bowl_(fast|spin)$/.test(actor.clip) };
 		});
-		const s = new Follower(stage.batter(striker.id));
-		const n = new Follower(stage.batter(nonStriker.id));
-		this.runners = { striker: s, nonStriker: n };
-		this.lanes = { striker: 1.28, nonStriker: -1.28 };
+		this.backing = backing;
+		// The non-striker runs on the side they are standing, and the striker on the other.
+		const side = stage.batter(nonStriker.id).group.position.x > 0 ? 1 : -1;
+		this.runners = [
+			{ who: "striker", body: new Follower(stage.batter(striker.id)), lane: -1.28 * side },
+			{ who: "nonStriker", body: new Follower(stage.batter(nonStriker.id)), lane: 1.28 * side },
+		];
 		this.ballOffset.copy(drawn).sub(new THREE.Vector3(play.ball.p.x, play.ball.p.y, play.ball.p.z));
 	}
 
@@ -104,7 +179,19 @@ export class LivePlay {
 
 	private react(e: PlayEvent) {
 		if (e.type === "grab" || e.type === "catch") {
-			this.inHand = this.state(e.fielder);
+			const s = this.state(e.fielder);
+			this.inHand = s;
+			// Down with a catch: stay there and show everyone the ball. It is the same dive as far as this.
+			if (e.type === "catch" && s.act?.clip === "dive_R" && s.actor.clip === "dive_R") {
+				s.act.clip = "catch_prone_hold";
+				const { point, grab } = s.act;
+				s.actor.play("catch_prone_hold", { from: s.actor.time, fade: 0.1, travel: false, receive: { point, grab } });
+			}
+		} else if (e.type === "lob") {
+			// Up it goes with both hands after it, while the feet run on over the rope.
+			const s = this.state(e.fielder);
+			if (s.act) this.release(s, 0, s.actor.group.position);
+			s.actor.grasp(this.stage.ball.position, 0.45);
 		} else if (e.type === "throw") {
 			if (this.inHand?.throwing) {
 				const actor = this.inHand.actor;
@@ -123,7 +210,19 @@ export class LivePlay {
 			this.wild = true;
 		} else if (e.type === "arrive") {
 			const taker = this.states.find((s) => s.f.role === (e.end === 1 ? "keeper" : "bowler"));
-			if (!e.direct && taker) this.inHand = taker;
+			if (!e.direct && taker) {
+				this.inHand = taker;
+				const at = bailsOff(this.play);
+				if (at !== undefined) {
+					// Round to the stumps, with the bails off when the simulation says so.
+					const wait = at - this.play.t;
+					const { f, actor } = taker;
+					if (taker.act) this.release(taker, 0, actor.group.position);
+					f.heading = Math.atan2(-f.x, e.end * STUMPS_Z - f.z);
+					const off = actor.infoOf("keep_stump").events.break as number;
+					actor.play("keep_stump", { from: Math.max(0, off - wait), fade: 0.12, travel: false, next: "ready" });
+				}
+			}
 		} else if (e.type === "drop" || e.type === "fumble") {
 			// The body finishes what it started while the hands go after the ball.
 			const s = this.state(e.fielder);
@@ -149,6 +248,14 @@ export class LivePlay {
 		});
 	}
 
+	/** Is it going over their head too fast to get back for? Then it is one hand and a leap. */
+	private leaps({ f }: State) {
+		const { act, height, again, relay } = f.plan as NonNullable<Fielder["plan"]>;
+		if (act !== "catchHigh" || again || relay || height < 2.2 || f.role !== "field" || f.speed > 2) return false;
+		const v = this.play.velocity();
+		return Math.hypot(v.x, v.z) > -1.7 * v.y;
+	}
+
 	private begin(s: State) {
 		const { play } = this;
 		const { f, actor } = s;
@@ -165,6 +272,7 @@ export class LivePlay {
 		// Juggled: stay in the same shape, hands up, and go again.
 		const again = plan.again && /^(catch_(high|low)|keep_take)$/.test(actor.clip);
 		const high = plan.height > 1.58;
+		const leaps = this.leaps(s);
 		let heading = moving ? line : toBall;
 		let clip: string;
 		if (plan.act === "dive" && moving && plan.height < 0.32) {
@@ -177,6 +285,10 @@ export class LivePlay {
 		} else if (plan.act.startsWith("pickup") && plan.height < 0.27) {
 			clip = moving ? "pickup_run" : "pickup_still";
 			if (!moving && Math.hypot(dx, dz) > 0.5) heading = line;
+		} else if (leaps) clip = "catch_leap";
+		else if (plan.act === "catchLow" && !plan.again && plan.height < 0.45 && !keeper) {
+			clip = "catch_scoop";
+			heading = toBall;
 		} else if (high) clip = "catch_high";
 		else if (plan.height > 1.09 && moving) clip = "catch_run";
 		else if (plan.height > 1.28) clip = "catch_high";
@@ -229,6 +341,7 @@ export class LivePlay {
 			root,
 			heading,
 			began: play.t,
+			point,
 		};
 		s.planned = plan.at;
 		f.led = true;
@@ -268,7 +381,7 @@ export class LivePlay {
 			// Keep sprinting until the final stride. A slide needs more lead-in.
 			const lead = f.plan.again
 				? Infinity
-				: f.plan.act === "dive"
+				: f.plan.act === "dive" || this.leaps(s)
 					? 0.57
 					: clamp(2.05 / Math.max(f.speed, 1), 0.33, 0.51);
 			if (f.plan.at - play.t <= lead) this.begin(s);
@@ -297,7 +410,7 @@ export class LivePlay {
 			f.z = pos.z;
 			f.heading = actor.heading;
 			const release = this.inHand === s ? play.releaseAt : undefined;
-			const down = /dive|keep_take_|slide/.test(act.clip);
+			const down = DOWN.test(act.clip);
 			// See the attempt through before setting off after a ball that got away.
 			const until = !act.spilled ? 0.1 : down ? 1.35 : act.spilled === "drop" ? 0.42 : 0.24;
 			const missed = this.inHand !== s && play.t > act.at + until && f.plan?.at !== act.at;
@@ -327,7 +440,7 @@ export class LivePlay {
 					speed: clamp(releaseTime / Math.max(0.1, left), 0.8, 2.2),
 					until: releaseTime,
 					// Up off the turf takes longer than turning to throw.
-					fade: /dive|keep_take_|slide/.test(actor.clip) ? 0.3 : 0.16,
+					fade: DOWN.test(actor.clip) ? 0.3 : 0.16,
 					travel: false,
 				});
 				actor.sync(0);
@@ -335,6 +448,10 @@ export class LivePlay {
 			}
 		}
 		pos.set(f.x, 0, f.z);
+		if (actor.clip === "keep_stump") {
+			this.turn(actor, f.heading, dt, 7);
+			return;
+		}
 		if (s.throwing) {
 			f.heading = s.aim as number;
 			this.turn(actor, f.heading, dt, 7);
@@ -366,31 +483,87 @@ export class LivePlay {
 
 	private drawRunners(dt: number) {
 		const { play } = this;
-		const { striker, nonStriker } = this.runners;
 		const z = play.runnerZ();
 		// Let the follow-through finish before setting off.
-		const go = play.running && this.struck > 0.3;
-		if (go && !this.runningNow) {
+		if (play.running && this.struck > 0.3 && !this.runningNow) {
 			this.runningNow = true;
-			striker.resync(this.lanes.striker, z.striker);
-			nonStriker.resync(this.lanes.nonStriker, z.nonStriker);
+			this.backing.ran = true;
+			for (const r of this.runners) r.body.resync(r.lane, z[r.who]);
 		}
-		if (!this.runningNow) return;
-		const thrown = play.thrown;
-		const pairs = [
-			[striker, z.striker, -z.dir, this.lanes.striker],
-			[nonStriker, z.nonStriker, z.dir, this.lanes.nonStriker],
-		] as const;
-		for (const [r, zz, dir, x] of pairs) {
-			r.follow(x, zz, dir > 0 ? 0 : Math.PI, dt, 3.4, 9);
+		if (!this.runningNow) {
+			// Wait on the partner's call, and go back once there is nothing in it.
+			if (this.struck > 0.9 && (play.holder || play.boundary || play.caught)) this.backing.back(dt);
+			else this.backing.wait(dt);
+			return;
+		}
+		const race = play.racing ?? play.race;
+		for (const r of this.runners) {
+			const dir = r.who === "striker" ? -z.dir : z.dir;
+			const { actor } = r.body;
+			const p = actor.group.position;
+			if (r.act) {
+				const { act } = r;
+				const now = play.race?.who === r.who ? overBy(play.race) : undefined;
+				if (now !== undefined && act.over !== undefined && now > 0 !== act.over > 0) {
+					// Decided by a single frame, and it went the other way from what it looked when they dived.
+					act.want += (now - act.over) * act.dir;
+					act.over = now;
+				}
+				if (this.strideIn(r, r.act, dt)) continue;
+				r.act = undefined;
+				r.body.resync(r.lane, z[r.who]);
+			}
+			const close = race && race.who === r.who && isTight(race) && play.t < race.at;
+			const tight = close && !(play.wantsMore && race.spare > 0) ? race : undefined;
+			const w = actor.width;
+			let bias = 0;
+			if (tight) {
+				// Place the dive so that the bat tells the same story as the umpire when the bails come off.
+				const { end, at } = tight;
+				const over = overBy(tight);
+				const travel = rootAt(actor.infoOf("bat_slide"), STRETCH).z;
+				const start = end * (CREASE_Z + over - (travel + REACH) * w);
+				const wait = at - play.t - STRETCH;
+				if (wait <= 0) {
+					const from = Math.min(STRETCH, -wait);
+					const gone = rootAt(actor.infoOf("bat_slide"), from).z * w;
+					actor.play("bat_slide", { from, fade: 0.12, travel: false, next: "bat_idle" });
+					const miss = start + end * gone - p.z;
+					r.act = { z: p.z, dir: end, run: play.runs, from, miss, want: miss, over };
+					this.strideIn(r, r.act, 0);
+					continue;
+				}
+				bias = start - play.runnerZ(wait)[r.who];
+			}
+			r.body.follow(r.lane, z[r.who], dir > 0 ? 0 : Math.PI, dt, 3.4, 9, bias);
 			if (play.running && !play.turning) {
-				const dive = play.progress > 0.8 && thrown && !this.slid && thrown.end === Math.sign(zz);
-				if (dive) {
-					this.slid = true;
-					r.actor.play("bat_slide", { fade: 0.12, travel: false, next: "bat_idle" });
-				} else if (r.actor.clip !== "bat_slide" || r.actor.done) r.actor.play("bat_run", { fade: 0.16, speed: 0.95 });
-			} else if (r.actor.clip === "bat_run") r.actor.play("bat_idle", { fade: 0.3 });
+				actor.play("bat_run", { fade: 0.16, speed: 0.95 });
+				if (!tight && !play.wantsMore && dir * (dir * CREASE_Z - p.z) < EASE) this.ground(r, dir);
+			} else if (play.runout && actor.clip === "bat_run") this.ground(r, dir);
+			else if (actor.clip === "bat_run") actor.play("bat_idle", { fade: 0.3 });
 		}
+	}
+
+	/** Slide the bat in and slow down over the last few strides. */
+	private ground(r: Runner, dir: number) {
+		const { actor } = r.body;
+		actor.play("bat_ground", { fade: 0.14, travel: false, next: "bat_idle" });
+		r.act = { z: actor.group.position.z, dir, run: this.play.runs, from: 0, miss: 0, want: 0 };
+	}
+	/** Carry a batter through the end of a run. False once they have to turn for another. */
+	private strideIn({ body: { actor }, lane }: Runner, act: NonNullable<Runner["act"]>, dt: number) {
+		const { play } = this;
+		if (play.running && (play.runs > act.run || (play.progress < 0.3 && !play.turningBack))) return false;
+		if (!/^bat_(slide|ground)$/.test(actor.clip)) return true;
+		const info = actor.infoOf(actor.clip);
+		const time = Math.min(info.duration, actor.time + dt);
+		const gone = rootAt(info, time).z - rootAt(info, act.from).z;
+		const p = actor.group.position;
+		p.x = damp(p.x, lane, 3.4, dt);
+		act.miss = damp(act.miss, act.want, 14, dt);
+		p.z = act.z + act.dir * gone * actor.width + act.miss * smoothstep(act.from, STRETCH, time);
+		this.turn(actor, act.dir > 0 ? 0 : Math.PI, dt, 9);
+		return true;
 	}
 
 	private drawBall(dt: number) {
@@ -415,8 +588,11 @@ export class LivePlay {
 			// The rest applaud the effort.
 			else if (actor.clip === "ready" && !actor.hidden)
 				actor.play(actor === this.nearest() ? "idle_3" : "idle", { fade: 0.4 });
-		for (const r of [this.runners.striker, this.runners.nonStriker])
-			if (r.actor.clip === "bat_run") r.actor.play("bat_idle", { fade: 0.35 });
+		// Nobody else moves them from here, so a roll or a slide has to finish by itself.
+		for (const s of this.states) if (s.act && s.actor.clip === s.act.clip) s.actor.carryOn();
+		for (const { body } of this.runners)
+			if (body.actor.clip === "bat_run") body.actor.play("bat_idle", { fade: 0.35 });
+			else if (/^bat_(slide|ground)$/.test(body.actor.clip)) body.actor.carryOn();
 	}
 
 	/** The closest fielder to whoever has the ball. */
@@ -440,6 +616,14 @@ export class LivePlay {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+
+/** Close enough for a dive. */
+export const isTight = ({ spare }: Race) => spare > -DIVE.short && spare < DIVE.home;
+/** Metres the bat is past the crease as the bails come off. It is doing more than 4 m/s, so leave more when it is short. */
+const overBy = ({ spare }: Race) => (spare < 0 ? -clamp(-spare * 5, 0.3, 1) : clamp(spare * 5, 0.1, 0.8));
+/** Play time at which whoever has just gathered the throw breaks the wicket, if there is any point in doing so. */
+export const bailsOff = ({ race, runout, t }: Play) =>
+	runout || (race && isTight(race)) ? (race?.at ?? t + 0.2) : undefined;
 
 /** A smooth path from a to b in `T` seconds, leaving at v0 and arriving at v1. */
 function hermite(

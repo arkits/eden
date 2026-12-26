@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Rng } from "../src/core/math.ts";
-import { celebration, type Gesture, occasion, winners } from "../src/game/celebration.ts";
+import { celebration, type Gesture, joy, occasion, winners } from "../src/game/celebration.ts";
+import { pickStrip, QUIET } from "../src/game/strips.ts";
 import { type BallResult, Match } from "../src/sim/rules.ts";
 
 const FOUR: BallResult = { runs: 4, boundary: 4 };
@@ -122,5 +123,65 @@ describe("choosing a celebration", () => {
 			const [a, b] = [path[i - 12], path[i]] as [number[], number[]];
 			expect(Math.hypot(b[1] - a[1], b[3] - a[3]) / (b[0] - a[0])).toBeLessThan(1.7);
 		}
+	});
+});
+
+describe("the fielding side after a wicket", () => {
+	const wicket: BallResult = { runs: 0, wicket: { how: "bowled", who: "striker" } };
+	/** How often each of them comes up. */
+	const mix = (m: Match, o: Parameters<typeof joy>[2]) => {
+		const n = { clap: 0, five: 0, sprint: 0 };
+		const rng = new Rng(5);
+		for (let k = 0; k < 256; k++) n[joy(rng, m, o)] += 1 / 256;
+		return n;
+	};
+	it("mostly comes in for high fives, and runs more for an early one", () => {
+		const early = new Match(20, "ind");
+		bowl(early, wicket);
+		const late = new Match(20, "ind");
+		bowl(late, wicket, wicket, wicket, wicket, wicket);
+		const [a, b] = [mix(early, { runs: 10 }), mix(late, { runs: 10 })];
+		expect(b.five).toBeGreaterThan(0.45);
+		expect(a.sprint).toBeGreaterThan(b.sprint + 0.1);
+	});
+	it("goes wild for a set batter, a hat-trick, a great catch, a tight finish and the win", () => {
+		const m = new Match(20, "ind");
+		bowl(m, wicket);
+		for (const o of [{ runs: 60 }, { runs: 0, hatTrick: true }, { runs: 0, special: true }])
+			expect(mix(m, o).sprint).toBe(1);
+		const tight = chase(20, 12);
+		bowl(tight, wicket);
+		expect(mix(tight, { runs: 4 }).sprint).toBe(1);
+	});
+	it("only claps when the game is as good as over", () => {
+		const m = chase(200, 40);
+		bowl(m, wicket);
+		expect(mix(m, { runs: 10 }).sprint).toBe(0);
+		expect(mix(m, { runs: 10 }).clap).toBeGreaterThan(0.5);
+	});
+});
+
+describe("strips of numbers", () => {
+	it("always tell a six and a wicket, and otherwise leave a gap", () => {
+		const m = new Match(20, "ind");
+		const six: BallResult = { runs: 6, boundary: 6, metres: 88, kmh: 140 };
+		bowl(m, six);
+		expect(pickStrip(m, six, 0)?.items[0]?.value).toBe(88);
+		const out: BallResult = { runs: 0, kmh: 143, wicket: { how: "bowled", who: "striker" } };
+		bowl(m, out);
+		expect(pickStrip(m, out, 0)?.items[0]?.value).toBe(143);
+		let since = 0;
+		let shown = 0;
+		for (let k = 0; k < 90; k++) {
+			bowl(m, { runs: 1, kmh: 130 });
+			const s = pickStrip(m, { runs: 1 }, since++);
+			if (!s) continue;
+			expect(since).toBeGreaterThan(QUIET);
+			for (const i of s.items) expect(String(i.value)).not.toMatch(/NaN|undefined/);
+			since = 0;
+			shown++;
+		}
+		expect(shown).toBeGreaterThan(3);
+		expect(shown).toBeLessThan(9);
 	});
 });
