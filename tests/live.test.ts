@@ -169,6 +169,7 @@ function watch(cast: Actor[], step: (dt: number) => boolean, limit: number) {
 	const changes = cast.map(() => 0);
 	const gaps: number[] = [];
 	const seen = new Set<string>();
+	const places: THREE.Vector3[] = [];
 	/** How near anyone else comes to the middle of two with their hands up. */
 	let between = Infinity;
 	let t = 0;
@@ -192,6 +193,7 @@ function watch(cast: Actor[], step: (dt: number) => boolean, limit: number) {
 			// One for each of the two.
 			gaps.push(...Array(ONE_SIDED.test(a.clip) ? 2 : 1).fill(amiss(a, other(a))));
 			seen.add(a.clip);
+			places.push(a.group.position.clone());
 		}
 		const mid = new THREE.Vector3();
 		for (const a of cast) {
@@ -210,7 +212,7 @@ function watch(cast: Actor[], step: (dt: number) => boolean, limit: number) {
 			clips[k] = a.clip;
 		});
 	}
-	return { gaps, changes, between, seen };
+	return { gaps, changes, between, seen, places };
 }
 
 test("team-mates run to whoever took the wicket, and their hands meet", () => {
@@ -219,7 +221,7 @@ test("team-mates run to whoever took the wicket, and their hands meet", () => {
 	const kinds: Joy[] = ["clap", "five", "sprint"];
 	const DELIGHTS: Delight[] = ["stroll", "fist", "roar", "jump", "wings", "dash", "small", "kneel", "sendoff"];
 	const met = new Set<string>();
-	for (let k = 0; k < 24; k++) {
+	for (let k = 0; k < 36; k++) {
 		const rng = new Rng(k);
 		for (const f of field) {
 			const a = actors.get(f.player.id) as Actor;
@@ -227,11 +229,18 @@ test("team-mates run to whoever took the wicket, and their hands meet", () => {
 			a.play("ready", { fade: 0 });
 		}
 		const bowled = actors.get(bowler.id) as Actor;
-		bowled.place(0.8, -CREASE_Z + 4, 0);
+		// Now and then the bowler has run right up to the batter.
+		const close = k % 4 === 0;
+		bowled.place(0.8, close ? CREASE_Z - 1.4 : -CREASE_Z + 4, 0);
+		const out = batters[0] as Actor;
+		out.place(-0.2, CREASE_Z - 0.4, Math.PI);
 		const hero = k % 3 === 2 ? rng.pick(side) : bowled;
-		const delight = DELIGHTS[k % DELIGHTS.length] as Delight;
-		const party = new Rejoicing(rng, side, hero, bowled, kinds[k % 3] as Joy, delight, batters[0]);
-		const { gaps, changes, between, seen } = watch(side, (dt) => party.step(dt), 25);
+		const wanted = DELIGHTS[k % DELIGHTS.length] as Delight;
+		// A send-off comes from the bowler, from a way off.
+		const delight = wanted === "sendoff" && (close || hero !== bowled) ? "roar" : wanted;
+		const party = new Rejoicing(rng, side, hero, bowled, kinds[k % 3] as Joy, delight, [out]);
+		const { gaps, changes, between, seen, places } = watch(side, (dt) => party.step(dt), 25);
+		for (const p of places) expect(p.distanceTo(out.group.position), `wicket ${k}`).toBeGreaterThan(1.6);
 		for (const clip of seen) met.add(clip);
 		expect(gaps.length, `wicket ${k}`).toBeGreaterThanOrEqual(4);
 		for (const gap of gaps) expect(gap, `wicket ${k}`).toBeLessThan(0.16);

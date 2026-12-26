@@ -741,7 +741,8 @@ export class Actor {
 	private readonly head: THREE.Object3D;
 	private readonly blob: THREE.Mesh;
 	private readonly was = V();
-	private readonly velocity = V();
+	/** Metres a second over the ground, smoothed. */
+	readonly velocity = V();
 	private readonly lean = V();
 	/** The lean asked for by the clip, eased in and out. */
 	private tilt = 0;

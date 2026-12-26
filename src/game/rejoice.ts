@@ -1,4 +1,4 @@
-import { clamp, damp, type Rng, wrapAngle } from "../core/math.ts";
+import { clamp, damp, dist2d, type Rng, wrapAngle } from "../core/math.ts";
 import type { Actor } from "../render/players.ts";
 import type { Delight, Joy } from "./celebration.ts";
 import { DOWN } from "./liveplay.ts";
@@ -206,7 +206,6 @@ export class Rejoicing {
 	/** Which way the hero goes, or faces. */
 	readonly away: number;
 	private readonly hero: Actor;
-	private readonly delight: Delight;
 	/** Flat out after a dive: they come to the catcher, who gets up in their own time. */
 	private lying: boolean;
 	private readonly down: boolean;
@@ -224,21 +223,29 @@ export class Rejoicing {
 	/** Everyone on the move, and those they meet. */
 	private readonly cast: Actor[];
 
-	/** `gone` is who they got out, for a send-off. */
-	constructor(rng: Rng, side: Actor[], hero: Actor, bowler: Actor, kind: Joy, delight: Delight, gone?: Actor) {
+	/** Batters and umpires, who have no part in it and are to be kept clear of. */
+	private readonly stood: Actor[];
+	private readonly delight: (typeof DELIGHTS)[Delight];
+
+	/** `stood` is everyone else in the middle, first of all whoever they got out. */
+	constructor(rng: Rng, side: Actor[], hero: Actor, bowler: Actor, kind: Joy, delight: Delight, stood: Actor[] = []) {
 		this.hero = hero;
-		this.delight = delight;
+		this.stood = stood;
+		const crowded = delight !== "sendoff" && stood.some((a) => dist2d(a.group.position, hero.group.position) < 3.5);
+		const first = DELIGHTS[delight];
+		// Not right beside the batter: a few steps away before anything else.
+		this.delight = crowded && first.run * first.top < 5 ? { ...first, run: 1.7, top: 3.4, gait: "jog" } : first;
 		this.lying = this.down = DOWN.test(hero.clip) && !hero.done;
 		const at = hero.group.position;
 		const deep = Math.hypot(at.x, at.z) > 24;
-		const out = delight === "sendoff" && gone?.group.position;
+		const out = delight === "sendoff" && stood[0]?.group.position;
 		this.away = this.down
 			? hero.heading
 			: out
 				? Math.atan2(out.x - at.x, out.z - at.z)
 				: deep
 					? Math.atan2(-at.x, -at.z)
-					: Math.atan2(at.x > 0.2 ? 1 : at.x < -0.2 ? -1 : rng.pick([-1, 1]), 0.35);
+					: this.clear(Math.atan2(at.x > 0.2 ? 1 : at.x < -0.2 ? -1 : rng.pick([-1, 1]), 0.35));
 		const gap = (a: Actor, b: Actor) => a.group.position.distanceTo(b.group.position);
 		const others = side.filter((a) => a !== hero).sort((a, b) => gap(a, hero) - gap(b, hero));
 		// The bowler is first there, unless it is right across the ground.
@@ -248,9 +255,9 @@ export class Rejoicing {
 			else {
 				const near = [...others].sort((a, b) => gap(a, bowler) - gap(b, bowler))[0] as Actor;
 				others.splice(others.indexOf(near), 1);
-				const { x, z } = bowler.group.position;
+				const { x, z } = this.aside(bowler.group.position);
 				const heading = Math.atan2(near.group.position.x - x, near.group.position.z - z);
-				this.meet(rng, kind, new Walker(bowler, 0), new Walker(near, 4), () => ({ x, z, heading }));
+				this.meet(rng, kind, new Walker(bowler, 2), new Walker(near, 4), () => ({ x, z, heading }));
 				bowler.play("celebrate_fist", { fade: 0.3, travel: false, next: "clap" });
 			}
 		}
@@ -284,6 +291,31 @@ export class Rejoicing {
 		}));
 	}
 
+	/** The way to go, as near as possible to `wanted`, that leaves the batters and umpires well alone. */
+	private clear(wanted: number) {
+		const { x, z } = this.hero.group.position;
+		const far = this.delight.run * this.delight.top * 0.8;
+		const room = (h: number) =>
+			Math.min(
+				...this.stood.map(({ group: { position: p } }) => {
+					const along = clamp((p.x - x) * Math.sin(h) + (p.z - z) * Math.cos(h), 0, far + 1.5);
+					return Math.hypot(x + Math.sin(h) * along - p.x, z + Math.cos(h) * along - p.z);
+				}),
+			);
+		const ways = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2, 1.6, -1.6, 2, -2].map((by) => wanted + by);
+		return ways.find((h) => room(h) > 2.2) ?? ways.reduce((a, b) => (room(b) > room(a) ? b : a));
+	}
+	/** The same place, or a few steps from it if that is next to a batter or an umpire. */
+	private aside({ x, z }: { x: number; z: number }) {
+		for (const { group } of this.stood) {
+			const [dx, dz] = [x - group.position.x, z - group.position.z];
+			const d = Math.hypot(dx, dz) || 1;
+			const out = Math.max(0, 2.8 - d) / d;
+			x += dx * out;
+			z += dz * out;
+		}
+		return { x, z };
+	}
 	private meet(rng: Rng, kind: Joy, host: Walker, guest: Walker, spot: () => Spot) {
 		this.pairs.push({ greeting: new Greeting(host.actor, guest, rng.pick(GREETINGS[kind])), host, spot });
 	}
@@ -305,7 +337,7 @@ export class Rejoicing {
 
 	/** What `a` has to go round. Not the one they are about to meet. */
 	private near(a: Actor, other?: Actor): Taken[] {
-		const people = this.cast.filter((b) => b !== a && b !== other);
+		const people = [...this.cast, ...this.stood].filter((b) => b !== a && b !== other);
 		const taken = people.map(({ group }): Taken => ({ x: group.position.x, z: group.position.z, clear: APART }));
 		for (const { greeting } of [...this.fans, ...this.pairs])
 			if (greeting.on && !greeting.has(a)) taken.push(greeting.taken);
@@ -330,7 +362,7 @@ export class Rejoicing {
 			if (!DOWN.test(actor.clip)) actor.play(clip, { fade: 0.35, travel: false, next: "clap" });
 			this.far.splice(k, 1);
 		}
-		const free = this.still > (DELIGHTS[this.delight].hold ?? 0.9);
+		const free = this.still > (this.delight.hold ?? 0.9);
 		const busy = this.fans.some(({ greeting }) => greeting.on);
 		let [first, waiting] = [true, false];
 		for (const [k, { greeting, side }] of this.fans.entries()) {
@@ -381,7 +413,7 @@ export class Rejoicing {
 	/** The one with the wicket. */
 	private lead(dt: number) {
 		const { hero } = this;
-		const { run, top, gait, clip } = DELIGHTS[this.delight];
+		const { run, top, gait, clip } = this.delight;
 		if (this.lying) {
 			if (!hero.done && DOWN.test(hero.clip)) return;
 			this.lying = false;
@@ -394,7 +426,7 @@ export class Rejoicing {
 			hero.heading += clamp(wrapAngle(this.away - hero.heading), -5 * dt, 5 * dt);
 		if (moving) hero.play(gait, { fade: 0.22 });
 		else if (this.up > 0.25 && this.pace < Math.max(0.6, top * 0.4)) {
-			if (!this.still && !this.down) hero.play(clip, { fade: 0.25, travel: this.delight === "kneel", next: "idle" });
+			if (!this.still && !this.down) hero.play(clip, { fade: 0.25, travel: clip === "kneel_roar", next: "idle" });
 			this.still += dt;
 		}
 		const p = hero.group.position;
@@ -414,7 +446,7 @@ export class Rejoicing {
 		const next = this.fans.find(({ greeting }) => !greeting.done && greeting.has(a));
 		if (!next) return;
 		this.pace = 0;
-		this.up = Math.max(this.up, DELIGHTS[this.delight].run);
+		this.up = Math.max(this.up, this.delight.run);
 		this.still ||= 1;
 		next.greeting.cut(this.facing(next.side));
 	}

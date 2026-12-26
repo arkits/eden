@@ -393,7 +393,12 @@ export class Director {
 		width: number,
 		who: readonly Actor[],
 	): [number, number, number] {
-		const others = this.stage.allActors.filter((a) => !a.hidden && !who.includes(a)).map((a) => a.group.position);
+		// Somebody on the move is in the way of where they are going too.
+		const others = this.stage.allActors
+			.filter((a) => !a.hidden && !who.includes(a))
+			.flatMap(({ group: { position: p }, velocity: v }) =>
+				v.lengthSq() > 0.25 ? [p, { x: p.x + v.x * 0.8, z: p.z + v.z * 0.8 }] : [p],
+			);
 		let best = wanted;
 		let least = Number.POSITIVE_INFINITY;
 		for (let k = 0; k <= 24; k++) {
@@ -2606,10 +2611,14 @@ export class Director {
 					: s.bowlerActor;
 		const kind = joy(this.dice, m, { runs: card.runs, hatTrick, special: DOWN.test(hero.clip) });
 		const gone = stage.batter(card.player.id);
-		this.delighted = delight(this.dice, kind, this.delighted, hero !== s.bowlerActor);
-		const party = new Rejoicing(this.dice, stage.fieldingSide, hero, s.bowlerActor, kind, this.delighted, gone);
+		const stood = [gone, ...[s.batActor, stage.batter(s.nonStriker.id)].filter((a) => a !== gone), stage.umpires.main];
+		// A send-off is given from the other end, not into somebody's face.
+		const apart = hero === s.bowlerActor && hero.group.position.distanceTo(gone.group.position) > 5;
+		this.delighted = delight(this.dice, kind, this.delighted, !apart);
+		const party = new Rejoicing(this.dice, stage.fieldingSide, hero, s.bowlerActor, kind, this.delighted, stood);
 		const { away } = party;
 		clock.each((gdt) => stage.replayAt !== undefined || party.step(gdt) || this.skipped).catch(() => {});
+		this.trudge(gone, away);
 		await this.beat(0.25);
 		// The taker on the run with everyone after them, the bowler, the stands, then the batter.
 		stage.camera.cut(
@@ -2647,7 +2656,9 @@ export class Director {
 		// The long walk.
 		if (!this.skipped) {
 			hud.strip(strip);
-			gone.place(8, 6, Math.PI / 2);
+			// Still the way they set off.
+			const off = Math.sin(away) > 0 ? -1 : 1;
+			gone.place(8 * off, 6, (Math.PI / 2) * off);
 			gone.play("bat_dejected", { fade: 0 });
 			stage.camera.cut(this.closeUp(gone, { span: 1.9, angle: 0.35 }));
 			hud.lower(
@@ -2664,8 +2675,8 @@ export class Director {
 			); // prettier-ignore
 			clock
 				.each((gdt) => {
-					gone.group.position.x += gdt * 1.28;
-					return this.skipped || gone.group.position.x > 20;
+					gone.group.position.x += off * gdt * 1.28;
+					return this.skipped || Math.abs(gone.group.position.x) > 20;
 				})
 				.catch(() => {});
 			await this.beat(3.4);
@@ -2698,6 +2709,28 @@ export class Director {
 				hud.clearLower();
 			}
 		}
+	}
+
+	/** Whoever is out stands there for a moment, then goes, on the other side from the celebrations. */
+	private trudge(gone: Actor, away: number) {
+		const to = Math.sin(away) > 0 ? -Math.PI / 2 : Math.PI / 2;
+		const p = gone.group.position;
+		let t = 0;
+		let pace = 0;
+		this.clock
+			.each((gdt) => {
+				if (this.stage.replayAt !== undefined) return;
+				// Until the picture cuts to the walk itself.
+				if (this.skipped || t > 6) return true;
+				t += gdt;
+				if (t < 1.1 || (/slide|run_in|turn/.test(gone.clip) && !gone.done)) return;
+				gone.play("bat_dejected", { fade: 0.4 });
+				pace = damp(pace, 1.28, 3, gdt);
+				gone.heading += clamp(wrapAngle(to - gone.heading), -2.6 * gdt, 2.6 * gdt);
+				p.x += Math.sin(gone.heading) * pace * gdt;
+				p.z += Math.cos(gone.heading) * pace * gdt;
+			})
+			.catch(() => {});
 	}
 
 	private async milestone(s: BallScene, card: BatterCard, n: 50 | 100) {
