@@ -479,9 +479,53 @@ it.each([
 		const last = samples.length - 1;
 		const scale = (heights[last] - heights[0]) / (samples[last] - samples[0]);
 		expect(heights[last] - heights[0]).toBeGreaterThan(part === "hand" ? 0.12 : 0.04);
-		// Allow the contact blend to finish before checking the rise.
+		// Allow the contact blend to finish before checking the rise. The elbows also have to suit the shoulders.
 		const errors = samples.map((v, i) => Math.abs(heights[i] - heights[0] - (v - samples[0]) * scale)).slice(6);
-		expect(errors.reduce((a, b) => a + b) / errors.length, part).toBeLessThan(part === "hand" ? 0.025 : 0.035);
+		expect(errors.reduce((a, b) => a + b) / errors.length, part).toBeLessThan(part === "hand" ? 0.025 : 0.04);
+	}
+});
+
+it("folds both elbows along their own crease", () => {
+	// Roll between the upper arm and the forearm wrings the skin at the elbow, however good the pose is.
+	const at = (n: string) => rig.rest[names.indexOf(n)].clone().normalize();
+	for (const [name, c] of Object.entries(info)) {
+		const { frame, point } = recorded(name);
+		for (const s of ["L", "R"]) {
+			const axis = at(`forearm_${s}`)
+				.cross(at(`hand_${s}`))
+				.normalize();
+			const off: number[] = [];
+			for (let i = 0; i < c.rootMotion.length; i++) {
+				frame(i);
+				const [shoulder, elbow, wrist] = ["upperarm", "forearm", "hand"].map((b) => point(`${b}_${s}`));
+				const along = elbow.clone().sub(shoulder).normalize();
+				const crease = along.clone().cross(wrist.sub(elbow).normalize());
+				// A nearly straight arm has no crease.
+				if (crease.length() < 0.5) continue;
+				off.push(THREE.MathUtils.radToDeg(point(`upperarm_${s}`, axis.clone()).sub(shoulder).angleTo(crease)));
+			}
+			if (!off.length) continue;
+			expect(off.reduce((a, b) => a + b) / off.length, `${name} ${s} on average`).toBeLessThan(40);
+			// Close-ups and replays show the batter's arms frame by frame.
+			if (c.contactPoint || name === "bat_bowled") expect(Math.max(...off), `${name} ${s}`).toBeLessThan(45);
+		}
+	}
+});
+
+it("keeps the bottom hand's elbow under its own shoulder until the ball is hit", () => {
+	for (const [name, c] of Object.entries(info)) {
+		if (!c.contactPoint) continue;
+		const { frame, point } = recorded(name);
+		const hit = c.rootMotion.findIndex(([t]) => t === c.events.contact);
+		for (let i = 0; i <= hit; i++) {
+			frame(i);
+			const chest = point("chest");
+			const axis = (x: number, y: number) => point("chest", new THREE.Vector3(x, y, 0)).sub(chest);
+			const arm = point("forearm_R").sub(point("upperarm_R")).normalize();
+			// Not laid across the collarbones, and not lifted above the shoulder.
+			expect(arm.dot(axis(1, 0)), `${name} at ${i}`).toBeLessThan(0.72);
+			expect(arm.dot(axis(0, 1)), `${name} at ${i}`).toBeLessThan(0.15);
+		}
 	}
 });
 

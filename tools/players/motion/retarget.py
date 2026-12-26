@@ -12,6 +12,7 @@ import field
 import grip
 import reactions
 import recovery
+import shoulder
 import umpire
 from clear import bend, clear, clear_bat
 RAW = pathlib.Path.home() / ".cache/eden-motion/raw"; ROOT = pathlib.Path(__file__).resolve().parents[3]; OUT = ROOT / "tools/out/motion"; OUT.mkdir(parents=True, exist_ok=True)
@@ -481,6 +482,7 @@ if __name__ == "__main__":
         idle = finish("bat_idle", dict(CLIPS["bat_idle"], name="bat_idle"))
     if idle is not None:
         recovery.recover(done, idle)
+    shoulder.settle_all(done)
     keep = "--keep" in sys.argv; info = {k: v for k, v in json.loads((OUT / "anims.json").read_text()).items() if k not in done} if keep else {}
     glb(done, OUT / "anims.glb", (OUT / "anims.glb").read_bytes() if keep else None)
     info |= {k: {a: b for a, b in v[3].items() if a != "fps"} for k, v in done.items()}; (OUT / "anims.json").write_text(json.dumps(info, separators=(",", ":")))

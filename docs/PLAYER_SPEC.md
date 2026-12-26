@@ -116,6 +116,11 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    - `refine.py` filters elbow swivel around the reach axis and seats both gloves on the handle. Its shot-specific timing
      curve moves the skeleton, bat and root travel together while keeping the impact frame fixed. Elbow keys use the
      same 30 fps clock as `score.py`. Check the follow-through again when replacing a take or changing gear.
+   - `shoulder.py` runs last. It keeps both shoulders within human range by turning each arm about its line from shoulder
+     to wrist, clear of the shirt and the other arm. The bat and the contact point do not move. A glove may roll a little
+     round the handle. It then lines the upper arm and forearm up with the elbow's crease, so the skin folds rather than
+     wrings. `python shoulder.py [clip ...]` applies it to the last bake without solving the strokes again.
+     Clips without a stroke only have an elbow realigned when it stays folded across its crease.
    - A full bake can move existing contact points by a few centimetres. `retarget.py --keep <clip> ...` bakes only the
      named clips and copies the rest from the last bake in `tools/out/motion`.
 5. `node tools/players/install.mjs anims` compresses the result into `public/models/players`.
