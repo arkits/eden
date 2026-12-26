@@ -166,18 +166,12 @@ execFileSync("ffmpeg", ["-y", "-v", "error", ...master, "-af", levelled, `${film
 // ---- title card
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
-const font = readFileSync(
-	`${root}node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-800-normal.woff2`,
-	"base64",
-);
+const svg = readFileSync(`${root}assets/logo.svg`, "utf8");
 const back = readFileSync(`${root}tools/out/stills/ground.png`, "base64");
-await page.setContent(`<style>@font-face{font-family:B;src:url(data:font/woff2;base64,${font})}
-body{margin:0;background:#04100b;overflow:hidden}
+await page.setContent(`<style>body{margin:0;background:#04100b;overflow:hidden}
 b{position:absolute;inset:0;background:url(data:image/png;base64,${back}) center/cover}
 i{position:absolute;inset:0;background:radial-gradient(circle at 50% 48%,#04100bb0,#04100be8 75%)}
-div{position:absolute;left:0;right:0;top:300px;text-align:center;font:800 390px/.8 B;color:#fdf3dc}
-small{display:block;font-size:96px;line-height:1;color:#ffb52e;margin-top:44px}</style><b></b><i></i><div>Eden<small>Cricket Sim</small></div>`);
-await page.evaluate(() => document.fonts.ready);
+div{position:absolute;left:510px;top:265px;width:900px}</style><b></b><i></i><div>${svg}</div>`);
 const pipe = ["-f", "image2pipe", "-c:v", "mjpeg", "-r", `${FPS}`, "-i", "-"];
 const enc = spawn(
 	"ffmpeg",

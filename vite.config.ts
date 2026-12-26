@@ -22,6 +22,11 @@ export default defineConfig({
 	define: { __RELEASE__: JSON.stringify(release), __ASSETS__: JSON.stringify(assets) },
 	build: { target: "es2023", sourcemap: "hidden", chunkSizeWarningLimit: 1600 },
 	plugins: [
+		// The loading screen shows before any file has arrived, so its logo has to be in the page itself.
+		{
+			name: "logo",
+			transformIndexHtml: (html) => html.replace("<!-- assets/logo.svg -->", readFileSync("assets/logo.svg", "utf8")),
+		},
 		// Source maps go to Sentry only when CI provides a token.
 		process.env.SENTRY_AUTH_TOKEN
 			? sentryVitePlugin({

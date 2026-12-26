@@ -106,7 +106,7 @@ function openLink(url: string) {
 
 function open() {
 	const w = new BrowserWindow({
-		title: "Eden",
+		title: "EDEN CRICKET SIM",
 		width: 1280,
 		height: 800,
 		minWidth: 1024,

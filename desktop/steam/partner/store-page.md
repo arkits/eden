@@ -4,7 +4,7 @@ Paste these into the matching boxes on the partner site.
 
 ## Name
 
-Eden Cricket Sim
+EDEN CRICKET SIM
 
 ## Short description
 

@@ -768,11 +768,12 @@ kbd {
 	gap: calc(var(--u) * 3);
 	max-width: calc(var(--u) * 78);
 }
+/* The same size and place as on the loading screen in index.html, so one fades into the other. */
 .title h1 {
-	font-weight: 800;
-	font-size: calc(var(--u) * 17);
-	line-height: 0.78;
-	letter-spacing: -0.02em;
+	width: calc(var(--u) * 30);
+}
+.title h1 svg {
+	display: block;
 }
 .title .note {
 	display: flex;
@@ -1683,7 +1684,7 @@ kbd.face {
 		gap: 10px;
 	}
 	.title h1 {
-		font-size: 52px;
+		width: 130px;
 	}
 	.setup header {
 		grid-template-columns: auto 1fr;

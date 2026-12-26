@@ -1,3 +1,4 @@
+import logo from "../../assets/logo.svg?raw";
 import { TEAMS, type TeamId } from "../data/teams.ts";
 import { VENUES } from "../data/venues.ts";
 import type { Bind } from "../game/input.ts";
@@ -44,6 +45,8 @@ export function titleScreen(
 			selected?.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
 		};
 
+		const name = h("h1");
+		name.innerHTML = logo;
 		const main = (at = 0) => {
 			const earned = Object.keys(career.profile.earned).length;
 			const item = (label: string, go: () => void, note?: string) =>
@@ -51,7 +54,7 @@ export function titleScreen(
 			show(
 				"main",
 				`.menu button:nth-child(${at + 1})`,
-				h("h1", null, "Eden"),
+				name,
 				h(
 					"nav",
 					{ class: "menu", "aria-label": "Main menu" },
