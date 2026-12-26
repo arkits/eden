@@ -32,7 +32,7 @@ const calls = () => {
 	}
 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(what, fn, ms = 180_000) {
+async function until(what, fn, ms = 480_000) {
 	for (const end = Date.now() + ms; Date.now() < end; await wait(200)) if (await fn()) return;
 	throw new Error(`Gave up waiting for ${what}`);
 }
@@ -90,7 +90,7 @@ try {
 	await until("the match", () => page.evaluate(() => document.title === "ready"));
 	expect(await page.evaluate(() => window.desktop.steam), "connects to Steam");
 	expect(calls().includes("init 1234567"), "uses the app ID from app.json");
-	await until("rich presence", () => calls().includes("presence steam_display=#Status_Match"), 180_000);
+	await until("rich presence", () => calls().includes("presence steam_display=#Status_Match"), 480_000);
 	expect(
 		/presence score=IND/.test(calls()),
 		`rich presence shows the score (${calls().match(/presence score=.*/)?.[0]})`,

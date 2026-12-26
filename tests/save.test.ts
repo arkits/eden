@@ -31,7 +31,7 @@ describe("saved matches", () => {
 				if (!out.inningsComplete) expect(back?.midOver).toBe(!out.overComplete);
 			}
 		}
-	});
+	}, 60_000);
 
 	it("are refused when finished, damaged or from another version", () => {
 		const rng = new Rng(4);

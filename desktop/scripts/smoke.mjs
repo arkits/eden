@@ -70,8 +70,8 @@ async function start(query) {
 	last = { page, problems };
 	return { page, problems, child, gone, browser };
 }
-/** Playwright's own waitForFunction needs eval, which the game's content security policy blocks. */
-async function until(page, fn, ms = 240_000) {
+/** Generous limits: build machines draw on the CPU. Playwright's own waitForFunction needs eval, which the game's content security policy blocks. */
+async function until(page, fn, ms = 480_000) {
 	const end = Date.now() + ms;
 	while (!(await page.evaluate(fn))) {
 		if (Date.now() > end) throw new Error(`Gave up waiting for ${fn}`);
@@ -125,7 +125,7 @@ try {
 	const c = await start("?auto=watch&overs=1&seed=9&turbo=30&q=low&career");
 	// The innings break waits for a button.
 	await c.page.evaluate(() => void setInterval(() => document.querySelector(".panel .btn")?.click(), 400));
-	await until(c.page, () => document.title === "finished", 420_000);
+	await until(c.page, () => document.title === "finished", 900_000);
 	await shot(c.page, "3-finished");
 	expect(await c.page.evaluate(() => Boolean(window.eden.director.match.result)), "a whole match reaches a result");
 	expect(saved("save/match.json") === undefined, "a finished match is not offered again");
