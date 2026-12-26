@@ -585,6 +585,39 @@ export class Arms {
 		}
 	}
 
+	/**
+	 * Take someone's right hand: `at` is where the palms meet and `along` the way the fingers point.
+	 * The thumb stays on top and the fingers close round the other hand.
+	 */
+	shake(p: Pose, at: THREE.Vector3, along: THREE.Vector3, weight: number) {
+		this.read(p);
+		const arm = this.arms[1];
+		const { rig, q, v, delta } = this;
+		const knuckle = (n: string) => rig.rest[rig.names.indexOf(`${n}_01_R`)];
+		const fingers = knuckle("middle").clone().normalize();
+		const thumb = V().subVectors(knuckle("index"), knuckle("pinky"));
+		thumb.addScaledVector(fingers, -thumb.dot(fingers)).normalize();
+		const palm = V().crossVectors(thumb, fingers);
+		const up = new THREE.Vector3(0, 1, 0).addScaledVector(along, -along.y).normalize();
+		const m = new THREE.Matrix4();
+		q.setFromRotationMatrix(m.makeBasis(up, along, V().crossVectors(up, along)));
+		q.multiply(
+			R()
+				.setFromRotationMatrix(m.makeBasis(thumb, fingers, palm))
+				.invert(),
+		);
+		arm.rotation.slerp(q, weight);
+		// Skin to skin is a little in front of the bones.
+		v.copy(fingers).multiplyScalar(0.088).addScaledVector(palm, 0.022).applyQuaternion(arm.rotation);
+		arm.move(p, delta.subVectors(at, v).sub(arm.end).multiplyScalar(weight));
+		for (const f of ["index", "middle", "ring", "pinky"])
+			for (const [k, bend] of [0.3, 0.55, 0.35].entries()) {
+				const i = rig.names.indexOf(`${f}_0${k + 1}_R`) * 4;
+				v.copy(thumb);
+				R().fromArray(p.q, i).slerp(q.setFromAxisAngle(v, bend), weight).toArray(p.q, i);
+			}
+	}
+
 	/** Sample the same two-handed reach used for a live diving take. */
 	pocket(p: Pose, out: THREE.Vector3) {
 		this.readPockets(p);

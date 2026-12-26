@@ -865,3 +865,28 @@ it("keeps soft tissue close to the bone and replays it as it was", () => {
 	a.savePose(again, 0);
 	expect(again.subarray(20 + names.length * 4)).toEqual(saved.subarray(20 + names.length * 4));
 });
+
+it("keeps two walking umpires' palms together through a handshake", () => {
+	const at = new THREE.Vector3();
+	const pair = [-1, 1].map((side) => {
+		const a = actor("umpire", players[side + 1]);
+		a.place(0.34 * side, 0, 0);
+		// Facing +Z, the person on the +X side has the other on their right.
+		const shake = { at, along: new THREE.Vector3(-side, 0, 0), turn: -0.6 * side, weight: 0 };
+		a.play("walk", { fade: 0, from: side > 0 ? 0 : 0.4, shake });
+		return { a, shake };
+	});
+	const mid = rig.rest[names.indexOf("middle_01_R")].clone().normalize().multiplyScalar(0.088);
+	for (let i = 0; i < 150; i++) {
+		const t = i / 60;
+		at.set(-0.12, 1.03, t * 1.55 + 0.3);
+		const palms = pair.map(({ a, shake }) => {
+			shake.weight = Math.min(1, t * 2);
+			a.group.position.z = t * 1.55;
+			a.update(1 / 60);
+			a.group.updateMatrixWorld(true);
+			return a.bones[names.indexOf("hand_R")].localToWorld(mid.clone());
+		});
+		if (t > 0.6) expect((palms[0] as THREE.Vector3).distanceTo(palms[1] as THREE.Vector3)).toBeLessThan(0.06);
+	}
+});

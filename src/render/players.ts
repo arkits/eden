@@ -579,6 +579,16 @@ function lodProp(scene: THREE.Object3D): THREE.Object3D {
 	return lod;
 }
 
+export interface Handshake {
+	/** Where the palms meet, in the world. */
+	at: THREE.Vector3;
+	/** Which way this person's fingers point, in the world. */
+	along: THREE.Vector3;
+	/** How far the upper body turns to the other person, in radians, positive to the left. */
+	turn: number;
+	/** 0 with the arm at the side, 1 with the hands clasped. */
+	weight: number;
+}
 export interface PlayOptions {
 	/** Seconds over which the old movement dies away. */
 	fade?: number;
@@ -594,6 +604,8 @@ export interface PlayOptions {
 	receive?: { point: THREE.Vector3; grab: number };
 	/** Look at a specific point instead of tracking the ball. */
 	focus?: THREE.Vector3;
+	/** Shake hands. Everything here may change from frame to frame. */
+	shake?: Handshake;
 	/** Clip to settle into afterwards. */
 	next?: string;
 }
@@ -979,8 +991,16 @@ export class Actor {
 		const breath = Math.sin(this.life * 1.9) * 0.011;
 		turn(q, at.chest as number, X, breath);
 		turn(q, at.neck as number, X, -breath * 0.8);
+		const { shake } = this.options;
+		if (shake)
+			for (const b of ["spine", "spine2", "chest"]) turn(q, at[b] as number, UP, (shake.turn * shake.weight) / 3);
 		this.gaze(dt);
 		this.contacts(dt);
+		if (shake && shake.weight > 0) {
+			v2.copy(shake.along).applyAxisAngle(UP, -this.heading);
+			this.kit.arms.shake(pose, this.toClip(v1.copy(shake.at)), v2, shake.weight);
+			this.inertia.remember(pose);
+		}
 		if (STRIDES.test(this.clip) || /^(pickup_run|catch_run|run_stop)$/.test(this.clip)) {
 			this.kit.legs.plant(pose, this.feet, this.group.position, this.heading, this.width);
 		} else this.feet.reset();

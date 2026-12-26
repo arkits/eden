@@ -379,8 +379,13 @@ export class Hud {
 		this.show("versus", h("div", { class: "versus" }, side(a, cap(a)), side(b, cap(b))));
 		this.announce(line);
 	}
-	clearVersus() {
-		this.show("versus", undefined);
+	/** Take the card away, fading it with the picture behind it. */
+	clearVersus(fade = 0) {
+		const el = this.slots.get("versus");
+		if (!el || !fade) return this.show("versus", undefined);
+		this.slots.delete("versus");
+		el.animate({ opacity: [1, 0] }, { duration: fade * 1000, easing: "ease-in-out", fill: "forwards" }).onfinish = () =>
+			el.remove();
 	}
 
 	/** Modal with an awaited answer. */

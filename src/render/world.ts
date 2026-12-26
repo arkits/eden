@@ -13,6 +13,7 @@ import {
 } from "postprocessing";
 import * as THREE from "three";
 import { VENUES, type VenueId } from "../data/venues.ts";
+import { Dissolve } from "./dissolve.ts";
 import { NOISE } from "./glsl.ts";
 import type { Quality } from "./quality.ts";
 import { shadowProxies } from "./shading.ts";
@@ -66,6 +67,7 @@ export class World {
 	private reflection?: Stadium["reflection"];
 	private readonly composer: EffectComposer;
 	private readonly picture: TemporalScenePass;
+	private readonly mixer = new Dissolve();
 	/** Contact shade fades out where it would be only a few pixels wide, as it flickers there. */
 	private readonly shade = new THREE.Fog(0, 1, 2);
 	private readonly dof?: { effect: DepthOfFieldEffect; pass: EffectPass };
@@ -345,7 +347,16 @@ export class World {
 		this.shade.far = far;
 		this.renderer.info.reset();
 		this.composer.render(dt);
+		this.mixer.draw(this.renderer, dt);
 		this.adapt(dt);
+	}
+
+	/** Fade from the picture as it stands now to whatever is drawn next. Zero ends a fade that is under way. */
+	dissolve(seconds: number) {
+		if (seconds <= 0) return this.mixer.drop();
+		// The canvas is empty between frames, so draw the old shot once more.
+		this.composer.render(0);
+		this.mixer.hold(this.renderer, seconds);
 	}
 
 	/** Trade resolution for frame rate, slowly and with hysteresis. */
@@ -373,6 +384,7 @@ export class World {
 		removeEventListener("resize", this.resize);
 		this.reflection?.dispose();
 		this.standSun?.dispose();
+		this.mixer.dispose();
 		this.composer.dispose();
 		this.scene.traverse((o) => {
 			const m = o as THREE.Mesh;
