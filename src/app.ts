@@ -13,6 +13,7 @@ import { Director } from "./game/director.ts";
 import { Input } from "./game/input.ts";
 import { isScene } from "./game/opening.ts";
 import { Stage } from "./game/stage.ts";
+import { keepOffline, reachable } from "./offline.ts";
 import { desktop, save } from "./platform.ts";
 import { Career } from "./profile.ts";
 import { Loader } from "./render/assets.ts";
@@ -24,7 +25,7 @@ import { h } from "./ui/dom.ts";
 import { Hud } from "./ui/hud.ts";
 import { moveMenu } from "./ui/nav.ts";
 import { usePrompts } from "./ui/prompts.ts";
-import { loadSettings, type Settings, settingsScreen } from "./ui/settings.ts";
+import { loadSettings, type Settings, saveSettings, settingsScreen } from "./ui/settings.ts";
 import { howTo, titleScreen } from "./ui/title.ts";
 import { touchControls } from "./ui/touch.ts";
 
@@ -49,6 +50,8 @@ class App {
 	private atTitle = false;
 	/** A ground has loaded since the game opened. */
 	private started = false;
+	/** The last choices that loaded. */
+	private loaded?: Pick<Settings, "venue" | "team" | "opponent">;
 
 	constructor() {
 		const canvas = document.querySelector("#view") as HTMLCanvasElement;
@@ -137,6 +140,7 @@ class App {
 			desktop?.presence("#Status_Menu");
 			const chosen = titleScreen(this.ui, this.settings, this.career, { input: this.input, apply: this.apply });
 			document.title = "EDEN CRICKET SIM";
+			void keepOffline();
 			const from = await chosen;
 			this.atTitle = false;
 			this.audio.unlock();
@@ -163,13 +167,22 @@ class App {
 			stage.setFielding(sides[1]);
 			await stage.warmUp();
 		} catch (e) {
-			this.fail("The ground could not be loaded.", e);
+			// The title screen opens on these choices, so keeping ones that cannot load would shut the player out.
+			if (this.loaded) saveSettings(Object.assign(this.settings, this.loaded));
+			if (await reachable()) this.fail("The ground could not be loaded.", e);
+			else
+				this.fail(
+					"You are offline, and this ground or one of these teams has not been downloaded yet.",
+					e,
+					"Reload to go back to the last match you set up, or connect to the internet to play this one.",
+				);
 			throw e;
 		}
 		screen.progress(1);
 		this.started = true;
 		this.stage = stage;
 		this.stageKey = key;
+		this.loaded = { venue, team: sides[0], opponent: sides[1] };
 		this.apply();
 		log("Stadium ready", { venue, quality, seconds: Math.round((performance.now() - t) / 100) / 10 });
 		screen.done();
@@ -351,7 +364,11 @@ class App {
 		}
 	}
 
-	private fail(message: string, e: unknown) {
+	private fail(
+		message: string,
+		e: unknown,
+		advice = "Reload to start again. If it happens twice, choose a lower graphics setting.",
+	) {
 		report(e, message);
 		boot.remove();
 		this.ui.append(
@@ -365,11 +382,7 @@ class App {
 					h(
 						"div",
 						{ class: "body" },
-						h(
-							"p",
-							{ class: "lede" },
-							`${message} Reload to start again. If it happens twice, choose a lower graphics setting.`,
-						),
+						h("p", { class: "lede" }, `${message} ${advice}`),
 						h("div", { class: "btns" }, h("button", { class: "btn", onclick: () => location.reload() }, "Reload")),
 					),
 				),

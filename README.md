@@ -17,6 +17,7 @@ A cricket game for the browser and desktop, presented like a TV broadcast. Pick 
 - TV cameras, slow-motion replays, commentary and a reacting crowd
 - A career record, 25 achievements, and matches you can leave and pick up later
 - Full controller support, and Steam features on desktop
+- Installs from the browser as an app and plays offline
 
 The players, kits, sponsors and in-game ground names are fictional. All five grounds use the same boundary dimensions.
 
@@ -85,6 +86,16 @@ npm run smoke      # plays the finished build from start to end, off screen
 ```
 
 The [Desktop workflow](.github/workflows/desktop.yml) builds and tests all three systems. [docs/STEAM.md](docs/STEAM.md) covers the store page, app settings and uploads.
+
+## Install and offline play
+
+The website is a progressive web app. `src/sw.ts` is its service worker, and `vite.config.ts` gives it the list of files at build time. It does not run under `npm run dev`.
+
+- In a browser tab, the grounds, teams and sounds you have played with are kept for playing offline.
+- Once installed, the app downloads all of them in the background, about 95 MB. It does not when the browser's data saver is on.
+- A new version is picked up the next time the game opens online.
+
+To check all of this against a build, run `npm run build && node tools/offline.mjs`.
 
 ## Deployment
 

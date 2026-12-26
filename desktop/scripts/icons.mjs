@@ -1,4 +1,5 @@
-// Draws every app icon from assets/icon.svg: build/icon.{png,ico,icns} and the two Steamworks icons.
+// Draws every app icon from assets/icon.svg: build/icon.{png,ico,icns}, the two Steamworks icons, and the ones for
+// installing the web version in public/icons.
 // node scripts/icons.mjs
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -66,5 +67,10 @@ out("build/icon.icns", await icns());
 out("steam/store/community_icon.jpg", await draw(184, { art: square, type: "jpeg" }));
 out("steam/store/shortcut_icon.ico", await ico([16, 32, 48, 64, 256]));
 out("steam/store/shortcut_icon.png", await draw(256));
+// Phones cut these two to their own shape, so they fill the square.
+out("../public/icons/apple.png", await draw(180, { art: square }));
+out("../public/icons/maskable.png", await draw(512, { art: square }));
+out("../public/icons/192.png", await draw(192));
+out("../public/icons/512.png", await draw(512));
 await browser.close();
 console.log("Icons written");
