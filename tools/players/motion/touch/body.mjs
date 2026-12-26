@@ -26,7 +26,7 @@ export const ease = (x) => {
 export const window = (t, a, b, c, d) => ease((t - a) / (b - a)) * (1 - ease((t - c) / (d - c)));
 export const about = (axis, angle) => quat().setFromAxisAngle(axis, angle);
 /** The rotation from a frame (along, across) to another. */
-function basis(along, across) {
+export function basis(along, across) {
 	const x = along.clone().normalize();
 	const z = across.clone().addScaledVector(x, -across.dot(x)).normalize();
 	return quat().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, vec().crossVectors(z, x), z));

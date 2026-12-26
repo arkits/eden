@@ -1,0 +1,342 @@
+// What players do between balls. A gesture is laid over a few seconds of an idle: one hand at a time leaves for a place
+// on the body and comes back, and whatever it does not touch keeps breathing.
+import { about, B, basis, Clip, curve, ease, fingersOf, lerp, mix, path, quat, REST, vec } from "./body.mjs";
+import { clearTurf, shiftHips, step, TRUNK } from "./moves.mjs";
+
+const X = vec(1, 0, 0);
+const Y = vec(0, 1, 0);
+const v = (a) => vec(...a);
+const HANDS = Object.fromEntries(
+	["L", "R"].map((s) => {
+		const [knuckle, a, c] = ["middle_01", "middle_02", "middle_03"].map((n) => REST[B[`${n}_${s}`]]);
+		return [s, { fingers: knuckle, palm: a.clone().add(c) }];
+	}),
+);
+const TIP = 0.165;
+
+/** A one-off clip made from a loop. */
+export function during(name, loop, seconds) {
+	const length = (loop.frames.length - 1) / loop.fps;
+	const frames = Array.from({ length: Math.round(seconds * loop.fps) + 1 }, (_, i) =>
+		loop.sample((i / loop.fps) % length),
+	);
+	return new Clip(name, { duration: seconds, loop: false, events: {}, rootMotion: [] }, loop.fps, frames);
+}
+
+/** A place for a hand. `tip` or `wrist` is an offset from the joint `on`, `fingers` and `palm` are directions, all in the
+ * frame of `on`, or of the world when `level`. With `bat` the direction of the bat takes the place of the fingers. */
+const at = (on, place) => ({ on, elbow: [0, -1, 0], ...place });
+
+function resolve(b, side, { on, level, tip, wrist, fingers, palm, bat, elbow, grip }) {
+	const turn = level ? quat() : b.R[B[on]];
+	const own = HANDS[side];
+	const along = bat ? vec(0, 1, 0).applyQuaternion(b.q[B.socket_bat]) : own.fingers;
+	const point = v(bat ?? fingers).normalize();
+	const r = turn
+		.clone()
+		.multiply(basis(point, v(palm)))
+		.multiply(basis(along, own.palm).invert());
+	const p = b.at(on).add(v(wrist ?? tip).applyQuaternion(turn));
+	if (tip) p.addScaledVector(point.applyQuaternion(turn), -TIP);
+	return { p, r, elbow: v(elbow).applyQuaternion(turn), grip, w: 1 };
+}
+
+/** Take a hand through places at given times. `null` is wherever the idle has it. `by` bows the way there outwards. */
+export function gesture(clip, side, keys) {
+	const [arm, upper, lower, hand] = ["arm", "upperarm", "forearm", "hand"].map((n) => `${n}_${side}`);
+	const fingers = fingersOf(side);
+	return clip.each((b, t) => {
+		const i = keys.findLastIndex((k) => k[0] <= t);
+		if (i < 0 || i === keys.length - 1) return;
+		const [k0, k1] = [keys[i], keys[i + 1]];
+		if (!k0[1] && !k1[1]) return;
+		const u = ease((t - k0[0]) / (k1[0] - k0[0]));
+		const idle = { p: b.at(hand), r: b.R[B[hand]].clone(), elbow: b.at(lower).sub(b.at(upper)), w: 0 };
+		const [s0, s1] = [k0, k1].map(([, place]) => (place ? resolve(b, side, place) : idle));
+		const p = s0.p.clone().lerp(s1.p, u);
+		if (k1[2]) p.addScaledVector(v(k1[2]), Math.sin(Math.PI * u) ** 2);
+		const r = s0.r.clone().slerp(s1.r, u);
+		const pole = s0.elbow.clone().normalize().lerp(s1.elbow.clone().normalize(), u);
+		const w = lerp(s0.w, s1.w, u);
+		// The idle's own roll of the arm bones fades out on the way.
+		const was = [upper, lower].map((n) => b.R[B[n]].clone());
+		b.reach(arm, idle.p, { rotation: idle.r, pole: idle.elbow });
+		const roll = [upper, lower].map((n, j) => b.R[B[n]].clone().invert().multiply(was[j]));
+		b.reach(arm, p, { rotation: r, pole });
+		for (const [j, n] of [upper, lower].entries()) b.set(n, b.R[B[n]].clone().multiply(quat().slerp(roll[j], 1 - w)));
+		b.set(hand, r);
+		for (const [j, f] of fingers.entries()) {
+			const [q0, q1] = [s0, s1].map((s) => (s.grip?.[j] ?? b.q[f]).clone());
+			b.q[f].slerpQuaternions(q0, q1, u);
+		}
+	});
+}
+
+/** Turn the head, and the chest a little with it. Keys are [t, left, down, chest left] in radians. */
+function glance(clip, keys) {
+	const f = path(keys);
+	return clip.each((b, t) => {
+		const [left, down, chest] = f(t).toArray();
+		b.turn(TRUNK, about(Y, chest));
+		b.turn(["neck", "head"], about(Y, left - chest));
+		const across = X.clone().applyQuaternion(b.R[B.head]);
+		b.turn(["neck", "head"], about(across, down));
+	});
+}
+
+const grips = (clip, t = 0) => {
+	const b = clip.sample(t);
+	return Object.fromEntries(["L", "R"].map((s) => [s, fingersOf(s).map((i) => b.q[i].clone())]));
+};
+
+export function life(clips) {
+	const idle = clips.get("idle");
+	const batIdle = clips.get("bat_idle");
+	const loose = grips(idle);
+	return [
+		gloves(batIdle, loose),
+		helmet(batIdle, loose),
+		glancing(batIdle),
+		rehearse(clips),
+		wipe(idle, loose),
+		talk(idle, clips.get("bat_walk"), grips(clips.get("clap")).R),
+	];
+}
+
+/** Play a straight drive at half speed from the stance: no ball, just the shape of it. */
+function rehearse(clips) {
+	const [trigger, drive] = ["bat_trigger", "drive_straight"].map((n) => clips.get(n));
+	const clip = during("bat_rehearse", trigger, 3.6);
+	const clock = curve([
+		[0.4, 0],
+		[1.2, 0.4],
+		[1.65, 0.64],
+		[2.1, 0.95],
+		[2.8, 1.6],
+		[3.5, 2.3],
+	]);
+	clip.each((b, t) => {
+		trigger.sample(t, b);
+		const on = ease((t - 0.35) / 0.3);
+		if (on > 0) mix(b.clone(), drive.sample(clock(t)[0]), on, b);
+	});
+	// The drive skates its front foot, which shows at half speed.
+	step(clip, "L", { from: 0.55, to: 0.95, like: 1.3, free: 1.7 });
+	step(clip, "L", { begin: 1.3, from: 2.55, to: 2.92, like: 3.4 });
+	step(clip, "R", { from: 0.9, to: 1.15, like: 1.25, free: 1.25, lift: 0.03 });
+	return clearTurf(clip);
+}
+
+/** A word in the middle: beats of the right hand, a point to the field and a few nods. The left arm hangs so that it can
+ * carry a bat. */
+function talk(idle, carry, flat) {
+	const clip = during("talk", idle, 2 * idle.info.duration);
+	clip.info.loop = true;
+	clip.info.rootMotion = [
+		[0, 0, 0, 0],
+		[clip.info.duration, 0, 0, 0],
+	];
+	const end = clip.info.duration;
+	shiftHips(
+		clip,
+		path([
+			[0, 0, 0, 0],
+			[1.6, 0.03, -0.014, 0],
+			[3.6, -0.015, -0.01, 0],
+			[end, 0, 0, 0],
+		]),
+	);
+	glance(clip, [
+		[0, 0, 0, 0],
+		[0.5, 0.05, 0.1, 0],
+		[0.8, 0.05, -0.02, 0],
+		[1.1, 0.05, 0.1, 0.05],
+		[1.5, 0, 0, 0.05],
+		[2.6, 0, 0, 0],
+		[3.4, -0.5, 0, -0.12],
+		[4.1, -0.5, 0, -0.12],
+		[4.7, 0, 0.02, 0],
+		[4.95, 0, 0.12, 0],
+		[5.2, 0, 0, 0],
+		[end, 0, 0, 0],
+	]);
+	const hang = at("hips", {
+		wrist: [0.27, -0.1, 0.1],
+		fingers: [0.13, -0.95, 0.29],
+		palm: [-0.83, -0.27, -0.48],
+		elbow: [0.2, 0, -1],
+		grip: grips(carry).L,
+	});
+	clip.each((b) => {
+		b.q[B.socket_bat].copy(carry.frames[0].q[B.socket_bat]);
+		b.o[B.socket_bat].copy(carry.frames[0].o[B.socket_bat]);
+	});
+	gesture(clip, "L", [
+		[-1, hang],
+		[end + 1, hang],
+	]);
+	const open = (y, z) =>
+		at("chest", {
+			wrist: [-0.17, y, z],
+			fingers: [0.35, 0.15, 0.9],
+			palm: [0.6, 0.75, -0.2],
+			elbow: [-0.5, -1, -0.3],
+			grip: flat,
+		});
+	const point = at("chest", {
+		wrist: [-0.42, 0.06, 0.36],
+		fingers: [-0.65, 0.12, 0.75],
+		palm: [0.5, -0.8, 0.3],
+		elbow: [-0.6, -1, -0.2],
+		grip: flat,
+	});
+	return gesture(clip, "R", [
+		[0.3, null],
+		[0.9, open(-0.1, 0.33)],
+		[1.15, open(-0.15, 0.36)],
+		[1.4, open(-0.09, 0.33)],
+		[1.65, open(-0.15, 0.37)],
+		[1.9, open(-0.12, 0.34)],
+		[2.6, null],
+		[2.8, null],
+		[3.5, point],
+		[4, point],
+		[4.8, null],
+	]);
+}
+
+/** Tug the strap of the top glove tight, twice. */
+function gloves(idle, loose) {
+	const clip = during("bat_gloves", idle, 3.6);
+	const up = at("chest", {
+		wrist: [0.05, -0.13, 0.33],
+		bat: [-0.7, -0.68, 0.25],
+		palm: [-0.6, 0.75, -0.15],
+		elbow: [0.7, -1, -0.2],
+	});
+	gesture(clip, "L", [
+		[0.1, null],
+		[0.8, up],
+		[2.5, up],
+		[3.2, null],
+	]);
+	const strap = (x, y) =>
+		at("hand_L", {
+			level: true,
+			tip: [x, y, 0.01],
+			fingers: [0.85, -0.4, 0.1],
+			palm: [-0.4, -0.85, -0.2],
+			elbow: [-1, -0.7, -0.1],
+			grip: loose.R,
+		});
+	const [on, pull] = [strap(0.1, 0.045), strap(0.04, 0.09)];
+	gesture(clip, "R", [
+		[0.25, null],
+		[1, on, [-0.06, 0.08, 0.04]],
+		[1.15, on],
+		[1.4, pull],
+		[1.65, on],
+		[1.9, pull],
+		[2.15, on],
+		[2.3, on],
+		[3.2, null, [-0.06, 0.08, 0.04]],
+	]);
+	return glance(clip, [
+		[0, 0, 0, 0],
+		[0.8, 0.12, 0.5, 0],
+		[2.4, 0.12, 0.5, 0],
+		[3.2, 0, 0, 0],
+	]);
+}
+
+/** Settle the helmet with a hand on the peak. */
+function helmet(idle, loose) {
+	const clip = during("bat_helmet", idle, 2.8);
+	glance(clip, [
+		[0, 0, 0, 0],
+		[0.75, 0, 0.12, 0],
+		[1, 0, 0.24, 0],
+		[1.25, 0, 0.12, 0],
+		[1.5, 0, 0.24, 0],
+		[1.75, 0, 0.1, 0],
+		[2.4, 0, 0, 0],
+	]);
+	const peak = at("head", {
+		tip: [-0.045, 0.125, 0.2],
+		fingers: [0.4, 0.75, -0.5],
+		palm: [0.25, -0.5, -0.85],
+		elbow: [-0.8, -1, 0.2],
+		grip: loose.R,
+	});
+	return gesture(clip, "R", [
+		[0.05, null],
+		[0.75, peak, [-0.08, 0, 0.08]],
+		[1.7, peak],
+		[2.5, null, [-0.08, 0, 0.08]],
+	]);
+}
+
+/** Look round the field, one side and then the other. */
+function glancing(idle) {
+	const clip = during("bat_look", idle, 5.2);
+	shiftHips(
+		clip,
+		path([
+			[0, 0, 0, 0],
+			[1.2, 0.025, -0.004, 0],
+			[2.6, 0, 0, 0],
+			[3.7, -0.025, -0.004, 0],
+			[5, 0, 0, 0],
+		]),
+	);
+	return glance(clip, [
+		[0, 0, 0, 0],
+		[0.8, 0.95, 0, 0.2],
+		[1.3, 1.05, 0, 0.22],
+		[1.8, 0.7, -0.03, 0.18],
+		[2.2, 0.75, -0.03, 0.18],
+		[3.1, -0.75, 0, -0.16],
+		[3.6, -0.95, 0, -0.2],
+		[4.1, -0.85, 0, -0.18],
+		[4.9, 0, 0, 0],
+	]);
+}
+
+/** Wipe the brow with the back of the wrist and dry the hand on the trousers. The ball hand is free throughout. */
+function wipe(idle, loose) {
+	const clip = during("bowl_wipe", idle, 3.4);
+	glance(clip, [
+		[0, 0, 0, 0],
+		[0.7, 0.1, 0.15, 0],
+		[1.3, -0.15, 0.2, 0],
+		[1.9, 0.15, 0.3, 0],
+		[2.4, 0.1, 0.25, 0],
+		[3.1, 0, 0, 0],
+	]);
+	const brow = (x) =>
+		at("head", {
+			wrist: [x, 0.055, 0.15],
+			fingers: [-0.95, 0.15, 0.15],
+			palm: [0.1, -0.2, 0.95],
+			elbow: [1, -0.4, 0.4],
+			grip: loose.L,
+		});
+	const thigh = (y) =>
+		at("hips", {
+			wrist: [0.24, y, 0.03],
+			fingers: [-0.1, -0.95, 0.25],
+			palm: [-1, 0, 0],
+			elbow: [0.6, 0, -1],
+			grip: loose.L,
+		});
+	return gesture(clip, "L", [
+		[0.05, null],
+		[0.75, brow(-0.05), [0.05, 0, 0.15]],
+		[1.35, brow(0.11)],
+		[1.95, thigh(-0.02), [0.1, 0, 0.12]],
+		[2.2, thigh(-0.12)],
+		[2.45, thigh(-0.02)],
+		[2.7, thigh(-0.12)],
+		[3.2, null],
+	]);
+}

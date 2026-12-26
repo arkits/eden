@@ -50,6 +50,19 @@ function tempo(clip, { t0, t1, peak }) {
 	return clip;
 }
 
+/** Walking with the bat, its toe went 9 cm into the turf at the back of each swing. Bend the elbow a little and cock the
+ * wrist to carry it over. */
+export const carry = (clip) =>
+	clip.each((b) => {
+		const [grip, toe] = [b.at("socket_bat"), b.at("socket_bat", TOE)];
+		const short = 0.05 - toe.y;
+		const lift = (short + Math.hypot(short, 0.02)) / 2;
+		const out = toe.sub(grip);
+		const across = vec(-out.z, 0, out.x).normalize();
+		const hand = about(across, (0.65 * lift) / Math.hypot(out.x, out.z)).multiply(b.R[B.hand_L]);
+		b.reach("arm_L", b.at("hand_L").add(vec(0, 0.35 * lift, 0)), { rotation: hand, keep: true });
+	});
+
 /** The bake slides the front foot back until the feet touch or cross, then jumps them apart. Step back and across with
  * the back foot, then open the front one, with the hips travelling between them and back on the bake's own line at the
  * ball. `hips` is [t, x, y, z] and `home` when the front foot is back in the stance. */

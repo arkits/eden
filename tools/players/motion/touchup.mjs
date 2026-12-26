@@ -2,8 +2,9 @@
 // The bake needs a motion model and a cache that are not in the repo, so these edits start from the clips it shipped at
 // BASE, read from git, and write public/models/players. Every run starts there again, so edits never stack up and two
 // runs give the same bytes. After a new full bake, commit its clips, point BASE at that commit and run this again.
-import { cut, hook, pull, slogMid, slogSweep } from "./touch/bat.mjs";
+import { carry, cut, hook, pull, slogMid, slogSweep } from "./touch/bat.mjs";
 import { pace, spin } from "./touch/bowl.mjs";
+import { life } from "./touch/life.mjs";
 import { load, store, write } from "./touch/pack.mjs";
 
 const BASE = "5153b04380516aad2dc7214462adea76a38d836e";
@@ -22,5 +23,8 @@ edit("hook", hook);
 edit("cut", cut);
 edit("slog_mid", slogMid);
 add(slogSweep(clips.get("sweep"), clips.get("slog_mid")));
+edit("bat_walk", carry);
+edit("bat_dejected", carry);
+for (const clip of life(clips)) add(clip);
 
 await write(kit, process.argv[2] ?? "public/models/players/");

@@ -126,8 +126,10 @@ export function shiftHips(clip, offset) {
 		const by = offset(t, i);
 		if (by.lengthSq() < 1e-10) return;
 		const feet = ["L", "R"].map((s) => [b.at(`foot_${s}`), b.R[B[`foot_${s}`]].clone()]);
-		b.root.x += by.x;
-		b.root.z += by.z;
+		// A loop has no travel of its own to carry it.
+		const across = clip.info.loop ? b.o[B.hips] : b.root;
+		across.x += by.x;
+		across.z += by.z;
 		b.o[B.hips].y += by.y;
 		b.solve();
 		for (const [i, s] of ["L", "R"].entries()) b.reach(`leg_${s}`, feet[i][0], { keep: true, rotation: feet[i][1] });

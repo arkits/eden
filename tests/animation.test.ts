@@ -672,6 +672,52 @@ it("hits the slog sweep from one knee and finishes high", () => {
 	expect(point("socket_bat", new THREE.Vector3(0, 0.86, 0)).y).toBeGreaterThan(point("head").y + 0.3);
 });
 
+it.each(["bat_gloves", "bat_helmet", "bat_look", "bowl_wipe", "talk"])("goes from and back to the idle in %s", (n) => {
+	const { frame, point } = recorded(n);
+	const idle = recorded(n.startsWith("bat") ? "bat_idle" : "idle");
+	idle.frame(0);
+	const last = Math.round(info[n].duration * 30);
+	const feet = ["toe_L", "toe_R"];
+	for (let i = 0; i <= last; i += 5) {
+		frame(i);
+		for (const f of feet) expect(point(f).distanceTo(idle.point(f)), `${f} at ${i}`).toBeLessThan(0.02);
+	}
+	const joints = ["hips", "head", "forearm_R", "hand_R", "middle_02_R"];
+	if (n !== "talk") joints.push("forearm_L", "hand_L", "middle_02_L");
+	for (const i of [0, last]) {
+		frame(i);
+		for (const j of joints) expect(point(j).distanceTo(idle.point(j)), `${j} at ${i}`).toBeLessThan(0.05);
+	}
+});
+
+it("puts the hand on the strap, the helmet and the brow", () => {
+	const gloves = recorded("bat_gloves");
+	gloves.frame(33);
+	expect(gloves.point("middle_03_R").distanceTo(gloves.point("hand_L"))).toBeLessThan(0.13);
+	const helmet = recorded("bat_helmet");
+	helmet.frame(36);
+	expect(
+		helmet.point("middle_03_R").distanceTo(helmet.point("head", new THREE.Vector3(-0.04, 0.1, 0.18))),
+	).toBeLessThan(0.06);
+	const wipe = recorded("bowl_wipe");
+	for (const i of [23, 32, 40]) {
+		wipe.frame(i);
+		const wrist = wipe.point("hand_L").sub(wipe.point("head", new THREE.Vector3(0, 0.055, 0.15)));
+		expect(wrist.length(), `wrist at ${i}`).toBeLessThan(0.13);
+	}
+});
+
+it("keeps the bat out of the turf", () => {
+	for (const n of Object.keys(info).filter((k) => k.startsWith("bat_") || info[k].contactPoint)) {
+		const { frame, point } = recorded(n);
+		const frames = info[n].loop ? Math.floor(info[n].duration * 30) : info[n].rootMotion.length;
+		for (let i = 0; i < frames; i++) {
+			frame(i);
+			expect(point("socket_bat", new THREE.Vector3(0, 0.86, 0)).y, `${n} ${i}`).toBeGreaterThan(-0.02);
+		}
+	}
+});
+
 it("folds the umpire's hands and keeps the body moving over planted feet", () => {
 	const { frame, point } = recorded("ump_idle");
 	const seen = { hips: [] as number[], turn: [] as number[], feet: [] as number[] };
