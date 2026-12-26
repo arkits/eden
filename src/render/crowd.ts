@@ -66,10 +66,17 @@ const MIX: Record<VenueId, number[]> = {
 /** Replica shirts: always in team colours. */
 const JERSEYS = [0, 7, 10, 14];
 const CLOTH =
-	"#efe9dc #d9d2c2 #a8483a #33466a #d8a93f #74506f #4a4b50 #bf8658 #f3f0e8 #5d8a84 #8fa7bd #7d8b5a #c9b7a0 #2f3a44".split(
+	"#efe9dc #d9d2c2 #8d5349 #3c4a62 #b89b63 #6b5868 #4a4b50 #a08470 #f3f0e8 #66817d #92a2b0 #7a8265 #c9b7a0 #2f3a44 #f4f4f2 #b9bbbd #85888c #26282c #1c1e22".split(
 		" ",
 	);
 const TROUSERS = "#33425c #4d6284 #2b2e36 #b7a78a #7d8794 #e6e1d6 #5a4c40 #1f2530".split(" ");
+
+/**
+ * Stewards in bright vests on the path behind the boundary boards: degrees round the ground from the striker's
+ * end, clear of the sight screens. Every third one watches the play and the rest watch the stand.
+ */
+export const STEWARDS = [-161, -138, -113, -84, -66, -41, -19, 21, 44, 63, 95, 117, 134, 157];
+const VESTS = ["#c9d63a", "#e07a2c"];
 
 /** Far pictures: one cell per person, view, clip and moment. */
 const CELL = [40, 60] as const;
@@ -116,6 +123,8 @@ export class Crowd {
 	private readonly next: Float32Array;
 	private readonly fan: Uint8Array;
 	private readonly rng = new Rng(4021);
+	/** Everyone after this many is a steward, who has a job to do. */
+	private readonly seated: number;
 	private cursor = 0;
 	private time = 0;
 	private excitement = 0.15;
@@ -147,7 +156,8 @@ export class Crowd {
 		const rows: number[] = [];
 		const occupancy = 0.965 * quality.crowd;
 		for (let i = 0; i < where.length; i += 4) if (rng.chance(occupancy)) rows.push(i);
-		const n = rows.length;
+		const n = rows.length + STEWARDS.length;
+		this.seated = rows.length;
 		const s: Seats = {
 			count: n,
 			seat: new Float32Array(n * 4),
@@ -183,6 +193,12 @@ export class Crowd {
 		const [home, away] = crowdSides(venue, sides);
 		const neutral = home !== VENUES[venue].home;
 		const c = new THREE.Color();
+		const hsl = { h: 0, s: 0, l: 0 };
+		/** Cloth in a stand looks paler than the same shirt out in the middle. */
+		const faded = (colour: string, keep: number) => {
+			c.set(colour).getHSL(hsl);
+			return c.setHSL(hsl.h, hsl.s * keep, hsl.l);
+		};
 		const colours = (id: TeamId) => {
 			const { primary, secondary } = TEAMS[id];
 			return id === "aus" ? ([secondary, primary] as const) : ([primary, secondary] as const);
@@ -212,12 +228,12 @@ export class Crowd {
 			s.seat[k * 4 + 3] = (s.seat[k * 4 + 3] as number) + rng.gauss() * 0.1;
 			const roll = rng.next();
 			if (JERSEYS.includes(who) || this.fan[k])
-				c.set(roll < 0.86 ? shirt : trim).offsetHSL(
+				faded(roll < 0.86 ? shirt : trim, 0.62 + rng.gauss() * 0.08).offsetHSL(
 					rng.gauss() * 0.014,
-					-0.14 + rng.gauss() * 0.08,
+					0,
 					rng.gauss() * 0.055,
 				);
-			else if (roll < 0.14) c.set(shirt).offsetHSL(rng.gauss() * 0.02, -0.25, 0.04 + rng.gauss() * 0.06);
+			else if (roll < 0.14) faded(shirt, 0.45).offsetHSL(rng.gauss() * 0.02, 0, 0.04 + rng.gauss() * 0.06);
 			else c.set(rng.pick(CLOTH)).offsetHSL(rng.gauss() * 0.015, 0, rng.gauss() * 0.05);
 			s.tint.set([c.r, c.g, c.b], k * 6);
 			const dress = who >= 9 && who <= 13 && who !== 10;
@@ -225,6 +241,22 @@ export class Crowd {
 			s.tint.set([c.r, c.g, c.b], k * 6 + 3);
 			s.act[k] = s.was[k] = this.draw("calm", rng.next());
 			this.next[k] = rng.next() * 7;
+		});
+		STEWARDS.forEach((deg, i) => {
+			const k = this.seated + i;
+			const a = THREE.MathUtils.degToRad(deg);
+			// The step a spectator stands on is `seat` below the origin.
+			s.seat.set([Math.sin(a) * 74.4, people.seat - 0.016, Math.cos(a) * 78.4, i % 3 ? a : a + Math.PI], k * 4);
+			s.who[k] = i % 2 ? 1 : 6;
+			s.rand.set([rng.next(), rng.next(), rng.next()], k * 3);
+			s.size[k] = 0.985;
+			s.flip[k] = i % 4 < 2 ? 1 : -1;
+			s.pace[k] = 0.85 + rng.next() * 0.3;
+			c.set(VESTS[i % 5 ? 0 : 1] as string);
+			s.tint.set([c.r, c.g, c.b], k * 6);
+			c.set("#1f2530");
+			s.tint.set([c.r, c.g, c.b], k * 6 + 3);
+			s.act[k] = s.was[k] = people.clip.get("stand_idle") as number;
 		});
 
 		const u = this.uniforms;
@@ -526,11 +558,11 @@ export class Crowd {
 	private decide(dt: number) {
 		const s = this.seats;
 		const { clips } = this.people;
-		const share = Math.min(s.count, Math.ceil(s.count * Math.min(dt, 0.1) * 3.2));
+		const share = Math.min(this.seated, Math.ceil(this.seated * Math.min(dt, 0.1) * 3.2));
 		let changed = false;
 		for (let q = 0; q < share; q++) {
 			const i = this.cursor;
-			this.cursor = (i + 1) % s.count;
+			this.cursor = (i + 1) % this.seated;
 			const r1 = s.rand[i * 3] as number;
 			const r3 = s.rand[i * 3 + 2] as number;
 			let mood = this.excitement + (r1 - 0.5) * 0.55;

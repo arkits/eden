@@ -7,6 +7,7 @@ import { lampGlow } from "./floodlights.ts";
 import { BowlReflection, roomGlass } from "./glass.ts";
 import { NOISE } from "./glsl.ts";
 import { People } from "./people.ts";
+import { Pyro } from "./pyro.ts";
 import type { Quality } from "./quality.ts";
 import { hazeAt } from "./sky.ts";
 import { skyline } from "./skyline.ts";
@@ -20,6 +21,9 @@ export interface StadiumInfo {
 	};
 	sun: [number, number, number];
 }
+
+/** Camera crews on the path behind the boards, in degrees round the ground from the striker's end. */
+export const CREWS = [-128, -52, -32, 34, 77, 126, 148];
 
 /** Cycles bakes white Lambertian radiance, excluding the direct sun.
  * Decode before interpolation. Supply the diffuse irradiance to Three's PBR
@@ -48,7 +52,7 @@ function bakedLight(m: THREE.MeshStandardMaterial, night: boolean, detail: boole
 				vec3 lightRGB = vec3(_gi.g);
 				lightRGB.rb += (_gi.rb - 128.0/255.0) * 3.0;
 				lightRGB = clamp(lightRGB, 0.0, 1.0);
-				vBakedLight = 4.0 * lightRGB * lightRGB;`,
+				vBakedLight = ${night ? "3.2" : "4.0"} * lightRGB * lightRGB;`,
 			);
 		shader.fragmentShader = shader.fragmentShader
 			.replace("#include <common>", "#include <common>\nvarying vec3 vBakedLight;")
@@ -70,6 +74,8 @@ export class Stadium {
 	readonly boards: THREE.Texture;
 	readonly crowd: Crowd;
 	readonly trees: Trees;
+	/** Moves too fast for the build-up of the backdrop, so the stage draws it with the players. */
+	readonly pyro?: Pyro;
 	/** Shared by both big screens. The game draws the scorecard here. */
 	readonly screen: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; texture: THREE.CanvasTexture };
 	private readonly led = {
@@ -92,6 +98,7 @@ export class Stadium {
 		flagMap: THREE.Texture,
 		night: boolean,
 		strip: THREE.Texture,
+		operator: THREE.Object3D,
 	) {
 		this.info = info;
 		this.architecture = scene;
@@ -205,6 +212,10 @@ export class Stadium {
 		const city = skyline(venue, night, quality, info.sun);
 		this.addHaze(city.material, { ...haze, amount: haze.amount * 1.7 });
 		this.group.add(scene, crowd.group, this.trees.group, city);
+		if (quality.name !== "low") {
+			this.group.add(this.crews(operator, haze));
+			this.pyro = new Pyro();
+		}
 	}
 
 	static async load(
@@ -217,7 +228,7 @@ export class Stadium {
 	) {
 		const night = time === "night";
 		const dir = `/models/stadiums/${venue}/`;
-		const [gltf, info, seats, people, trees, spots, strip] = await Promise.all([
+		const [gltf, info, seats, people, trees, spots, strip, operator] = await Promise.all([
 			loader.model(`${dir}stadium.glb`, 6),
 			loader.json<StadiumInfo>(`${dir}stadium.json`),
 			loader.floats(`${dir}seats.bin`),
@@ -225,13 +236,15 @@ export class Stadium {
 			loader.model("/models/props/trees.glb", 3),
 			loader.json<TreeSpot[]>(`${dir}trees.json`),
 			loader.texture("/models/props/boards.webp"),
+			loader.model("/models/props/camera_op.glb"),
 		]);
 		const haze = hazeAt(venue, night);
 		const crowd = new Crowd(seats, people, venue, sides, quality, {
-			ambient: night ? new THREE.Color(0.24, 0.28, 0.38) : new THREE.Color(0.58, 0.67, 0.83),
+			// At night the stands sit back in the dark, so that the play stands out.
+			ambient: night ? new THREE.Color(0.18, 0.21, 0.28) : new THREE.Color(0.58, 0.67, 0.83),
 			sun: night ? new THREE.Color(0, 0, 0) : new THREE.Color(1.86, 1.48, 1.04),
 			dir: new THREE.Vector3(...info.sun).normalize(),
-			flood: night ? new THREE.Color(0.8, 0.81, 0.84) : new THREE.Color(0.1, 0.13, 0.07),
+			flood: night ? new THREE.Color(0.6, 0.61, 0.63) : new THREE.Color(0.1, 0.13, 0.07),
 			haze: new THREE.Color(haze.color),
 			hazeAmount: haze.amount,
 		});
@@ -244,7 +257,37 @@ export class Stadium {
 				return 0.65 + 0.35 * beam - back * (0.53 - 0.13 * beam);
 			});
 		}
-		return new Stadium(gltf.scene, info, crowd, { model: trees.scene, spots }, venue, quality, flagMap, night, strip);
+		return new Stadium(
+			gltf.scene,
+			info,
+			crowd,
+			{ model: trees.scene, spots },
+			venue,
+			quality,
+			flagMap,
+			night,
+			strip,
+			operator.scene,
+		);
+	}
+
+	private crews(operator: THREE.Object3D, haze: { color: string; amount: number }) {
+		const group = new THREE.Group();
+		operator.updateMatrixWorld(true);
+		operator.traverse((o) => {
+			const mesh = o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+			if (!mesh.isMesh) return;
+			const m = new THREE.InstancedMesh(mesh.geometry, mesh.material, CREWS.length);
+			for (const [i, deg] of CREWS.entries()) {
+				const a = THREE.MathUtils.degToRad(deg);
+				const at = new THREE.Matrix4().makeRotationY(a + Math.PI);
+				at.setPosition(Math.sin(a) * 73.8, -0.016, Math.cos(a) * 77.8);
+				m.setMatrixAt(i, at.multiply(mesh.matrixWorld));
+			}
+			this.addHaze(mesh.material, haze);
+			group.add(m);
+		});
+		return group;
 	}
 
 	/** Distance haze, stronger low down, so the far stands sit back in the shot. */
@@ -407,6 +450,11 @@ uniform float uTime; varying vec3 vWater;`,
 		this.led.uFlash.value = 1;
 	}
 
+	/** Flame jets round the boundary, once, for a six. */
+	flames() {
+		if (this.strobe) this.pyro?.fire();
+	}
+
 	/** Choose what to draw in full for this camera. `height` is the picture height in real pixels. */
 	frame(cam: THREE.PerspectiveCamera, height: number, far: boolean) {
 		this.reflection.uniforms.uBowlTurn.value = far ? -1 : 1;
@@ -416,6 +464,7 @@ uniform float uTime; varying vec3 vWater;`,
 
 	update(dt: number, crowdBase: number) {
 		this.trees.update(dt);
+		this.pyro?.update(dt);
 		this.led.uOffset.value = (this.led.uOffset.value + dt * 0.012) % 1;
 		this.led.uFlash.value = Math.max(0, this.led.uFlash.value - dt * 0.28);
 		this.wind.uTime.value += dt;

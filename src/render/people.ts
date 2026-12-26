@@ -40,6 +40,8 @@ export const LEVELS = 3;
 export class People {
 	readonly clips: Clip[] = [];
 	readonly clip = new Map<string, number>();
+	/** Height of the origin above the step the feet stand on. */
+	readonly seat: number;
 	/** Three texels per bone across, one row per frame. */
 	readonly bones: THREE.DataTexture;
 	readonly map: THREE.Texture;
@@ -47,6 +49,7 @@ export class People {
 	private readonly shapes = new Map<string, THREE.BufferGeometry>();
 
 	private constructor(model: THREE.Object3D, info: MovesInfo, raw: Int16Array) {
+		this.seat = info.seat;
 		const nb = info.bones.length;
 		const rows = info.frames + info.clips.length;
 		const data = new Uint16Array(nb * 3 * rows * 4);
