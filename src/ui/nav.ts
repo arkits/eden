@@ -5,11 +5,12 @@ const front = (root: HTMLElement) =>
 	[...root.querySelectorAll<HTMLElement>(".panel")].at(-1) ?? root.querySelector<HTMLElement>(".title") ?? undefined;
 
 /** Where focus lands when nothing has it. */
-const FIRST = ".btn, .tile";
+const first = (menu: HTMLElement) =>
+	menu.querySelector<HTMLElement>('.reel [aria-current="true"]') ?? menu.querySelector<HTMLElement>(".btn, .tile");
 
 const controls = (menu: HTMLElement) =>
 	[...menu.querySelectorAll<HTMLElement>("button, a[href], input")].filter(
-		(e) => !(e as HTMLButtonElement).disabled && e.getClientRects().length > 0,
+		(e) => !(e as HTMLButtonElement).disabled && !e.closest(".arrow, .stops") && e.getClientRects().length > 0,
 	);
 
 /** Move focus around a menu by direction, so everything can be reached without a mouse. */
@@ -33,11 +34,11 @@ export function moveMenu(root: HTMLElement, move: MenuMove): boolean {
 	}
 	if (move === "accept") {
 		if (at) at.click();
-		else (menu.querySelector<HTMLElement>(FIRST) ?? all[0])?.focus();
+		else (first(menu) ?? all[0])?.focus();
 		return true;
 	}
 	if (!at) {
-		(menu.querySelector<HTMLElement>(FIRST) ?? all[0])?.focus();
+		(first(menu) ?? all[0])?.focus();
 		return true;
 	}
 	if (at instanceof HTMLInputElement && at.type === "range" && (move === "left" || move === "right")) {
@@ -48,11 +49,12 @@ export function moveMenu(root: HTMLElement, move: MenuMove): boolean {
 	}
 	const a = at.getBoundingClientRect();
 	const horizontal = move === "left" || move === "right";
+	const reel = horizontal ? at.closest(".reel") : null;
 	const sign = move === "right" || move === "down" ? 1 : -1;
 	let best: HTMLElement | undefined;
 	let cost = Number.POSITIVE_INFINITY;
 	for (const e of all) {
-		if (e === at) continue;
+		if (e === at || (reel && !reel.contains(e))) continue;
 		const b = e.getBoundingClientRect();
 		// Distance between facing edges, then how far the two are out of line.
 		const ahead = horizontal
@@ -79,10 +81,11 @@ export function moveMenu(root: HTMLElement, move: MenuMove): boolean {
 		}
 	}
 	// Stepping up or down into a row of options lands on the one that is set.
-	const row = horizontal ? null : best?.closest(".opts");
-	if (row && !row.contains(at)) best = row.querySelector<HTMLElement>('[aria-pressed="true"]') ?? best;
+	const row = horizontal ? null : best?.closest(".opts, .reel");
+	if (row && !row.contains(at))
+		best = row.querySelector<HTMLElement>('[aria-pressed="true"], [aria-current="true"]') ?? best;
 	best?.focus({ preventScroll: true });
-	best?.scrollIntoView({ block: "nearest" });
+	best?.scrollIntoView({ block: "nearest", inline: "center" });
 	return true;
 }
 export const menuOpen = (root: HTMLElement) => front(root) !== undefined;

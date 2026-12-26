@@ -761,7 +761,8 @@ kbd {
 }
 .title .in {
 	min-height: 100%;
-	padding: calc(var(--u) * 5) calc(var(--u) * 7);
+	--side: calc(var(--u) * 7);
+	padding: calc(var(--u) * 5) var(--side);
 	display: grid;
 	align-content: space-between;
 	gap: calc(var(--u) * 3);
@@ -830,6 +831,7 @@ kbd {
 .setup .in {
 	max-width: none;
 	align-content: stretch;
+	grid-template-columns: minmax(0, 1fr);
 	grid-template-rows: auto minmax(min-content, 1fr);
 	gap: calc(var(--u) * 2.4);
 	animation: fade 0.2s;
@@ -888,12 +890,6 @@ kbd {
 	height: 80%;
 	object-position: 50% 22%;
 }
-.choices.grounds .tile img {
-	object-position: center;
-}
-.grounds .tile span {
-	min-height: calc(var(--u) * 14);
-}
 .fixture {
 	font-size: calc(var(--u) * 3.5);
 	color: var(--gold);
@@ -946,6 +942,121 @@ kbd {
 }
 :is(.tile:focus, .chosen) img {
 	filter: none;
+}
+
+/* One large slide in the middle, with the edges of the next ones showing. */
+.carousel {
+	--slide: 66%;
+	--gap: calc(var(--u) * 2);
+	position: relative;
+	display: grid;
+	grid-template-rows: minmax(0, 1fr) auto;
+	gap: calc(var(--u) * 0.8);
+	margin-inline: calc(var(--side) * -1);
+}
+.reel {
+	display: flex;
+	gap: var(--gap);
+	min-height: calc(var(--u) * 34);
+	/* Room for the outline, which the scroller would clip. */
+	padding: calc(var(--u) * 0.6) calc((100% - var(--slide)) / 2);
+	overflow: auto hidden;
+	overscroll-behavior-x: contain;
+	scroll-snap-type: x mandatory;
+	scroll-behavior: smooth;
+	scrollbar-width: none;
+	touch-action: pan-x pan-y;
+}
+.slide {
+	flex: 0 0 100%;
+	grid-template-rows: minmax(0, 1fr) auto;
+	align-content: stretch;
+	padding: 0;
+	scroll-snap-align: center;
+	scroll-snap-stop: always;
+	filter: brightness(0.4) saturate(0.8);
+	transition: filter 0.25s;
+}
+.slide[aria-current="true"] {
+	filter: none;
+}
+.slide img {
+	/* The box is the first grid row, above the text. */
+	grid-area: 1 / 1 / 2 / 2;
+	object-position: 50% 45%;
+	filter: none;
+}
+.slide span {
+	grid-row: 2;
+	grid-template-columns: 1fr auto;
+	column-gap: calc(var(--u) * 3);
+	border: 0;
+}
+.slide i {
+	grid-area: 1 / 2 / span 3 / 3;
+	align-self: center;
+	font-style: normal;
+	font-weight: 800;
+	font-size: calc(var(--u) * 2.6);
+	background: var(--gold);
+	color: var(--ink);
+	padding: calc(var(--u) * 0.9) calc(var(--u) * 2.2);
+}
+.slide:not([aria-current="true"]) i {
+	visibility: hidden;
+}
+.arrow {
+	--size: max(48px, calc(var(--u) * 6));
+	position: absolute;
+	/* The middle of the strip beside the current slide. */
+	left: calc((100% - var(--slide)) / 4 - var(--size) / 2);
+	top: calc(50% - var(--size) / 2 - var(--u) * 2);
+	width: var(--size);
+	height: var(--size);
+	display: grid;
+	place-content: center;
+	background: var(--ink);
+}
+.arrow.next {
+	left: auto;
+	right: calc((100% - var(--slide)) / 4 - var(--size) / 2);
+}
+.arrow::before {
+	content: "";
+	width: calc(var(--size) * 0.26);
+	height: calc(var(--size) * 0.26);
+	border: solid;
+	border-width: 0 0 calc(var(--size) * 0.07) calc(var(--size) * 0.07);
+	transform: translateX(20%) rotate(45deg);
+}
+.arrow.next::before {
+	transform: translateX(-20%) rotate(225deg);
+}
+.arrow:hover {
+	background: var(--gold);
+	color: var(--ink);
+}
+.arrow:disabled {
+	display: none;
+}
+.stops {
+	display: flex;
+	justify-content: center;
+	padding-inline: var(--side);
+}
+.stops button {
+	min-height: 40px;
+	padding: 0 calc(var(--u) * 1.4);
+	font-weight: 700;
+	font-size: calc(var(--u) * 2.1);
+	color: var(--mute);
+}
+.stops button:hover {
+	color: var(--ivory);
+}
+.stops [aria-current="true"] {
+	color: var(--ivory);
+	box-shadow: inset 0 calc(var(--u) * -0.35) var(--gold);
 }
 .watch {
 	display: flex;
@@ -1447,6 +1558,12 @@ kbd.face {
 	.wipe i {
 		animation-duration: 0.01s;
 	}
+	.reel {
+		scroll-behavior: auto;
+	}
+	.slide {
+		transition: none;
+	}
 }
 @media (max-width: 760px) {
 	.hud .bug {
@@ -1486,6 +1603,7 @@ kbd.face {
 		bottom: calc(var(--u) * 19);
 	}
 	.title .in {
+		--side: 24px;
 		padding: 24px;
 	}
 	.tiles {
@@ -1506,29 +1624,34 @@ kbd.face {
 	.choices .tile small {
 		font-size: max(14px, calc(var(--u) * 1.75));
 	}
-	.choices.grounds {
+	.carousel {
+		--slide: 84%;
+		--gap: 12px;
+	}
+	.arrow {
+		display: none;
+	}
+	.slide span {
 		grid-template-columns: 1fr;
-		grid-auto-rows: minmax(min-content, 1fr);
-		gap: 10px;
+		padding: 14px 16px 16px;
 	}
-	.choices.grounds .tile {
-		padding: 0;
-		grid-template-columns: 34% 1fr;
-		align-content: stretch;
+	.slide i {
+		grid-area: auto;
+		margin-top: 12px;
+		text-align: center;
 	}
-	.choices.grounds .tile img {
-		position: relative;
-		height: 100%;
-		min-height: 0;
+	.slide b {
+		font-size: min(calc(var(--u) * 4.6), 7.4vw);
 	}
-	.grounds .tile span {
-		padding: 10px;
-		align-content: center;
-		min-height: 0;
-		border: none;
+	.slide small {
+		font-size: max(15px, calc(var(--u) * 1.9));
 	}
-	.choices.grounds .tile b {
-		font-size: calc(var(--u) * 2.45);
+	.stops {
+		justify-content: space-between;
+	}
+	.stops button {
+		padding-inline: 6px;
+		font-size: 15px;
 	}
 	.chosen {
 		display: none;
@@ -1557,6 +1680,7 @@ kbd.face {
 		--u: calc(7px * var(--scale, 1));
 	}
 	.title .in {
+		--side: 28px;
 		padding: 16px 28px;
 		gap: 10px;
 	}
@@ -1592,8 +1716,21 @@ kbd.face {
 	.choices .tile img {
 		object-position: 50% 20%;
 	}
-	.choices.grounds .tile img {
-		object-position: 50% 43%;
+	.carousel {
+		--slide: 58%;
+		gap: 2px;
+	}
+	.reel {
+		min-height: 200px;
+	}
+	.slide span {
+		padding: 6px 12px 8px;
+	}
+	.slide b {
+		font-size: 24px;
+	}
+	.stops button {
+		font-size: 14px;
 	}
 	.menu button {
 		font-size: 24px;

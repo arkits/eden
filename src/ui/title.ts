@@ -4,6 +4,7 @@ import type { Bind } from "../game/input.ts";
 import { desktop, load } from "../platform.ts";
 import { ACHIEVEMENTS, type Career } from "../profile.ts";
 import type { SavedMatch } from "../sim/savegame.ts";
+import { carousel } from "./carousel.ts";
 import { h } from "./dom.ts";
 import { key, padBar } from "./prompts.ts";
 import { options, type Settings, type SettingsHooks, saveSettings, settingsScreen } from "./settings.ts";
@@ -40,7 +41,7 @@ export function titleScreen(
 			el.scrollTop = 0;
 			const selected = el.querySelector<HTMLElement>(focus);
 			selected?.focus({ preventScroll: true });
-			selected?.scrollIntoView({ block: "nearest" });
+			selected?.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
 		};
 
 		const main = (at = 0) => {
@@ -163,22 +164,29 @@ export function titleScreen(
 				"Choose a stadium",
 				`[data-id="${s.venue}"]`,
 				opponent,
-				h(
-					"div",
-					{ class: "tiles choices grounds" },
-					...Object.values(VENUES).map((v) =>
-						tile(
-							v.id,
-							"",
-							() => {
-								set("venue")(v.id);
-								match();
-							},
-							h("small", { class: "where" }, `${v.city}, ${v.time}`),
-							h("b", null, v.name),
-							h("small", null, v.blurb),
-						),
-					),
+				carousel(
+					"Stadiums",
+					"stadium",
+					Object.values(VENUES).map((v) => ({
+						id: v.id,
+						tab: v.city,
+						body: [
+							h("img", { src: picture(v.id), alt: "" }),
+							h(
+								"span",
+								null,
+								h("small", { class: "where" }, `${v.city}, ${v.time}`),
+								h("b", null, v.name),
+								h("small", null, v.blurb),
+								h("i", { "aria-hidden": "true" }, "Play here"),
+							),
+						],
+						pick: () => {
+							set("venue")(v.id);
+							match();
+						},
+					})),
+					s.venue,
 				),
 			);
 		};
