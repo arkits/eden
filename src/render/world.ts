@@ -81,6 +81,8 @@ export class World {
 	private dpr: number;
 	private slow = 0;
 	private fast = 0;
+	/** The canvas no longer suits the window or the frame rate, and the next frame puts it right. */
+	private outgrown = false;
 	private readonly host: HTMLElement;
 
 	constructor(
@@ -149,17 +151,23 @@ export class World {
 			),
 		);
 		this.resize();
-		addEventListener("resize", this.resize);
+		addEventListener("resize", this.outgrow);
 	}
 
-	private readonly resize = () => {
+	private readonly outgrow = () => {
+		this.outgrown = true;
+	};
+
+	/** This wipes the canvas, so call it only when a new picture is drawn straight after. */
+	private resize() {
+		this.outgrown = false;
 		const w = this.host.clientWidth || innerWidth;
 		const h = this.host.clientHeight || innerHeight;
 		this.renderer.setPixelRatio(this.dpr);
 		this.composer.setSize(w, h);
 		this.camera.aspect = w / h;
 		this.camera.updateProjectionMatrix();
-	};
+	}
 
 	/** Sky, image-based light and key lights for the venue. */
 	light(stadium: Stadium, field: THREE.Object3D) {
@@ -285,6 +293,8 @@ export class World {
 	}
 
 	render(dt: number) {
+		this.adapt(dt);
+		if (this.outgrown) this.resize();
 		const r = this.focusRadius;
 		for (const { light, dir } of this.lights) {
 			if (light.castShadow) {
@@ -309,7 +319,6 @@ export class World {
 		this.renderer.info.reset();
 		this.composer.render(dt);
 		this.mixer.draw(this.renderer, dt);
-		this.adapt(dt);
 	}
 
 	/** Fade from the picture as it stands now to whatever is drawn next. Zero ends a fade that is under way. */
@@ -329,11 +338,11 @@ export class World {
 		if (this.slow > 1.6 && this.dpr > 0.55) {
 			this.dpr = Math.max(0.55, this.dpr * 0.86);
 			this.slow = 0;
-			this.resize();
+			this.outgrown = true;
 		} else if (this.fast > 9 && this.dpr < max) {
 			this.dpr = Math.min(max, this.dpr * 1.1);
 			this.fast = 0;
-			this.resize();
+			this.outgrown = true;
 		}
 	}
 
@@ -342,7 +351,7 @@ export class World {
 	}
 
 	dispose() {
-		removeEventListener("resize", this.resize);
+		removeEventListener("resize", this.outgrow);
 		this.reflection?.dispose();
 		this.standSun?.dispose();
 		this.mixer.dispose();
