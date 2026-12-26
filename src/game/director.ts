@@ -396,7 +396,10 @@ export class Director {
 				const along = (p.x - at.x) * x + (p.z - at.z) * z;
 				const off = Math.abs((p.x - at.x) * z - (p.z - at.z) * x);
 				// The picture narrows towards the lens, while people stay as wide as they are.
-				if (along > 0.2 && along < far + 1) cost += 2 * Math.max(0, 1 - off / (0.4 + (width / 2) * (1 - along / far)));
+				if (along < 0.2 || along > far + 1) continue;
+				cost += Math.max(0, 1 - off / (0.4 + (width / 2) * (1 - along / far)));
+				// Beside the subject is no harm. Right in front of it is.
+				cost += 3 * Math.max(0, 1 - off / 0.6);
 			}
 			if (cost < least) [best, least] = [heading, cost];
 		}
@@ -2371,7 +2374,7 @@ export class Director {
 	}
 	/** Level with the crease from the rope, for a run-out or a stumping. */
 	private atCrease(end: 1 | -1, mark: string, width: number, side: 1 | -1): Angle {
-		const at = new THREE.Vector3(0, width * 0.17, end * 9.4);
+		const at = new THREE.Vector3(0, 0.4 + width * 0.09, end * 9.4);
 		const from = () => this.sightline(at, (Math.PI / 2) * side, width, []);
 		return this.slowly(() => shots.low(from(), () => at, width), mark, 0.8, 0.5);
 	}
@@ -2725,7 +2728,7 @@ export class Director {
 				fade: 0,
 				from: (k * 0.17) % 1,
 				travel: false,
-				next: k % 2 ? "clap" : "huddle",
+				next: "clap",
 			});
 		});
 		stage.camera.cut(this.fromRope(() => new THREE.Vector3(6, 1.75, 0), open, 4.4, stage.fieldingSide, 0.45));
