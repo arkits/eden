@@ -512,6 +512,45 @@ it("folds both elbows along their own crease", () => {
 	}
 });
 
+it("never lets an elbow leap while the hand is still", () => {
+	for (const [name, c] of Object.entries(info)) {
+		// Hands go from one place to another in a moment during a stroke.
+		if (c.contactPoint) continue;
+		const { frame, point } = recorded(name);
+		for (const s of ["L", "R"]) {
+			let last: THREE.Vector3[] | undefined;
+			for (let i = 0; i < c.rootMotion.length; i++) {
+				frame(i);
+				const shoulder = point(`upperarm_${s}`);
+				const now = ["forearm", "hand"].map((b) => point(`${b}_${s}`).sub(shoulder));
+				if (last) {
+					const dt = c.rootMotion[i][0] - c.rootMotion[i - 1][0];
+					const [elbow, hand] = now.map((p, k) => p.distanceTo((last as THREE.Vector3[])[k]) / dt);
+					expect(elbow - hand, `${name} ${s} at ${i}`).toBeLessThan(4);
+				}
+				last = now;
+			}
+		}
+	}
+});
+
+it.each(["bat_roar", "bat_pump"])("celebrates without laying an elbow across the chest (%s)", (name) => {
+	const { frame, point } = recorded(name);
+	for (let i = 0; i < info[name].rootMotion.length; i++) {
+		frame(i);
+		const across = point("chest", new THREE.Vector3(1, 0, 0)).sub(point("chest"));
+		for (const [s, inwards] of [
+			["L", -1],
+			["R", 1],
+		] as const) {
+			const arm = point(`forearm_${s}`)
+				.sub(point(`upperarm_${s}`))
+				.normalize();
+			expect(arm.dot(across) * inwards, `${s} at ${i}`).toBeLessThan(0.6);
+		}
+	}
+});
+
 it("keeps the bottom hand's elbow under its own shoulder until the ball is hit", () => {
 	for (const [name, c] of Object.entries(info)) {
 		if (!c.contactPoint) continue;

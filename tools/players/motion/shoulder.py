@@ -20,7 +20,7 @@ from scipy.spatial import cKDTree
 
 import grip
 from clear import between, parts, skinned, twists
-from rigmath import BI, BP, HAND, REST, Q, T, mv, two_bone, unit, yn
+from rigmath import BI, BP, HAND, REST, Q, T, ease, mv, two_bone, unit, yn
 
 WAYS = np.radians(np.arange(-180, 180, 10))
 # How far a glove may turn round the handle. Small turns are cheap. Large ones are for letting go after the stroke.
@@ -287,9 +287,46 @@ def fold(local, r, p, fps, loop, sides="LR"):
             local[:, i] = T(r[:, BP[i]]) @ r[:, i]
 
 
-def elbows(local, off):
-    """Where a clip leaves each elbow, from its shoulder in chest space."""
-    r, p = world(local[-1:], off[-1:])
+def astray(r, p, side, fps):
+    """Frames where an elbow lies across the chest, or leaps round the arm while the hand hardly moves."""
+    a, b, h = bones(side)
+    chest = T(r[:, BI["chest"]])
+    arm, reach = (mv(chest, p[:, i] - p[:, a]) for i in (b, h))
+    speed = [np.r_[0, np.linalg.norm(np.diff(x, axis=0), axis=1) * fps] for x in (arm, reach)]
+    return (unit(arm)[:, 0] * (1 if side == "L" else -1) < -.3) | (speed[0] - speed[1] > 4)
+
+
+def relax(r, p, side, fps, spot):
+    """Find a better place for an elbow which goes astray, and leave the rest of the clip as it was performed. The arm
+    ends with its elbow where the next clip has it."""
+    a, b, h = bones(side)
+    bad = np.flatnonzero(astray(r, p, side, fps))
+    if not len(bad):
+        return
+    left = (len(r) - 1 - np.arange(len(r))) / fps
+    last = 1 - ease(left / .3)
+    away = np.abs(np.arange(len(r))[:, None] - bad).min(1) / fps
+    free = np.maximum(1 - ease((away - .13) / .2), 1 - ease((left - .3) / .2))
+    cost, rolled, axis, pole = comfort(r, p, side, cloth(r, p), spot and (300 * last, spot))
+    cost = cost * free[:, None] + 60 * (1 - free[:, None]) * (1 - np.cos(WAYS))
+    share = np.minimum(free * 4, 1)
+    m = Q.from_rotvec(axis * (wrap(path(cost, rolled, axis, pole, fps, False, 2)) * share)[:, None]).as_matrix()
+    p[:, b] = p[:, a] + mv(m, p[:, b] - p[:, a])
+    r[:, a], r[:, b] = m @ r[:, a], m @ r[:, b]
+    # Both bones follow the crease. A straighter arm says less about where that is.
+    upper, lower = unit(REST[b] - REST[a]), unit(REST[h] - REST[b])
+    line, fore = unit(p[:, b] - p[:, a]), unit(p[:, h] - p[:, b])
+    fold, now = np.cross(line, fore), mv(r[:, a], unit(np.cross(upper, lower)))
+    need = np.stack([(now * fold).sum(1), (np.cross(now, fold) * line).sum(1)]) * np.linalg.norm(fold, axis=1)
+    need = np.arctan2(*gaussian_filter1d(need, .02 * fps, axis=1)[::-1]) * share
+    r[:, a] = Q.from_rotvec(line * need[:, None]).as_matrix() @ r[:, a]
+    r[:, b] = np.where((share > 0)[:, None, None], between(mv(r[:, a], lower), fore) @ r[:, a], r[:, b])
+    print(f"   led the {side} elbow round in {(share > 0).mean():.0%} of the frames", flush=True)
+
+
+def elbows(local, off, at=-1):
+    """Where a clip has each elbow, from its shoulder in chest space."""
+    r, p = world(local[[at]], off[[at]])
     return {s: r[0, BI["chest"]].T @ (p[0, bones(s)[1]] - p[0, bones(s)[0]]) for s in "LR"}
 
 
@@ -357,6 +394,10 @@ def load(path, info):
     return clips
 
 
+# After a boundary. These arms are performed, apart from the odd elbow, and they lead into bat_idle.
+JOY = ("bat_roar", "bat_pump", "bat_leap")
+
+
 def batting(name, info):
     return "contact" in info["events"] or name in ("bat_stance", "bat_trigger", "bat_idle", "bat_fifty", "bat_bowled")
 
@@ -366,6 +407,12 @@ def _one(job):
     local, off, _, info = clip
     if batting(name, info):
         settle(name, local, off, info, lead)
+    elif name in JOY:
+        r, p = world(local, off)
+        for side in "LR":
+            relax(r, p, side, info["fps"], lead)
+            for i in bones(side):
+                local[:, i] = T(r[:, BP[i]]) @ r[:, i]
     else:
         # These arms are well placed. Only see to an elbow which stays folded across its crease.
         r, p = world(local, off)
@@ -379,12 +426,20 @@ def _one(job):
 def settle_all(clips, names=()):
     from multiprocessing import Pool
     jobs = [n for n, c in clips.items() if not names or n in names]
-    if "bat_trigger" in jobs:
-        jobs.remove("bat_trigger")
-        settle("bat_trigger", *clips["bat_trigger"][:2], clips["bat_trigger"][3])
-    lead = elbows(*clips["bat_trigger"][:2]) if "bat_trigger" in clips else None
+    lead = {}
+    # Other clips take over from these two, so their elbows have to be known first.
+    for first, frame in (("bat_trigger", -1), ("bat_idle", 0)):
+        if first in jobs:
+            jobs.remove(first)
+            settle(first, *clips[first][:2], clips[first][3])
+        if first in clips:
+            lead[first] = elbows(*clips[first][:2], frame)
+
+    def before(name):
+        return lead.get("bat_trigger" if "contact" in clips[name][3]["events"] else "bat_idle" if name in JOY else None)
+
     with Pool(min(8, os.cpu_count() or 1)) as pool:
-        clips.update(pool.map(_one, [(n, clips[n], lead if "contact" in clips[n][3]["events"] else None) for n in jobs], chunksize=1))
+        clips.update(pool.map(_one, [(n, clips[n], before(n)) for n in jobs], chunksize=1))
 
 
 if __name__ == "__main__":
