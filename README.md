@@ -2,7 +2,7 @@
 
 # Eden
 
-A T20 cricket game for the browser and desktop, presented like a TV broadcast. India play Pakistan. You take one side and the computer takes the other.
+A cricket game for the browser and desktop, presented like a TV broadcast. India play Pakistan. You take one side and the computer takes the other.
 
 **Play it at [eden.kindaworks.net](https://eden.kindaworks.net).**
 
@@ -14,7 +14,7 @@ A T20 cricket game for the browser and desktop, presented like a TV broadcast. I
 - Bowling with a choice of ball, a landing marker and a release meter
 - Powerplays, free hits, bowling limits, lbw reviews with ball tracking, and super overs
 - TV cameras, slow-motion replays, commentary and a reacting crowd
-- A career record, 24 achievements, and matches you can leave and pick up later
+- A career record, 25 achievements, and matches you can leave and pick up later
 - Full controller support, and Steam features on desktop
 
 The players and sponsors are fictional.

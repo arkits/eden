@@ -158,11 +158,8 @@ def paint(code, shirt):
     if shirt:
         chest_art(image, code, dark, flash)
         for x in [1024, 3072]:
-            text(image, "EDEN", (x - 64, 3383), (241, 113), "#fffdf2", None, 8)
-            text(image, "T20", (x + 125, 3383), (109, 72), trim, None, 6)
+            text(image, "EDEN", (x, 3383), (241, 113), "#fffdf2", None, 8)
         d = ImageDraw.Draw(image)
-        for x in [1024, 3072]:
-            d.line((x + 70, 3329, x + 60, 3437), fill=trim, width=7)
         # Woven back-neck tab and jacquard size label.
         d.polygon([(3020, 125), (3124, 125), (3124, 165), (3072, 190), (3020, 165)], fill=flash)
         d.polygon([(3041, 133), (3103, 133), (3103, 152), (3072, 167), (3041, 152)], fill=dark)

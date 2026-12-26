@@ -16,7 +16,7 @@ const PI = Math.PI;
 const batter = (over) => ({
 	venue: "marine",
 	who: [
-		["bat", 0, 0, 8.6, PI, "slog_mid", 0.6],
+		["bat", 0, 0, 8.6, PI, "slog_mid", 0.66],
 		["field", "wk", -0.35, 12.4, PI, "keep_crouch", 0.4],
 	],
 	focus: [0, 1.3, 8.6],
@@ -41,7 +41,7 @@ const squad = (bat, captain) => ({
 const SCENES = {
 	// Batter on the right, room for the title on the left.
 	key: batter({ cam: [[-1.4, 0.7, 4.6], [1.2, 1.5, 8.9], 31] }),
-	hero: batter({ cam: [[-1.4, 0.9, 3.2], [-0.35, 1.62, 8.9], 15], size: [1920, 620] }),
+	hero: batter({ cam: [[-1.4, 0.9, 3.2], [-0.35, 1.72, 8.9], 17.5], size: [1920, 620] }),
 	tall: batter({ cam: [[-1.3, 0.6, 3.6], [-0.35, 1.42, 8.9], 19], size: [800, 1200] }),
 	square: batter({ cam: [[-1.4, 0.6, 4.3], [-0.3, 1.45, 8.9], 25], size: [1000, 1000] }),
 	bowler: {

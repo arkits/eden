@@ -47,7 +47,7 @@ export const ACHIEVEMENTS: readonly Achievement[] = [
 	{ id: "HUNDRED", name: "Three figures", text: "Score a hundred with one batter" },
 	{ id: "THREE_SIXES", name: "Fetch that", text: "Hit three sixes in a row" },
 	{ id: "PERFECT_TEN", name: "Sweet spot", text: "Time ten shots perfectly in one match" },
-	{ id: "BIG_TOTAL", name: "Double hundred", text: "Make 200 in an innings" },
+	{ id: "BIG_TOTAL", name: "Double hundred", text: "Reach 200 inside 20 overs" },
 	{ id: "HAT_TRICK", name: "Hat-trick", text: "Take three wickets in three balls" },
 	{ id: "FIVE_FOR", name: "Five-for", text: "Take five wickets with one bowler" },
 	{ id: "MAIDEN", name: "Nothing doing", text: "Bowl a maiden over" },
@@ -58,6 +58,7 @@ export const ACHIEVEMENTS: readonly Achievement[] = [
 	{ id: "LAST_OVER", name: "Ice in the veins", text: "Win a chase in the last over" },
 	{ id: "SUPER_OVER", name: "Extra time", text: "Win a super over" },
 	{ id: "FULL_T20", name: "The full forty", text: "Win a 20-over match" },
+	{ id: "FULL_ONE_DAY", name: "The full hundred", text: "Win a 50-over match" },
 	{ id: "HARD_WIN", name: "Hard yards", text: "Win a match on Hard" },
 	{ id: "BOTH_SIDES", name: "Both dressing rooms", text: "Win with India and with Pakistan" },
 	{ id: "BOTH_GROUNDS", name: "Home and away", text: "Win at both grounds" },
@@ -158,7 +159,7 @@ export class Career {
 			this.earn("FIFTY", s.runs >= 50);
 			this.earn("HUNDRED", s.runs >= 100);
 			this.earn("PERFECT_TEN", this.perfect >= 10);
-			this.earn("BIG_TOTAL", i.runs >= 200);
+			this.earn("BIG_TOTAL", i.runs >= 200 && i.balls <= 120);
 			const last = i.log.slice(-3);
 			this.earn("THREE_SIXES", last.length === 3 && last.every((l) => l.result.boundary === 6));
 		} else {
@@ -211,6 +212,7 @@ export class Career {
 				const chased = last.batting === o.human;
 				this.earn("FIRST_WIN");
 				this.earn("FULL_T20", m.overs === 20);
+				this.earn("FULL_ONE_DAY", m.overs === 50);
 				this.earn("HARD_WIN", o.difficulty === "hard");
 				this.earn("SUPER_OVER", last.superOver);
 				this.earn("LAST_OVER", chased && !last.superOver && last.balls > (last.maxOvers - 1) * 6);

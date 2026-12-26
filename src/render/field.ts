@@ -155,7 +155,7 @@ export class Field {
 		g.font = 'italic 800 92px "Barlow Condensed", sans-serif';
 		g.textAlign = "center";
 		g.textBaseline = "middle";
-		g.fillText("EDEN T20", 256, 70);
+		g.fillText("EDEN CRICKET", 256, 70);
 		g.fillStyle = "#0b4fd8";
 		g.fillText("MONSOON AIR", 768, 70);
 		g.fillStyle = "rgba(0,0,0,0.35)";

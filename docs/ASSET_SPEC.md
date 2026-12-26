@@ -1,6 +1,6 @@
 # Eden asset contract
 
-Eden is a TV-broadcast-style T20 cricket game that runs in the browser (Three.js, WebGL2).
+Eden is a TV-broadcast-style cricket game that runs in the browser (Three.js, WebGL2).
 This file is the contract between the Blender asset pipeline (`tools/blender/**`) and the game
 runtime (`src/**`). Player models come from `tools/players/**`. Names, axes and units here are load-bearing.
 

@@ -14,7 +14,7 @@ THREE_SIXES,description,Hit three sixes in a row
 PERFECT_TEN,name,Sweet spot
 PERFECT_TEN,description,Time ten shots perfectly in one match
 BIG_TOTAL,name,Double hundred
-BIG_TOTAL,description,Make 200 in an innings
+BIG_TOTAL,description,Reach 200 inside 20 overs
 HAT_TRICK,name,Hat-trick
 HAT_TRICK,description,Take three wickets in three balls
 FIVE_FOR,name,Five-for
@@ -35,6 +35,8 @@ SUPER_OVER,name,Extra time
 SUPER_OVER,description,Win a super over
 FULL_T20,name,The full forty
 FULL_T20,description,Win a 20-over match
+FULL_ONE_DAY,name,The full hundred
+FULL_ONE_DAY,description,Win a 50-over match
 HARD_WIN,name,Hard yards
 HARD_WIN,description,Win a match on Hard
 BOTH_SIDES,name,Both dressing rooms

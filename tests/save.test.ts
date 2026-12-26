@@ -99,6 +99,28 @@ describe("career", () => {
 		expect(career.profile.earned.BOTH_SIDES).toBeUndefined();
 	});
 
+	it("tells a one-day win from a T20 one, and wants 200 at T20 pace", () => {
+		const earned = (overs: number, slow: number) => {
+			const career = new Career(undefined, () => {});
+			const m = new Match(overs, "pak");
+			const bowl = (r: BallReport["result"]) => {
+				const i = m.current;
+				if (!i.bowler || (i.balls % 6 === 0 && i.bowler === i.previousBowler))
+					m.setBowler(m.eligibleBowlers()[0]?.id as string);
+				play(career, m, r);
+			};
+			while (!m.current.complete) bowl(m.current.balls < 34 ? { runs: 6, boundary: 6 } : { runs: 0 });
+			m.nextInnings();
+			while (!m.result) bowl(m.current.balls < slow ? { runs: 0 } : { runs: 6, boundary: 6 });
+			career.finished(m, m.result, { human: "ind", venue: "marine", difficulty: "easy", played: 999 });
+			return career.profile.earned;
+		};
+		const t20 = earned(20, 0);
+		expect([t20.FULL_T20, t20.FULL_ONE_DAY, t20.BIG_TOTAL].map(Boolean)).toEqual([true, false, true]);
+		const slow = earned(50, 90);
+		expect([slow.FULL_T20, slow.FULL_ONE_DAY, slow.BIG_TOTAL].map(Boolean)).toEqual([false, true, false]);
+	});
+
 	it("has unique, Steam-safe achievement names", () => {
 		expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(ACHIEVEMENTS.length);
 		for (const a of ACHIEVEMENTS) expect(a.id).toMatch(/^[A-Z0-9_]+$/);

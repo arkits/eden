@@ -44,7 +44,7 @@ Linux needs that argument because Steam runs games in a container where Chromium
 
 **Stats.** Add these before the achievements. Each is an INT, set by the client, starting at 0 and only ever going up: `WINS`, `RUNS`, `WICKETS`.
 
-**Achievements.** There are 24. The names, texts and progress goals are in `desktop/steam/partner/achievements-definitions.csv` and `achievements-localization.csv`. The icons are in `desktop/steam/achievements`. Valve does not publish the exact import columns, so export a template from the achievements page and compare the headers first. Never rename an API name after release.
+**Achievements.** There are 25. The names, texts and progress goals are in `desktop/steam/partner/achievements-definitions.csv` and `achievements-localization.csv`. The icons are in `desktop/steam/achievements`. Valve does not publish the exact import columns, so export a template from the achievements page and compare the headers first. Never rename an API name after release.
 
 **Steam Cloud.** Use Auto-Cloud. The game needs no code for it. Allow 1 MB and 10 files a player.
 

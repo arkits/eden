@@ -130,7 +130,7 @@ class App {
 			void this.audio.music("theme", true);
 			desktop?.presence("#Status_Menu");
 			const chosen = titleScreen(this.ui, this.settings, this.career, { input: this.input, apply: this.apply });
-			document.title = "Eden T20 cricket";
+			document.title = "Eden Cricket Sim";
 			const from = await chosen;
 			this.atTitle = false;
 			this.audio.unlock();

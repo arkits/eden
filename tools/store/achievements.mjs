@@ -62,6 +62,7 @@ const ART = {
 	LAST_OVER: `<circle cx="128" cy="138" r="78" fill="#04100a" stroke="${CREAM}" stroke-width="12"/><rect x="112" y="28" width="32" height="24" rx="5" fill="${CREAM}"/><path fill="${GOLD}" d="M128 138V76a62 62 0 0 0-59 43z"/><circle cx="128" cy="138" r="9" fill="${RED}"/>`,
 	SUPER_OVER: `<path fill="${GOLD}" d="M146 24L58 146h54l-16 88 98-128h-58z"/>`,
 	FULL_T20: `${text("T20", 128, 160, 122, CREAM)}<rect x="40" y="182" width="176" height="14" fill="${GOLD}"/>`,
+	FULL_ONE_DAY: `${text("50", 128, 146, 138, CREAM)}${text("OVERS", 128, 206, 60, GOLD)}`,
 	HARD_WIN: `<path fill="${CREAM}" d="M128 24l88 32v66q0 78-88 112q-88-34-88-112V56z"/><path fill="#0c2a1d" d="M128 46l68 25v52q0 60-68 88q-68-28-68-88V71z"/>${cup(128, 122, 1.05)}`,
 	BOTH_SIDES: `${shirt(82, 126, 1.18, BLUE, "IND").replace(/font-size="38"/, 'font-size="27"')}${shirt(176, 150, 1.18, GREEN, "PAK").replace(/font-size="38"/, 'font-size="27"')}`,
 	BOTH_GROUNDS: `<path fill="${CREAM}" d="M84 52a44 44 0 0 1 44 44q0 32-44 84q-44-52-44-84a44 44 0 0 1 44-44z"/><circle cx="84" cy="96" r="18" fill="${BLUE}"/><path fill="${GOLD}" d="M176 82a44 44 0 0 1 44 44q0 32-44 84q-44-52-44-84a44 44 0 0 1 44-44z"/><circle cx="176" cy="126" r="18" fill="${GREEN}"/>`,

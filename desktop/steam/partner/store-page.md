@@ -4,13 +4,13 @@ Paste these into the matching boxes on the partner site.
 
 ## Name
 
-Eden T20 Cricket
+Eden Cricket Sim
 
 ## Short description
 
 At most 300 characters.
 
-> T20 cricket under lights, shown like a TV broadcast. Take India or Pakistan through a full match: time your shots, set up batters ball by ball, review lbw calls with ball tracking, and defend the last over in front of a full stadium.
+> Cricket under lights, shown like a TV broadcast. Take India or Pakistan through a T20 or a 50-over match: time your shots, set up batters ball by ball, review lbw calls with ball tracking, and defend the last over in front of a full stadium.
 
 ## About this game
 
@@ -29,7 +29,7 @@ TV cameras, slow-motion replays, a scorebug, a speed gun and commentary. Lbw rev
 [*]Powerplays, free hits, wides, bowling limits and super overs
 [*]Three fields to choose from, and three levels of difficulty
 [*]Marine Bay Stadium in Mumbai at night, Shalimar Gardens Ground in Lahore in the afternoon
-[*]A career record, 24 achievements and a match you can leave and pick up later
+[*]A career record, 25 achievements and a match you can leave and pick up later
 [/list]
 
 [h2]Plays on the sofa[/h2]

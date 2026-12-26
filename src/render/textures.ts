@@ -184,7 +184,7 @@ export function pitchTextures(tone: "marine" | "shalimar") {
 
 /** Invented sponsors for the LED boards. */
 const SPONSORS: [string, string, string][] = [
-	["EDEN T20", "#07130d", "#ffffff"],
+	["EDEN CRICKET", "#07130d", "#ffffff"],
 	["MONSOON AIR", "#0b4fd8", "#ffffff"],
 	["NIMBU SODA", "#d6ff3b", "#08361f"],
 	["BOLT TYRES", "#ffb400", "#1a1a1a"],

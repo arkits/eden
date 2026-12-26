@@ -18,7 +18,7 @@ const SHOTS = {
 	six2: ["chase", 81.5, 98],
 	review: ["bowl", 28, 49],
 	bowled: ["bowl", 66, 85.5],
-	win: ["win", 391, 401],
+	win: ["win", 416, 427],
 };
 /** The cut: shot, from, to, in the scene's own seconds. Gameplay comes first, as Steam asks. */
 const CUT = [
@@ -31,19 +31,19 @@ const CUT = [
 	["day", 1.5, 4],
 	["review", 29.6, 31],
 	["review", 36.2, 45.2],
-	["six2", 82.4, 88.7],
+	["six2", 82.9, 89.2],
 	["six2", 93, 96.5],
-	["win", 394.1, 399.6],
+	["win", 419.2, 424.7],
 ];
 /** Screenshots: shot, and the second to take it at. In store order. */
 const STILLS = [
 	["six2", 94.8],
-	["bowled", 75.8],
+	["bowled", 77],
 	["six1", 24.35],
-	["bowl_menu", 67, "bowled"],
+	["bowl_menu", 68.3, "bowled"],
 	["review", 39.2],
 	["stumps", 82, "bowled"],
-	["win", 397],
+	["win", 422.5],
 	["night", 3],
 	["day", 3],
 ];
@@ -176,7 +176,7 @@ body{margin:0;background:#04100b;overflow:hidden}
 b{position:absolute;inset:0;background:url(data:image/png;base64,${back}) center/cover}
 i{position:absolute;inset:0;background:radial-gradient(circle at 50% 48%,#04100bb0,#04100be8 75%)}
 div{position:absolute;left:0;right:0;top:300px;text-align:center;font:800 390px/.8 B;color:#fdf3dc}
-small{display:block;font-size:96px;line-height:1;color:#ffb52e;margin-top:44px}</style><b></b><i></i><div>Eden<small>T20 Cricket</small></div>`);
+small{display:block;font-size:96px;line-height:1;color:#ffb52e;margin-top:44px}</style><b></b><i></i><div>Eden<small>Cricket Sim</small></div>`);
 await page.evaluate(() => document.fonts.ready);
 const pipe = ["-f", "image2pipe", "-c:v", "mjpeg", "-r", `${FPS}`, "-i", "-"];
 const enc = spawn(

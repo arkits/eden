@@ -21,7 +21,7 @@ for (const n of ["key", "hero", "tall", "square", "ground"])
 
 /** The title, at a size given by the height of the capital E. */
 const logo = (px, style = "", row = false) =>
-	`<div class="logo${row ? " row" : ""}" style="font-size:${px}px;${style}">Eden<small>T20 Cricket</small></div>`;
+	`<div class="logo${row ? " row" : ""}" style="font-size:${px}px;${style}">Eden<small>Cricket Sim</small></div>`;
 const shade = (css) => `<i style="background:${css}"></i>`;
 const pic = (n, pos = "50% 50%", scale = 1) =>
 	`<b style="background-image:url(${art[n]});background-position:${pos};transform:scale(${scale});transform-origin:${pos}"></b>`;
@@ -29,8 +29,8 @@ const LEFT = shade("linear-gradient(90deg,#04100bf2 0,#04100bcc 32%,#04100b33 58
 const FOOT = shade("linear-gradient(0deg,#04100bfa 0,#04100be0 22%,#04100b55 42%,transparent 56%)");
 
 const IMAGES = {
-	header_capsule: [920, 430, pic("key", "60% 46%", 1.12) + LEFT + logo(232, "left:46px;top:84px")],
-	small_capsule: [462, 174, pic("key", "80% 40%", 1.25) + LEFT + logo(118, "left:20px;top:26px")],
+	header_capsule: [920, 430, pic("key", "60% 8%", 1.12) + LEFT + logo(232, "left:46px;top:84px")],
+	small_capsule: [462, 174, pic("key", "80% 5%", 1.25) + LEFT + logo(118, "left:20px;top:26px")],
 	main_capsule: [1232, 706, pic("key") + LEFT + logo(330, "left:70px;top:170px")],
 	vertical_capsule: [
 		748,
@@ -47,7 +47,7 @@ const IMAGES = {
 		900,
 		pic("tall", "50% 0", 1.08) + FOOT + logo(224, "left:0;right:0;bottom:50px;text-align:center"),
 	],
-	library_header: [920, 430, pic("key", "60% 46%", 1.12) + LEFT + logo(232, "left:46px;top:84px")],
+	library_header: [920, 430, pic("key", "60% 8%", 1.12) + LEFT + logo(232, "left:46px;top:84px")],
 	library_hero: [3840, 1240, pic("hero")],
 	library_logo: [1280, 720, logo(540, "left:0;right:0;top:64px;text-align:center"), true],
 	trailer_poster: [1920, 1080, pic("key") + LEFT + logo(500, "left:110px;top:270px")],
