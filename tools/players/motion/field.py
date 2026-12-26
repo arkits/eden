@@ -59,10 +59,14 @@ def delivery(B, dt, spin):
     hit = np.argmin(abs(dt))
     weight = ease((frame - 1) / 10) * (1 - ease((frame - 39) / 12))
     target = sample("lean", frame)
+    shape = weight * .8 * (1 - np.exp(-(dt/.06)**2))
     if spin:
         # The measured bowler is quick. A spinner is upright again 0.3 s after release.
         target += (12 - target) * ease(dt / .3)
-    lean(B, target, weight * .8 * (1 - np.exp(-(dt/.06)**2)))
+    else:
+        # After release a quick bowler's hips and spine fold together, set in footwork.py.
+        shape *= dt < 0
+    lean(B, target, shape)
     for side, key in (("L", "guide"), ("R", "delivery")):
         bones = chain(side)
         angle = pitch(B.p(bones[-1]) - B.p(bones[0]))
