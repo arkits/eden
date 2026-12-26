@@ -197,7 +197,7 @@ export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: numb
 		quality === "perfect" ? rng.range(0.96, 1.03) : quality === "good" ? 1.02 - error * 0.2 : 0.98 - error * 0.36;
 	// Glances and late cuts use the bowler's pace instead of the batter's power.
 	const behind = clamp((Math.abs(angle) - 85) / 60, 0, 1);
-	const hit = 31.5 * power * n.power * middle;
+	const hit = 30.8 * power * n.power * middle;
 	let speed = hit * (1 - behind * 0.45) + pace * behind * 0.42;
 	let elevation: number;
 	if (loft) {

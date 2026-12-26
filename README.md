@@ -62,7 +62,7 @@ Git hooks run Biome and the type checker before each commit, and the tests befor
 - `src/game` plays a match on screen. `director.ts` is the script for each ball, and `camera.ts` has the shots.
 - `src/render` draws it with Three.js.
 - `src/ui` and `src/audio` cover the graphics overlay and the sound.
-- `tools/blender` builds the stadiums and crowd, and `tools/players` the cricketers: heads, kit, and animation in `tools/players/motion`.
+- `tools/blender` builds the stadiums, `tools/trees` and `tools/crowd` what fills them, and `tools/players` the cricketers: heads, kit, and animation in `tools/players/motion`.
 - `tools/store` makes the store art, achievement icons and trailer from the running game.
 
 To play a full match at high speed in headless Chromium, start the dev server and run:

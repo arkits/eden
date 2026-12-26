@@ -4,6 +4,8 @@ import "@fontsource/barlow-condensed/800.css";
 import * as THREE from "three";
 import { TEAMS, type TeamId } from "../../../src/data/teams.ts";
 import type { VenueId } from "../../../src/data/venues.ts";
+import { Arena } from "../../../src/physics/arena.ts";
+import { loadPhysics } from "../../../src/physics/rapier.ts";
 import { Loader } from "../../../src/render/assets.ts";
 import { Field } from "../../../src/render/field.ts";
 import { type Actor, type Costume, PlayerKit } from "../../../src/render/players.ts";
@@ -42,6 +44,16 @@ world.light(
 	new THREE.Vector3(...stadium.info.sun),
 );
 world.scene.add(stadium.group, field.group);
+stadium.crowd.bake(renderer);
+if (venue === "shalimar") {
+	await loadPhysics();
+	const arena = new Arena();
+	for (const m of stadium.solids()) arena.addStand(m);
+	const sun = new THREE.Vector3(...stadium.info.sun).normalize();
+	const t = performance.now();
+	stadium.crowd.shade((x, y, z) => arena.lit(x, y, z, sun));
+	console.info("sun", performance.now() - t);
+}
 
 const cast: Actor[] = [];
 const frustum = new THREE.Frustum();
@@ -49,6 +61,7 @@ const m4 = new THREE.Matrix4();
 
 const studio = {
 	world,
+	stadium,
 	kit,
 	cast,
 	THREE,
@@ -98,6 +111,7 @@ const studio = {
 		const { camera } = world;
 		frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
 		for (const a of cast) a.cull(camera, frustum, quality);
+		stadium.frame(camera, renderer.domElement.height, false);
 		field.update(1, camera);
 		world.render(1 / 60);
 	},

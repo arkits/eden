@@ -2,10 +2,12 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clamp, type Vec3 } from "../core/math.ts";
 import { type Player, TEAMS, type TeamId } from "../data/teams.ts";
+import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import {
 	type ClipInfo,
 	Inertia,
+	Legs,
 	Motion,
 	mirror,
 	Pose,
@@ -56,6 +58,8 @@ export class PlayerKit {
 	readonly info: Record<string, ClipInfo>;
 	readonly motions = new Map<string, Motion>();
 	readonly rig: Rig;
+	readonly legs: Legs;
+	private readonly contact = new Map<string, Float32Array>();
 	readonly bat: THREE.Object3D;
 	readonly ball: THREE.Object3D;
 	private readonly bones: THREE.Object3D;
@@ -103,6 +107,7 @@ export class PlayerKit {
 		}
 		if (!skeleton) throw new Error("No skeleton in the player models");
 		this.rig = rigOf(skeleton.bones);
+		this.legs = new Legs(this.rig);
 		this.parents = skeleton.bones.map((b) => b.parent?.name ?? "");
 		this.inverses = skeleton.boneInverses;
 		this.bones = skeleton.bones[0] as THREE.Object3D;
@@ -169,6 +174,27 @@ export class PlayerKit {
 			ball: ball.scene,
 			textures,
 		});
+	}
+
+	/** How firmly a foot is planted at this point of a running cycle, 0-1. */
+	grounded(clip: string, phase: number): number {
+		let table = this.contact.get(clip);
+		if (!table) {
+			const m = this.motions.get(clip) as Motion;
+			const { duration } = this.info[clip] as ClipInfo;
+			const pose = new Pose(this.rig.names.length);
+			const low = Array.from({ length: 48 }, (_, i) => {
+				m.sample((i / 48) * duration, pose);
+				return this.legs.lowest(pose);
+			});
+			const floor = Math.min(...low);
+			table = Float32Array.from(low, (y) => 1 - clamp((y - floor - 0.03) / 0.05, 0, 1));
+			this.contact.set(clip, table);
+		}
+		const f = (((phase % 1) + 1) % 1) * table.length;
+		const i = Math.floor(f);
+		const a = table[i % table.length] as number;
+		return a + ((table[(i + 1) % table.length] as number) - a) * (f - i);
 	}
 
 	/** Shared materials: one set per side or face, so 15 players stay cheap to draw. */
@@ -582,6 +608,7 @@ export class Actor {
 	private readonly axes: Record<string, THREE.Vector3>;
 	private motion?: Motion;
 	private speed = 1;
+	private stride = 1;
 	private options: PlayOptions = {};
 	private readonly lastRoot = V();
 	private readonly socketBat: THREE.Object3D;
@@ -769,11 +796,19 @@ export class Actor {
 		if (this.options.until !== undefined && this.time > this.options.until)
 			this.speed += (1 - this.speed) * (1 - Math.exp(-9 * dt * Math.max(1, this.speed)));
 		let rate = this.speed;
-		// Feet turn over at the pace the body actually covers the ground, so they never skate.
+		// Feet turn over at the pace the body actually covers the ground, so they never skate. Going faster
+		// lengthens the stride and shortens the time each foot is down; time in the air stays the same.
+		let stride = 1;
 		if (info.speed && STRIDES.test(this.clip)) {
 			const pace = Math.hypot(this.velocity.x, this.velocity.z);
-			if (pace > 0.4) rate = clamp(pace / (info.speed * this.stature), 0.55, 1.7);
+			if (pace > 0.4) {
+				const want = clamp(pace / (info.speed * this.stature), 0.5, 1.9);
+				stride = clamp(want ** 0.45, 0.8, 1.2);
+				rate = want / stride;
+				if (rate > 1) rate = 1 + (rate - 1) * (0.35 + 0.65 * this.kit.grounded(this.clip, this.time / info.duration));
+			}
 		}
+		this.stride += (stride - this.stride) * Math.min(1, dt * 8);
 		this.time += dt * rate;
 		if (info.loop) this.time %= info.duration;
 		else this.time = Math.min(this.time, info.duration);
@@ -788,6 +823,7 @@ export class Actor {
 		}
 		this.group.rotation.y = this.heading;
 		motion.sample(this.time, this.pose);
+		if (Math.abs(this.stride - 1) > 0.015) this.kit.legs.stretch(this.pose, this.stride);
 		if (this.lefty) mirror(this.pose, this.kit.rig);
 		this.inertia.apply(this.pose, dt);
 		this.settle(dt);
@@ -1004,6 +1040,18 @@ export class Actor {
 		return (this.bones[this.at.hand_L as number] as THREE.Object3D).localToWorld(
 			out.copy(this.socketBall.position).setX(-this.socketBall.position.x),
 		);
+	}
+	/** The body as a few capsules, for a loose ball to bounce off. */
+	limbs(): Limb[] {
+		const at = (n: string) => (this.bones[this.at[n] as number] as THREE.Object3D).getWorldPosition(V());
+		const pad = this.costume === "batter" || this.costume === "keeper" ? 0.1 : 0.065;
+		return [
+			{ a: at("hips"), b: at("neck"), r: 0.16 },
+			...["L", "R"].flatMap((s) => [
+				{ a: at(`thigh_${s}`), b: at(`shin_${s}`), r: 0.085 },
+				{ a: at(`shin_${s}`), b: at(`foot_${s}`), r: pad },
+			]),
+		];
 	}
 	headPosition(out = V()) {
 		return this.head.localToWorld(out.set(0, 0.07, 0.03));

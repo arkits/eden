@@ -6,109 +6,108 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(__file__))
 import bpy
 from skin import *
+from tailor import block
 
 
 def sculpt(kind, pat, p):
-    # Cutting ease: warp bowed along the grain and bias, compression at
-    # the ankle. Seeds the physical solve with different buckling modes.
+    """Seed bias creases at load points, leaving the long panels unbroken."""
     x, y, z = p.T
+    s = np.sign(x)
+    u = abs(x)
 
-    def fold(axis, width):
-        v = axis / width
-        return np.exp(-v * v) - 0.68 * np.exp(-(((v - 1.35) * 1.15) ** 2))
+    def fold(d, width=0.009):
+        k = d / width
+        return np.exp(-k**2) - 0.53 * np.exp(-((k - 1.34) * 1.27) ** 2)
 
-    u, v = pat.uv[pat.ii].T
+    def bell(x, r):
+        return np.exp(-((x / r) ** 2))
+
     if kind == "shirt":
-        a = np.arctan2(x * 0.76, z - 0.02)
-        cap = fade((abs(x) - 0.168) / 0.079) * fade((y - 1.22) / 0.09)
-        h = (
-            0.0037 * np.sin(a * 10 + 6 * y)
-            + 0.002 * np.sin(a * 14 - 8 * y + sin(7))
-            + 0.0016 * np.cos(a * 20 + 8 * y)
-        )
-        h *= fade((1.47 - y) / 0.17)
-        for s in [-1, 1]:
-            for k in range(3):
-                side = x * s - (0.087 + 0.034 * k + (0.20 + 0.03 * k) * ((y - 1.32) - 0.041 * s))
-                h += (
-                    0.0051
-                    * fold(side + 0.009 * np.sin(y * 14 + s) + 0.49 * (y - 1.26) ** 2, 0.009 + 0.0017 * k)
-                    * np.exp(-(((y - 1.275 + 0.018 * s) / 0.125) ** 2))
-                )
-            for k in range(2):
-                h += (
-                    0.009
-                    * fold(
-                        y - 1.005 - 0.052 * k - 0.29 * s * x + 0.017 * np.sin(x * 19 + s) + s * 0.023,
-                        0.011 + 0.002 * k,
-                    )
-                    * np.exp(-(((x - 0.128 * s) / 0.074) ** 2))
-                )
-        q = abs(x) * 0.661 - (y - 1.44) * 0.75
-        outside = (abs(x) - 0.204) * 0.75 + (y - 1.438) * 0.661
-        angle = np.arctan2(z - 0.017, outside)
-        # Opposing pull between the shoulder line and underarm gusset.
-        # Follow the warp except on the compressed inner cap.
-        sleeve = 0.0024 * np.sin(angle * 7 + q * 14 + x * 6) + 0.0017 * np.sin(angle * 11 - q * 18 + x * 9)
-        for k in range(4):
-            offset = 0.045 + 0.033 * k + 0.027 * np.sin(1.3 * x + k)
-            theta = (-1) ** k * (1.18 + 0.16 * k)
-            theta += 0.45 * (q - 0.096) * (-1) ** k * 9
-            mask = np.exp(-(((angle - theta) / 0.71) ** 2))
-            sleeve += (
-                mask
-                * 0.0072
-                * fold(q - offset + (0.032 + 0.007 * k) * np.sin(angle * 1.9 + 0.7 * k), 0.01 + 0.001 * k)
-            )
-        h = mix(h, sleeve, cap)
-        h *= fade((1.512 - y) / 0.068)
-        anchor = fade((y - 1.464) / 0.055)
-        anchor = np.maximum(anchor, (y > 1.461) * fade((0.1 - abs(x)) / 0.035))
-        pin = 0.105 + 0.89 * anchor
-        pin = np.maximum(pin, 0.39 * fade((0.966 - y) / 0.05))
-        pin = np.maximum(pin, 0.37 * cap)
+        front = fade((z + 0.018) / 0.087)
+        arm = (u - 0.2037) * 0.661 - (y - 1.4384) * 0.75
+        outside = (u - 0.2037) * 0.75 + (y - 1.4384) * 0.661
+        a = np.arctan2(z - 0.014, outside)
+        cap = fade((u - 0.177) / 0.043) * fade((y - 1.19) / 0.07)
+        # Pull towards each armhole, releasing into the unprinted side.
+        r = u - 0.168 - 0.35 * (y - 1.323) + 0.46 * (y - 1.301)**2
+        h = 0.0045 * fold(r + 0.009 * s + 0.014 * front, 0.011) * bell(y - 1.265, 0.113)
+        h += 0.0032 * fold(r + 0.041 - 0.31 * (y - 1.278), 0.008) * bell(y - 1.275 + s * 0.01, 0.073)
+        h += 0.0024 * fold(u - 0.14 + 0.62 * (y - 1.4) + 0.007 * s) * bell(y - 1.413, 0.09)
+        # A shortened warp on the flank takes up at the waistband. Keep the
+        # shoulders, lettering and the middle of the abdomen out of the fold.
+        side = bell(u - 0.118, 0.060)
+        d = y - 1.062 + 0.017 * s - 0.023 * front + 0.37 * (u - 0.11) + 0.013 * np.sin(28 * x - 2 * front)
+        h += side * (0.0063 * fold(d, 0.010) + 0.0038 * fold(d - 0.031 + 0.22 * (u - 0.1), 0.007))
+        h += 0.0045 * fold(y - 1.034 - 0.36 * (u - 0.06) - 0.012 * s, 0.009) * bell(u - 0.077, 0.055)
+        h += 0.0017 * fold(u - 0.077 - (y - 1.138) * (0.24 + 0.06 * s), 0.012) * bell(y - 1.14, 0.102)
+        h *= fade((y - 0.995) / 0.035) * fade((1.51 - y) / 0.058)
+        # Two oblique buckles under the deltoid. The outer sleeve stays
+        # smooth across the sponsor mark and the bound opening.
+        sleeve = 0.0035 * fold(arm - 0.119 + 0.45 * outside + s * 0.007) * bell(abs(a) - 2.05, 0.85)
+        sleeve += 0.003 * fold(arm - 0.090 - 0.035 * np.sin(a + s * 0.24), 0.007) * bell(a + 1.65, 0.84)
+        sleeve += 0.0021 * fold(outside - 0.019 - 0.37 * (arm - 0.071), 0.008) * bell(arm - 0.086, 0.073)
+        h = mix(h, sleeve * fade((0.184 - arm) / 0.06), cap)
+        pin = 0.21 + 0.78 * fade((y - 1.432) / 0.064)
+        pin = np.maximum(pin, 0.63 * fade((1.07 - y) / 0.066))
+        pin = np.maximum(pin, cap * (0.33 + 0.34 * fade((arm - 0.108) / 0.068)))
     else:
-        s = np.sign(x)
-        a = np.arctan2(abs(x) - (0.209 - 0.108 * y), z - 0.018)
-        h = 0.0025 * np.cos(a * 7 + 4 * y + 4 * x) + 0.0033 * np.sin(a * 5 - 7 * y + 12 * x)
-        # Excess length at the break. Staggered crests trace the cloth
-        # around the leg, with alternating ridge and return.
-        for k in range(5):
-            w = 0.011 + 0.0025 * np.sin(k * 1.5 + s)
-            b = (
-                y
-                - 0.114
-                - 0.032 * k
-                + 0.017 * np.sin(a * 2 + k * 2.1 + 0.7 * s)
-                + 0.015 * np.cos(a - k * 1.8 + s)
-            )
-            h += (0.017 - 0.0012 * k) * fold(b, w) * (0.62 + 0.37 * np.cos(a + k * 2 + s * 4))
-        for k in range(4):
-            # Compressive stacks originate behind the knee and dissolve
-            # into long diagonal creases over the side and front panels.
-            start = 0.448 + 0.049 * k + 0.018 * s * np.sin(k + 1.4)
-            arc = (0.077 - 0.011 * k) * np.cos(a + 0.65 * s + 0.21 * k) + 0.016 * np.sin(2 * a + k)
-            b = y - start - arc
-            weight = 0.33 + 0.67 * fade((0.74 - np.cos(a * 1.32 + 0.7 * k)) / 0.96)
-            h += (0.0085 - 0.00062 * k) * fold(b, 0.0105 + 0.001 * k) * weight
-        for k in range(3):
-            h += (
-                0.0054
-                * fold(
-                    abs(x)
-                    - 0.076
-                    - 0.042 * k
-                    + (y - 0.79) * (0.123 - 0.09 * k)
-                    + 0.011 * np.sin(15 * y + s + k),
-                    0.012,
-                )
-                * np.exp(-(((y - 0.818) / 0.151) ** 2))
-            )
-        h += 0.0028 * np.sin(a * 10 + 7 * y + 11 * x) * fade((y - 0.55) / 0.3)
-        h *= fade((1.047 - y) / 0.12) * fade((y - 0.039) / 0.07)
-        pin = 0.093 + 0.9 * fade((y - 0.983) / 0.05) + 0.68 * fade((0.139 - y) / 0.075)
+        # Wrap the knees from the outside towards the compressed rear.
+        a = np.arctan2(u - (0.216 - 0.123 * y), z - 0.014)
+        rear = (1 - np.cos(a)) * 0.5
+        cross = np.sin(a)
+        b = 0.511 + 0.035 * cross + 0.012 * s + 0.025 * (1 - rear)
+        h = 0.0058 * fold(y - b, 0.010) * rear**0.72
+        h += 0.0044 * fold(y - 0.564 + 0.027 * cross + 0.009 * s - 0.024 * rear, 0.008) * rear
+        h += 0.0037 * fold(y - 0.481 - 0.037 * np.cos(a + 0.86) - 0.011 * s, 0.009) * (0.24 + 0.76 * cross**2)
+        h += 0.0034 * fold(u - 0.177 + 0.44 * (y - 0.586) + 0.005 * s, 0.010) * bell(y - 0.628, 0.079)
+        # Diagonal grain between the kneecap and the outside seam.
+        h += 0.0034 * fold(y - 0.603 - 0.050 * cross - 0.019 * s, 0.008) * bell(cross - 0.48, 0.66)
+        h += 0.0037 * fold(y - 0.495 + 0.068 * cross + 0.007 * s, 0.007) * bell(cross + 0.53, 0.61)
+        h += 0.0027 * fold(u - 0.155 + 0.24 * (y - 0.708) - 0.006 * s, 0.011) * bell(y - 0.71, 0.11)
+        h += 0.0022 * fold(u - 0.165 + 0.37 * (y - 0.296) + 0.013 * s, 0.013) * bell(y - 0.286, 0.094)
+        # Fan-shaped tension from the crotch and below the seat.
+        b = y - 0.861 - 0.33 * u + 0.009 * s + 0.011 * np.sin(22 * x + 0.4)
+        h += 0.0051 * fold(b + 0.086 * u * s, 0.007) * bell(u - 0.117, 0.061)
+        h += 0.0029 * fold(b + 0.020 + (0.15 + 0.063 * s) * u, 0.007) * bell(u - 0.071, 0.051)
+        h += 0.0032 * fold(u - 0.125 - 0.52 * (y - 0.868) + 0.01 * s) * bell(y - 0.882, 0.066)
+        h += 0.0039 * fold(u - 0.062 + 0.44 * (y - 0.787) + 0.008 * s, 0.010) * bell(y - 0.77, 0.086)
+        h += 0.003 * fold(y - 0.815 + 0.23 * u + 0.007 * s, 0.008) * rear * bell(u - 0.139, 0.064)
+        # One break on the instep. Release the ridge before the heel.
+        h += 0.011 * fold(y - 0.162 - 0.014 * np.cos(a + s) + 0.012 * cross, 0.011) * (1 - 0.46 * rear)
+        h += 0.0049 * fold(y - 0.149 + 0.037 * cross, 0.008) * rear
+        h *= fade((0.963 - y) / 0.059) * fade((y - 0.112) / 0.03)
+        pin = 0.225 + 0.76 * fade((y - 0.902) / 0.061) + 0.64 * fade((0.169 - y) / 0.052)
     n = normals(p, triangulate(pat.wf))
     return p + n * h[:, None], sat(pin)
+
+
+def clearance(kind, p, faces):
+    # Maintain an air layer, including after sampling and smoothing on the
+    # coarser game grid. Below the ankle it is the shoe that fills the cloth.
+    from mathutils.bvhtree import BVHTree
+
+    body, _, f, _ = anatomy()
+    tree = BVHTree.FromPolygons(body.tolist(), f[:, :, 0].tolist())
+    p = p.astype(float)
+    keep = np.full(len(p), 0.0067)
+    if kind == "shirt":
+        side = fade((abs(p[:, 0]) - 0.217) / 0.047)
+        keep -= side * 0.001
+    else:
+        keep[p[:, 1] < 0.145] = -1
+    for _ in range(3):
+        offset = np.zeros_like(p)
+        for i, point in enumerate(p):
+            a, normal, _, dist = tree.find_nearest(point)
+            delta = point - a
+            inside = delta @ normal < 0
+            if inside or dist < keep[i]:
+                depth = keep[i] + (dist if inside else -dist)
+                if depth > 0:
+                    direction = normal if inside or dist < 1e-6 else delta / dist
+                    offset[i] = depth * np.asarray(direction)
+        p += smooth(offset, faces, 8, 0.52)
+    return p
 
 
 def obj(name, p, f):
@@ -143,9 +142,9 @@ def solve(kind, name, n):
     scene = bpy.context.scene
     scene.gravity = (0, -9.81, 0)
     scene.render.fps = 30
-    frames = 18 if name == "rest" else 26
+    frames = 10 if name == "rest" else 23
     pat = pattern(kind, n)
-    p = smooth(pat.p[pat.ii], pat.wf, n * 2, 0.53, True)
+    p = block(kind, pat, n)
     p, pin = sculpt(kind, pat, p)
     if name != "rest":
         path = OUT / f"{kind}_{n}_rest.npy"
@@ -166,7 +165,7 @@ def solve(kind, name, n):
             np.save(path, p)
         else:
             p = np.load(path)
-        pin = np.maximum(pin, 0.32)
+        pin = np.maximum(pin, 0.42)
     wt = fit(kind, p, pat.wf, False)
     body, _, faces, bw = anatomy()
     fv = faces[:, :, 0]
@@ -189,14 +188,14 @@ def solve(kind, name, n):
     mod = cloth.modifiers.new("Jersey knit" if kind == "shirt" else "Tricot", "CLOTH")
     a = mod.settings
     a.vertex_group_mass = group.name
-    a.quality = 5 if name == "rest" else 4
+    a.quality = 4
     a.time_scale = 0.68
     a.mass = 0.035
     a.air_damping = 3
     a.tension_stiffness = 25
     a.compression_stiffness = 17
     a.shear_stiffness = 6
-    a.bending_stiffness = 0.22 if kind == "shirt" else 0.32
+    a.bending_stiffness = 0.39 if kind == "shirt" else 0.55
     a.bending_damping = 0.45
     a.tension_damping = 5
     a.compression_damping = 5
@@ -229,6 +228,11 @@ def solve(kind, name, n):
                 flush=True,
             )
     assert np.isfinite(q).all()
+    if name == "rest":
+        # Keep the bias-cut cuff pinned to the intended shoe opening.
+        if kind == "trousers":
+            q = mix(q, p, fade((0.157 - p[:, 1]) / 0.048)[:, None])
+        q = clearance(kind, q, pat.wf)
     np.save(OUT / f"{kind}_{n}_{name}.npy", q)
     bpy.ops.wm.read_factory_settings(use_empty=True)
 

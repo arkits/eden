@@ -6,7 +6,8 @@ import { simulateBall } from "../src/sim/headless.ts";
 import { type Innings, Match } from "../src/sim/rules.ts";
 import { restoreMatch, type SavedMatch, saveMatch } from "../src/sim/savegame.ts";
 
-(globalThis as { window?: unknown }).window ??= {};
+// The physics engine reads the clock from the window when there is one.
+(globalThis as { window?: unknown }).window ??= { performance };
 const { ACHIEVEMENTS, Career } = await import("../src/profile.ts");
 
 const context = { venue: "marine", difficulty: "medium", human: "ind", reviews: { ind: 1, pak: 0 } } as const;

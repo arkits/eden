@@ -15,7 +15,7 @@ import {
 	DIFFICULTY,
 	type Difficulty,
 } from "../sim/ai.ts";
-import { BALL_R, type Ball, CREASE_Z, newBall, STUMPS_Z, stepAir, stepStruck } from "../sim/ballistics.ts";
+import { BALL_R, CREASE_Z, newBall, STUMPS_Z, stepAir } from "../sim/ballistics.ts";
 import {
 	type Contact,
 	chooseShot,
@@ -138,6 +138,12 @@ export class Director {
 
 	constructor(stage: Stage, hud: Hud, audio: AudioDesk, input: Input, o: MatchOptions, battingFirst: TeamId) {
 		this.stage = stage;
+		stage.arena.onKnock = (what, speed) => {
+			// The stumps have their own sound, played by whoever knows how they were hit.
+			if (what === "stumps") return;
+			const loud = clamp(speed / 12, 0.08, 0.7);
+			this.audio.sfx(what === "turf" ? "bounce" : "pad", what === "turf" ? loud * 0.5 : loud);
+		};
 		this.hud = hud;
 		this.audio = audio;
 		this.input = input;
@@ -967,6 +973,12 @@ export class Director {
 		const { stage, hud, clock, match: m, rng, audio } = this;
 		const extra = d.noball ? ("noball" as const) : undefined;
 		const human = this.humanBats;
+		// Start everyone from where the picture has them.
+		for (const f of s.fielders) {
+			const p = stage.fielder(f.player.id).group.position;
+			f.x = p.x;
+			f.z = p.z;
+		}
 		const play = new Play({
 			rng,
 			from: { x: at.x, y: Math.max(at.y, BALL_R + 0.02), z: at.z },
@@ -1064,7 +1076,7 @@ export class Director {
 			case "catch":
 				audio.sfx("catch", 1, pan);
 				stage.recorder.mark("moment");
-				this.excite(this.crowdFor(s.i.bowling), 5);
+				this.cheer(s.i.bowling, 5);
 				break;
 			case "drop":
 				audio.sfx("ooh", 1);
@@ -1075,7 +1087,7 @@ export class Director {
 				const w = e.end === 1 ? stage.wickets.striker : stage.wickets.bowler;
 				if (e.direct || play.runout) {
 					audio.sfx("stumps", 1);
-					w.hit({ x: 0, z: e.end }, 0.02, e.direct ? 0.7 : 0.35);
+					if (!e.direct) w.sweep(e.end, 0.35);
 					stage.recorder.mark("moment");
 				} else audio.sfx("catch", 0.5, pan);
 				break;
@@ -1085,7 +1097,7 @@ export class Director {
 				const six = e.runs === 6;
 				const team = s.i.batting;
 				const home = this.crowdFor(team);
-				this.excite(six ? home : home * 0.8, six ? 7 : 4.5);
+				this.cheer(team, six ? 7 : 4.5, six ? 1 : 0.8);
 				audio.sfx(six ? "roar" : "cheer", 0.5 + home * 0.5);
 				audio.say(six ? "six" : "four", 2);
 				void audio.music(six ? "sting_six" : "sting_four");
@@ -1100,6 +1112,11 @@ export class Director {
 				break;
 			}
 		}
+	}
+	/** A good moment for one side. */
+	private cheer(team: TeamId, seconds: number, scale = 1) {
+		this.excite(this.crowdFor(team) * scale, seconds);
+		this.stage.stadium.crowd.favour(team === (this.o.venue === "marine" ? "ind" : "pak"), seconds);
 	}
 	/** The home crowd roars louder for its own side. */
 	private crowdFor(team: TeamId) {
@@ -1151,17 +1168,22 @@ export class Director {
 					path[k] = { x: p.x + dx * f, y: p.y + (0.35 - end.y) * f, z: p.z };
 				}
 			}
-			await step(zAt(STUMPS_Z - 0.04));
-			const p = stage.ball.position;
+			// Let go just short of the stumps, at the speed it is really moving, and let physics break them.
+			await step(zAt(STUMPS_Z - 0.3));
+			const k = Math.min(path.length - 2, Math.round(t * 480));
+			const [a, b] = [path[k - 1] as Vec3, path[k] as Vec3];
+			stage.freeBall({ x: (b.x - a.x) * 480, y: (b.y - a.y) * 480, z: (b.z - a.z) * 480 });
+			const wicket = stage.wickets.striker;
+			const by = clock.now + 0.07;
+			await clock.each(() => wicket.broken || clock.now > by);
+			// Only a feather on a bail: make sure of it.
+			if (!wicket.broken) wicket.sweep(1, clamp(d.kmh / 140, 0.5, 1));
 			stage.recorder.mark("moment");
-			stage.wickets.striker.hit({ x: 0, z: 1 }, p.x, clamp(d.kmh / 140, 0.5, 1));
 			audio.sfx("stumps", 1);
 			stage.camera.shake(0.6);
-			const loose = newBall(p, { x: rng.gauss() * 1.5, y: 1.6, z: d.kmh * 0.055 });
-			this.roll(loose, 2.4);
 			if (m.canBeOut("bowled", extra)) {
 				s.batActor.play("bat_bowled", { fade: 0.2 });
-				this.excite(this.crowdFor(s.i.bowling), 6);
+				this.cheer(s.i.bowling, 6);
 				await clock.wait(0.55);
 				return this.finishBall(
 					s,
@@ -1179,7 +1201,9 @@ export class Director {
 			const p = stage.ball.position.clone();
 			audio.sfx("pad", 1);
 			stage.recorder.mark("moment");
-			this.roll(newBall(p, { x: rng.gauss() * 1.2, y: 0.8, z: -1.4 }), 2.5);
+			// Whatever it does off the pad, it does not break the wicket.
+			stage.arena.guard(1, true);
+			stage.freeBall({ x: rng.gauss() * 1.2, y: 0.8, z: -1.4 });
 			clock.scale = 1;
 			return this.lbw(s, d, c, path, p.z);
 		}
@@ -1214,9 +1238,9 @@ export class Director {
 			keeper.play("keep_stump", { fade: 0.1, travel: false });
 			await clock.wait(0.34);
 			stage.recorder.mark("moment");
-			stage.wickets.striker.hit({ x: 0, z: -1 }, 0.1, 0.35);
+			stage.wickets.striker.sweep(-1, 0.35);
 			audio.sfx("stumps", 0.9);
-			this.excite(this.crowdFor(s.i.bowling), 6);
+			this.cheer(s.i.bowling, 6);
 			await clock.wait(0.5);
 			return this.finishBall(
 				s,
@@ -1239,19 +1263,6 @@ export class Director {
 		}
 		await clock.wait(0.7);
 		return this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d, beaten: close });
-	}
-
-	/** Let a loose ball bounce around in the background. */
-	private roll(b: Ball, seconds: number) {
-		const end = this.clock.now + seconds;
-		this.clock
-			.each((gdt) => {
-				if (this.stage.replayAt !== undefined || this.stage.ballHolder) return true;
-				for (let i = 0; i < 4; i++) stepStruck(b, gdt / 4);
-				this.stage.ball.position.set(b.p.x, b.p.y, b.p.z);
-				return this.clock.now > end;
-			})
-			.catch(() => {});
 	}
 
 	private async lbw(s: BallScene, d: Delivery, c: Contact, path: Vec3[], impactZ: number): Promise<RecordOutcome> {
@@ -1286,7 +1297,7 @@ export class Director {
 		await clock.wait(0.6);
 		if (given) {
 			ump.play("ump_out", { fade: 0.25 });
-			this.excite(this.crowdFor(s.i.bowling), 4);
+			this.cheer(s.i.bowling, 4);
 		} else audio.sfx("ooh", 0.7);
 		await clock.wait(1.4);
 
@@ -1568,7 +1579,7 @@ export class Director {
 							: "stumped",
 			3,
 		);
-		this.excite(this.crowdFor(team), 6);
+		this.cheer(team, 6);
 		stage.stadium.flash("#ff4d3d");
 		drawScreens(stage, m, { text: "OUT", color: "#c92a1c", ink: "#ffffff" });
 		const label =
@@ -1725,7 +1736,7 @@ export class Director {
 		a.play("bat_fifty", { fade: 0, next: "bat_idle" });
 		audio.say(n === 50 ? "fifty" : "hundred", 3);
 		audio.sfx("applause", 1);
-		this.excite(this.crowdFor(s.i.batting), 6);
+		this.cheer(s.i.batting, 6);
 		stage.camera.cut(this.closeUp(a, { dist: 4.8, angle: 0.3, drop: 0.2, fov: 30 }));
 		hud.batterCard(s.i.batting, card, 4.4);
 		await this.beat(4.2);
@@ -1762,7 +1773,7 @@ export class Director {
 		this.endSkip();
 		void audio.music("sting_win");
 		audio.say(`win_${w}`, 4);
-		this.excite(this.crowdFor(w), 14);
+		this.cheer(w, 14);
 		audio.sfx("roar", 1);
 		stage.stadium.flash(TEAMS[w].primary);
 		stage.stadium.crowd.startWave();

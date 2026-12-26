@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { World } from "./world.ts";
 
 const TRAIL = 18;
+const DIR = new THREE.Vector3();
 
 /** The white ball: seam and spin up close, a readable size and a faint streak from the stands. */
 export class BallView {
@@ -11,6 +12,8 @@ export class BallView {
 	private readonly last = new THREE.Vector3();
 	private readonly spinAxis = new THREE.Vector3(1, 0, 0);
 	spin = 30;
+	/** Loose on the ground rather than bowled or struck. */
+	rolling = false;
 	streak = true;
 
 	constructor(model: THREE.Object3D) {
@@ -61,6 +64,12 @@ export class BallView {
 		const moved = p.distanceTo(this.last);
 		this.last.copy(p);
 		if (moved > 0.0005) this.object.children[0]?.rotateOnWorldAxis(this.spinAxis, this.spin * gdt);
+		if (this.rolling && gdt > 0) {
+			// Turning over at the pace it covers the ground.
+			const d = this.points[0] && this.points[1] ? DIR.subVectors(this.points[0], this.points[1]) : DIR.set(0, 0, 1);
+			this.spinAxis.set(d.z, 0, -d.x).normalize();
+			this.spin = Math.min(60, moved / gdt / 0.036);
+		}
 		// Never let it fall below a few pixels, or it disappears from the gantry.
 		const d = cam.position.distanceTo(p);
 		const px = (0.072 / (2 * d * Math.tan((cam.fov * Math.PI) / 360))) * 900;

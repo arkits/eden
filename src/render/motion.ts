@@ -306,3 +306,109 @@ export function twistAbout(q: Float32Array, i: number, axis: THREE.Vector3) {
 	const a = 2 * Math.atan2(d, q[i + 3] as number);
 	return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
 }
+
+const V = () => new THREE.Vector3();
+const R = () => new THREE.Quaternion();
+
+/** Lengthens or shortens a stride by moving the ankles and bending the knees to suit. */
+export class Legs {
+	private readonly rig: Rig;
+	private readonly sides: { thigh: number; shin: number; foot: number; upper: number; lower: number }[];
+	private readonly v = Array.from({ length: 8 }, V);
+	private readonly q = Array.from({ length: 6 }, R);
+
+	constructor(rig: Rig) {
+		this.rig = rig;
+		this.sides = ["L", "R"].map((s) => {
+			const [thigh, shin, foot] = ["thigh", "shin", "foot"].map((b) => rig.names.indexOf(`${b}_${s}`)) as [
+				number,
+				number,
+				number,
+			];
+			const len = (i: number) => (rig.rest[i] as THREE.Vector3).length();
+			return { thigh, shin, foot, upper: len(shin), lower: len(foot) };
+		});
+	}
+
+	/** Hip joint, knee and ankle of one leg in the actor's space. */
+	private solve(p: Pose, s: (typeof this.sides)[number]) {
+		const [hip, knee, ankle] = this.v as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+		const [body, thigh, shin] = this.q as [THREE.Quaternion, THREE.Quaternion, THREE.Quaternion];
+		const rest = (i: number, out: THREE.Vector3) => out.copy(this.rig.rest[i] as THREE.Vector3);
+		body.fromArray(p.q, this.rig.hips * 4);
+		rest(s.thigh, hip).applyQuaternion(body);
+		hip.x += p.hips[0] as number;
+		hip.y += p.hips[1] as number;
+		hip.z += p.hips[2] as number;
+		thigh.fromArray(p.q, s.thigh * 4).premultiply(body);
+		rest(s.shin, knee).applyQuaternion(thigh).add(hip);
+		shin.fromArray(p.q, s.shin * 4).premultiply(thigh);
+		rest(s.foot, ankle).applyQuaternion(shin).add(knee);
+		return { hip, knee, ankle, body, thigh, shin };
+	}
+
+	/** Height of the lower ankle. */
+	lowest(p: Pose) {
+		return Math.min(...this.sides.map((s) => this.solve(p, s).ankle.y));
+	}
+
+	stretch(p: Pose, by: number) {
+		// A longer stride sinks the hips a little.
+		p.hips[1] = (p.hips[1] as number) - Math.max(0, by - 1) * 0.12;
+		for (const s of this.sides) {
+			const { hip, knee, ankle, body, thigh, shin } = this.solve(p, s);
+			const [, , , to, bend, a, b, u] = this.v as THREE.Vector3[] as [
+				THREE.Vector3,
+				THREE.Vector3,
+				THREE.Vector3,
+				THREE.Vector3,
+				THREE.Vector3,
+				THREE.Vector3,
+				THREE.Vector3,
+				THREE.Vector3,
+			];
+			const [, , , foot, r1, r2] = this.q as [
+				THREE.Quaternion,
+				THREE.Quaternion,
+				THREE.Quaternion,
+				THREE.Quaternion,
+				THREE.Quaternion,
+				THREE.Quaternion,
+			];
+			foot.fromArray(p.q, s.foot * 4).premultiply(shin);
+			to.copy(ankle);
+			to.z = hip.z + (ankle.z - hip.z) * by;
+			a.subVectors(to, hip);
+			const reach = clamp(a.length(), Math.abs(s.upper - s.lower) + 0.01, s.upper + s.lower - 0.002);
+			u.copy(a).normalize();
+			// Keep the knee pointing the way it did.
+			bend.subVectors(knee, hip);
+			bend.addScaledVector(u, -bend.dot(u));
+			if (bend.lengthSq() < 1e-6) bend.set(0, 0, 1).addScaledVector(u, -u.z);
+			bend.normalize();
+			const along = (reach * reach + s.upper * s.upper - s.lower * s.lower) / (2 * reach);
+			const out = Math.sqrt(Math.max(0, s.upper * s.upper - along * along));
+			b.copy(u).multiplyScalar(along).addScaledVector(bend, out);
+			// Turn each bone from where it pointed to where it now points.
+			a.subVectors(knee, hip).normalize();
+			r1.setFromUnitVectors(a, to.copy(b).normalize());
+			a.subVectors(ankle, knee).normalize();
+			u.multiplyScalar(reach).sub(b).normalize();
+			r2.setFromUnitVectors(a, u);
+			thigh.premultiply(r1);
+			shin.premultiply(r2);
+			r1.copy(body)
+				.invert()
+				.multiply(thigh)
+				.toArray(p.q, s.thigh * 4);
+			r1.copy(thigh)
+				.invert()
+				.multiply(shin)
+				.toArray(p.q, s.shin * 4);
+			r1.copy(shin)
+				.invert()
+				.multiply(foot)
+				.toArray(p.q, s.foot * 4);
+		}
+	}
+}

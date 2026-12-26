@@ -67,18 +67,6 @@ export function cloth(
 				vFold = vec4(0.0);
 				#endif`,
 		);
-		// The sleeves were cut wide. Take them in around the upper arm, in the rest pose.
-		if (shirt)
-			s.vertexShader = s.vertexShader.replace(
-				"#include <begin_vertex>",
-				`#include <begin_vertex>
-				vec3 eDir = vec3(0.661, -0.750, -0.009);
-				vec3 eArm = vec3(abs(position.x), position.yz) - vec3(0.204, 1.438, 0.018);
-				float eAlong = dot(eArm, eDir);
-				vec3 eIn = (eArm - eDir * eAlong) * -0.2 * smoothstep(-0.05, 0.07, eAlong) * smoothstep(0.0, 0.05, abs(position.x) - 0.19) * smoothstep(1.06, 1.14, position.y);
-				eIn.x *= sign(position.x);
-				transformed += eIn;`,
-			);
 		const base = "texture2D(normalMap, vNormalMapUv).xyz";
 		s.fragmentShader = s.fragmentShader
 			.replace(

@@ -49,7 +49,7 @@ export function aiShot(rng: Rng, d: Delivery, m: Match, side: 1 | -1, wide: bool
 	if (wide && rng.chance(0.82)) return { kind: "leave", angle: 0 };
 	if (!d.hittingStumps && ball.x > 0.5 && a < 0.4 && rng.chance(0.3)) return { kind: "leave", angle: 0 };
 
-	const loftChance = clamp((a - 0.36) * 0.62 * (0.4 + batter.power / 130), 0.015, 0.75);
+	const loftChance = clamp((a - 0.36) * 0.55 * (0.4 + batter.power / 130), 0.015, 0.75);
 	const loft = rng.chance(loftChance);
 	let best: { angle: number; v: number } = { angle: 0, v: -9 };
 	for (const angle of LINES) {
@@ -72,7 +72,7 @@ export function aiShot(rng: Rng, d: Delivery, m: Match, side: 1 | -1, wide: bool
 	}
 	const angle = best.angle + rng.gauss() * 6;
 	const fit = suitability(chooseShot({ kind: loft ? "loft" : "ground", angle }, ball), ball);
-	const block = clamp(0.62 - a * 0.75 + (d.hittingStumps ? 0.1 : -0.05) + (0.8 - fit) * 0.7, 0.02, 0.92);
+	const block = clamp(0.7 - a * 0.75 + (d.hittingStumps ? 0.1 : -0.05) + (0.8 - fit) * 0.7, 0.02, 0.92);
 	if (rng.chance(block)) return { kind: "defend", angle: ball.x > 0.1 ? 18 : -12 };
 	return { kind: loft ? "loft" : "ground", angle };
 }
@@ -182,4 +182,4 @@ export function aiField(rng: Rng, m: Match): FieldPreset {
 }
 
 /** Seconds of safety the AI batters want before running. */
-export const aiRunMargin = (rng: Rng, m: Match) => 0.42 - aggression(m) * 0.42 + rng.gauss() * 0.14;
+export const aiRunMargin = (rng: Rng, m: Match) => 0.65 - aggression(m) * 0.42 + rng.gauss() * 0.14;

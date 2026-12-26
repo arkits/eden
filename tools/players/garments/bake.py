@@ -49,13 +49,63 @@ def upsample(pat, high, attr, n):
     return big
 
 
+def creases(p, mode):
+    # Fine, short tension ridges below the action solver's grid spacing.
+    # Evaluate in material space so the origin never slides over a seam.
+    x, y, z = p.T
+    s, u = np.sign(x), abs(x)
+
+    def ridge(distance, width):
+        t = distance / width
+        return np.exp(-t**2) - 0.46 * np.exp(-((t - 1.26) / 0.83)**2)
+
+    def bell(d, width):
+        return np.exp(-(d / width)**2)
+
+    if mode == "raise":
+        a = u - 0.176 - (y - 1.31) * (0.29 + 0.062 * s)
+        h = 0.0035 * ridge(a + 0.38 * (y - 1.33)**2, 0.008) * bell(y - 1.202, 0.155)
+        h += 0.0028 * ridge(a + 0.025 - 0.17 * (y - 1.29), 0.007) * bell(y - 1.24, 0.092)
+        d = (u - 0.204) * 0.661 - (y - 1.438) * 0.75
+        h += 0.0032 * ridge(d - 0.058 + 0.46 * z + 0.006 * s, 0.007) * bell(u - 0.254, 0.045)
+        return h * fade((y - 1.02) / 0.075)
+    if mode == "twist":
+        front = 2 * fade((z + 0.029) / 0.103) - 1
+        line = y - 1.132 + 0.55 * x * front + 0.012 * np.sin(18 * x)
+        h = 0.0037 * ridge(line, 0.009) * bell(x + front * 0.033, 0.14)
+        h += 0.0029 * ridge(line + 0.048 + 0.29 * x * front, 0.007) * bell(x - 0.03, 0.111)
+        h += 0.0022 * ridge(line - 0.072 - 0.18 * x * front, 0.007) * bell(x + 0.064, 0.091)
+        return h * fade((y - 1.0) / 0.046) * fade((1.373 - y) / 0.06)
+    # The bent knee is taut over the patella. Compression stacks on the
+    # reverse, with a short fold turning round each side of the knee.
+    a = np.arctan2(u - 0.149, z - 0.019)
+    outer = np.sin(a)
+    back = (1 - np.cos(a)) * 0.5
+    h = 0.0041 * ridge(y - 0.503 + 0.041 * outer - 0.007 * s, 0.008) * back
+    h += 0.0048 * ridge(y - 0.557 - 0.032 * outer - 0.011 * s, 0.009) * back
+    h += 0.0034 * ridge(y - 0.595 + 0.035 * outer + 0.016 * s, 0.008) * back**0.7
+    b = y - 0.857 - 0.24 * u + 0.016 * s
+    h += 0.0033 * ridge(b + 0.017 * np.sin(20 * x), 0.009) * bell(u - 0.11, 0.08)
+    h += 0.0023 * ridge(b + 0.064 - 0.44 * u, 0.007) * bell(u - 0.064, 0.047)
+    return h
+
+
 def residual(kind, mode, res):
     pat, p, hi, q = settle(kind, res)
     f = triangulate(pat.f)
+    # Compare both action and rest against the actual packed base grid,
+    # including the last clearance adjustment and its four skin weights.
+    def stream(name, n):
+        return np.fromfile(OUT / (kind.capitalize() + "." + name), "<f4").reshape(-1, n)[:len(pat.p)]
+
+    p = stream("POSITION", 3).astype(float)
     if mode != "rest":
+        detail = creases(q, mode)
         q = np.load(OUT / f"{kind}_{res}_{mode}.npy").astype(float)
         q = smooth(q, hi.wf, 4, 0.46, True)
-        p = deform(p, fit(kind, p, pat.f, False), pose(mode))
+        q += normals(q, triangulate(hi.wf)) * detail[:, None]
+        weights = stream("JOINTS_0", 4).astype(int), stream("WEIGHTS_0", 4)
+        p = deform(p, weights, pose(mode))
     n = surface(p, f)
     tangent = frame(p, pat.uv, f, n)
     T = unit(upsample(pat, hi, tangent[:, :3], res))

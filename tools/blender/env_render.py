@@ -11,7 +11,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import json
-import random
 from math import cos, pi, sin, sqrt, tau
 
 import bpy
@@ -139,56 +138,6 @@ def proxy():
     obj("rope", verts, [((i * 2 - 2) % 512, (i * 2 - 1) % 512, i * 2 + 1, i * 2) for i in range(256)], [white])
 
 
-def fans(city):
-    mats = []
-    for col in ["156ec1", "228c6c", "e4f0ed", "df9236", "4e718a", "3ba8cf", "ce695a"]:
-        m = flat("fan", col)
-        nt = m.node_tree
-        bs = nt.nodes.get("Principled BSDF")
-        t = nt.nodes.new("ShaderNodeTexImage")
-        t.image = bpy.data.images.load(str(PUBLIC / "props/crowd_atlas.webp"), check_existing=True)
-        mask = nt.nodes.new("ShaderNodeTexImage")
-        mask.image = bpy.data.images.load(str(PUBLIC / "props/crowd_mask.webp"), check_existing=True)
-        mix = nt.nodes.new("ShaderNodeMixRGB")
-        mix.blend_type = "MULTIPLY"
-        mix.inputs[2].default_value = (*linear(col), 1.0)
-        nt.links.new(mask.outputs[0], mix.inputs[0])
-        nt.links.new(t.outputs[0], mix.inputs[1])
-        nt.links.new(mix.outputs[0], bs.inputs["Base Color"])
-        nt.links.new(t.outputs[1], bs.inputs["Alpha"])
-        mats.append(m)
-    points = []
-    faces = []
-    uv = []
-    indices = []
-    rng = random.Random(134)
-    for x, y, z, yaw in (
-        np.fromfile(PUBLIC / "stadiums" / city / "seats.bin", dtype="<f4").reshape(-1, 4).tolist()
-    ):
-        if rng.random() < 0.09:
-            continue
-        i = rng.randrange(8)
-        row = rng.choices([0, 1, 2, 3], [64, 27, 6, 3])[0]
-        w = 0.6
-        dx = w * cos(yaw)
-        dz = -w * sin(yaw)
-        base = y - 0.48
-        start = len(points)
-        faces.append((start, start + 1, start + 2, start + 3))
-        for u, j in [(-1, 0), (1, 0), (1, 1), (-1, 1)]:
-            points.append(v((x + dx * u, base + 2.4 * j, z + dz * u)))
-            uv.append(((i + (1 - u) * 0.5) / 8, (3 - row + j) / 4))
-        indices.append(
-            rng.choices(range(7), [32, 10, 23, 5, 7, 16, 7] if city == "marine" else [12, 32, 27, 7, 5, 11, 6])[
-                0
-            ]
-        )
-    ob = obj("Crowd", points, faces, mats)
-    layer = ob.data.uv_layers.new()
-    layer.data.foreach_set("uv", np.array(uv, dtype="f").flatten())
-    ob.data.polygons.foreach_set("material_index", np.array(indices, dtype="i"))
-
-
 def venue(city):
     night = city == "marine"
     base(night)
@@ -213,8 +162,6 @@ def venue(city):
             bs.inputs["Emission Strength"].default_value = power
     print("proxy", flush=True)
     proxy()
-    if "--empty" not in sys.argv:
-        fans(city)
     print("cameras", flush=True)
     cams = meta["cameras"]
     views = dict(

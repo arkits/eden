@@ -122,11 +122,39 @@ Shared props in `public/models/props/`:
 
 - `stumps.glb`: nodes `Stump_1..3` (origin at each stump's base, 0.71 m tall, on the crease line along X, 0.2286 m
   overall width) and `Bail_1..2`; LED-style zing bails and stumps with a separate `M_StumpLED` material.
-- `crowd_atlas.webp` + `crowd_atlas.json`: 2048x2048 RGBA sprite sheet of rendered spectators, front view,
-  soft neutral light, clean alpha. 8 columns of different people (men, women, kids; varied dress) by 4 rows
-  of pose: sitting, clapping, arms up cheering, waving flag/scarf. Clothing mostly neutral/white
-  so the game can tint; also `crowd_mask.webp`, white where clothing may be tinted.
 - `camera_op.glb` (TV camera on tripod with operator, <4k tris), `drinks_cart.glb`, `boundary_cone.glb`.
+
+## Trees: `public/models/props/trees.glb` and `stadiums/<id>/trees.json`
+
+Trees are instanced by the game, so they are not part of `stadium.glb`.
+
+- Species, as node name prefixes: `neem` (rounded shade tree), `raintree` (wide umbrella crown), `banyan` (dense, heavy
+  limbs, aerial roots), `cypress` (slim column), `ashoka` (weeping column), `datepalm`, `coconut`. At least two shapes of
+  each broad-leaved tree: `neem_A`, `neem_B` and so on. Origin at the base of the trunk, real size in metres.
+- Three levels of detail per shape: `<shape>_LOD0` (6-12k triangles), `_LOD1` (about 2k), `_LOD2` (about 500). The outline
+  and overall density must match between levels. Each level has at most two primitives: `M_Bark` and `M_Leaves`.
+- `M_Leaves` is one shared, alpha-tested atlas of photographic leaf clusters (base colour with alpha, normal map, no light
+  baked in). Colour is bled past the alpha edge so mipmaps do not turn pale. Alpha coverage is kept in the mips by drawing
+  slightly generous leaves. `M_Bark` is one tiled atlas.
+- Leaf normals point outwards from the crown's own volume, blended with the card's, so a crown shades like a solid
+  body with a lit side and a dark side and not like a pile of cards.
+- `COLOR_0` on both: R = ambient occlusion from the depth inside the crown (1 = outer leaf), G = how far wind moves it
+  (0 at the trunk, 1 at twig tips), B = random phase per card.
+- `trees.json`: `[{ "s": "neem_A", "p": [x, y, z], "yaw": radians, "k": scale, "tint": [r, g, b] }]`.
+
+## Crowd: `public/models/crowd/people.glb`
+
+- Sixteen different people, `person_00` to `person_15`, each a skinned mesh on the player skeleton
+  (`tools/players/rig.json`, same bones, order and rest pose), so any clip the game has can drive them.
+- `_LOD0` about 3,000 triangles, `_LOD1` about 900, `_LOD2` about 260. One primitive each, all sharing a single material
+  `M_Crowd` with one 4096 px base colour atlas and one normal map.
+- Skin weights only on: hips, spine, spine2, chest, neck, head, clavicle, upperarm, forearm, hand, thigh, shin, foot (both
+  sides). At most four influences for LOD0, two for LOD1 and LOD2. Hands are half open.
+- `COLOR_0`: R = main garment that may take a tint, G = second garment that may take a tint (scarf, dupatta, trousers),
+  B = ambient occlusion. Tintable cloth is painted near-white in the atlas with its folds, seams and prints intact.
+- Props, rigid on the bone named, in the same file and material: `prop_flag` (0.9 x 0.6 m cloth on a 1.1 m stick, hand_R),
+  `prop_four` and `prop_six` (printed cards, hand_R), `prop_phone` (hand_R), `prop_horn` (hand_R), `prop_scarf`
+  (stretched between both hands overhead). Each is modelled in the skeleton's rest pose, at the hand.
 
 ## Quality bar
 

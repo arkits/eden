@@ -56,6 +56,17 @@ units, axes, right-handedness and reproducibility. Where the two differ on playe
   front and 1.70 at the nape) to within 4 mm of the scalp, so caps and helmets fit every head.
 - `Cap`, `Helmet`, `Umpire_Hat` fit all eight heads with `hat` = 1. The skull is the same size in every head.
 
+## Fit
+
+Modern T20 kit is cut close. Measured against the body underneath, at rest:
+
+- Shirt: chest ease 5-7 cm round the body, waist 6-8 cm with a clear taper from the chest, hem 5-6 cm. It follows the small
+  of the back. Side seams must not flare below the waist. Shoulder seam on the shoulder point.
+- Sleeves: end 5 cm above the elbow, 3-4 cm ease round the biceps, following the arm. No bell shape.
+- Trousers: athletic tapered cut. Thigh ease 5-7 cm, knee 6 cm, calf 6-7 cm, hem opening 33-35 cm round, breaking once on
+  the shoe. The legs read as legs: thigh, knee and calf are visible from the side.
+- Cloth never touches skin exactly: at least 5 mm clear everywhere, and no poke-through in the extreme test poses.
+
 ### Kit colour
 
 Base colour textures per side, 4096 px for the shirt and 2048 px for trousers, swapped on shared UVs:
@@ -78,6 +89,10 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
 1. `cmu.py` converts the motion capture used for running. `moves.py` generates the simple movements, and `keyed.py <clip>` generates the cricket actions from key poses. Each clip takes a few minutes on a CPU.
 2. `score.py` lists every clip the game uses: which sample to keep, the bat's path, finger poses, loops and events such as ball release.
 3. `retarget.py` turns the raw clips into the game's skeleton and writes `tools/out/motion`.
+   - Arms stay human: elbows bend 9-138 degrees, forearms roll at most 78 degrees either way from thumb-up, wrists bend 62
+     and tilt 30, and fast arms may not flip. `hang` in `score.py` sets where the arms rest when a player stands at ease.
+   - `grip.py` finds the bat, elbows and wrists together, with both gloves fixed on the handle.
 4. `node tools/players/install.mjs anims` compresses the result into `public/models/players`.
 
 `node tools/players/studio/strip.mjs <out> <costume> <clip>` draws a film strip of a clip on the finished model, with the dev server running on port 5199.
+`hands.mjs` in the same folder films close-ups of the arms and hands.

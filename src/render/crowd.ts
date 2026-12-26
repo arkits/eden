@@ -2,180 +2,477 @@ import * as THREE from "three";
 import { damp, Rng } from "../core/math.ts";
 import { TEAMS } from "../data/teams.ts";
 import type { VenueId } from "../data/venues.ts";
-import { Fans } from "./fans.ts";
+import { CAST, LIGHT, type People, SKIN } from "./people.ts";
 import type { Quality } from "./quality.ts";
+import { type Seats, Spectators } from "./spectators.ts";
 
-export interface AtlasInfo {
-	columns: number;
-	rows: number;
-	billboard: [number, number];
-	anchorFromBottom: [number, number];
+type Chances = [clip: string, weight: number][];
+
+/** What people do at each level of excitement. */
+const CALM: Chances = [
+	["sit_idle", 30],
+	["sit_lean", 22],
+	["sit_fold", 13],
+	["sit_talk", 13],
+	["sit_drink", 5],
+	["sit_point", 5],
+	["sit_phone", 5],
+	["sit_clap", 3],
+	["stand_idle", 0.7],
+];
+const KEEN: Chances = [
+	["sit_clap", 46],
+	["sit_cheer", 13],
+	["sit_point", 8],
+	["sit_lean", 9],
+	["sit_phone", 6],
+	["stand_applaud", 7],
+	["stand_clap", 5],
+	["sit_talk", 4],
+	["sit_idle", 6],
+];
+const WILD: Chances = [
+	["stand_wave", 24],
+	["stand_jump", 15],
+	["stand_roar", 12],
+	["stand_fist", 14],
+	["stand_clap", 14],
+	["stand_applaud", 8],
+	["sit_cheer", 8],
+	["sit_phone", 6],
+];
+const GUTTED: Chances = [
+	["sit_head", 34],
+	["stand_head", 22],
+	["sit_fold", 14],
+	["sit_lean", 16],
+	["sit_idle", 14],
+];
+const PROPS: Chances = [
+	["stand_flag", 34],
+	["stand_card", 34],
+	["stand_scarf", 18],
+	["stand_horn", 14],
+];
+
+/** Who comes to each ground, by index in the cast. Jerseys, shirts, kurtas, children. */
+const MIX: Record<VenueId, number[]> = {
+	marine: [9, 9, 9, 6, 3, 8, 8, 10, 5, 7, 8, 2, 4, 7, 4, 4],
+	shalimar: [8, 9, 8, 13, 1, 6, 7, 9, 12, 8, 5, 8, 0, 7, 3, 4],
+};
+/** Replica shirts: always in team colours. */
+const JERSEYS = [0, 7, 10, 14];
+const CLOTH =
+	"#efe9dc #d9d2c2 #a8483a #33466a #d8a93f #74506f #4a4b50 #bf8658 #f3f0e8 #5d8a84 #8fa7bd #7d8b5a #c9b7a0 #2f3a44".split(
+		" ",
+	);
+const TROUSERS = "#33425c #4d6284 #2b2e36 #b7a78a #7d8794 #e6e1d6 #5a4c40 #1f2530".split(" ");
+
+/** Far pictures: one cell per person, view, clip and moment. */
+const CELL = [40, 60] as const;
+const BOX = { w: 1.3, h: 1.95, low: -0.5 };
+const VIEWS = [0, Math.PI / 4];
+const MOMENTS = 3;
+/** Clips with a picture of their own. The rest borrow one. */
+const DRAWN =
+	"sit_idle sit_lean sit_fold sit_talk sit_clap sit_cheer sit_phone sit_head stand_idle stand_clap stand_wave stand_fist stand_jump stand_flag stand_card stand_scarf".split(
+		" ",
+	);
+const BORROW: Record<string, string> = {
+	sit_point: "sit_talk",
+	sit_drink: "sit_idle",
+	stand_horn: "stand_idle",
+	stand_roar: "stand_wave",
+	stand_applaud: "stand_clap",
+	stand_head: "stand_idle",
+};
+/** Flags and scarves need more room, so their pictures are taken from further back. */
+const ZOOM: Record<string, number> = { stand_flag: 1.5, stand_card: 1.3, stand_scarf: 1.25 };
+
+export interface CrowdLight {
+	ambient: THREE.Color;
+	sun: THREE.Color;
+	dir: THREE.Vector3;
+	flood: THREE.Color;
+	haze: THREE.Color;
+	hazeAmount: number;
 }
 
-/** Tens of thousands of spectators in one draw call. Excitement drives their pose in the vertex shader. */
+/**
+ * Tens of thousands of spectators. Each decides for themselves what to do from how exciting the match
+ * is. Seats that are large in the picture get an animated model; the rest are small pictures of the
+ * same people doing the same things, drawn once when the ground loads.
+ */
 export class Crowd {
 	readonly group = new THREE.Group();
-	private readonly fans?: Fans;
+	private readonly seats: Seats;
+	private readonly near?: Spectators;
+	private readonly people: People;
+	private readonly state: THREE.InstancedBufferAttribute;
+	private readonly sun: THREE.InstancedBufferAttribute;
+	private readonly next: Float32Array;
+	private readonly fan: Uint8Array;
+	private readonly rng = new Rng(4021);
+	private cursor = 0;
+	private time = 0;
+	private excitement = 0.15;
+	private target = 0.15;
+	private hold = 0;
+	private wave = -1;
+	private upset = 0;
+	/** Which supporters have something to shout about: 1 home, -1 visitors, 0 everyone. */
+	private happy = 0;
+	private readonly visitor: Uint8Array;
+	private flipped = 1;
+	private readonly table: Record<"calm" | "keen" | "wild" | "gutted" | "props", { clip: number[]; sum: number[] }>;
 	private readonly uniforms = {
 		uTime: { value: 0 },
 		uTurn: { value: 1 },
-		uExcite: { value: 0.15 },
-		uWave: { value: -1 },
-		uAtlas: { value: null as THREE.Texture | null },
-		uMask: { value: null as THREE.Texture | null },
-		uLight: { value: new THREE.Color(1, 1, 1) },
+		uColour: { value: null as THREE.Texture | null },
+		uShape: { value: null as THREE.Texture | null },
+		uLight: { value: new THREE.Color() },
 		uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-		uSun: { value: new THREE.Color(0, 0, 0) },
-		uGrid: { value: new THREE.Vector2(8, 4) },
-		uTexel: { value: 1 },
+		uSun: { value: new THREE.Color() },
+		uFlood: { value: new THREE.Color() },
 		fogColor: { value: new THREE.Color() },
 		uHaze: { value: 0 },
 	};
-	private target = 0.15;
-	private hold = 0;
 
-	constructor(
-		seats: Float32Array,
-		atlas: THREE.Texture,
-		mask: THREE.Texture,
-		info: AtlasInfo,
-		model: THREE.Object3D | undefined,
-		venue: VenueId,
-		quality: Quality,
-		light: { ambient: THREE.Color; sun?: THREE.Color; dir?: THREE.Vector3; haze: THREE.Color; hazeAmount: number },
-	) {
+	constructor(where: Float32Array, people: People, venue: VenueId, quality: Quality, light: CrowdLight) {
+		this.people = people;
 		const rng = new Rng(77);
 		const rows: number[] = [];
 		const occupancy = 0.965 * quality.crowd;
-		for (let i = 0; i < seats.length; i += 4) if (rng.chance(occupancy)) rows.push(i);
-		const g = new THREE.PlaneGeometry(info.billboard[0], info.billboard[1]);
-		g.translate(0, info.billboard[1] * (0.5 - (info.anchorFromBottom[1] ?? 0.2)), 0); // prettier-ignore
+		for (let i = 0; i < where.length; i += 4) if (rng.chance(occupancy)) rows.push(i);
 		const n = rows.length;
-		const seat = new Float32Array(n * 4);
-		const tint = new Float32Array(n * 3);
-		const rand = new Float32Array(n * 3);
+		const s: Seats = {
+			count: n,
+			seat: new Float32Array(n * 4),
+			tint: new Float32Array(n * 6),
+			rand: new Float32Array(n * 3),
+			who: new Uint8Array(n),
+			size: new Float32Array(n),
+			flip: new Int8Array(n),
+			sun: new Uint8Array(n).fill(255),
+			act: new Uint8Array(n),
+			was: new Uint8Array(n),
+			since: new Float32Array(n).fill(-9),
+			pace: new Float32Array(n),
+		};
+		this.seats = s;
+		this.next = new Float32Array(n);
+		this.fan = new Uint8Array(n);
+		this.visitor = new Uint8Array(n);
+		const table = (c: Chances) => {
+			let t = 0;
+			const sum = c.map(([, w]) => (t += w));
+			return { clip: c.map(([k]) => people.clip.get(k) as number), sum: sum.map((x) => x / t) };
+		};
+		this.table = {
+			calm: table(CALM),
+			keen: table(KEEN),
+			wild: table(WILD),
+			gutted: table(GUTTED),
+			props: table(PROPS),
+		};
+		const mix = MIX[venue];
+		const total = mix.reduce((a, b) => a + b, 0);
 		const home = TEAMS[venue === "marine" ? "ind" : "pak"];
 		const away = TEAMS[venue === "marine" ? "pak" : "ind"];
-		const neutrals = [
-			"#e9e4da",
-			"#d8d2c4",
-			"#b7493a",
-			"#30466d",
-			"#e0b23c",
-			"#7c4d7a",
-			"#4b4b50",
-			"#c98a5a",
-			"#f4f1ea",
-			"#5f8f88",
-		];
 		const c = new THREE.Color();
 		rows.forEach((r, k) => {
-			seat.set(seats.subarray(r, r + 4), k * 4);
-			const x = seats[r] as number;
-			const z = seats[r + 2] as number;
+			s.seat.set(where.subarray(r, r + 4), k * 4);
+			const x = where[r] as number;
+			const z = where[r + 2] as number;
 			// Away fans sit together in one block.
-			const awayBlock = Math.atan2(x, z) > 1.9 && Math.atan2(x, z) < 2.4;
+			const angle = Math.atan2(x, z);
+			const visitors = angle > 1.9 && angle < 2.4;
+			const team = visitors ? away : home;
+			let pick = rng.next() * total;
+			let who = 0;
+			while (who < CAST - 1 && pick >= (mix[who] as number)) pick -= mix[who++] as number;
+			s.who[k] = who;
+			s.rand.set([rng.next(), rng.next(), rng.next()], k * 3);
+			s.size[k] = (who >= 14 ? 0.8 : who >= 9 ? 0.93 : 0.985) + rng.gauss() * 0.03;
+			s.pace[k] = 0.85 + rng.next() * 0.3;
+			this.visitor[k] = visitors ? 1 : 0;
+			this.fan[k] = rng.chance(visitors ? 0.09 : 0.05) ? 1 : 0;
+			// Nobody waves a card with the number back to front.
+			s.flip[k] = this.fan[k] || rng.chance(0.5) ? 1 : -1;
+			// Neighbours lean and turn a little differently.
+			s.seat[k * 4 + 3] = (s.seat[k * 4 + 3] as number) + rng.gauss() * 0.1;
 			const roll = rng.next();
-			const team = awayBlock ? away : home;
-			if (roll < 0.42) c.set(team.primary).offsetHSL(rng.gauss() * 0.012, -0.12, 0.06 + rng.gauss() * 0.06);
-			else if (roll < 0.5) c.set(team.secondary);
-			else c.set(rng.pick(neutrals)).offsetHSL(0, 0, rng.gauss() * 0.04);
-			tint.set([c.r, c.g, c.b], k * 3);
-			rand.set([rng.next(), rng.next(), rng.next()], k * 3);
+			if (JERSEYS.includes(who) || this.fan[k])
+				c.set(roll < 0.86 ? team.primary : team.secondary).offsetHSL(
+					rng.gauss() * 0.014,
+					-0.14 + rng.gauss() * 0.08,
+					rng.gauss() * 0.055,
+				);
+			else if (roll < 0.14) c.set(team.primary).offsetHSL(rng.gauss() * 0.02, -0.25, 0.04 + rng.gauss() * 0.06);
+			else c.set(rng.pick(CLOTH)).offsetHSL(rng.gauss() * 0.015, 0, rng.gauss() * 0.05);
+			s.tint.set([c.r, c.g, c.b], k * 6);
+			const dress = who >= 9 && who <= 13 && who !== 10;
+			c.set(dress && roll < 0.6 ? rng.pick(CLOTH) : rng.pick(TROUSERS)).offsetHSL(0, 0, rng.gauss() * 0.04);
+			s.tint.set([c.r, c.g, c.b], k * 6 + 3);
+			s.act[k] = s.was[k] = this.draw("calm", rng.next());
+			this.next[k] = rng.next() * 7;
 		});
-		g.setAttribute("aSeat", new THREE.InstancedBufferAttribute(seat, 4));
-		g.setAttribute("aTint", new THREE.InstancedBufferAttribute(tint, 3));
-		g.setAttribute("aRand", new THREE.InstancedBufferAttribute(rand, 3));
-		const hidden = new THREE.InstancedBufferAttribute(new Uint8Array(n), 1).setUsage(THREE.DynamicDrawUsage);
-		g.setAttribute("aHidden", hidden as THREE.InstancedBufferAttribute);
-		atlas.anisotropy = mask.anisotropy = 4;
-		this.uniforms.uAtlas.value = atlas;
-		this.uniforms.uMask.value = mask;
-		this.uniforms.uLight.value.copy(light.ambient);
-		if (light.sun) this.uniforms.uSun.value.copy(light.sun);
-		if (light.dir) this.uniforms.uSunDir.value.copy(light.dir);
-		this.uniforms.fogColor.value.copy(light.haze);
-		this.uniforms.uHaze.value = light.hazeAmount;
+
+		const u = this.uniforms;
+		u.uLight.value.copy(light.ambient);
+		u.uSun.value.copy(light.sun);
+		u.uSunDir.value.copy(light.dir);
+		u.uFlood.value.copy(light.flood);
+		u.fogColor.value.copy(light.haze);
+		u.uHaze.value = light.hazeAmount;
+
+		// Picture row and hidden flag. Both change while playing.
+		this.state = new THREE.InstancedBufferAttribute(new Uint8Array(n * 2), 2).setUsage(
+			THREE.DynamicDrawUsage,
+		) as THREE.InstancedBufferAttribute;
+		this.sun = new THREE.InstancedBufferAttribute(s.sun, 1, true);
+		this.group.add(this.pictures());
+		if (quality.fans)
+			this.near = new Spectators(
+				people,
+				s,
+				this.hidden,
+				() => {
+					for (let i = 0; i < n; i++) (this.state.array as Uint8Array)[i * 2 + 1] = this.hidden[i] as number;
+					this.state.needsUpdate = true;
+				},
+				quality.fans,
+				quality.lodBias,
+				u,
+			);
+		if (this.near) this.group.add(this.near.group);
+		for (let i = 0; i < n; i++) this.show(i);
+	}
+	private readonly hidden = new Uint8Array(65536);
+
+	private draw(t: keyof Crowd["table"], roll: number): number {
+		const { clip, sum } = this.table[t];
+		const k = sum.findIndex((x) => roll < x);
+		return clip[k < 0 ? clip.length - 1 : k] as number;
+	}
+
+	/** The row of pictures for what someone is doing. */
+	private readonly pictureOf: number[] = [];
+	private show(i: number) {
+		(this.state.array as Uint8Array)[i * 2] = this.pictureOf[this.seats.act[i] as number] as number;
+	}
+
+	private pictures(): THREE.Mesh {
+		const { people, seats: s, uniforms } = this;
+		for (const c of people.clips) this.pictureOf.push(Math.max(0, DRAWN.indexOf(BORROW[c.name] ?? c.name)));
+		const g = new THREE.InstancedBufferGeometry();
+		const plane = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+		g.index = plane.index;
+		g.setAttribute("position", plane.getAttribute("position"));
+		g.setAttribute("uv", plane.getAttribute("uv"));
+		g.setAttribute("aSeat", new THREE.InstancedBufferAttribute(s.seat, 4));
+		const tint = new THREE.InstancedInterleavedBuffer(s.tint, 6);
+		g.setAttribute("aMain", new THREE.InterleavedBufferAttribute(tint, 3, 0));
+		g.setAttribute("aOther", new THREE.InterleavedBufferAttribute(tint, 3, 3));
+		const build = new Float32Array(s.count * 4);
+		for (let i = 0; i < s.count; i++)
+			build.set(
+				[
+					s.who[i] as number,
+					(s.size[i] as number) * (s.flip[i] as number),
+					s.rand[i * 3] as number,
+					s.pace[i] as number,
+				],
+				i * 4,
+			);
+		g.setAttribute("aBuild", new THREE.InstancedBufferAttribute(build, 4));
+		g.setAttribute("aState", this.state);
+		g.setAttribute("aSun", this.sun);
+		g.instanceCount = s.count;
+		const drawn = DRAWN.map((d) => people.clips[people.clip.get(d) as number] as People["clips"][number]);
 		const mat = new THREE.ShaderMaterial({
-			uniforms: this.uniforms,
-			side: THREE.DoubleSide,
-			alphaToCoverage: false,
+			uniforms: {
+				...uniforms,
+				uSeconds: { value: drawn.map((d) => d.seconds) },
+				uZoom: { value: DRAWN.map((d) => ZOOM[d] ?? 1) },
+			},
 			vertexShader: /* glsl */ `
-				attribute vec4 aSeat;
-				attribute vec3 aTint, aRand;
-				attribute float aHidden;
-				uniform float uTime, uExcite, uWave, uTurn;
-				uniform vec2 uGrid;
+				attribute vec4 aSeat, aBuild;
+				attribute vec3 aMain, aOther;
+				attribute vec2 aState;
+				attribute float aSun;
+				uniform float uTime, uTurn, uSeconds[${DRAWN.length}], uZoom[${DRAWN.length}];
 				varying vec2 vUv;
-				varying vec3 vTint;
-				varying float vShade, vDist, vUp;
+				varying vec3 vMain, vOther, vRight, vFwd, vSeat;
+				varying float vDist, vUp, vSun, vMirror;
 				void main() {
 					// Someone modelled in full is sitting here instead.
-					if (aHidden > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-					vec4 seat = vec4(aSeat.x * uTurn, aSeat.y, aSeat.z * uTurn, aSeat.w + (uTurn < 0.0 ? 3.14159265 : 0.0));
-					float r1 = aRand.x, r2 = aRand.y, r3 = aRand.z;
-					float mood = uExcite + (r1 - 0.5) * 0.55 + 0.12 * sin(uTime * (0.3 + r2) + r3 * 40.0);
-					// Mexican wave running round the ground.
-					float around = atan(seat.x, seat.z) / 6.28318 + 0.5;
-					float w = uWave < 0.0 ? 0.0 : 1.0 - smoothstep(0.0, 0.05, abs(fract(around - uWave + 0.5) - 0.5));
-					mood = max(mood, w * 1.4);
-					float pose = mood > 0.78 ? 2.0 : mood > 0.44 ? 1.0 : 0.0;
-					if (r3 > 0.955 && mood > 0.2) pose = 3.0;
-					float bounce = pose > 1.5 ? abs(sin(uTime * (6.0 + r2 * 3.0) + r1 * 6.28)) * 0.17 * min(mood, 1.2) : 0.0;
-					vec3 p = position;
-					p.x *= (r2 > 0.5 ? -1.0 : 1.0);
-					float size = 0.93 + r1 * 0.14;
-					p *= size;
-					p.x += sin(uTime * (0.8 + r1 * 1.6) + r2 * 6.28) * 0.03 * (p.y + 0.4) * (1.0 + mood);
-					p.y += bounce + (pose > 1.5 ? 0.12 : 0.0);
-					// Turn most of the way to the camera so nobody is seen edge-on.
-					vec3 toCam = cameraPosition - seat.xyz;
-					float yaw = seat.w;
-					float cy = atan(toCam.x, toCam.z);
-					float d = mod(cy - yaw + 3.14159, 6.28318) - 3.14159;
-					yaw += clamp(d, -1.25, 1.25) * 0.85;
-					vec3 world = seat.xyz + vec3(cos(yaw) * p.x, p.y, -sin(yaw) * p.x);
-					float col = floor(r2 * uGrid.x), row = pose;
-					vUv = vec2((col + uv.x) / uGrid.x, 1.0 - (row + 1.0 - uv.y) / uGrid.y);
-					vTint = aTint;
-					vShade = 0.72 + 0.4 * r3;
-					vUp = uv.y;
+					if (aState.y > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+					vec3 seat = vec3(aSeat.x * uTurn, aSeat.y, aSeat.z * uTurn);
+					float yaw = aSeat.w + (uTurn < 0.0 ? 3.14159265 : 0.0);
+					int clip = int(aState.x + 0.5);
+					vec3 to = cameraPosition - seat;
+					float facing = atan(to.x, to.z);
+					float d = mod(facing - yaw + 3.14159265, 6.2831853) - 3.14159265;
+					float side = step(0.39, abs(d));
+					float mirror = side > 0.5 ? step(d, 0.0) : step(aBuild.y, 0.0);
+					vFwd = vec3(sin(facing), 0.0, cos(facing));
+					vRight = vec3(vFwd.z, 0.0, -vFwd.x);
+					float size = abs(aBuild.y), zoom = uZoom[clip];
+					float up = (${BOX.low.toFixed(2)} + uv.y * ${BOX.h.toFixed(2)}) * zoom + (zoom - 1.0) * 0.5;
+					vec3 world = seat + vec3(sin(yaw), 0.0, cos(yaw)) * 0.12
+						+ (vRight * position.x * ${BOX.w.toFixed(2)} * zoom + vec3(0.0, up, 0.0)) * size;
+					float t = fract(uTime * aBuild.w / uSeconds[clip] + aBuild.z);
+					float row = float(clip) * ${MOMENTS.toFixed(1)} + floor(t * ${MOMENTS.toFixed(1)});
+					vec2 q = vec2(mix(uv.x, 1.0 - uv.x, mirror), uv.y);
+					vUv = vec2((aBuild.x * 2.0 + side + q.x) / ${(CAST * 2).toFixed(1)}, (row + q.y) / ${(DRAWN.length * MOMENTS).toFixed(1)});
+					vMirror = 1.0 - 2.0 * mirror;
+					vMain = aMain;
+					vOther = aOther;
+					vUp = up * size;
+					vSun = aSun;
+					vSeat = seat;
 					vec4 mv = viewMatrix * vec4(world, 1.0);
 					vDist = -mv.z;
 					gl_Position = projectionMatrix * mv;
 				}`,
 			fragmentShader: /* glsl */ `
-				uniform sampler2D uAtlas, uMask;
-				uniform vec3 uLight, uSun, fogColor;
-				uniform float uHaze;
+				${LIGHT}
+				uniform sampler2D uColour, uShape;
 				varying vec2 vUv;
-				varying vec3 vTint;
-				varying float vShade, vDist, vUp;
+				varying vec3 vMain, vOther, vRight, vFwd, vSeat;
+				varying float vDist, vUp, vSun, vMirror;
 				void main() {
-					vec4 t = texture2D(uAtlas, vUv);
-					if (t.a < 0.42) discard;
-					float m = texture2D(uMask, vUv).r;
-					float lum = dot(t.rgb, vec3(0.3, 0.59, 0.11));
-					vec3 c = mix(t.rgb, vTint * (0.25 + lum * 1.35), m * 0.9);
-					// Darker towards the seat: neighbours block the light.
-					float occ = mix(0.35, 1.0, smoothstep(0.08, 0.6, vUp));
-					vec3 lit = c * vShade * occ * (uLight + uSun);
-					gl_FragColor = vec4(mix(lit, fogColor, 1.0 - exp(-vDist * uHaze)), 1.0);
+					vec4 a = texture2D(uColour, vUv);
+					if (a.a < 0.4) discard;
+					vec4 b = texture2D(uShape, vUv) / a.a;
+					vec3 c = a.rgb / a.a;
+					c *= c * mix(vec3(1.0), vMain, b.z) * mix(vec3(1.0), vOther, b.w);
+					vec2 xy = (b.xy * 2.0 - 1.0) * vec2(vMirror, 1.0);
+					vec3 n = normalize(vRight * xy.x + vec3(0.0, xy.y, 0.0) + vFwd * sqrt(max(0.02, 1.0 - dot(xy, xy))));
+					gl_FragColor = vec4(lightPerson(c, n, vUp, vSun, vSeat, vDist), 1.0);
 				}`,
 		});
-		const mesh = new THREE.InstancedMesh(g, mat, n);
+		const mesh = new THREE.Mesh(g, mat);
 		mesh.frustumCulled = false;
-		this.group.add(mesh);
-		if (model && quality.fans) {
-			this.fans = new Fans(
-				model,
-				{ seat, tint, rand, count: n },
-				hidden as THREE.InstancedBufferAttribute,
-				quality.fans,
-				this.uniforms,
-			);
-			this.group.add(this.fans.group);
+		return mesh;
+	}
+
+	/** Take the far pictures. Needed once, before the first frame. */
+	bake(renderer: THREE.WebGLRenderer) {
+		const { people } = this;
+		const cols = CAST * VIEWS.length;
+		const rows = DRAWN.length * MOMENTS;
+		const target = new THREE.WebGLRenderTarget(cols * CELL[0], rows * CELL[1], {
+			count: 2,
+			samples: 4,
+			generateMipmaps: true,
+			minFilter: THREE.LinearMipmapLinearFilter,
+			magFilter: THREE.LinearFilter,
+		});
+		const mat = new THREE.ShaderMaterial({
+			glslVersion: THREE.GLSL3,
+			uniforms: people.uniforms(),
+			side: THREE.DoubleSide,
+			vertexShader: /* glsl */ `
+				#define attribute in
+				#define varying out
+				${SKIN}
+				attribute vec4 aCell, aShot;
+				varying vec2 vUv;
+				varying vec3 vN, vMask;
+				void main() {
+					mat4 m = skin(aShot.x);
+					float s = sin(-aShot.y), c = cos(aShot.y);
+					mat3 turn = mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c);
+					vec3 p = turn * ((m * vec4(position, 1.0)).xyz - vec3(0.0, 0.0, 0.12));
+					vN = turn * mat3(m) * normal;
+					vUv = uv;
+					vMask = aMask;
+					vec2 q = vec2(p.x / (${BOX.w.toFixed(2)} * aShot.z) + 0.5, ((p.y - (aShot.z - 1.0) * 0.5) / aShot.z - ${BOX.low.toFixed(2)}) / ${BOX.h.toFixed(2)});
+					// Stay inside the cell: an arm that reaches out of the picture is pressed against its edge.
+					q = clamp(q, 0.02, 0.98);
+					gl_Position = vec4((aCell.xy + q * aCell.zw) * 2.0 - 1.0, -p.z * 0.2, 1.0);
+				}`,
+			fragmentShader: /* glsl */ `
+				#define varying in
+				layout(location = 0) out vec4 oColour;
+				layout(location = 1) out vec4 oShape;
+				uniform sampler2D uMap;
+				varying vec2 vUv;
+				varying vec3 vN, vMask;
+				void main() {
+					vec3 c = texture(uMap, vUv, -0.7).rgb * mix(0.3, 1.0, vMask.b);
+					oColour = vec4(sqrt(c), 1.0);
+					vec3 n = normalize(vN);
+					oShape = vec4(n.xy * 0.5 + 0.5, vMask.rg);
+				}`,
+		});
+		const scene = new THREE.Scene();
+		const add = (src: THREE.BufferGeometry, cast: number[], only?: string[]) => {
+			const cell: number[] = [];
+			const shot: number[] = [];
+			for (const who of cast)
+				VIEWS.forEach((view, v) => {
+					DRAWN.forEach((d, i) => {
+						if (only && !only.includes(d)) return;
+						const c = people.clips[people.clip.get(d) as number] as People["clips"][number];
+						for (let k = 0; k < MOMENTS; k++) {
+							cell.push((who * 2 + v) / cols, (i * MOMENTS + k) / rows, 1 / cols, 1 / rows);
+							shot.push(c.row + ((k + 0.5) / MOMENTS) * c.frames, view, ZOOM[d] ?? 1, 0);
+						}
+					});
+				});
+			const g = people.instanced(src);
+			g.setAttribute("aCell", new THREE.InstancedBufferAttribute(new Float32Array(cell), 4));
+			g.setAttribute("aShot", new THREE.InstancedBufferAttribute(new Float32Array(shot), 4));
+			g.instanceCount = cell.length / 4;
+			const m = new THREE.Mesh(g, mat);
+			m.frustumCulled = false;
+			scene.add(m);
+		};
+		const all = Array.from({ length: CAST }, (_, i) => i);
+		for (const i of all) add(people.person(i, 1), [i]);
+		add(people.prop("flag"), all, ["stand_flag"]);
+		add(people.prop("scarf"), all, ["stand_scarf"]);
+		add(
+			people.prop("four"),
+			all.filter((i) => i % 2 === 0),
+			["stand_card"],
+		);
+		add(
+			people.prop("six"),
+			all.filter((i) => i % 2 === 1),
+			["stand_card"],
+		);
+		const was = renderer.getRenderTarget();
+		const clear = renderer.getClearColor(new THREE.Color());
+		const alpha = renderer.getClearAlpha();
+		const mapping = renderer.toneMapping;
+		renderer.toneMapping = THREE.NoToneMapping;
+		renderer.setClearColor(0x000000, 0);
+		renderer.setRenderTarget(target);
+		renderer.clear();
+		renderer.render(scene, new THREE.Camera());
+		renderer.setRenderTarget(was);
+		renderer.setClearColor(clear, alpha);
+		renderer.toneMapping = mapping;
+		mat.dispose();
+		this.uniforms.uColour.value = target.textures[0] as THREE.Texture;
+		this.uniforms.uShape.value = target.textures[1] as THREE.Texture;
+		// Without models nobody needs the big textures again.
+		if (!this.near) {
+			people.map.dispose();
+			people.normalMap.dispose();
 		}
+	}
+
+	/** Work out which seats the sun reaches. `lit` answers for a point, 0-1. */
+	shade(lit: (x: number, y: number, z: number) => number) {
+		const { seat, count, sun } = this.seats;
+		for (let i = 0; i < count; i++)
+			sun[i] = 255 * lit(seat[i * 4] as number, (seat[i * 4 + 1] as number) + 0.75, seat[i * 4 + 2] as number);
+		this.sun.needsUpdate = true;
 	}
 
 	/** Lift the crowd to `level` (0-1.2) for a while, then let it settle. */
@@ -183,36 +480,87 @@ export class Crowd {
 		this.target = Math.max(this.target, level);
 		this.hold = Math.max(this.hold, seconds);
 	}
+	/** Whose moment it is. The other side's supporters put their heads in their hands. */
+	favour(home: boolean, seconds: number) {
+		this.happy = home ? 1 : -1;
+		this.upset = seconds;
+	}
 	/** The whole ground turns round when the bowling changes ends. */
 	turn(far: boolean) {
-		this.uniforms.uTurn.value = far ? -1 : 1;
-		this.uniforms.uSunDir.value.set(
-			-this.uniforms.uSunDir.value.x,
-			this.uniforms.uSunDir.value.y,
-			-this.uniforms.uSunDir.value.z,
-		);
-	}
-	/** Swap in modelled fans wherever they are large in the picture. */
-	frame(cam: THREE.PerspectiveCamera, height: number) {
 		const u = this.uniforms;
-		this.fans?.update(
-			{ time: u.uTime.value, excite: u.uExcite.value, wave: u.uWave.value, turn: u.uTurn.value },
-			cam,
-			height,
-		);
+		u.uTurn.value = this.flipped = far ? -1 : 1;
+		u.uSunDir.value.set(-u.uSunDir.value.x, u.uSunDir.value.y, -u.uSunDir.value.z);
+	}
+	/** Swap in models wherever people are large in the picture. */
+	frame(cam: THREE.PerspectiveCamera, height: number) {
+		this.near?.update(this.time, this.flipped, cam, height);
 	}
 	startWave() {
-		if (this.uniforms.uWave.value < 0) this.uniforms.uWave.value = 0;
+		if (this.wave < 0) this.wave = 0;
 	}
+
 	update(dt: number, base: number) {
-		const u = this.uniforms;
-		u.uTime.value += dt;
+		this.time += dt;
+		this.uniforms.uTime.value = this.time;
 		this.hold -= dt;
+		this.upset -= dt;
 		if (this.hold <= 0) this.target = base;
-		u.uExcite.value = damp(u.uExcite.value, this.target, this.target > u.uExcite.value ? 5 : 0.7, dt);
-		if (u.uWave.value >= 0) {
-			u.uWave.value += dt / 13;
-			if (u.uWave.value > 2) u.uWave.value = -1;
+		this.excitement = damp(this.excitement, this.target, this.target > this.excitement ? 5 : 0.7, dt);
+		if (this.wave >= 0) {
+			this.wave += dt / 13;
+			if (this.wave > 2) this.wave = -1;
 		}
+		this.decide(dt);
+	}
+
+	/** Everyone gets a turn to think about three times a second. */
+	private decide(dt: number) {
+		const s = this.seats;
+		const { clips } = this.people;
+		const share = Math.min(s.count, Math.ceil(s.count * Math.min(dt, 0.1) * 3.2));
+		let changed = false;
+		for (let q = 0; q < share; q++) {
+			const i = this.cursor;
+			this.cursor = (i + 1) % s.count;
+			const r1 = s.rand[i * 3] as number;
+			const r3 = s.rand[i * 3 + 2] as number;
+			let mood = this.excitement + (r1 - 0.5) * 0.55;
+			let quick = false;
+			const side = this.visitor[i] ? -1 : 1;
+			const sad = this.upset > 0 && side !== this.happy;
+			if (this.upset > 0 && !sad) mood += 0.25 + (side < 0 ? 0.5 : 0);
+			if (this.wave >= 0) {
+				const a = Math.atan2((s.seat[i * 4] as number) * this.flipped, (s.seat[i * 4 + 2] as number) * this.flipped);
+				const d = a / 6.28318 + 0.5 - this.wave + 0.5;
+				if (Math.abs(d - Math.floor(d) - 0.5) < 0.035 && r3 < 0.93) {
+					mood = 1.4;
+					quick = true;
+				}
+			}
+			const now = clips[s.act[i] as number] as (typeof clips)[number];
+			const tier = sad && r3 < 0.55 ? "gutted" : mood > 0.78 ? "wild" : mood > 0.44 ? "keen" : ("calm" as const);
+			const standing = now.stand && !/idle|head/.test(now.name);
+			const wrong =
+				tier === "wild"
+					? !standing && !/cheer|phone/.test(now.name)
+					: tier === "keen"
+						? false
+						: tier === "gutted"
+							? !/head|fold|lean/.test(now.name)
+							: standing;
+			// Nobody reacts at the same instant.
+			if (this.time < (this.next[i] as number) && !(wrong && (quick || this.rng.chance(0.42)))) continue;
+			let clip = this.draw(tier, this.rng.next());
+			if (quick) clip = this.people.clip.get("stand_wave") as number;
+			else if (this.fan[i] && mood > 0.2 && !sad) clip = this.draw("props", s.rand[i * 3 + 1] as number);
+			this.next[i] = this.time + (tier === "calm" ? 4 + this.rng.next() * 11 : 2 + this.rng.next() * 3.5);
+			if (clip === s.act[i]) continue;
+			s.was[i] = s.act[i] as number;
+			s.act[i] = clip;
+			s.since[i] = this.time;
+			this.show(i);
+			changed = true;
+		}
+		if (changed) this.state.needsUpdate = true;
 	}
 }

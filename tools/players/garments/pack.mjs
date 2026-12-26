@@ -118,7 +118,11 @@ function decal(name, suffix, data, ids, cx, cy, width, height, dir) {
 		const n = q.slice(5, 8),
 			len = Math.hypot(...n);
 		out.NORMAL.push(...n.map((v) => v / len));
-		out.POSITION.push(...q.slice(2, 5).map((x, j) => x + (n[j] * 0.0012) / len));
+		// Thin ink follows the panel vertices. At crowd distance only,
+		// leave room for skin interpolation across the clipped margin.
+		const edge = q.slice(0, 2).some((v) => v < 1e-6 || v > 1 - 1e-6);
+		const bias = edge ? (suffix === "_LOD2" ? 0.004 : 0.0012) : 0.0006;
+		out.POSITION.push(...q.slice(2, 5).map((x, j) => x + (n[j] * bias) / len));
 		out.TEXCOORD_0.push(...q.slice(0, 2).map((v) => Math.max(0, Math.min(1, v))));
 		const w = q
 			.slice(8)
@@ -162,6 +166,34 @@ function decal(name, suffix, data, ids, cx, cy, width, height, dir) {
 		}
 	}
 	add("Decal_" + name + suffix, "Decal", out, indices);
+}
+// Long chords across the waist and cuffs cut inwards on the simplified
+// meshes. Recover their clearance without altering the visible hero fit.
+function easeReducedShirt(p, level) {
+	const shoulder = rig.find((b) => b.name === "upperarm_L").pos;
+	const shaft = sub(rig.find((b) => b.name === "forearm_L").pos, shoulder);
+	const length = Math.hypot(...shaft);
+	const axis = shaft.map((x) => x / length);
+	const ramp = (v) => Math.max(0, Math.min(v, 1));
+	for (let i = 0; i < p.length; i += 3) {
+		const x = p[i],
+			y = p[i + 1],
+			z = p[i + 2];
+		if (y < 1.1) {
+			const r = (level === 1 ? 0.003 : 0.009) * ramp((1.1 - y) / 0.087);
+			const offset = r / Math.hypot(x, z - 0.02);
+			p[i] += x * offset;
+			p[i + 2] += (z - 0.02) * offset;
+		} else if (Math.abs(x) > 0.22) {
+			const arm = sub([Math.abs(x), y, z], shoulder);
+			const d = arm.reduce((s, v, k) => s + v * axis[k], 0);
+			const radial = arm.map((v, k) => v - d * axis[k]);
+			const r = (level === 1 ? 0.002 : 0.004) * ramp((d - 0.1) / 0.065);
+			radial[0] *= Math.sign(x);
+			const offset = r / Math.hypot(...radial);
+			for (let j = 0; j < 3; j++) p[i + j] += radial[j] * offset;
+		}
+	}
 }
 for (const [part, desc] of Object.entries(schema)) {
 	const data = {};
@@ -208,6 +240,7 @@ for (const [part, desc] of Object.entries(schema)) {
 				if (remap[i] !== 0xffffffff) dst.set(array.subarray(i * w, i * w + w), remap[i] * w);
 			compact[k] = dst;
 		}
+		if (part === "Shirt" && level) easeReducedShirt(compact.POSITION, level);
 		add(part + suffix, part, compact, inds);
 	}
 }

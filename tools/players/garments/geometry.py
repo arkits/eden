@@ -35,34 +35,24 @@ def settle(kind, res):
     drape = np.load(OUT / f"{kind}_{res}_rest.npy").astype(float)
     # Denoise sub-grid chatter, retaining the ridges in the hem and knees.
     hi = smooth(drape, high.wf, 2, 0.41, True)
-    # Finish the cuff over the elbow flexor and true up the waistband.
-    x, y, z = hi.T
     if kind == "shirt":
-        hi[:, 2] += 0.007 * fade((1.25 - y) / 0.14) * fade((z - 0.04) / 0.06)
-        for side, sign in [("L", 1), ("R", -1)]:
+        for side in "LR":
+            # True the cuff after pressing, retaining the shorter front.
             ids = high.rev[high.panels[side]]
-            v = np.linspace(0, 1, len(ids))[:, None]
-            sleeve = hi[ids]
-            # A bias cut across the entire opening puts the long edge on
-            # the triceps and clears the elbow flexors without a notch.
-            axis = unit(J["forearm_" + side] - J["upperarm_" + side])
-            along = np.linspace(-np.pi, np.pi, ids.shape[1])[None, :]
-            fraction = (1 - sign * np.sin(along)) * 0.5
-            cut = (0.001 + 0.064 * fraction**1.35) * v**1.33
-            sleeve -= cut[:, :, None] * (axis + [0, 0, 0.073])
-            hi[ids] = sleeve
+            shoulder = J["upperarm_" + side]
+            shaft = unit(J["forearm_" + side] - shoulder)
+            along = (hi[ids] - shoulder) @ shaft
+            radius = hi[ids] - shoulder - along[..., None] * shaft
+            tuck = 0.0032 * np.exp(-((along - 0.126) / 0.021)**2)
+            tuck *= fade((-(radius[..., 0] * np.sign(shoulder[0])) + 0.044) / 0.06)
+            reach = 0.0057 * fade((along - 0.155) / 0.06) * fade((0.067 - radius[..., 2]) / 0.041)
+            hi[ids] += shaft * reach[..., None] - unit(radius) * tuck[..., None]
     else:
-        scale = 1 - 0.094 * fade((y - 0.854) / 0.138)
-        hi[:, 0] *= scale
-        hi[:, 2] = 0.015 + (z - 0.015) * scale
-        hi[:, 2] = 0.01 + (hi[:, 2] - 0.01) * (1 - 0.079 * fade((y - 0.803) / 0.145))
-        hi[:, 1] -= 0.041 * fade((y - 0.893) / 0.18)
-        # Cup the heel counter, then break over the lace bridge. Restore the
-        # rear clearance that would otherwise be lost to the turned facing.
-        shoe = fade((0.213 - y) / 0.08)
-        hi[:, 2] -= 0.021 * shoe * fade((0.012 - z) / 0.063)
-        hi[:, 1] += 0.016 * shoe * fade((z - 0.043) / 0.048)
-        hi[:, 1] -= 0.002 * shoe * fade((-0.021 - z) / 0.03)
+        x, y, z = hi.T
+        axis = np.stack([np.sign(x) * (0.145 - 0.26 * (y - 0.55)), y, 0.019 + 0.42 * (y - 0.55)], -1)
+        hi -= 0.00016 * np.exp(-((y - 0.55) / 0.046)**2)[:, None] * unit(hi - axis)
+        # Finish the band below the bend between hips and spine.
+        hi[:, 1] -= 0.017 * fade((hi[:, 1] - 0.985) / 0.071)
     mid = hi[sample(pat, high, res)]
     low = smooth(mid[pat.ii], pat.wf, 2, 0.36, True)[pat.rev]
     return pat, low, high, hi
@@ -79,13 +69,38 @@ def arms():
     pair, ix = np.unique(ff.reshape(-1, 2), axis=0, return_inverse=True)
     i, k = pair.T
     p = v[i].copy()
+    weights = w[i].copy()
     # The cut end is permanently hidden. Taper it inside the sleeve so the
     # axilla cannot emerge beside the chest on extreme shoulder adduction.
     for side, s in [("L", 1), ("R", -1)]:
         shaft = unit(J["forearm_" + side] - J["upperarm_" + side])
         t = (p - J["upperarm_" + side]) @ shaft
         center = J["upperarm_" + side] + t[:, None] * shaft
-        p = mix(p, center, (0.66 * fade((0.173 - t) / 0.085) * (s * p[:, 0] > 0))[:, None])
+        p = mix(p, center, (0.62 * fade((0.171 - t) / 0.076) * (s * p[:, 0] > 0))[:, None])
+        # Bring up the extensor mass, fading out well before the wrist.
+        # Keep the fingers and the hand/glove interface unchanged.
+        fore = unit(J["hand_" + side] - J["forearm_" + side])
+        q = p - J["forearm_" + side]
+        length = q @ fore
+        radial = q - length[:, None] * fore
+        extensor = unit(np.cross(shaft, fore)) * s
+        belly = fade((length - 0.031) / 0.061) * fade((0.223 - length) / 0.105)
+        fullness = 0.105 + 0.055 * fade((radial @ extensor + 0.025) / 0.061)
+        p += radial * (fullness * belly * (s * p[:, 0] > 0))[:, None]
+        # Share movement with the humerus at the inside elbow. Wide
+        # flexion otherwise sends the forearm through its own biceps.
+        flexor = unit(fore * (fore @ shaft) - shaft)
+        inner = radial @ flexor
+        share = 0.245 * fade((t - 0.205) / 0.076) * fade((0.208 - length) / 0.115)
+        share *= fade((inner + 0.04) / 0.056) * (s * p[:, 0] > 0)
+        # Leave room along the inside seam when the arm crosses the
+        # chest. Keep a smooth elbow volume beneath a turning cuff.
+        taper = 0.088 * fade((0.250 - t) / 0.044) * (s * p[:, 0] > 0)
+        p = mix(p, center, taper[:, None])
+        elbow = 0.205 * fade((t - 0.181) / 0.062) * fade((0.353 - t) / 0.075)
+        share += (1 - share) * elbow * (s * p[:, 0] > 0)
+        weights *= 1 - share[:, None]
+        weights[:, I["upperarm_" + side]] += share
     # Pack each hand island into a square and each forearm below its hand.
     tc = uv[k].copy()
     for side in (1, -1):
@@ -96,7 +111,7 @@ def arms():
                 0.01 if side == 1 else 0.51,
                 0.009 if hand else 0.51,
             ]
-    return p, tc, triangulate(ix.reshape(-1, 4)), w[i]
+    return p, tc, triangulate(ix.reshape(-1, 4)), weights
 
 
 class Assembly:
@@ -129,8 +144,11 @@ class Assembly:
         edge = ids[0]
         # Rolled lip and inside facing, including fabric beyond the turned edge.
         ax = unit(p[ids[1]] - p[edge])
-        inward = [0.0012, 0.0027, 0.0035, 0.004, 0.006, 0.008]
-        reach = [-0.00095, 0.0001, 0.009, 0.019, 0.027, 0.032]
+        inward = [0.0008, 0.0016, 0.0019, 0.002, 0.0022, 0.0025]
+        # The shirt tail lies over the waistband. Press its facing flat.
+        if kind == "shirt" and p[edge, 1].mean() < 1.1:
+            inward = np.asarray(inward) * 0.48
+        reach = [-0.00065, 0.0001, 0.003, 0.006, 0.009, 0.012]
         rows = np.array([p[edge] + a * ax - b * n[edge] for a, b in zip(reach, inward)])
         coords = np.concatenate([p[edge][None], rows])
         # Allocate narrow strips on the selvedge for the darker inside.
@@ -240,8 +258,43 @@ def collar(out, pat):
         )
 
 
+def clear_panels(pat, p):
+    """Check the spans between vertices as well as the corners on the game grid."""
+    from mathutils.bvhtree import BVHTree
+
+    body, _, faces, _ = anatomy()
+    tree = BVHTree.FromPolygons(body.tolist(), triangulate(faces[:, :, 0]).tolist(), all_triangles=True)
+    q = p[pat.ii].copy()
+    tris = triangulate(pat.wf)
+    # Check the interior on a barycentric grid. Include mid-edges and the
+    # centroid, and allow a small margin for crests between samples.
+    grid = np.array([(a, b, 6 - a - b) for a in range(7) for b in range(7 - a)]) / 6
+    grid = grid[grid.max(1) < 1]
+    # Use the deepest contact for each vertex so that shared edges move
+    # together without accumulating a separate offset for each neighbour.
+    for ids, bary, gap in [(np.arange(len(q))[:, None], np.ones((1, 1)), 0.0056), (tris, grid, 0.00532)]:
+        offsets = np.zeros_like(q)
+        depth = np.zeros(len(q))
+        for row, point in zip(np.repeat(ids, len(bary), axis=0), (bary @ q[ids]).reshape(-1, 3)):
+            if point[1] < 0.14:  # The boot replaces the foot here.
+                continue
+            nearest, normal, _, distance = tree.find_nearest(point)
+            delta = point - nearest
+            inside = delta @ normal < 0
+            excess = gap + (distance if inside else -distance)
+            if excess <= 0:
+                continue
+            direction = normal if inside or distance < 1e-6 else delta / distance
+            take = row[depth[row] < excess]
+            offsets[take] = np.asarray(direction) * excess
+            depth[take] = excess
+        q += offsets
+    return q[pat.rev]
+
+
 def garment(kind, res):
     pat, p, _, _ = settle(kind, res)
+    p = clear_panels(pat, p)
     w = fit(kind, p[pat.ii], pat.wf)[pat.rev]
     out = Assembly(pat, p, w)
     if kind == "shirt":
@@ -262,22 +315,32 @@ def morph(name, p, n):
         d = (q - J["hand_L"]) @ unit(J["hand_L"] - J["forearm_L"])
         return "gloved", -0.004 * fade((d + 0.055) / 0.065)[:, None] * n
     x, y, z = p.T
-    # Gather cuffs under the shell, leaving a small ridge at the upper strap.
-    center = np.stack(
-        [
-            np.sign(x) * np.interp(y, [0.04, 0.195, 0.355, 0.55], [0.2, 0.194, 0.182, 0.15]),
-            y,
-            np.interp(y, [0.04, 0.12, 0.22, 0.38, 0.55], [0.019, 0.015, 0.002, -0.007, 0.028]),
-        ],
-        1,
+    # Gather beneath the narrower keeper wings and the three rear straps.
+    # Leave the heel alone. Ease back out above the batting pad's top edge.
+    cx = np.interp(y, [0.08, 0.18, 0.37, 0.48, 0.55, 0.71], [0.203, 0.197, 0.179, 0.166, 0.151, 0.124])
+    cz = np.interp(y, [0.08, 0.18, 0.37, 0.49, 0.55, 0.7], [0.001, 0.005, -0.006, 0.007, 0.018, 0.034])
+    radius = np.interp(
+        y,
+        [0.09, 0.15, 0.21, 0.31, 0.36, 0.45, 0.51, 0.56, 0.62, 0.7],
+        [0.057, 0.0405, 0.0435, 0.058, 0.066, 0.065, 0.065, 0.068, 0.071, 0.084],
     )
-    q = p - center
-    limit = np.interp(
-        y, [0.03, 0.14, 0.21, 0.31, 0.43, 0.5, 0.58], [0.053, 0.047, 0.046, 0.059, 0.072, 0.07, 0.071]
-    )
-    radius = np.linalg.norm(q, axis=1)
-    scale = np.minimum(1, (limit + 0.0015 * np.sin(116 * y + 41 * x)) / np.maximum(radius, 0.01))
-    return "padded", q * ((scale - 1) * fade((0.617 - y) / 0.113))[:, None]
+    dx, dz = abs(x) - cx, z - cz
+    cap = radius + 0.001 * np.sin(116 * y + 41 * x)
+    scale = np.minimum(1, cap / np.maximum(np.hypot(dx, dz), 0.001))
+    # Rounded shield and lining, following the profiles in gear/legs.py.
+    edge = np.interp(y, [0.085, 0.21, 0.365, 0.485, 0.57, 0.65, 0.729],
+                     [0.060, 0.065, 0.082, 0.085, 0.084, 0.086, 0.081])
+    edge *= 0.948 + 0.119 * fade((y - 0.588) / 0.032)
+    front = np.interp(y, [0.08, 0.132, 0.178, 0.255, 0.39, 0.455, 0.48, 0.53, 0.565, 0.61, 0.675, 0.735],
+                      [0.132, 0.098, 0.075, 0.070, 0.080, 0.090, 0.095, 0.107, 0.116, 0.121, 0.131, 0.141])
+    depth = (edge * 0.99 + 0.009) * (1 - 0.17 * fade((y - 0.508) / 0.142))
+    allowed = edge - 0.018
+    sx = np.clip(dx * scale, -0.92 * allowed, 0.92 * allowed)
+    lining = front - depth + (depth - 0.022) * np.sqrt(1 - (sx / allowed)**2)
+    sz = np.minimum(cz + dz * scale, lining)
+    amount = fade((0.731 - y) / 0.045) * fade((y - 0.109) / 0.047)
+    delta = np.stack([np.sign(x) * (sx - dx), np.zeros_like(y), sz - z], -1)
+    return "padded", delta * amount[:, None]
 
 
 def main(res):

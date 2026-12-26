@@ -58,17 +58,17 @@ def fit(kind, p, f, transfer=True):
             # Keep fabric caught at the collarbone on the clavicle.
             clav = fade((r - 0.054) / 0.12) * fade((y - 1.29) / 0.155) * (1 - arm)
             add("clavicle_" + side, clav)
-            flap = 0.62 * fade((d - 0.147) / 0.066) * arm
-            twist = 0.54 * fade((d - 0.013) / 0.116) * (arm - flap)
+            flap = 0.13 * fade((d - 0.15) / 0.065) * arm
+            twist = 0.8 * fade((d - 0.013) / 0.116) * fade((0.275 - d) / 0.098) * arm
             add("upperarm_" + side, arm - flap - twist)
             add("upperarm_twist_" + side, twist)
             add("sleeve_" + side, flap)
-        h = fade((1.071 - y) / 0.151) * 0.63
+        h = fade((1.053 - y) / 0.078) * 0.21
         a = np.arctan2(x * 0.73, z - 0.015)
         for k, t in zip("FLBR", [0, pi / 2, pi, -pi / 2]):
             add("hem_" + k, h * np.maximum(0, np.cos(a - t)) ** 2)
         rest = sat(1 - w.sum(1))
-        low = fade((y - 1.025) / 0.137)
+        low = fade((y - 1.05) / 0.110)
         mid = fade((y - 1.115) / 0.114)
         top = fade((y - 1.18) / 0.143)
         add("hips", rest * (1 - low))
@@ -78,10 +78,19 @@ def fit(kind, p, f, transfer=True):
     else:
         for side, s in [("L", 1), ("R", -1)]:
             share = fade((s * x + 0.068) / 0.136)
-            leg = fade((0.996 - y + 0.023 * fade((abs(x) - 0.06) / 0.14)) / 0.17)
-            calf = fade((0.629 - y - 0.017 * z / 0.1) / 0.158)
-            ankle = fade((0.204 - y) / 0.122) * 0.82
-            toe = fade((z - 0.076) / 0.082) * ankle * 0.19
+            # Carry the seat on the pelvis down to the gluteal fold.
+            # The gusset has a separate falloff from the outer side seam.
+            seat = fade((0.081 - z) / 0.131)
+            centre = fade((0.107 - abs(x)) / 0.093)
+            saddle = 0.050 * seat * (1 - 0.72 * centre) - 0.009 * centre
+            leg = fade((0.988 - y - saddle) / (0.172 + 0.014 * seat))
+            # A broad contribution over the patella keeps it round, while
+            # the fold behind it hinges over a narrower band.
+            radius = 0.049 + 0.050 * fade((z + 0.055) / 0.137)
+            calf = fade((0.550 - y - 0.075 * (z - 0.019) + radius) / (2 * radius))
+            # End the shoe blend below the lowest pad strap.
+            ankle = fade((0.162 - y) / 0.047)
+            toe = fade((z - 0.032) / 0.05) * ankle * 0.065
             add("hips", share * (1 - leg))
             add("foot_" + side, share * (ankle - toe))
             add("toe_" + side, share * toe)
@@ -107,18 +116,36 @@ def fit(kind, p, f, transfer=True):
         w = mix(w, base / np.maximum(base.sum(1), 0.00001)[:, None], amount[:, None])
         w = smooth(w, f, 3, 0.56)
         if kind == "shirt":
-            # Free front hem rides on the thighs in a sprint and crouch.
-            # Retain a separate independently driven facing on the perimeter.
-            lift = 0.79 * fade((1.22 - y) / 0.31) * fade((z + 0.155) / 0.237)
-            w *= 1 - lift[:, None]
-            l = fade((x + 0.123) / 0.246)
-            add("thigh_L", l * lift)
-            add("thigh_R", (1 - l) * lift)
+            # Match the humerus twist under the sleeve. Transfer the
+            # elbow blend independently from the fluttering edge.
+            for side, s in [("L", 1), ("R", -1)]:
+                axis = unit(J["forearm_" + side] - J["upperarm_" + side])
+                d = (p - J["upperarm_" + side]) @ axis
+                cuff = fade((s * x - 0.204) / 0.046) * fade((d - 0.085) / 0.063) * fade((y - 1.17) / 0.06)
+                twist = 0.80 * fade((0.275 - d) / 0.098)
+                free = 0.081 * fade((d - 0.15) / 0.065)
+                bend = 0.21 * fade((d - 0.146) / 0.073) * (0.46 + 0.54 * fade((z + 0.023) / 0.065))
+                w *= 1 - cuff[:, None]
+                add("upperarm_" + side, (1 - twist - free - bend) * cuff)
+                add("upperarm_twist_" + side, twist * cuff)
+                add("forearm_" + side, bend * cuff)
+                add("sleeve_" + side, free * cuff)
         else:
             # The waistband belongs to the pelvis under the untucked shirt.
-            hip = fade((y - 0.91) / 0.092)
+            hip = fade((y - 0.894 + 0.026 * seat) / 0.073)
+            hip += (1 - hip) * 0.41 * fade((y - 0.815) / 0.095) * fade((z + 0.022) / 0.097)
             w *= 1 - hip[:, None]
             add("hips", hip)
+            # The pad and shin turn together. Keep the lower strap on
+            # the shin and match the guard's thigh twist over the knee.
+            for side, sign in [("L", 1), ("R", -1)]:
+                knee = fade((y - 0.407) / 0.07) * fade((0.777 - y) / 0.089) * (sign * x > 0)
+                front = fade((z + 0.019) / 0.058)
+                support = fade((y - 0.484) / 0.128) * mix(fade((y - 0.520) / 0.066), 1, front)
+                w *= 1 - knee[:, None]
+                add("shin_" + side, knee * (1 - support))
+                add("thigh_" + side, knee * support * 0.62)
+                add("thigh_twist_" + side, knee * support * 0.38)
     return w / w.sum(1)[:, None]
 
 

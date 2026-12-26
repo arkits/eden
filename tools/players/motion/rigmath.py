@@ -33,18 +33,25 @@ for s, k in (("L", 1), ("R", -1)):
 DIG = ("thumb", "index", "middle", "ring", "pinky")
 # Joint angles per finger segment, spread, and how far the thumb comes across.
 GRIPS = dict(
-    bat=([48, 65, 43], 0, 1.0), fist=([62, 88, 56], 0, 1.0), relaxed=([13, 25, 16], 1.0, .35), open=([5, 9, 6], 1.7, .1), flat=([1, 2, 2], .4, .05),
+    bat=([48, 65, 43], 0, 1.0), fist=([62, 88, 56], 0, 1.0), relaxed=([11, 19, 11], -1.0, .35), open=([5, 9, 6], 1.7, .1), flat=([1, 2, 2], .4, .05),
     cup=([19, 24, 15], 1.6, .55), ball=([24, 38, 26], .9, .75), point=([62, 88, 56], 0, 1.0), run=([32, 52, 32], .4, .6), splay=([4, 6, 4], 3.0, 0))
+# Where the two seen thumb segments point when the hand hangs at ease: down beside the first finger. (Across, along, palmward.)
+THUMB = dict(relaxed=((-.46, .80, .38), (-.27, .93, .26)))
+def onto(a, b):
+    """Smallest rotation that takes direction a to direction b."""
+    a, b = unit(np.asarray(a, float)), unit(np.asarray(b, float)); v = np.cross(a, b); n = np.linalg.norm(v); return Q.from_rotvec(v / max(n, 1e-9) * np.arctan2(n, a @ b)).as_matrix()
 def fingers(kind, s):
     """Local rotations for the fifteen finger bones of a hand."""
     a, spread, thumb = GRIPS[kind]; k = 1 if s == "L" else -1; H = HAND[s]; out = {}
     for i, d in enumerate(DIG):
         prev = np.eye(3); c = 0
         for j in range(3):
-            v = a[j] * (1 if kind in ("bat", "fist", "point") else .84 + .08 * i)
+            v = a[j] * (.45 + .25 * i if kind == "relaxed" else 1 if kind in ("bat", "fist", "point") else .84 + .08 * i)
             if kind == "point" and d == "index": v = 3
             c += v
-            if i == 0: F = ry(k * [36, 64, 88][j] * thumb) @ rx(c * .22)
+            if i == 0 and kind in THUMB:
+                to = THUMB[kind][min(j, 1)]; bone = H.T @ (rest(f"thumb_0{min(j, 1) + 2}_{s}") - rest(f"thumb_0{min(j, 1) + 1}_{s}")); F = onto(bone, np.array([k * to[0], *to[1:]]))
+            elif i == 0: F = ry(k * [36, 64, 88][j] * thumb) @ rx(c * .22)
             else: F = rz(k * (i - 2.7) * 4 * spread) @ rx(c)
             out[f"{d}_0{j + 1}_{s}"] = H @ prev.T @ F @ H.T; prev = F
     return out

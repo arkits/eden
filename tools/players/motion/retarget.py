@@ -5,6 +5,7 @@ from rigmath import *
 from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.ndimage import gaussian_filter1d
 from score import CLIPS, KEEP
+import grip
 RAW = pathlib.Path.home() / ".cache/eden-motion/raw"; ROOT = pathlib.Path(__file__).resolve().parents[3]; OUT = ROOT / "tools/out/motion"; OUT.mkdir(parents=True, exist_ok=True)
 SN = json.loads((pathlib.Path(__file__).parent / "soma77.json").read_text()); SI = {n: i for i, n in enumerate(SN)}
 SOLE = .062; ANK = .1066
@@ -63,15 +64,9 @@ def body(name, c):
         G[:, SI["Spine1"]] = slerp(G[:, SI["Hips"]], G[:, SI["Spine2"]], .45)
     if "level" in c:  # take the sideways tilt out of the head
         i_, k_ = SI["Head"], SI["Neck2"]; H = G[:, i_]; z_ = H[:, :, 2]; flat = np.stack([unit(np.cross([0, 1.0, 0], z_)), np.zeros_like(z_), z_], -1); flat[:, :, 1] = np.cross(z_, flat[:, :, 0]); D = slerp(H, flat, c["level"]); G[:, k_] = slerp(G[:, k_], D @ T(H) @ G[:, k_], .5); G[:, i_] = D
-    if "hang" in c:  # arms at ease: swing them back and in, straighten the elbow, turn the palms to the thighs (degrees)
-        back_, in_, straight, palm_ = c["hang"]; body_ = G[:, SI["Chest"]]; fwd = unit(body_[:, :, 2] * [1, 0, 1]); lat = unit(np.cross([0, 1.0, 0], fwd))
-        for S_, k_ in (("Left", 1), ("Right", -1)):
-            a_, e_, h_ = (SI[S_ + q] for q in ("Arm", "ForeArm", "Hand")); chain = [i for i, q in enumerate(SN) if q.startswith(S_) and not any(w in q for w in ("Leg", "Shin", "Foot", "Toe", "Shoulder"))]
-            M_ = (Q.from_rotvec(lat * np.radians(back_)) * Q.from_rotvec(fwd * -k_ * np.radians(in_))).as_matrix(); o_ = X[:, a_][:, None].copy(); X[:, chain] = o_ + np.einsum("tij,tbj->tbi", M_, X[:, chain] - o_); G[:, chain] = M_[:, None] @ G[:, chain]
-            u_, v_ = unit(X[:, e_] - X[:, a_]), unit(X[:, h_] - X[:, e_]); ax = np.cross(v_, u_); M_ = Q.from_rotvec(ax * straight).as_matrix(); fore = [i for i in chain if i != a_]; o_ = X[:, e_][:, None].copy(); X[:, fore] = o_ + np.einsum("tij,tbj->tbi", M_, X[:, fore] - o_); G[:, fore] = M_[:, None] @ G[:, fore]
-            v_ = unit(X[:, h_] - X[:, e_]); G[:, h_] = Q.from_rotvec(v_ * k_ * np.radians(palm_)).as_matrix() @ G[:, h_]
+    if "hang" in c: hang(G, X, c["hang"])
     g = lambda j: G[:, SI[j]]; x = lambda j: X[:, SI[j]]
-    B = Body(n); hip = x("Hips") + [0, -.018 + c.get("lift", 0), 0]
+    B = Body(n); B.fps = fps; hip = x("Hips") + [0, -.018 + c.get("lift", 0), 0]
     # Heels and toes: work out what is planted before anything moves.
     ankle, foot = {}, {}
     for s, S, _ in KEYSIDE:
@@ -104,58 +99,118 @@ def body(name, c):
         tb = T(g(S + "Foot")) @ g(S + "ToeBase"); C = ry(FR[s]["toe"]); B.set(f"toe_{s}", foot[s] @ (C @ tb @ C.T))
         arm(B, s, x(S + "Hand") + (hip - x("Hips")), x(S + "ForeArm") - x(S + "Arm"), g(S + "Arm"), g(S + "Hand"), x, S)
     B.fps, B.cut = fps, (int(a * fps / 30), min(n, int((b - 1) * fps / 30) + 1) if "cut" in c else n); return B
+def hang(G, X, to):
+    """Arms at ease. `to` is where they hang on average, in degrees: upper arm forward and out, elbow bend, and how far
+    the palm turns from facing the thigh towards facing back. The movement about that average is kept."""
+    n = len(G); fwd = unit(G[:, SI["Chest"], :, 2] * [1, 0, 1]); lat = unit(np.cross([0, 1.0, 0], fwd)); W = np.stack([lat, np.tile([0, 1.0, 0], (n, 1)), fwd], -1)
+    def swing(chain, at, M): o = X[:, at][:, None].copy(); X[:, chain] = o + np.einsum("tij,tbj->tbi", M, X[:, chain] - o); G[:, chain] = M[:, None] @ G[:, chain]
+    def about(axis, deg): return Q.from_rotvec(axis * np.radians(deg)).as_matrix()
+    ahead, out, bend, back = map(np.radians, to)
+    for S, k in (("Left", 1), ("Right", -1)):
+        a, e, h = (SI[S + q] for q in ("Arm", "ForeArm", "Hand")); chain = [i for i, q in enumerate(SN) if q.startswith(S) and not any(w in q for w in ("Leg", "Shin", "Foot", "Toe", "Shoulder"))]; fore = [i for i in chain if i != a]; hand = [i for i in fore if i != e]
+        local = lambda v: mv(T(W), v)
+        def bring(chain, at, now, want):
+            m = unit(local(now).mean(0)); ax = np.cross(m, unit(want)); sn = np.linalg.norm(ax); R = Q.from_rotvec(ax / max(sn, 1e-9) * np.arctan2(sn, m @ unit(want))).as_matrix(); swing(chain, at, W @ R @ T(W))
+        up = np.array([k * np.sin(out), -np.cos(out) * np.cos(ahead), np.sin(ahead)]); bring(chain, a, unit(X[:, e] - X[:, a]), up)
+        # The forearm bends forward and a little in, as it does when the arm hangs.
+        low = up * np.cos(bend) + unit(np.array([-k * .30, 0, 1.0]) - up * (np.array([-k * .30, 0, 1.0]) @ up)) * np.sin(bend); bring(fore, e, unit(X[:, h] - X[:, e]), low)
+        f = unit(X[:, h] - X[:, e]); bring(hand, h, G[:, h, :, 0] * k, unit(local(f).mean(0)))
+        palm = np.array([-k * np.cos(back), 0, -np.sin(back)]); lf = unit(local(f).mean(0)); now = local(-G[:, h, :, 1]).mean(0); flat = lambda v: unit(v - lf * (v @ lf)); p, q = flat(now), flat(palm)
+        swing(hand, h, about(f, np.degrees(np.arctan2(np.cross(p, q) @ lf, p @ q))))
+def soft(x, lo, hi, give=.25):
+    """Clamp with rounded corners: movement slows as it nears the end of the joint's range."""
+    m = (hi - lo) * give; y = np.where(x > hi - m, hi - m * np.exp(-(np.maximum(x - hi + m, 0)) / m), x); return np.where(x < lo + m, lo + m * np.exp(-(np.maximum(lo + m - x, 0)) / m), y)
+BEND = (9, 138); ROLL = (-78, 78); WRIST = (62, 30)  # degrees: elbow; forearm roll from thumb-up; wrist flexion and deviation
+def spread(x, fast, fps, sd):
+    """Smooth a path only around the frames flagged as too fast."""
+    m = np.clip(gaussian_filter1d(fast.astype(float), sd * fps / 30) * 4, 0, 1); return m, gaussian_filter1d(x, sd * fps / 30, axis=0)
+def calm_turn(n, e, fps, top=1100):
+    """Hold the turn of the elbow's hinge about the forearm to a speed (degrees a second) that reads as an arm turning, not a flip."""
+    turn = np.zeros(len(n)); ref = [n[0]]
+    for t in range(1, len(n)):
+        r = ref[-1] - (ref[-1] @ e[t]) * e[t]; r = r / max(np.linalg.norm(r), 1e-6); ref.append(r); turn[t] = np.arctan2(np.cross(r, n[t]) @ e[t], r @ n[t])
+    ref = np.array(ref); turn = np.unwrap(turn)
+    for _ in range(4):
+        v = np.abs(np.gradient(turn)) * fps
+        if v.max() < np.radians(top): break
+        m, sm = spread(turn, v > np.radians(top * .8), fps, 1.6); turn = turn * (1 - m) + sm * m
+    return unit(mv(Q.from_rotvec(e * turn[:, None]).as_matrix(), ref))
+def calm_wrist(L, fps, top=1000):
+    """The same for the hand on the end of the forearm (local rotations)."""
+    q = Q.from_matrix(L).as_quat()
+    for i in range(1, len(q)): q[i] *= -1 if q[i] @ q[i - 1] < 0 else 1
+    for _ in range(5):
+        v = np.zeros(len(q)); d = (Q.from_quat(q[:-1]).inv() * Q.from_quat(q[1:])).magnitude() * fps; v[1:] = d; v[:-1] = np.maximum(v[:-1], d)
+        if v.max() < np.radians(top): break
+        m, sm = spread(q, v > np.radians(top * .8), fps, 1.4); q = unit(q * (1 - m[:, None]) + sm * m[:, None])
+    return Q.from_quat(q).as_matrix()
+def reach_of(l1, l2, deg): return np.sqrt(l1 * l1 + l2 * l2 + 2 * l1 * l2 * np.cos(np.radians(deg)))
+def human(B, s, d, e, n, q, H):
+    """Forearm roll and wrist within what a person can do. With the arm nearly straight the shoulder does the turning."""
+    k = 1 if s == "L" else -1; fps = getattr(B, "fps", 30); palm = H[:, :, 2]; p = unit(palm - (palm * e).sum(-1, keepdims=True) * e)
+    raw = np.degrees(np.arctan2((p * np.cross(e, n)).sum(-1), (p * n).sum(-1) * k)); ways = raw[:, None] + np.array([-360, 0, 360]); held = soft(ways, *ROLL)
+    # Which way round: the cheapest path through the frames, so that a fast arm does not flip between the two ends of the range.
+    cost = ((ways - held) / 60) ** 2; best = cost[0]; back = []
+    for t in range(1, len(raw)):
+        step = best[:, None] + ((held[t][None] - held[t - 1][:, None]) / 25) ** 2; back.append(step.argmin(0)); best = step.min(0) + cost[t]
+    way = [int(best.argmin())]
+    for b in back[::-1]: way.append(int(b[way[-1]]))
+    way = np.array(way[::-1]); goal = held[np.arange(len(raw)), way]; near = np.abs(ways[np.arange(len(raw)), way] - goal) < 1; m = gaussian_filter1d((~near).astype(float), 2 * fps / 30); m = np.clip(m * 3, 0, 1)
+    goal = goal * (1 - m) + gaussian_filter1d(goal, 1.5 * fps / 30) * m; over = np.radians(raw - goal); w = 1 - q[:, 0]
+    n = unit(mv(Q.from_rotvec(e * (k * over * w)[:, None]).as_matrix(), n)); M = Q.from_rotvec(e * (-k * over * (1 - w))[:, None]).as_matrix(); H = M @ H; p = mv(M, p)
+    F = fr(e, p); v = np.degrees(Q.from_matrix(T(F) @ H).as_rotvec()); v = np.stack([soft(v[:, 0], -WRIST[0], WRIST[0]), v[:, 1], soft(v[:, 2], -WRIST[1], WRIST[1])], -1)
+    return n, F @ Q.from_rotvec(np.radians(v)).as_matrix()
 def arm(B, s, wrist, up_dir, gu, gh, x=None, S=None, exact=False):
     f = FR[s]; B.set(f"upperarm_{s}"); a = B.p(f"upperarm_{s}"); k = 1 if s == "L" else -1
     if not exact:
         # Match the reach when the hands meet, the arm's own line when they are apart.
         gap = np.linalg.norm(x("LeftHand") - x("RightHand"), axis=-1)[:, None]; w = ease((gap - .25) / .3)
         d1 = unit(up_dir); d2 = unit(x(S + "Hand") - x(S + "ForeArm")); wrist = wrist * (1 - w) + (a + d1 * f["l"][0] + d2 * f["l"][1]) * w
+        v = wrist - a; L = np.linalg.norm(v, axis=-1, keepdims=True); wrist = a + v / L * soft(L, reach_of(*f["l"][:2], BEND[1]), reach_of(*f["l"][:2], BEND[0]), .04)
     el, wr = two_bone(a, wrist, a + up_dir, *f["l"][:2]); d, e = unit(el - a), unit(wr - el); bend = np.cross(d, e); q = np.clip(np.linalg.norm(bend, axis=-1, keepdims=True) * 3, 0, 1)
     if exact: n = B.hinge[s] * (1 - q) + unit(bend) * q
-    else: n = -k * gu[:, :, 1] * (1 - q) + unit(bend) * q; B.hinge = getattr(B, "hinge", {}); B.hinge[s] = unit(n)
-    B.set(f"upperarm_{s}", yn(d, n) @ f["up"].T); B.set(f"forearm_{s}", yn(e, n) @ f["fo"].T, el)
+    else: n = -k * gu[:, :, 1] * (1 - q) + unit(bend) * q; n = unit(n)
+    if not exact:
+        # A straight arm says nothing about which way its elbow points: carry the direction over from the bent frames around it.
+        sure = np.clip(np.degrees(np.arcsin(np.clip(np.linalg.norm(bend, axis=-1, keepdims=True), 0, 1))) / 45, .02, 1) ** 2; sure = np.where((d * e).sum(-1, keepdims=True) < 0, 1, sure); sd = 2.2 * getattr(B, "fps", 30) / 30
+        flow = unit(gaussian_filter1d(n * sure, sd, axis=0)); n = unit(n * sure + flow * (1 - sure)); n = unit(n - (n * e).sum(-1, keepdims=True) * e)
+        n = calm_turn(n, e, getattr(B, "fps", 30))
+    H = None
     if gh is not None:
         # T-pose hand: fingers along the arm, palm down.
-        A = np.stack([np.array([0, 0, -1.0]) * k, np.array([k * 1.0, 0, 0]), np.array([0, -1.0, 0])], -1); A[:, 0] = np.cross(A[:, 1], A[:, 2]); B.set(f"hand_{s}", gh @ A @ HAND[s].T, wr)
+        A = np.stack([np.array([0, 0, -1.0]) * k, np.array([k * 1.0, 0, 0]), np.array([0, -1.0, 0])], -1); A[:, 0] = np.cross(A[:, 1], A[:, 2]); n, H = human(B, s, d, e, n, q, gh @ A)
+    if not exact: B.hinge = getattr(B, "hinge", {}); B.hinge[s] = n
+    B.set(f"upperarm_{s}", yn(d, n) @ f["up"].T); B.set(f"forearm_{s}", yn(e, n) @ f["fo"].T, el)
+    if H is not None: F = B.r(f"forearm_{s}"); B.set(f"hand_{s}", F @ calm_wrist(T(F) @ H @ HAND[s].T, getattr(B, "fps", 30)), wr)
     else: B.P[:, BI[f"hand_{s}"]] = wr
     return wr
 def keyed(rows, t, kind="axis"):
     """Smooth path through (time, direction) keys at constant-ish angular speed, without overshoot."""
     ts = np.array([r[0] for r in rows], float); v = unit(np.array([r[1] for r in rows], float))
     ang = np.concatenate([[0], np.cumsum(np.arccos(np.clip((v[1:] * v[:-1]).sum(-1), -1, 1)))]); out = PchipInterpolator(ts, v, axis=0)(np.clip(t, ts[0], ts[-1])); return unit(out)
+def pull(c, f, k):
+    """How firmly a bat key is meant: (direction, face). Contact is exact; what comes before and after is up to the hands."""
+    if len(k) > 3: return k[3]
+    if "event" not in c: return (1.2, .6)
+    hit = c["event"][1]
+    return (1.2, .5) if f <= 4 or f >= 62 else (10, 5) if f == hit else (.45, .12) if f < hit else (1.6, .5) if f < hit + 3 else (.35, .05) if f < 37 else (.03, .0)
 def hold_bat(B, c, t):
-    """Both gloves on the handle: the bat follows the hands' path, the wrists follow the bat."""
-    ax_, face = keyed([(r[0], r[1]) for r in c["bat"]], t), np.array([r[2] for r in c["bat"]], float)
-    fz = PchipInterpolator([r[0] for r in c["bat"]], face, axis=0)(np.clip(t, c["bat"][0][0], c["bat"][-1][0])); bat = fr(ax_, fz); one = np.interp(t, *zip(*c.get("left", [(0, 0)])))[:, None]
-    palm = lambda s, d: (np.stack([-(1 if s == "L" else -1) * ax_, d, np.cross(-(1 if s == "L" else -1) * ax_, d)], -1))
-    fore = {s: unit(B.p(f"hand_{s}") - B.p(f"forearm_{s}")) for s in "LR"}
-    mid = (B.p("hand_L") * (1 + one) + B.p("hand_R") * (1 - one)) / 2
-    along = {}
-    for s, k in (("L", 1), ("R", -1)):
-        v = fore[s] * .75 + np.cross(np.cross(ax_, unit(B.p("chest") + [0, -.1, 0] - mid)), ax_) * -.35; v = v - (v * ax_).sum(-1, keepdims=True) * ax_; along[s] = unit(gaussian_filter1d(unit(v), 1.5 * B.fps / 30, axis=0))
-        along[s] = unit(along[s] - (along[s] * ax_).sum(-1, keepdims=True) * ax_)
-    if "lift" in c: pass
-    top0 = mid + sum(mv(palm(s, along[s]), np.array([0, .102, .036])) for s in "LR") / 2 - ax_ * .123
-    top = top0
-    toe = top + ax_ * .86; under = np.minimum(toe[:, 1] - c.get("floor", .012), 0); top = top - np.array([0, 1.0, 0]) * gaussian_filter1d(under, 1.0 * B.fps / 30)[:, None]
-    if "at" in c:  # pin the middle of the blade at contact
-        pass
-    want = {}
-    for it in range(3):
-        slip = []
-        for s, k in (("L", 1), ("R", -1)):
-            R = palm(s, along[s]); w = top + ax_ * (.123 - k * .053) - mv(R, np.array([0, .102, .036])); 
-            if s == "R": w = w * (1 - one) + B.p("hand_R") * one if it == 0 else w * (1 - one) + want["R0"] * one
-            if it == 0 and s == "R": want["R0"] = B.p("hand_R").copy()
-            sh = B.p(f"upperarm_{s}"); far = np.linalg.norm(w - sh, axis=-1, keepdims=True); reach = sum(FR[s]["l"][:2]) - .004; slip.append((sh - w) / far * np.maximum(far - reach, 0) * ((1 - one) if s == "R" else 1)); want[s] = (R, w)
-        move = slip[0] + slip[1]; top = top + gaussian_filter1d(move, .6 * B.fps / 30, axis=0) * (1.0 if it else .9)
-    for s, k in (("L", 1), ("R", -1)):
-        R, w = want[s]; free = one if s == "R" else 0 * one; old = B.r(f"hand_{s}").copy(); w = w + 0
-        w = top + ax_ * (.123 - k * .053) - mv(R, np.array([0, .102, .036])) if s == "L" else (top + ax_ * .176 - mv(R, np.array([0, .102, .036]))) * (1 - one) + want["R0"] * one
-        far = w - B.p(f"upperarm_{s}"); L = np.linalg.norm(far, axis=-1, keepdims=True); reach = sum(FR[s]["l"][:2]) - .004; over = np.maximum(L - reach, 0)
-        B.P[:, BI[f"clavicle_{s}"]] += far / L * np.minimum(over, .05)  # the shoulder girdle gives a little
-        arm(B, s, w, B.p(f"forearm_{s}") - B.p(f"upperarm_{s}"), None, None, exact=True); H = R @ HAND[s].T; B.set(f"hand_{s}", slerp(H, old, free[:, 0]), B.p(f"hand_{s}"))
-    B.fixed["socket_bat"] = True; B.P[:, BI["socket_bat"]] = top; B.R[:, BI["socket_bat"]] = bat
+    """Both gloves on the handle, by grip.py; the right one may come off (`left` = 1)."""
+    one = np.interp(t, *zip(*c.get("left", [(0, 0)]))); w = one[:, None]; mid = (B.p("hand_L") * (1 + w) + B.p("hand_R") * (1 - w)) / 2; old = {s: B.r(f"hand_{s}").copy() for s in "LR"}; loose = {s: B.p(f"hand_{s}").copy() for s in "LR"}
+    mid = mid + sum(mv(old[s] @ HAND[s], np.array([0, .06, .03])) for s in "LR") / 2
+    keys = [(*k[:3], pull(c, k[0], k)) for k in c["bat"]]; ch = B.p("chest"); legs = []
+    for s in "LR": legs += [(B.p(f"thigh_{s}").copy(), B.p(f"shin_{s}").copy(), .085), (B.p(f"shin_{s}").copy(), B.p(f"foot_{s}").copy(), .085)]
+    sh = {s: B.p(f"upperarm_{s}").copy() for s in "LR"}; el = {s: unit(B.p(f"forearm_{s}") - sh[s]) for s in "LR"}
+    # The shoulder girdle follows the hands a little.
+    for s in "LR":
+        v = mid - sh[s]; L = np.linalg.norm(v, axis=-1, keepdims=True); sh[s] += v / L * np.clip(L - .47, 0, .05) * (1 if s == "L" else 1 - w)
+        sh[s] = np.stack([gaussian_filter1d(sh[s][:, i], 1.5 * B.fps / 30) for i in range(3)], -1)
+    g = grip.solve(t, B.fps, sh, FR["L"]["l"][:2], el, mid, keys, one, (ch, B.r("chest")), B.p("head") + mv(B.r("head"), np.array([0, .10, .01])), legs, c.get("floor", .012), say=c["name"])
+    for s in "LR":
+        free = w if s == "R" else 0 * w; B.P[:, BI[f"clavicle_{s}"]] += sh[s] - B.p(f"upperarm_{s}")
+        at = g["wrist"][s] * (1 - free) + loose[s] * free; up = unit(g["elbow"][s] - sh[s]) * (1 - free) + el[s] * free
+        arm(B, s, at, up, None, None, exact=True); B.set(f"hand_{s}", slerp(g["hand"][s] @ HAND[s].T, old[s], free[:, 0]), B.p(f"hand_{s}"))
+    B.fixed["socket_bat"] = True; B.P[:, BI["socket_bat"]] = g["top"]; B.R[:, BI["socket_bat"]] = g["bat"]
 def carry(B, c):
     """One-handed: the bat rides in the left fist, and the wrist steers it towards where it is aimed."""
     R = B.r("hand_L") @ HAND["L"]; tl = c.get("tilt", 0); ax_ = unit(-R[:, :, 0] * (1 - tl) + R[:, :, 1] * tl)

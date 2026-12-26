@@ -1,6 +1,7 @@
 import { clamp, dist2d, type Rng, type Vec3 } from "../core/math.ts";
 import type { Player } from "../data/teams.ts";
-import { type Ball, CREASE_Z, newBall, predict, ropeRatio, type Sample, STUMPS_Z, stepStruck } from "./ballistics.ts";
+import { along, type Flight, flight } from "../physics/flight.ts";
+import { type Ball, CREASE_Z, newBall, ropeRatio, type Sample, STUMPS_Z } from "./ballistics.ts";
 import type { Position } from "./field.ts";
 
 export type FielderRole = "field" | "keeper" | "bowler";
@@ -13,13 +14,17 @@ export interface Fielder {
 	home: Position;
 	x: number;
 	z: number;
+	/** Ground velocity, m/s. */
+	vx: number;
+	vz: number;
 	speed: number;
 	heading: number;
 	/** Where they are running to, if anywhere. */
 	goal?: { x: number; z: number; at?: number };
+	/** The picture is carrying them through a pick-up or a dive. */
+	led?: boolean;
 	/** Next hands-on-ball moment, so the animation can start early and meet it. */
 	plan?: { act: FielderAct; at: number; height: number; side: number; x: number; z: number };
-	/** World point they want to look at when standing. */
 	hasBall: boolean;
 }
 
@@ -35,7 +40,7 @@ export type PlayEvent =
 	| { type: "drop"; fielder: Fielder }
 	| { type: "throw"; fielder: Fielder; end: 1 | -1 }
 	| { type: "arrive"; end: 1 | -1; direct: boolean }
-	| { type: "boundary"; runs: 4 | 6; p: Vec3 }
+	| { type: "boundary"; runs: 4 | 6; p: Vec3; v: Vec3 }
 	| { type: "run"; completed: number }
 	| { type: "runout"; who: "striker" | "nonStriker"; end: 1 | -1; fielder: Fielder; direct: boolean }
 	| { type: "dead" };
@@ -55,15 +60,60 @@ export interface PlayOptions {
 
 export const RUN_TIME = 3.05;
 const TURN_TIME = 0.32;
-const RUN_SPEED = 7.1;
-const GRAB_TO_THROW = 0.62;
 const THROW_SPEED = 29;
+
+/** Flat-out speed of the best fielder, and how long it takes to wind up to it. */
+const SPRINT = 8.2;
+const WINDUP = 0.6;
+/** Fastest anyone can be going and still pick a ball up off the grass cleanly. */
+const STOOP = 4.6;
+const BRAKE = 7;
+/** How far in front of the hips the hands meet the ball. */
+const REACH: Record<FielderAct, number> = {
+	pickup: 0.63,
+	pickupRun: 0.5,
+	dive: 1.1,
+	catch: 0.65,
+	catchHigh: 0.22,
+	catchLow: 0.68,
+	catchRun: 0.41,
+	throw: 0,
+	take: 0.68,
+};
+
+const sprintOf = (f: Fielder) => SPRINT * (f.role === "keeper" ? 0.84 : 0.87 + f.player.field / 760);
+/** Ground covered in t seconds from a standing start: quick feet, but no jet engine. */
+export const cover = (top: number, t: number) => (t <= 0 ? 0 : top * (t - WINDUP * (1 - Math.exp(-t / WINDUP))));
+/** Time needed to cover d metres, and to slow down enough at the end to bend for the ball. */
+function reachTime(top: number, d: number) {
+	let t = d / top + WINDUP * 0.7;
+	for (let i = 0; i < 6; i++) t += (d - cover(top, t)) / top;
+	return Math.max(0, t);
+}
+/** Distance lost by easing down from a sprint before a pick-up. */
+function easing(top: number, t: number) {
+	const v = top * (1 - Math.exp(-Math.max(0, t) / WINDUP));
+	return v > STOOP ? (v - STOOP) ** 2 / (2 * BRAKE) : 0;
+}
+
+/** Share of the pitch covered at a share of the time: pushing off, flat out, then reaching for the crease. */
+function stride(p: number) {
+	const [up, down] = [0.2, 0.08];
+	const top = 1 / (1 - up / 2 - down / 2);
+	if (p < up) return (top * p * p) / (2 * up);
+	if (p < 1 - down) return top * (p - up / 2);
+	return 1 - (top * (1 - p) ** 2) / (2 * down);
+}
 
 /** Everything from the ball leaving the bat to the ball going dead. */
 export class Play {
 	ball: Ball;
 	readonly fielders: Fielder[];
-	readonly path: Sample[];
+	private air: Flight;
+	private landed = 0;
+	/** When the current flight began: a dropped or fumbled ball starts a new one. */
+	private airAt = 0;
+	path: Sample[];
 	t = 0;
 	/** Runs completed so far. */
 	runs = 0;
@@ -82,6 +132,7 @@ export class Play {
 	thrown?: { end: 1 | -1; from: Vec3; to: Vec3; start: number; time: number; direct: boolean; by: Fielder };
 	private chaser?: { f: Fielder; at: number; air: boolean; dive: boolean; p: Sample };
 	private grabbedAt = 0;
+	private gather = 0.6;
 	private deadAt = Infinity;
 	private readonly o: PlayOptions;
 	private readonly events: PlayEvent[] = [];
@@ -91,7 +142,8 @@ export class Play {
 		this.o = o;
 		this.fielders = o.fielders;
 		this.ball = newBall(o.from, o.v);
-		this.path = predict(this.ball);
+		this.air = flight(this.ball);
+		this.path = this.air.path;
 		this.assign(0);
 	}
 
@@ -119,8 +171,8 @@ export class Play {
 		let best: typeof this.chaser;
 		for (const f of this.fielders) {
 			if (f.plan?.act === "catch" && this.dropped) continue;
-			const react = (f.role === "keeper" ? 0.16 : 0.28) + delay + (this.dropped && f === this.chaser?.f ? 0.5 : 0);
-			const top = RUN_SPEED * (0.88 + f.player.field / 700);
+			const react = (f.role === "keeper" ? 0.14 : 0.22) + delay + (this.dropped && f === this.chaser?.f ? 0.5 : 0);
+			const top = sprintOf(f);
 			for (const s of this.path) {
 				if (s.t < this.t) continue;
 				if (best && s.t >= best.at) break;
@@ -129,15 +181,16 @@ export class Play {
 				const t = s.t - this.t - react;
 				if (t < -0.12) continue;
 				const d = dist2d(f, s);
-				const run = Math.max(0, t) * top - Math.min(top * 0.28, Math.max(0, t) * top * 0.45);
+				const run = cover(top, t);
 				const air = s.bounces === 0 && s.y > 0.12;
-				// With no time to move, only what comes straight at the hands. Stretching and diving take longer.
-				if (d <= run + clamp(0.5 + t * 1.6, 0.3, 0.75)) {
+				// With no time to move, only what comes straight at the hands.
+				const reach = clamp(0.5 + t * 1.6, 0.3, 0.65);
+				if (d <= run - (air ? 0 : easing(top, t)) + reach) {
 					best = { f, at: s.t, air, dive: false, p: s };
 					break;
 				}
 				// Full-length dive: only for low balls that would otherwise get past.
-				if (t > 0.16 && d <= run + 1.95 && s.y < 1.5 && s.speed > 7) {
+				if (t > 0.2 && d <= run + REACH.dive && s.y < 1.5 && s.speed > 7) {
 					best = { f, at: s.t, air, dive: true, p: s };
 					break;
 				}
@@ -147,8 +200,7 @@ export class Play {
 		if (!best && ropeRatio(end) < 0.985) {
 			// It stops inside the rope: whoever is closest runs over and picks it up.
 			for (const f of this.fielders) {
-				const top = RUN_SPEED * (0.88 + f.player.field / 700);
-				const at = Math.max(end.t, this.t + 0.28 + delay + dist2d(f, end) / top + 0.25);
+				const at = Math.max(end.t, this.t + 0.22 + delay + reachTime(sprintOf(f), dist2d(f, end) + 1.2));
 				if (!best || at < best.at) best = { f, at, air: false, dive: false, p: { ...end, t: at, speed: 0 } };
 			}
 		}
@@ -160,20 +212,24 @@ export class Play {
 		} else {
 			const { f, p } = best;
 			this.chaser = best;
-			f.goal = { x: p.x, z: p.z, at: p.t };
+			const act: FielderAct = best.dive
+				? "dive"
+				: best.air
+					? p.y > 1.55
+						? "catchHigh"
+						: p.y < 0.7
+							? "catchLow"
+							: "catch"
+					: p.speed > 9 || dist2d(f, p) < 2
+						? "pickup"
+						: "pickupRun";
+			// Run to where the feet should be, not on top of the ball.
+			const gap = dist2d(f, p);
+			const k = gap > 0.01 ? Math.min(1, REACH[act] / gap) : 0;
+			f.goal = { x: p.x + (f.x - p.x) * k, z: p.z + (f.z - p.z) * k, at: p.t };
 			const cross = Math.sin(f.heading) * (p.z - f.z) - Math.cos(f.heading) * (p.x - f.x);
 			f.plan = {
-				act: best.dive
-					? "dive"
-					: best.air
-						? p.y > 1.55
-							? "catchHigh"
-							: p.y < 0.7
-								? "catchLow"
-								: "catch"
-						: p.speed > 9 || dist2d(f, p) < 2
-							? "pickup"
-							: "pickupRun",
+				act,
 				at: p.t,
 				height: p.y,
 				side: cross > 0 ? 1 : -1,
@@ -195,10 +251,18 @@ export class Play {
 		}
 	}
 
+	/** Seconds to gather, turn and throw: longer at a run, longer still facing the wrong way. */
+	private gatherTime(from: { x: number; z: number }, heading: number, speed: number) {
+		const end = this.running && from.z < 0 ? -1 : 1;
+		const to = Math.atan2(-from.x, end * STUMPS_Z - from.z);
+		const turn = Math.abs(Math.atan2(Math.sin(to - heading), Math.cos(to - heading)));
+		return 0.56 + turn * 0.11 + speed * 0.025;
+	}
+
 	/** When the fielder holding the ball will let it go. */
 	get releaseAt(): number | undefined {
 		return this.holder && !this.caught && this.deadAt === Infinity && this.grabbedAt <= this.t + 1
-			? this.grabbedAt + GRAB_TO_THROW
+			? this.grabbedAt + this.gather
 			: undefined;
 	}
 	get isCarrying() {
@@ -221,10 +285,18 @@ export class Play {
 		const at = this.holder ? this.holder : this.chaser?.p;
 		if (!at) return 9;
 		const wait = this.holder
-			? Math.max(0, this.grabbedAt + GRAB_TO_THROW - this.t)
-			: (this.chaser as { at: number }).at - this.t + GRAB_TO_THROW;
+			? Math.max(0, this.grabbedAt + this.gather - this.t)
+			: (this.chaser as { at: number }).at - this.t + this.gatherAhead();
 		const d = Math.min(dist2d(at, { x: 0, z: STUMPS_Z }), dist2d(at, { x: 0, z: -STUMPS_Z }));
 		return wait + d / THROW_SPEED;
+	}
+
+	/** How long the chaser will need once they reach the ball. */
+	private gatherAhead() {
+		const c = this.chaser as NonNullable<typeof this.chaser>;
+		const d = dist2d(c.f, c.p);
+		const heading = d > 1 ? Math.atan2(c.p.x - c.f.x, c.p.z - c.f.z) : c.f.heading;
+		return this.gatherTime(c.p, heading, Math.min(STOOP, d * 1.5)) + (c.dive ? 0.85 : 0);
 	}
 
 	/** Should the batters take the next run? */
@@ -244,15 +316,16 @@ export class Play {
 	private tick(dt: number) {
 		this.t += dt;
 		this.moveFielders(dt);
-		this.moveBall(dt);
+		this.moveBall();
 		if (!this.dead) this.moveRunners(dt);
 		if (this.t > this.deadAt || this.t > 22) this.finish();
 	}
 
-	private moveBall(dt: number) {
+	private moveBall() {
+		const flying = this.t - this.airAt;
 		if (this.boundary) {
-			// Let it run into the boards for the cameras.
-			if (ropeRatio(this.ball.p) < 1.12 || this.ball.p.y > 1.2) stepStruck(this.ball, dt);
+			// On into the boards for the cameras.
+			along(this.air, flying, this.ball.p);
 			return;
 		}
 		if (this.thrown) {
@@ -270,17 +343,29 @@ export class Play {
 		if (this.holder) {
 			const f = this.holder;
 			this.ball.p = { x: f.x + Math.sin(f.heading) * 0.35, y: 1.15, z: f.z + Math.cos(f.heading) * 0.35 };
-			if (!this.caught && this.t >= this.grabbedAt + GRAB_TO_THROW && this.deadAt === Infinity) this.release(f);
+			if (!this.caught && this.t >= this.grabbedAt + this.gather && this.deadAt === Infinity) this.release(f);
 			return;
 		}
-		const v = Math.hypot(this.ball.v.x, this.ball.v.y, this.ball.v.z);
-		if (stepStruck(this.ball, dt)) this.events.push({ type: "bounce", speed: v });
+		along(this.air, flying, this.ball.p);
+		while (this.air.bounces[this.landed] && flying >= (this.air.bounces[this.landed] as { t: number }).t) {
+			this.events.push({ type: "bounce", speed: (this.air.bounces[this.landed] as { speed: number }).speed });
+			this.ball.bounces++;
+			this.landed++;
+		}
 		if (this.chaser && this.t >= this.chaser.at) this.grab();
-		else if (ropeRatio(this.ball.p) >= 1) {
+		else if (this.air.rope !== undefined && flying >= this.air.rope) {
 			this.boundary = this.ball.bounces === 0 ? 6 : 4;
-			this.events.push({ type: "boundary", runs: this.boundary, p: { ...this.ball.p } });
+			this.events.push({ type: "boundary", runs: this.boundary, p: { ...this.ball.p }, v: this.velocity() });
 			this.deadAt = this.t + 1.6;
 		}
+	}
+
+	/** How fast the ball is moving right now. */
+	velocity(): Vec3 {
+		const h = 1 / 60;
+		const a = along(this.air, this.t - this.airAt - h, { x: 0, y: 0, z: 0 });
+		const b = along(this.air, this.t - this.airAt, { x: 0, y: 0, z: 0 });
+		return { x: (b.x - a.x) / h, y: (b.y - a.y) / h, z: (b.z - a.z) / h };
 	}
 
 	private grab() {
@@ -308,21 +393,24 @@ export class Play {
 		}
 		this.hold(f);
 		if (dive) this.grabbedAt += 0.85;
+		this.gather = this.gatherTime(f, f.heading, f.speed);
 		this.events.push({ type: "grab", fielder: f, clean: true });
 	}
 
 	private spill(f: Fielder) {
 		const wasAir = (this.chaser as { air: boolean }).air;
 		const r = this.o.rng;
-		this.ball.v = { x: this.ball.v.x * 0.16 + r.gauss() * 1.4, y: 1.4, z: this.ball.v.z * 0.16 + r.gauss() * 1.4 };
-		this.ball.rolling = false;
+		const v = this.velocity();
+		this.ball.v = { x: v.x * 0.16 + r.gauss() * 1.4, y: 1.4, z: v.z * 0.16 + r.gauss() * 1.4 };
 		this.ball.bounces = Math.max(1, this.ball.bounces);
 		if (wasAir && !this.o.noCatch) {
 			this.dropped = true;
 			this.events.push({ type: "drop", fielder: f });
 		} else this.events.push({ type: "grab", fielder: f, clean: false });
-		const again = predict(this.ball).map((s) => ({ ...s, t: s.t + this.t }));
-		this.path.splice(0, this.path.length, ...again);
+		this.air = flight(this.ball);
+		this.airAt = this.t;
+		this.landed = 0;
+		this.path = this.air.path.map((p) => ({ ...p, t: p.t + this.t }));
 		f.plan = undefined;
 		this.assign(0.35);
 	}
@@ -337,6 +425,7 @@ export class Play {
 	private release(f: Fielder) {
 		const end = this.dangerEnd(f);
 		const moving = this.running;
+		const taker = this.fielders.find((x) => x.role === (end === 1 ? "keeper" : "bowler")) as Fielder;
 		const target = { x: 0, z: end * STUMPS_Z };
 		const d = dist2d(f, target);
 		if (!moving && d < 3) {
@@ -348,18 +437,23 @@ export class Play {
 		f.heading = Math.atan2(target.x - f.x, target.z - f.z);
 		const direct = moving && this.o.rng.chance(0.1 + (f.player.field / 100) * 0.24);
 		const speed = moving ? THROW_SPEED : THROW_SPEED * 0.7;
+		const time = Math.max(0.25, d / speed);
+		// To the stumps, or to the taker's hands if they are still on their way there.
+		const spot = { x: 0.25, z: target.z + end * 0.45 };
+		const away = dist2d(taker, spot);
+		const k = taker === f || away < 0.01 ? 1 : Math.min(1, (cover(sprintOf(taker), time) * 0.8 + 0.4) / away);
+		const at = { x: taker.x + (spot.x - taker.x) * k, z: taker.z + (spot.z - taker.z) * k };
 		this.thrown = {
 			end,
 			from: { x: f.x, y: 1.9, z: f.z },
-			to: direct ? { x: 0, y: 0.5, z: target.z } : { x: 0.25, y: 0.8, z: target.z + end * 0.45 },
+			to: direct ? { x: 0, y: 0.5, z: target.z } : { x: at.x, y: k < 1 ? 1.15 : 0.8, z: at.z },
 			start: this.t,
-			time: Math.max(0.12, d / speed),
+			time,
 			direct,
 			by: f,
 		};
 		this.events.push({ type: "throw", fielder: f, end });
-		const taker = this.fielders.find((x) => x.role === (end === 1 ? "keeper" : "bowler"));
-		if (taker && taker !== f) {
+		if (taker !== f) {
 			const { x, y, z } = this.thrown.to;
 			taker.plan = { act: "take", at: this.t + this.thrown.time, height: y, side: 1, x, z };
 		}
@@ -377,7 +471,7 @@ export class Play {
 		this.thrown = undefined;
 		this.events.push({ type: "arrive", end: h.end, direct: h.direct });
 		// A gathered throw costs the time it takes to sweep the bails off.
-		const need = h.direct ? 0 : 0.2;
+		const need = h.direct ? 0 : 0.2 + Math.max(0, Math.hypot(h.to.x, h.to.z - h.end * STUMPS_Z) - 0.6) / 5;
 		const covered = this.progress + (need / RUN_TIME) * (this.back ? -1 : 1);
 		if (this.running && covered > 0.02 && covered < 0.985) {
 			// The batter nearer the broken wicket is out.
@@ -444,7 +538,7 @@ export class Play {
 	/** World Z of each batter, for drawing them. */
 	runnerZ(): { striker: number; nonStriker: number; dir: number } {
 		const base = this.runs % 2 === 0 ? 1 : -1;
-		const z = CREASE_Z - this.progress * 2 * CREASE_Z;
+		const z = CREASE_Z - stride(this.progress) * 2 * CREASE_Z;
 		return { striker: base * z, nonStriker: -base * z, dir: this.back ? -base : base };
 	}
 	get turningBack() {
@@ -456,28 +550,63 @@ export class Play {
 
 	private moveFielders(dt: number) {
 		for (const f of this.fielders) {
-			const g = f.goal;
-			const top = RUN_SPEED * (0.88 + f.player.field / 700);
-			let want = 0;
-			if (g && this.t > (f.role === "keeper" ? 0.16 : 0.28)) {
-				const d = dist2d(f, g);
-				if (d > 0.15) {
-					const need = g.at ? d / Math.max(g.at - this.t, 0.05) : f.role === "field" ? 5 : 6.2;
-					want = Math.min(top * 1.08, Math.max(need * 1.04, Math.min(3.2, d * 2)), d / dt);
-					const to = Math.atan2(g.x - f.x, g.z - f.z);
-					f.heading += Math.atan2(Math.sin(to - f.heading), Math.cos(to - f.heading)) * Math.min(1, dt * 12);
-					const lim = Math.min(want, f.speed + 26 * dt);
-					f.x += ((g.x - f.x) / d) * lim * dt;
-					f.z += ((g.z - f.z) / d) * lim * dt;
-					want = lim;
-				} else if (!g.at) f.goal = undefined;
-			}
-			f.speed += (want - f.speed) * Math.min(1, dt * 14);
-			if (want < 0.2 && !f.hasBall) {
-				const to = Math.atan2(this.ball.p.x - f.x, this.ball.p.z - f.z);
-				f.heading += Math.atan2(Math.sin(to - f.heading), Math.cos(to - f.heading)) * Math.min(1, dt * 7);
+			// While a pick-up or dive is being drawn, the drawing says where they are.
+			if (f.led) continue;
+			const g = this.t > (f.role === "keeper" ? 0.14 : 0.22) ? f.goal : undefined;
+			const top = sprintOf(f);
+			let [wx, wz] = [0, 0];
+			const d = g ? dist2d(f, g) : 0;
+			if (g && d > 0.12) {
+				let pace: number;
+				if (g.at !== undefined) {
+					// Get there with a little in hand, then ease down to bend for the ball.
+					const left = Math.max(g.at - this.t, 0.05);
+					pace = Math.max((d / left) * 1.12, Math.min(3, d * 2));
+					if (f.plan?.act.startsWith("pickup"))
+						pace = Math.min(pace, Math.max(d / left, Math.hypot(STOOP, Math.sqrt(2 * BRAKE * d))));
+				} else pace = Math.min(f.role === "field" ? 5 : 6.2, Math.sqrt(2 * 4 * d));
+				pace = Math.min(top, pace);
+				wx = ((g.x - f.x) / d) * pace;
+				wz = ((g.z - f.z) / d) * pace;
+			} else if (g && g.at === undefined) f.goal = undefined;
+			[wx, wz] = this.sidestep(f, wx, wz);
+			// Legs can only push so hard, and less the faster they are already going.
+			const [ax, az] = [wx - f.vx, wz - f.vz];
+			const need = Math.hypot(ax, az);
+			const gaining = Math.hypot(wx, wz) > f.speed;
+			const push = gaining ? Math.max(1.2, (top * 1.04 - f.speed) / WINDUP) : BRAKE + 2;
+			const k = need > 0 ? Math.min(1, (push * dt) / need) : 0;
+			f.vx += ax * k;
+			f.vz += az * k;
+			f.speed = Math.hypot(f.vx, f.vz);
+			f.x += f.vx * dt;
+			f.z += f.vz * dt;
+			const moving = f.speed > 0.6;
+			if (moving || !f.hasBall) {
+				const to = moving ? Math.atan2(f.vx, f.vz) : Math.atan2(this.ball.p.x - f.x, this.ball.p.z - f.z);
+				const by = Math.atan2(Math.sin(to - f.heading), Math.cos(to - f.heading));
+				f.heading += clamp(by, -7.5 * dt, 7.5 * dt);
 			}
 		}
+	}
+
+	/** Bend a run round anyone in the way. */
+	private sidestep(f: Fielder, wx: number, wz: number): [number, number] {
+		const pace = Math.hypot(wx, wz);
+		if (pace < 1) return [wx, wz];
+		const [ux, uz] = [wx / pace, wz / pace];
+		let [x, z] = [wx, wz];
+		for (const o of this.fielders) {
+			if (o === f) continue;
+			const [dx, dz] = [o.x - f.x, o.z - f.z];
+			const ahead = dx * ux + dz * uz;
+			const side = dx * uz - dz * ux;
+			if (ahead < 0 || ahead > 3.2 || Math.abs(side) > 0.95) continue;
+			const by = (1 - ahead / 3.2) * (0.95 - Math.abs(side)) * pace * (side > 0 ? -1 : 1);
+			x += uz * by;
+			z -= ux * by;
+		}
+		return [x, z];
 	}
 
 	private finish() {
@@ -497,6 +626,8 @@ export function makeFielders(players: Player[], bowlerId: string, spots: Positio
 		home,
 		x: home.x,
 		z: home.z,
+		vx: 0,
+		vz: 0,
 		speed: 0,
 		heading: Math.atan2(-home.x, STUMPS_Z - home.z),
 		hasBall: false,

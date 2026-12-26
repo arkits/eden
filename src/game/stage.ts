@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { clamp, damp, wrapAngle } from "../core/math.ts";
 import { type Player, TEAMS, type TeamId } from "../data/teams.ts";
 import type { VenueId } from "../data/venues.ts";
+import { Arena } from "../physics/arena.ts";
+import { loadPhysics } from "../physics/rapier.ts";
 import type { Loader } from "../render/assets.ts";
 import { BallView } from "../render/ballview.ts";
 import { Field } from "../render/field.ts";
@@ -46,6 +48,8 @@ export class Stage {
 	readonly wickets: { striker: Wicket; bowler: Wicket };
 	readonly ball: BallView;
 	readonly guides = new Guides();
+	/** Physics for whatever is loose: ball, stumps, bails. */
+	readonly arena = new Arena();
 	readonly camera: CameraRig;
 	readonly umpires: { main: Actor; leg: Actor };
 	recorder: Recorder;
@@ -79,6 +83,15 @@ export class Stage {
 			this.wickets.bowler.group,
 			this.guides.group,
 		);
+		for (const m of this.stadium.solids()) this.arena.addStand(m);
+		const { crowd, info } = this.stadium;
+		crowd.bake(this.world.renderer);
+		if (!this.world.night) {
+			const sun = new THREE.Vector3(...info.sun).normalize();
+			crowd.shade((x, y, z) => this.arena.lit(x, y, z, sun));
+		}
+		this.wickets.striker.join(this.arena);
+		this.wickets.bowler.join(this.arena);
 		const ump = (x: number, z: number, h: number, face: string) => {
 			const a = this.kit.create("umpire", "ump", undefined, face);
 			a.place(x, z, h);
@@ -103,6 +116,7 @@ export class Stage {
 			PlayerKit.load(loader),
 			Wicket.pair(loader),
 			loadTurf(loader),
+			loadPhysics(),
 		]);
 		const field = new Field(venue, quality, turf);
 		const sun = new THREE.Vector3(...stadium.info.sun);
@@ -161,6 +175,17 @@ export class Stage {
 		return [...this.fielders.values(), ...this.batters.values(), this.umpires.main, this.umpires.leg];
 	}
 
+	/** Let go of the ball where it is, moving at `v`, and let it bounce off whatever it meets. */
+	freeBall(v: { x: number; y: number; z: number }) {
+		this.ballHolder = undefined;
+		this.ball.rolling = true;
+		this.arena.free(this.ball.position, v);
+	}
+	holdBall() {
+		this.arena.hold();
+		this.ball.rolling = false;
+	}
+
 	/** Start recording, rebuilding the buffer if the cast has changed. */
 	record() {
 		const actors = this.allActors;
@@ -186,9 +211,16 @@ export class Stage {
 				a.watch = a === this.ballHolder ? undefined : ball;
 				a.update(gdt);
 			}
+			if (this.arena.loose) {
+				const at = this.ball.position;
+				const near = this.allActors.filter((a) => !a.hidden && a.group.position.distanceToSquared(at) < 6);
+				this.arena.bodies(near.slice(0, 4).flatMap((a) => a.limbs()));
+			}
+			this.arena.update(gdt, this.ball.position);
 			this.wickets.striker.update(gdt, this.time);
 			this.wickets.bowler.update(gdt, this.time);
 			if (this.ballHolder) {
+				this.holdBall();
 				this.ballHolder.handPosition(this.ball.position);
 				this.ball.clearTrail();
 			}
@@ -203,7 +235,7 @@ export class Stage {
 		const cam = this.world.camera;
 		this.ball.update(gdt, cam);
 		this.field.update(this.time, cam);
-		this.stadium.crowd.frame(cam, this.world.renderer.domElement.height);
+		this.stadium.frame(cam, this.world.renderer.domElement.height, this.farEnd);
 		this.frustum.setFromProjectionMatrix(this.m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
 		for (const a of this.allActors) a.cull(cam, this.frustum, this.world.quality);
 		this.world.render(dt);
@@ -218,6 +250,7 @@ export class Stage {
 		this.farEnd = far;
 		this.stadium.group.rotation.y = far ? Math.PI : 0;
 		this.stadium.crowd.turn(far);
+		this.arena.turn(far);
 		this.field.turn(far);
 		this.world.turn(far);
 	}
@@ -239,6 +272,7 @@ export class Stage {
 
 	dispose() {
 		for (const a of this.allActors) a.dispose();
+		this.arena.dispose();
 		this.world.dispose();
 	}
 }

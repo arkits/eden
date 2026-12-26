@@ -1,9 +1,12 @@
 import * as THREE from "three";
 import type { VenueId } from "../data/venues.ts";
 import type { Loader } from "./assets.ts";
-import { type AtlasInfo, Crowd } from "./crowd.ts";
+import { Crowd } from "./crowd.ts";
+import { roomGlass } from "./glass.ts";
+import { People } from "./people.ts";
 import type { Quality } from "./quality.ts";
 import { canvas, canvasTexture, ledStrip } from "./textures.ts";
+import { type TreeSpot, Trees } from "./trees.ts";
 
 export interface StadiumInfo {
 	lights: { pos: [number, number, number] }[];
@@ -22,6 +25,7 @@ export class Stadium {
 	readonly group = new THREE.Group();
 	readonly info: StadiumInfo;
 	readonly crowd: Crowd;
+	readonly trees: Trees;
 	/** Shared by both big screens. The game draws the scorecard here. */
 	readonly screen: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; texture: THREE.CanvasTexture };
 	private readonly led = {
@@ -29,11 +33,20 @@ export class Stadium {
 		uFlash: { value: 0 },
 		uFlashColor: { value: new THREE.Color("#ffffff") },
 	};
+	private readonly hazed = new WeakSet<THREE.Material>();
 	/** Off for players who asked for no flashing. */
 	strobe = true;
 	private readonly flags = { uTime: { value: 0 } };
 
-	private constructor(scene: THREE.Object3D, info: StadiumInfo, crowd: Crowd, venue: VenueId, flagMap: THREE.Texture) {
+	private constructor(
+		scene: THREE.Object3D,
+		info: StadiumInfo,
+		crowd: Crowd,
+		grove: { model: THREE.Object3D; spots: TreeSpot[] },
+		venue: VenueId,
+		quality: Quality,
+		flagMap: THREE.Texture,
+	) {
 		this.info = info;
 		this.crowd = crowd;
 		const [c, ctx] = canvas(1280, 640);
@@ -72,14 +85,7 @@ export class Stadium {
 					src.roughness = 0.95;
 					break;
 				case "M_Glass":
-					src.color.set(night ? 0x2b3f55 : 0x33424c);
-					src.roughness = 0.08;
-					src.metalness = 0.6;
-					src.envMapIntensity = 1.4;
-					if (night) {
-						src.emissive.set(0xffd9a0);
-						src.emissiveIntensity = 0.16;
-					}
+					roomGlass(mesh, src, night);
 					break;
 				case "M_Canopy":
 					src.color.set(night ? 0xf2f4f8 : 0xf3ead8);
@@ -100,40 +106,42 @@ export class Stadium {
 			}
 			this.addHaze(mesh.material as THREE.Material, haze);
 		});
-		this.group.add(scene, crowd.group);
+		this.trees = new Trees(grove.model, grove.spots, venue, quality, (m) => this.addHaze(m, haze));
+		this.group.add(scene, crowd.group, this.trees.group);
 	}
 
 	static async load(loader: Loader, venue: VenueId, quality: Quality, flagMap: THREE.Texture) {
 		const dir = `/models/stadiums/${venue}/`;
-		const [gltf, info, seats, atlas, mask, atlasInfo, fans] = await Promise.all([
+		const [gltf, info, seats, people, trees, spots] = await Promise.all([
 			loader.model(`${dir}stadium.glb`, 6),
 			loader.json<StadiumInfo>(`${dir}stadium.json`),
 			loader.floats(`${dir}seats.bin`),
-			loader.texture("/models/props/crowd_atlas.webp"),
-			loader.texture("/models/props/crowd_mask.webp", false),
-			loader.json<AtlasInfo>("/models/props/crowd_atlas.json"),
-			quality.fans ? loader.model("/models/crowd/fans.glb") : undefined,
+			People.load(loader),
+			loader.model("/models/props/trees.glb", 3),
+			loader.json<TreeSpot[]>(`${dir}trees.json`),
 		]);
-		for (const t of [atlas, mask]) {
-			t.flipY = true;
-			t.needsUpdate = true;
-		}
 		const night = venue === "marine";
 		const haze = HAZE[venue];
-		const crowd = new Crowd(seats, atlas, mask, atlasInfo, fans?.scene, venue, quality, {
-			ambient: night ? new THREE.Color(0.95, 0.98, 1.08) : new THREE.Color(0.6, 0.62, 0.7),
-			sun: night ? undefined : new THREE.Color(0.95, 0.72, 0.46),
+		const crowd = new Crowd(seats, people, venue, quality, {
+			ambient: night ? new THREE.Color(0.34, 0.37, 0.46) : new THREE.Color(0.78, 0.84, 0.96),
+			sun: night ? new THREE.Color(0, 0, 0) : new THREE.Color(2.5, 1.95, 1.35),
 			dir: new THREE.Vector3(...info.sun).normalize(),
+			flood: night ? new THREE.Color(0.95, 0.94, 0.9) : new THREE.Color(0.1, 0.13, 0.07),
 			haze: new THREE.Color(haze.color),
 			hazeAmount: haze.amount,
 		});
-		return new Stadium(gltf.scene, info, crowd, venue, flagMap);
+		return new Stadium(gltf.scene, info, crowd, { model: trees.scene, spots }, venue, quality, flagMap);
 	}
 
 	/** Distance haze, stronger low down, so the far stands sit back in the shot. */
 	private addHaze(m: THREE.Material, haze: { color: string; amount: number }) {
+		// Meshes share materials.
+		if (this.hazed.has(m)) return;
+		this.hazed.add(m);
 		const prev = m.onBeforeCompile;
 		const color = new THREE.Color(haze.color);
+		// Every wrapped shader has the same source text here, so tell three.js what is inside.
+		m.customProgramCacheKey = () => `haze ${m.name} ${prev}`;
 		m.onBeforeCompile = (s, r) => {
 			prev?.call(m, s, r);
 			s.uniforms.eHazeC = { value: color };
@@ -201,6 +209,15 @@ export class Stadium {
 		return m;
 	}
 
+	/** Terraces, walls and roof, which a ball hit into the crowd can land on. */
+	solids(): THREE.Mesh[] {
+		const out: THREE.Mesh[] = [];
+		this.group.traverse((o) => {
+			if (/^(Precast|LahoriBrick|Bank|Canopy)$/.test(o.name) && (o as THREE.Mesh).isMesh) out.push(o as THREE.Mesh);
+		});
+		return out;
+	}
+
 	/** Boards strobe in this colour for a moment. */
 	flash(color: string) {
 		if (!this.strobe) return;
@@ -208,7 +225,14 @@ export class Stadium {
 		this.led.uFlash.value = 1;
 	}
 
+	/** Choose what to draw in full for this camera. `height` is the picture height in real pixels. */
+	frame(cam: THREE.PerspectiveCamera, height: number, far: boolean) {
+		this.crowd.frame(cam, height);
+		this.trees.frame(cam, height, far ? -1 : 1);
+	}
+
 	update(dt: number, crowdBase: number) {
+		this.trees.update(dt);
 		this.led.uOffset.value = (this.led.uOffset.value + dt * 0.012) % 1;
 		this.led.uFlash.value = Math.max(0, this.led.uFlash.value - dt * 0.28);
 		this.flags.uTime.value += dt;

@@ -1,6 +1,6 @@
 ## Stadiums, props and crowd
 
-The stadium geometry, skyline facades, foliage, seats, props, crowd bodies, clothing, poses and accessories are original procedural assets made for Eden.
+The stadium geometry, skyline facades, seats, props and accessories are original procedural assets made for Eden.
 
 The stadiums use CC0 1K diffuse and OpenGL normal maps from [Poly Haven](https://polyhaven.com/license). The source downloader caches the provider metadata and verifies the downloads.
 
@@ -10,6 +10,14 @@ The stadiums use CC0 1K diffuse and OpenGL normal maps from [Poly Haven](https:/
 - [Grass Ground](https://polyhaven.com/a/grass_ground)
 
 The outfield and pitch use [Grass 005](https://ambientcg.com/view?id=Grass005) and [Ground 054](https://ambientcg.com/view?id=Ground054) from ambientCG, also CC0.
+
+Tree bark and leaves use CC0 material from Poly Haven: [Island Tree 01](https://polyhaven.com/a/island_tree_01), [Jacaranda Tree](https://polyhaven.com/a/jacaranda_tree) and [Fir Tree 01](https://polyhaven.com/a/fir_tree_01) by Rob Tuytel and Rico Cilliers, Japanese Camphor Bark by Charlotte Baglioni, and Palm Tree Bark by Dimitrios Savva and Rico Cilliers.
+
+Spectators use the CC0 MakeHuman hm08 mesh and MPFB 2.0.18 shape targets credited below. Their portraits and fabrics are original GPT Image creations for Eden, and their clothing, hair, accessories and fan props were modelled for Eden. Their movement is keyed in `tools/crowd/moves.py`.
+
+## Physics
+
+Ball bounces, wickets and collisions run on [Rapier](https://rapier.rs) (Apache 2.0).
 
 ## Cricketers and equipment
 

@@ -7,7 +7,7 @@ part=tools/players/garments
 out=tools/out/garments
 mkdir -p "$out" public/models/players
 blender_script() {
-    blender --background --factory-startup --threads 2 --python-exit-code 1 --python "$part/$1.py" -- "${@:2}"
+    nice -n 12 blender --background --factory-startup --threads 2 --python-exit-code 1 --python "$part/$1.py" -- "${@:2}"
 }
 g++ -O3 -std=c++17 -shared -fPIC "$part/bake.cpp" -lembree4 -o "$out/bake.so"
 if [[ ${1-} != --reuse-drape ]]; then
@@ -17,9 +17,11 @@ if [[ ${1-} != --reuse-drape ]]; then
     done
 fi
 blender_script geometry 4
+python "$part/measure.py" | tee "$out/measurements.log"
 python "$part/kit.py"
 python "$part/bake.py" 4 arms shirt-rest trousers-rest
 python "$part/bake.py" 3 shirt-raise shirt-twist trousers-bend
 node "$part/pack.mjs" | tee "$out/triangles.log"
+node tools/players/install.mjs body
 npx gltf-transform inspect public/models/players/body.glb >"$out/inspect.log"
 blender_script check | tee "$out/contacts.log"

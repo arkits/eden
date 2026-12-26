@@ -22,7 +22,6 @@ export interface Ball {
 	/** Seconds since the ball was released or struck. */
 	age: number;
 	bounces: number;
-	rolling: boolean;
 }
 
 export const newBall = (p: Vec3, v: Vec3, swing = 0): Ball => ({
@@ -31,7 +30,6 @@ export const newBall = (p: Vec3, v: Vec3, swing = 0): Ball => ({
 	swing,
 	age: 0,
 	bounces: 0,
-	rolling: false,
 });
 
 /** Advance through the air only. */
@@ -65,40 +63,6 @@ export function bouncePitch(b: Ball, k: Bounce) {
 	b.v.z *= k.pace;
 	b.swing = 0;
 	b.bounces++;
-}
-
-/** Deceleration of a ball rolling over a dry outfield, m/s². */
-export const ROLL_DECEL = 2.9;
-
-/** One step of a struck ball: flight, bounces on turf, then rolling. Returns true when it bounces. */
-export function stepStruck(b: Ball, dt: number): boolean {
-	if (b.rolling) {
-		const sp = Math.hypot(b.v.x, b.v.z);
-		const next = Math.max(0, sp - ROLL_DECEL * dt);
-		const f = sp > 0 ? next / sp : 0;
-		b.v.x *= f;
-		b.v.z *= f;
-		b.p.x += b.v.x * dt;
-		b.p.z += b.v.z * dt;
-		b.p.y = BALL_R;
-		b.age += dt;
-		return false;
-	}
-	stepAir(b, dt);
-	if (b.p.y > BALL_R || b.v.y > 0) return false;
-	b.p.y = BALL_R;
-	const vy = -b.v.y;
-	// The harder it lands, the more pace the turf takes.
-	const keep = clamp(0.86 - vy * 0.012, 0.6, 0.86);
-	b.v.x *= keep;
-	b.v.z *= keep;
-	b.v.y = vy * 0.44;
-	b.bounces++;
-	if (b.v.y < 0.9) {
-		b.v.y = 0;
-		b.rolling = true;
-	}
-	return true;
 }
 
 /** > 1 is over the rope. */
@@ -135,27 +99,6 @@ export interface Sample {
 	z: number;
 	speed: number;
 	bounces: number;
-}
-
-/** Whole path of a struck ball until it stops, crosses the rope or runs out of time. */
-export function predict(b: Ball, maxT = 9, every = 1 / 30): Sample[] {
-	const c: Ball = { ...b, p: { ...b.p }, v: { ...b.v } };
-	const out: Sample[] = [];
-	const start = c.age;
-	const sub = 4;
-	while (c.age - start < maxT) {
-		out.push({
-			t: c.age - start,
-			x: c.p.x,
-			y: c.p.y,
-			z: c.p.z,
-			speed: Math.hypot(c.v.x, c.v.y, c.v.z),
-			bounces: c.bounces,
-		});
-		if (ropeRatio(c.p) >= 1 || (c.rolling && Math.hypot(c.v.x, c.v.z) < 0.05)) break;
-		for (let i = 0; i < sub; i++) stepStruck(c, every / sub);
-	}
-	return out;
 }
 
 /** Position, height and time at which a bowled ball reaches the plane z. */
