@@ -2,6 +2,8 @@ import * as THREE from "three";
 import type { Actor } from "./players.ts";
 
 const RATE = 60;
+/** Seconds of run-up kept before the ball is released. */
+const LEAD = 1;
 
 /** Ring of recorded frames: every bone, every actor, plus loose objects such as the ball and stumps. */
 export class Recorder {
@@ -51,8 +53,15 @@ export class Recorder {
 		this.clock += dt;
 		if (this.clock < 1 / RATE && this.frames.length) return;
 		this.clock = this.frames.length ? this.clock % (1 / RATE) : 0;
-		const reuse = this.frames.length >= this.max ? this.frames.shift() : undefined;
-		const f = reuse ?? new Float32Array(this.stride);
+		const full = this.frames.length >= this.max;
+		// Once full, drop the oldest frames, but never the delivery: a long play or review must not wipe it.
+		if (full && (this.at("release") ?? LEAD) < LEAD) return this.stop();
+		this.frames.push(this.save(full ? this.frames.shift() : undefined));
+		this.recorded += 1 / RATE;
+	}
+
+	/** Everything as it stands now, to go back to with `restore`. */
+	save(f: Float32Array = new Float32Array(this.stride)) {
 		let i = 0;
 		for (const a of this.actors) {
 			a.savePose(f, i);
@@ -64,8 +73,10 @@ export class Recorder {
 			f[i + 7] = o.visible ? 1 : 0;
 			i += 8;
 		}
-		this.frames.push(f);
-		this.recorded += 1 / RATE;
+		return f;
+	}
+	restore(f: Float32Array) {
+		this.draw(f, f, 0);
 	}
 
 	/** Pose everything as it was `t` seconds into the recording. */
@@ -73,9 +84,10 @@ export class Recorder {
 		const n = this.frames.length;
 		if (n < 2) return;
 		const f = Math.min(Math.max(t * RATE, 0), n - 1.001);
-		const A = this.frames[Math.floor(f)] as Float32Array;
-		const B = this.frames[Math.floor(f) + 1] as Float32Array;
-		const k = f - Math.floor(f);
+		const i = Math.floor(f);
+		this.draw(this.frames[i] as Float32Array, this.frames[i + 1] as Float32Array, f - i);
+	}
+	private draw(A: Float32Array, B: Float32Array, k: number) {
 		const L = (j: number) => (A[j] as number) + ((B[j] as number) - (A[j] as number)) * k;
 		let i = 0;
 		for (const a of this.actors) {
