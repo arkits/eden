@@ -45,7 +45,9 @@ async function load(path) {
 					`${material.getName()} missing surface maps`,
 				);
 			}
-			parts.push({ points, idx, uv, material: material.getName(), color, gi: p.getAttribute("_GI") });
+			parts.push({ points, idx, uv, material: material.getName(), color,
+				day: p.getAttribute("_GI_DAY"), night: p.getAttribute("_GI_NIGHT"),
+			});
 			tris += idx.length / 3;
 		}
 		assert(!groups.has(name));
@@ -58,19 +60,25 @@ async function load(path) {
 // Check the actual attribute after welding, quantization and meshopt decoding.
 function checkLighting(groups) {
 	for (const { parts } of groups.values()) {
-		for (const { material, points, gi } of parts) {
+		for (const { material, points, day, night } of parts) {
 			const lit = [
 				"M_Precast", "M_LahoriBrick", "M_Sandstone", "M_Terracotta", "M_Pavers", "M_Bank",
 				"M_Galvanised", "M_Trim", "M_Paint", "M_Bronze", "M_Seats", "M_Canopy", "M_Gilt", "M_Glaze",
 			].includes(material);
-			assert.equal(Boolean(gi), lit, `${material} unexpected GI coverage`);
-			if (!gi) continue;
-			assert.equal(gi.getCount(), points.length, material);
-			assert.equal(gi.getType(), "VEC4", material);
-			assert(gi.getNormalized() && gi.getArray() instanceof Uint8Array, material);
-			const min = gi.getMin([]), max = gi.getMax([]);
-			assert(max.slice(0, 3).every((v, i) => v > min[i]), `${material} missing light variation`);
-			assert.equal(min[3], 255, material);
+			for (const gi of [day, night]) {
+				assert.equal(Boolean(gi), lit, `${material} unexpected GI coverage`);
+				if (!gi) continue;
+				assert.equal(gi.getCount(), points.length, material);
+				assert.equal(gi.getType(), "VEC4", material);
+				assert(gi.getNormalized() && gi.getArray() instanceof Uint8Array, material);
+				const min = gi.getMin([]), max = gi.getMax([]);
+				assert(max[1] > min[1], `${material} missing light variation`);
+				assert.equal(min[3], 255, material);
+			}
+			if (lit) {
+				const other = night.getArray();
+				assert(day.getArray().some((v, i) => v !== other[i]), `${material} identical bakes`);
+			}
 		}
 	}
 }

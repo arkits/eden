@@ -92,12 +92,17 @@ await press("b");
 expect((await focus()).startsWith("Pakistan"), "going back keeps the team");
 await press("b");
 expect((await focus()).startsWith("New match"), "going back again returns to the main menu");
-for (const menu of ["Choose your team", "Who will play Pakistan?", "Choose a stadium", "Length and difficulty"]) {
+for (const menu of ["Choose your team", "Who will play Pakistan?", "Choose a stadium", "Match settings"]) {
 	await press("a");
 	expect(await page.getByRole("heading", { name: menu }).isVisible(), `A opens "${menu}"`);
 }
 await reach("Easy", "up");
 await reach("5", "up");
+await reach("Night", "up");
+await reach("Day", "left");
+await press("a");
+expect((await page.locator(".chosen img").getAttribute("src")) === "/menu/marine-day.webp", "day preview");
+await reach("5", "down");
 await reach("2", "left");
 await press("a");
 await shot("length");
@@ -136,6 +141,7 @@ await page.waitForSelector(".title", { timeout: 60_000 });
 await page.waitForTimeout(600);
 await shot("continue");
 expect((await focus()).startsWith("Continue match"), "the title offers the saved match");
+expect(await page.evaluate(() => JSON.parse(localStorage.getItem("eden.match")).time === "day"), "match time is saved");
 const before = await page.evaluate(() => JSON.parse(localStorage.getItem("eden.match")).summary);
 await press("a");
 await page.waitForFunction(() => document.title === "ready");

@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { VENUES, type VenueId } from "../data/venues.ts";
 import type { Quality } from "./quality.ts";
 
 export interface TreeSpot {
@@ -50,12 +49,11 @@ export class Trees {
 	constructor(
 		model: THREE.Object3D,
 		spots: TreeSpot[],
-		venue: VenueId,
+		night: boolean,
 		quality: Quality,
 		haze: (m: THREE.Material) => void,
 	) {
 		this.bias = quality.lodBias;
-		const night = VENUES[venue].time === "night";
 		let bark: THREE.MeshStandardMaterial | undefined;
 		let leaf: THREE.MeshStandardMaterial | undefined;
 		model.traverse((o) => {

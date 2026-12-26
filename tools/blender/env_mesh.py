@@ -40,7 +40,7 @@ class Batch:
         self.c = []
         self.faces = []
         self.smooth = []
-        self.gi = None
+        self.gi = {}
 
     def add(self, points, uv, c, scales):
         start = len(self.p)
@@ -307,9 +307,9 @@ class Scene:
                 NORMAL=accessor(norm, "VEC3"),
                 COLOR_0=accessor(colors, "VEC4", 5121, normalized=True),
             )
-            if g.gi is not None:
-                rgba = np.column_stack((g.gi, np.full(len(pos), 255, dtype="uint8")))
-                attr["_GI"] = accessor(rgba, "VEC4", 5121, normalized=True)
+            for key, light in g.gi.items():
+                rgba = np.column_stack((light, np.full(len(pos), 255, dtype="uint8")))
+                attr[key] = accessor(rgba, "VEC4", 5121, normalized=True)
             if np.any(uv):
                 attr["TEXCOORD_0"] = accessor(uv, "VEC2")
             doc["meshes"][nodes[node]]["primitives"].append(

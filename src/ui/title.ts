@@ -1,6 +1,6 @@
 import logo from "../../assets/logo.svg?raw";
 import { TEAMS, type TeamId } from "../data/teams.ts";
-import { VENUES } from "../data/venues.ts";
+import { type TimeOfDay, VENUES, type VenueId } from "../data/venues.ts";
 import type { Bind } from "../game/input.ts";
 import { desktop, load } from "../platform.ts";
 import { ACHIEVEMENTS, type Career } from "../profile.ts";
@@ -13,6 +13,8 @@ import { options, type Settings, type SettingsHooks, saveSettings, settingsScree
 const REPO = "https://github.com/arkits/eden";
 
 const picture = (id: string) => `/menu/${id}.webp`;
+const groundPicture = (venue: VenueId, time: TimeOfDay) =>
+	picture(time === VENUES[venue].time ? venue : `${venue}-${time}`);
 type Child = HTMLElement | string | false | undefined;
 
 /** Main menu and match set-up. Resolves when the player starts a match, with a save if they chose to go on with one. */
@@ -178,13 +180,14 @@ export function titleScreen(
 							h(
 								"span",
 								null,
-								h("small", { class: "where" }, `${v.city}, ${v.time}`),
+								h("small", { class: "where" }, `${v.city} · Day or night`),
 								h("b", null, v.name),
 								h("small", null, v.blurb),
 								h("i", { "aria-hidden": "true" }, "Play here"),
 							),
 						],
 						pick: () => {
+							if (s.venue !== v.id) s.time = v.time;
 							set("venue")(v.id);
 							match();
 						},
@@ -195,8 +198,12 @@ export function titleScreen(
 		};
 
 		const match = () => {
+			const venue = VENUES[s.venue];
+			const time = s.time ?? venue.time;
+			const photo = h("img", { src: groundPicture(s.venue, time), alt: "" });
+			const where = h("small", { class: "where" }, `${venue.city}, ${time}`);
 			step(
-				s.spectate ? "Match length" : "Length and difficulty",
+				"Match settings",
 				".play",
 				ground,
 				h(
@@ -206,6 +213,19 @@ export function titleScreen(
 						"div",
 						{ class: "form" },
 						h("h3", { class: "fixture" }, `${TEAMS[s.team].name} v ${TEAMS[s.opponent].name}`),
+						options<TimeOfDay>(
+							"Time of day",
+							[
+								{ value: "day", label: "Day" },
+								{ value: "night", label: "Night" },
+							],
+							time,
+							(next) => {
+								set("time")(next);
+								photo.src = groundPicture(s.venue, next);
+								where.textContent = `${venue.city}, ${next}`;
+							},
+						),
 						options(
 							"Overs a side",
 							[
@@ -234,11 +254,11 @@ export function titleScreen(
 					h(
 						"div",
 						{ class: "tile chosen" },
-						h("img", { src: picture(s.venue), alt: "" }),
+						photo,
 						h(
 							"span",
 							null,
-							h("small", { class: "where" }, `${VENUES[s.venue].city}, ${VENUES[s.venue].time}`),
+							where,
 							h("b", null, VENUES[s.venue].name),
 							h("small", null, s.spectate ? "The computer plays both sides" : `You play as ${TEAMS[s.team].name}`),
 						),

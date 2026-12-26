@@ -187,35 +187,3 @@ export function pitchTextures(venue: VenueId) {
 	}
 	return { map: canvasTexture(c), normal: canvasTexture(normalFromHeight(hc, 1.6), false) };
 }
-
-/** Invented sponsors for the LED boards. */
-const SPONSORS: [string, string, string][] = [
-	["EDEN CRICKET", "#07130d", "#ffffff"],
-	["MONSOON AIR", "#0b4fd8", "#ffffff"],
-	["NIMBU SODA", "#d6ff3b", "#08361f"],
-	["BOLT TYRES", "#ffb400", "#1a1a1a"],
-	["KINDAWORKS", "#ffffff", "#e0301e"],
-	["CHAI & CO", "#6b2a12", "#ffd9a0"],
-	["PEPPERCORN BANK", "#0b7a5c", "#ffffff"],
-	["TIFFIN TELECOM", "#c4144d", "#ffffff"],
-];
-export function ledStrip() {
-	const W = 4096;
-	const H = 128;
-	const [c, g] = canvas(W, H);
-	const w = W / SPONSORS.length;
-	g.textAlign = "center";
-	g.textBaseline = "middle";
-	SPONSORS.forEach(([name, bg, ink], i) => {
-		const grd = g.createLinearGradient(i * w, 0, (i + 1) * w, 0);
-		grd.addColorStop(0, bg);
-		grd.addColorStop(0.5, bg);
-		grd.addColorStop(1, `color-mix(in srgb, ${bg}, black 25%)`);
-		g.fillStyle = grd;
-		g.fillRect(i * w, 0, w, H);
-		g.fillStyle = ink;
-		g.font = `italic 800 ${name.length > 12 ? 60 : 80}px "Barlow Condensed", sans-serif`;
-		g.fillText(name, (i + 0.5) * w, H / 2 + 5);
-	});
-	return canvasTexture(c, true, true);
-}

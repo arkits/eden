@@ -19,7 +19,7 @@ def sample(sun, night=False):
     scene.quad(m, (-1, 2, -1), (1, 2, -1), (1, 2, 1), (-1, 2, 1))
     lights = [{"pos": [0, 50, 0]}, {"pos": [0, 15, 15]}]
     env_gi.bake(scene, {"sun": sun, "lights": lights}, night, samples=512)
-    light = 4 * (scene.groups["Precast", m].gi.astype(float) / 255) ** 2
+    light = 4 * (scene.groups["Precast", m].gi["_GI_NIGHT" if night else "_GI_DAY"].astype(float) / 255) ** 2
     return light[:4].mean(axis=0), light[4:].mean(axis=0)
 
 

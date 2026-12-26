@@ -31,6 +31,7 @@ export class Field {
 	private blades?: THREE.InstancedMesh;
 	private readonly uniforms = {
 		uMow: { value: 0 },
+		uFloodlit: { value: false },
 		uGrass: { value: null as THREE.Texture | null },
 		uLogo: { value: null as THREE.Texture | null },
 		uCenter: { value: new THREE.Vector2() },
@@ -38,9 +39,10 @@ export class Field {
 		uTime: { value: 0 },
 	};
 
-	constructor(venue: VenueId, quality: Quality, turf: TurfTextures) {
+	constructor(venue: VenueId, quality: Quality, turf: TurfTextures, boards: THREE.Texture, night: boolean) {
 		for (const t of Object.values(turf)) t.anisotropy = quality.anisotropy;
 		this.uniforms.uMow.value = venue === "marine" || venue === "lords" || venue === "mcg" ? 1 : 0;
+		this.uniforms.uFloodlit.value = night;
 		this.uniforms.uGrass.value = turf.grass;
 		this.uniforms.uLogo.value = paintedLogo();
 
@@ -88,7 +90,7 @@ export class Field {
 		const ground = new THREE.Mesh(ellipseDisc(72.6, 76.6, 160), this.turf);
 		ground.receiveShadow = true;
 		this.group.add(ground);
-		this.group.add(this.pitch(venue, quality, turf), this.rope(), this.circle());
+		this.group.add(this.pitch(venue, quality, turf), this.rope(boards), this.circle());
 		if (quality.blades) this.group.add(this.makeBlades(quality.blades));
 	}
 
@@ -146,55 +148,60 @@ export class Field {
 		return mesh;
 	}
 
-	private rope() {
-		// Triangular foam cushions laid end to end.
-		const [c, g] = canvas(1024, 128);
-		g.fillStyle = "#f4f4f0";
-		g.fillRect(0, 0, 1024, 128);
-		g.fillStyle = "#c81e1e";
-		g.font = 'italic 800 92px "Barlow Condensed", sans-serif';
-		g.textAlign = "center";
-		g.textBaseline = "middle";
-		g.fillText("EDEN CRICKET", 256, 70);
-		g.fillStyle = "#0b4fd8";
-		g.fillText("MONSOON AIR", 768, 70);
-		g.fillStyle = "rgba(0,0,0,0.35)";
-		for (let i = 0; i < 4; i++) g.fillRect(i * 256, 0, 4, 128);
-		const n = 420;
-		const pos: number[] = [];
-		const uv: number[] = [];
-		const idx: number[] = [];
-		const profile: [number, number, number][] = [
+	private rope(boards: THREE.Texture) {
+		// Individual padded wedges with rounded shoulders, crimped ends and a
+		// recessed seam. Map a complete ad to each, facing the pitch.
+		const count = 208;
+		const pos: number[] = [],
+			uv: number[] = [],
+			idx: number[] = [],
+			colors: number[] = [];
+		const profile = [
 			[-0.16, 0, 0],
-			[-0.02, 0.2, 1],
-			[0.02, 0.2, 1],
+			[-0.155, 0.035, 0.06],
+			[-0.045, 0.19, 0.94],
+			[-0.023, 0.2, 1],
+			[0.023, 0.2, 1],
+			[0.045, 0.19, 0.94],
+			[0.155, 0.035, 0.06],
 			[0.16, 0, 0],
 		];
-		for (let i = 0; i <= n; i++) {
-			const a = (i / n) * Math.PI * 2;
-			const x = Math.cos(a) * ROPE_X;
-			const z = Math.sin(a) * ROPE_Z;
-			const nx = Math.cos(a) * ROPE_Z;
-			const nz = Math.sin(a) * ROPE_X;
-			const l = Math.hypot(nx, nz);
-			for (const [o, y, v] of profile) {
-				pos.push(x + (nx / l) * o, y, z + (nz / l) * o);
-				uv.push((i / n) * 100, v);
-			}
-			if (i < n)
-				for (let k = 0; k < 3; k++) {
-					const b = i * 4 + k;
-					idx.push(b, b + 1, b + 4, b + 1, b + 5, b + 4);
+		for (let i = 0; i < count; i++) {
+			for (const t of [0, 0.018, 0.5, 0.982, 1]) {
+				const seam = t === 0 || t === 1;
+				const a = ((i + t) / count) * Math.PI * 2;
+				const x = Math.cos(a) * ROPE_X,
+					z = Math.sin(a) * ROPE_Z;
+				const nx = Math.cos(a) * ROPE_Z,
+					nz = Math.sin(a) * ROPE_X;
+				const scale = (seam ? 0.89 : 1) / Math.hypot(nx, nz);
+				for (const [k, [o, y, v]] of profile.entries()) {
+					const b = pos.length / 3;
+					pos.push(x + nx * scale * o, y * (seam ? 0.87 : 1), z + nz * scale * o);
+					uv.push((i + t) / 8, 1 - v);
+					const tone = seam ? 0.21 : 0.64 + y * 1.8;
+					colors.push(tone, tone, tone);
+					if (t > 0 && k > 0) {
+						const prev = b - profile.length;
+						idx.push(prev - 1, prev, b - 1, prev, b, b - 1);
+					}
 				}
-		} // prettier-ignore
+			}
+		}
 		const geo = new THREE.BufferGeometry();
 		geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
 		geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+		geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
 		geo.setIndex(idx);
 		geo.computeVertexNormals();
 		const mesh = new THREE.Mesh(
 			geo,
-			new THREE.MeshStandardMaterial({ map: canvasTexture(c, true, true), roughness: 0.6, side: THREE.DoubleSide }),
+			new THREE.MeshStandardMaterial({
+				map: boards,
+				vertexColors: true,
+				roughness: 0.72,
+				side: THREE.DoubleSide,
+			}),
 		);
 		mesh.castShadow = mesh.receiveShadow = true;
 		return mesh;

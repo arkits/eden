@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { clamp, damp, wrapAngle } from "../core/math.ts";
 import { type Player, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
-import type { VenueId } from "../data/venues.ts";
+import type { TimeOfDay, VenueId } from "../data/venues.ts";
 import { Arena } from "../physics/arena.ts";
 import { loadPhysics } from "../physics/rapier.ts";
 import type { Loader } from "../render/assets.ts";
@@ -114,16 +114,17 @@ export class Stage {
 		quality: Quality,
 		loader: Loader,
 		sides: Sides,
+		time: TimeOfDay,
 	) {
-		const world = new World(host, renderer, venue, quality);
+		const world = new World(host, renderer, venue, quality, time);
 		const [stadium, kit, wickets, turf] = await Promise.all([
-			Stadium.load(loader, venue, quality, flagTexture(), sides),
+			Stadium.load(loader, venue, quality, flagTexture(), sides, time),
 			PlayerKit.load(loader, sides),
 			Wicket.pair(loader),
 			loadTurf(loader),
 			loadPhysics(),
 		]);
-		const field = new Field(venue, quality, turf);
+		const field = new Field(venue, quality, turf, stadium.boards, world.night);
 		world.light(stadium, field.group);
 		return new Stage({ world, stadium, field, kit, wickets });
 	}

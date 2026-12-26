@@ -1,5 +1,5 @@
 import { TEAMS, type TeamId } from "../data/teams.ts";
-import type { VenueId } from "../data/venues.ts";
+import type { TimeOfDay, VenueId } from "../data/venues.ts";
 import type { Difficulty } from "./ai.ts";
 import { type BallResult, Match } from "./rules.ts";
 
@@ -10,6 +10,7 @@ export interface SavedMatch {
 	at: number;
 	overs: number;
 	venue: VenueId;
+	time?: TimeOfDay;
 	difficulty: Difficulty;
 	human?: TeamId;
 	first: TeamId;
@@ -21,7 +22,7 @@ export interface SavedMatch {
 	/** Shown on the title screen. */
 	summary: string;
 }
-export type SaveContext = Pick<SavedMatch, "venue" | "difficulty" | "human" | "reviews">;
+export type SaveContext = Pick<SavedMatch, "venue" | "time" | "difficulty" | "human" | "reviews">;
 
 /** The scorebook is the save: a match is rebuilt by scoring the same balls again. */
 export function saveMatch(m: Match, c: SaveContext): SavedMatch {
@@ -31,6 +32,7 @@ export function saveMatch(m: Match, c: SaveContext): SavedMatch {
 		at: Date.now(),
 		overs: m.overs,
 		venue: c.venue,
+		time: c.time,
 		difficulty: c.difficulty,
 		human: c.human,
 		first: m.sides[0],

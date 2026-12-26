@@ -5,6 +5,7 @@ import sys, os
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(__file__))
 from pattern import *
+from sponsors import boards, lockup, mark
 from PIL import Image, ImageDraw, ImageFont
 
 
@@ -74,6 +75,9 @@ def chest_art(image, code, dark, flash):
     canvas = Image.new("RGBA", (2048, 1400))
     if code != "ump":
         word, ink = NATIONS[code]
+        white = "#fffbee" if code != "aus" else ink
+        logo = lockup(code, white, flash, 1170).resize((912, 184), Image.Resampling.LANCZOS)
+        canvas.alpha_composite(logo, (568, 625))
         text(
             canvas,
             word,
@@ -183,7 +187,11 @@ def paint(code, shirt):
     if shirt:
         chest_art(image, code, dark, flash)
         for x in [1024, 3072]:
-            text(image, "EDEN", (x, 3383), (241, 113), "#fffdf2", None, 8)
+            if code == "ump":
+                text(image, "EDEN", (x, 3383), (241, 113), "#fffdf2", None, 8)
+            else:
+                badge = mark(code, "#fffdf2" if code != "aus" else light, flash)
+                image.paste(badge, (x - 128, 3265), badge)
         d = ImageDraw.Draw(image)
         # Woven back-neck tab and jacquard size label.
         d.polygon([(3020, 125), (3124, 125), (3124, 165), (3072, 190), (3020, 165)], fill=flash)
@@ -200,6 +208,7 @@ def paint(code, shirt):
 
 
 if __name__ == "__main__":
+    boards()
     for team in sys.argv[1:] or [*NATIONS, "ump"]:
         for shirt in [True, False]:
             paint(team, shirt)

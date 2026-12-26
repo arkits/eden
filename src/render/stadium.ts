@@ -8,7 +8,9 @@ import { BowlReflection, roomGlass } from "./glass.ts";
 import { NOISE } from "./glsl.ts";
 import { People } from "./people.ts";
 import type { Quality } from "./quality.ts";
-import { canvas, canvasTexture, ledStrip } from "./textures.ts";
+import { hazeAt } from "./sky.ts";
+import { skyline } from "./skyline.ts";
+import { canvas, canvasTexture } from "./textures.ts";
 import { type TreeSpot, Trees } from "./trees.ts";
 
 export interface StadiumInfo {
@@ -19,24 +21,35 @@ export interface StadiumInfo {
 	sun: [number, number, number];
 }
 
-const HAZE: Record<VenueId, { color: string; amount: number }> = {
-	lords: { color: "#d6dfef", amount: 0.00065 },
-	mcg: { color: "#18243f", amount: 0.0012 },
-	newlands: { color: "#bfd5e6", amount: 0.00095 },
-	marine: { color: "#0d1b33", amount: 0.0011 },
-	shalimar: { color: "#e3cdb0", amount: 0.0005 },
-};
-
 /** Cycles bakes white Lambertian radiance, excluding the direct sun.
  * Decode before interpolation. Supply the diffuse irradiance to Three's PBR
  * shader while keeping the live environment for view-dependent reflections. */
-function bakedLight(m: THREE.MeshStandardMaterial, night: boolean) {
+function bakedLight(m: THREE.MeshStandardMaterial, night: boolean, detail: boolean) {
 	const previous = m.onBeforeCompile;
 	m.onBeforeCompile = (shader, renderer) => {
 		previous.call(m, shader, renderer);
+		if (detail && m.normalMap && m.roughnessMap) {
+			// A second, rotated grain scale breaks up repeats on large panels. Sample the
+			// finish, not the albedo, so brick courses and canopy seams stay in register.
+			shader.fragmentShader = shader.fragmentShader.replace(
+				"#include <roughnessmap_fragment>",
+				/* glsl */ `#include <roughnessmap_fragment>
+				vec2 grainUV = vec2(-vRoughnessMapUv.y, vRoughnessMapUv.x) * 4.73;
+				float grain = texture2D(roughnessMap, grainUV).g - texture2D(roughnessMap, grainUV, 4.0).g;
+				roughnessFactor = clamp(roughnessFactor + 0.47 * grain, 0.08, 1.0);
+				diffuseColor.rgb *= 1.0 + 0.36 * grain;`,
+			);
+		}
 		shader.vertexShader = shader.vertexShader
 			.replace("#include <common>", "#include <common>\nattribute vec4 _gi; varying vec3 vBakedLight;")
-			.replace("#include <begin_vertex>", "#include <begin_vertex>\nvBakedLight = 4.0 * _gi.rgb * _gi.rgb;");
+			.replace(
+				"#include <begin_vertex>",
+				`#include <begin_vertex>
+				vec3 lightRGB = vec3(_gi.g);
+				lightRGB.rb += (_gi.rb - 128.0/255.0) * 3.0;
+				lightRGB = clamp(lightRGB, 0.0, 1.0);
+				vBakedLight = 4.0 * lightRGB * lightRGB;`,
+			);
 		shader.fragmentShader = shader.fragmentShader
 			.replace("#include <common>", "#include <common>\nvarying vec3 vBakedLight;")
 			.replace(
@@ -54,6 +67,7 @@ export class Stadium {
 	readonly reflection = new BowlReflection();
 	readonly architecture: THREE.Object3D;
 	readonly info: StadiumInfo;
+	readonly boards: THREE.Texture;
 	readonly crowd: Crowd;
 	readonly trees: Trees;
 	/** Shared by both big screens. The game draws the scorecard here. */
@@ -76,6 +90,8 @@ export class Stadium {
 		venue: VenueId,
 		quality: Quality,
 		flagMap: THREE.Texture,
+		night: boolean,
+		strip: THREE.Texture,
 	) {
 		this.info = info;
 		this.architecture = scene;
@@ -83,12 +99,12 @@ export class Stadium {
 		const [c, ctx] = canvas(1280, 640);
 		this.screen = { canvas: c, ctx, texture: canvasTexture(c) };
 		this.screen.texture.flipY = false;
-		const night = VENUES[venue].time === "night";
-		const haze = HAZE[venue];
+		const haze = hazeAt(venue, night);
 		const lights = info.lights.map((l) => new THREE.Vector3(...l.pos));
 		if (night) this.group.add(lampGlow(lights));
-		const strip = ledStrip();
-		strip.flipY = false;
+		this.boards = strip;
+		strip.wrapS = THREE.RepeatWrapping;
+		strip.anisotropy = quality.anisotropy;
 		scene.traverse((o) => {
 			const mesh = o as THREE.Mesh;
 			if (!mesh.isMesh) return;
@@ -96,7 +112,7 @@ export class Stadium {
 			mesh.updateMatrix();
 			const src = mesh.material as THREE.MeshStandardMaterial;
 			for (const tex of [src.map, src.normalMap, src.roughnessMap]) {
-				if (tex) tex.anisotropy = Math.min(quality.anisotropy, 8);
+				if (tex) tex.anisotropy = quality.anisotropy;
 			}
 			mesh.castShadow = false;
 			mesh.receiveShadow = false;
@@ -135,7 +151,7 @@ export class Stadium {
 					src.roughness = 0.95;
 					break;
 				case "M_Bay":
-					this.water(src);
+					this.water(src, night);
 					break;
 				case "M_Glass":
 					roomGlass(mesh, src, night, this.reflection);
@@ -160,32 +176,57 @@ export class Stadium {
 					break;
 				default:
 					src.envMapIntensity = night ? 1.25 : 1;
-					if (night && src.name.startsWith("M_Tower")) {
+					if (!night && src.name.startsWith("M_Tower")) {
+						// The original waterfront atlas records lit windows. In daylight they reflect the sky.
+						src.onBeforeCompile = (s) => {
+							s.fragmentShader = s.fragmentShader.replace(
+								"#include <map_fragment>",
+								`#include <map_fragment>
+								diffuseColor.rgb = vec3(0.09,0.17,0.25) + min(diffuseColor.g, 0.19) * vec3(0.92,1.12,1.26);`,
+							);
+						};
+					} else if (night && src.name.startsWith("M_Tower")) {
 						src.emissive.set(0xffffff);
 						src.emissiveMap = src.map;
 						src.emissiveIntensity = 0.48;
 						src.color.setScalar(0.12);
 					}
 			}
-			if (mesh.geometry.hasAttribute("_gi")) bakedLight(src, night);
+			const gi = mesh.geometry.getAttribute(night ? "_gi_night" : "_gi_day");
+			if (gi) {
+				mesh.geometry.setAttribute("_gi", gi);
+				mesh.geometry.deleteAttribute("_gi_day");
+				mesh.geometry.deleteAttribute("_gi_night");
+				bakedLight(src, night, quality.name !== "low");
+			}
 			this.addHaze(mesh.material as THREE.Material, haze);
 		});
-		this.trees = new Trees(grove.model, grove.spots, venue, quality, (m) => this.addHaze(m, haze));
-		this.group.add(scene, crowd.group, this.trees.group);
+		this.trees = new Trees(grove.model, grove.spots, night, quality, (m) => this.addHaze(m, haze));
+		const city = skyline(venue, night, quality, info.sun);
+		this.addHaze(city.material, { ...haze, amount: haze.amount * 1.7 });
+		this.group.add(scene, crowd.group, this.trees.group, city);
 	}
 
-	static async load(loader: Loader, venue: VenueId, quality: Quality, flagMap: THREE.Texture, sides: Sides) {
+	static async load(
+		loader: Loader,
+		venue: VenueId,
+		quality: Quality,
+		flagMap: THREE.Texture,
+		sides: Sides,
+		time = VENUES[venue].time,
+	) {
+		const night = time === "night";
 		const dir = `/models/stadiums/${venue}/`;
-		const [gltf, info, seats, people, trees, spots] = await Promise.all([
+		const [gltf, info, seats, people, trees, spots, strip] = await Promise.all([
 			loader.model(`${dir}stadium.glb`, 6),
 			loader.json<StadiumInfo>(`${dir}stadium.json`),
 			loader.floats(`${dir}seats.bin`),
 			People.load(loader),
 			loader.model("/models/props/trees.glb", 3),
 			loader.json<TreeSpot[]>(`${dir}trees.json`),
+			loader.texture("/models/props/boards.webp"),
 		]);
-		const night = VENUES[venue].time === "night";
-		const haze = HAZE[venue];
+		const haze = hazeAt(venue, night);
 		const crowd = new Crowd(seats, people, venue, sides, quality, {
 			ambient: night ? new THREE.Color(0.24, 0.28, 0.38) : new THREE.Color(0.58, 0.67, 0.83),
 			sun: night ? new THREE.Color(0, 0, 0) : new THREE.Color(1.86, 1.48, 1.04),
@@ -203,7 +244,7 @@ export class Stadium {
 				return 0.65 + 0.35 * beam - back * (0.53 - 0.13 * beam);
 			});
 		}
-		return new Stadium(gltf.scene, info, crowd, { model: trees.scene, spots }, venue, quality, flagMap);
+		return new Stadium(gltf.scene, info, crowd, { model: trees.scene, spots }, venue, quality, flagMap, night, strip);
 	}
 
 	/** Distance haze, stronger low down, so the far stands sit back in the shot. */
@@ -261,7 +302,7 @@ export class Stadium {
 	}
 
 	/** Project the reflected sightline onto the bridge, broken up by wind ripples. */
-	private water(m: THREE.MeshStandardMaterial) {
+	private water(m: THREE.MeshStandardMaterial, night: boolean) {
 		m.onBeforeCompile = (s) => {
 			Object.assign(s.uniforms, this.wind);
 			s.vertexShader = s.vertexShader
@@ -292,7 +333,11 @@ uniform float uTime; varying vec3 vWater;`,
 						* (1.0 - smoothstep(28.0, 36.0, hit.y));
 					float deck = exp(-0.56 * abs(hit.y - 7.0)) * (1.0 - smoothstep(115.0, 124.0, abs(hit.x)));
 					vec3 lights = deck * vec3(0.37, 0.23, 0.09) + pier * vec3(0.13, 0.29, 0.54);
-					outgoingLight = outgoingLight * (0.14 + 0.55 * wave) + lights * (0.22 + ripple) * smoothstep(0.0, 0.08, span);
+					${
+						night
+							? "outgoingLight = outgoingLight * (0.14 + 0.55 * wave) + lights * (0.22 + ripple) * smoothstep(0.0, 0.08, span);"
+							: "outgoingLight = mix(outgoingLight, vec3(0.34,0.59,0.78), 0.28 + wave * 0.37) * (1.0 - 0.45 * max(pier, deck));"
+					}
 					#include <opaque_fragment>`,
 				);
 		};

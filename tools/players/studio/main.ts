@@ -39,7 +39,7 @@ const [stadium, kit, turf] = await Promise.all([
 	PlayerKit.load(loader, sides),
 	loadTurf(loader),
 ]);
-const field = new Field(venue, quality, turf);
+const field = new Field(venue, quality, turf, stadium.boards, world.night);
 world.light(stadium, field.group);
 world.scene.add(stadium.group, field.group);
 stadium.crowd.bake(renderer);

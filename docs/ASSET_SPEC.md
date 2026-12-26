@@ -89,12 +89,12 @@ Each `grab` clip also has `grabPoint` in root space.
 
 ## Stadiums: `public/models/stadiums/<id>/`
 
-Five grounds with distinct silhouettes and lighting. The last three adapt real venues to Eden’s field dimensions and use fictional names in the game.
+All five grounds support day and night matches. The last three adapt real venues to Eden’s field dimensions and use fictional names in the game.
 
-1. **`marine`** - "Marine Bay Stadium, Mumbai". Night match. Modern two-tier concrete-and-steel bowl,
+1. **`marine`** - "Marine Bay Stadium, Mumbai". Night by default. Modern two-tier concrete-and-steel bowl,
    white tensile cantilever roof with visible trusses, LED ribbon boards, glass media centre at one
    end, roof-edge floodlight banks plus towers, city skyline and a bay visible through one gap.
-2. **`shalimar`** - "Shalimar Gardens Ground, Lahore". Late-afternoon sun. Low red-brick and
+2. **`shalimar`** - "Shalimar Gardens Ground, Lahore". Late-afternoon sun by default. Low red-brick and
    sandstone ground: Mughal-arched pavilion with chhatris and jharokha balconies at one end, single
    open-tier stands with fabric shade sails, grass banks, four lattice floodlight towers, big
    trees beyond, minarets and low city roofline in the distance.
@@ -113,9 +113,11 @@ Per stadium:
   material. Trim sheets/tiling textures at real texel density. Bake ambient occlusion into vertex colour
   (`COLOR_0`, white = unoccluded) - this matters a lot for realism.
 - The production build runs Blender Cycles on the static architecture and seats at 64 samples per
-  vertex with up to three diffuse bounces. The separate `_GI` attribute is a normalized unsigned-byte
-  `VEC4`. Decode white diffuse radiance as `4 * rgb * rgb` in the vertex shader, with alpha reserved
-  at 255. Keep albedo and occlusion in `COLOR_0`. Day bakes include skylight and reflected sunlight.
+  vertex with up to three diffuse bounces per lighting pass. Each model carries `_GI_DAY` and `_GI_NIGHT`
+  as normalized unsigned-byte `VEC4` attributes. The packer stores green directly, red and blue as
+  differences from green in steps of three with a bias of 128, and alpha at 255. Reverse the packing
+  before decoding white diffuse radiance as `4 * rgb * rgb` in the vertex shader. Albedo and occlusion
+  stay in `COLOR_0`. Day bakes include skylight and reflected sunlight.
   Night bakes include direct and reflected floodlighting. The game supplies direct sunlight, specular
   reflections and all moving-object lighting. Rebuild after changing geometry, the sun or the lamp
   layout. The `--draft` build skips the lighting bakes.
@@ -134,6 +136,8 @@ Per stadium:
 
 Shared props in `public/models/props/`:
 
+- `boards.webp` contains eight fictional ads. Running `python tools/players/garments/kit.py` generates
+  the strip and matching shirt prints. The first run caches the lettering fonts under `tools/.cache/lettering`.
 - `stumps.glb`: nodes `Stump_1..3` (origin at each stump's base, 0.71 m tall, on the crease line along X, 0.2286 m
   overall width) and `Bail_1..2`; LED-style zing bails and stumps with a separate `M_StumpLED` material.
 - `camera_op.glb` (TV camera on tripod with operator, <4k tris), `drinks_cart.glb`, `boundary_cone.glb`.

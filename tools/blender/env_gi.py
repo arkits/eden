@@ -232,5 +232,5 @@ def bake(builder, meta, night, samples=64):
     for mat, group in receivers:
         end = start + len(group.p)
         rgb = rgba[start:end, :3]
-        group.gi = encode(mat, group, rgb)
+        group.gi["_GI_NIGHT" if night else "_GI_DAY"] = encode(mat, group, rgb)
         start = end

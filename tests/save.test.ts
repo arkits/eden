@@ -14,6 +14,18 @@ const context = { venue: "marine", difficulty: "medium", human: "ind", reviews: 
 const view = (i: Innings) => ({ ...i, bowlers: [...i.bowlers.entries()] });
 
 describe("saved matches", () => {
+	it("keep the selected lighting and still accept saves without a time", () => {
+		const match = new Match(5, "ind");
+		for (const time of ["day", "night"] as const) {
+			const saved = saveMatch(match, { ...context, time });
+			expect(saved.time).toBe(time);
+			expect(restoreMatch(saved)).toBeDefined();
+		}
+		const legacy = saveMatch(match, context);
+		delete legacy.time;
+		expect(restoreMatch(legacy)).toBeDefined();
+	});
+
 	it("come back exactly as they were, after any ball", () => {
 		for (let seed = 1; seed <= 12; seed++) {
 			const rng = new Rng(seed);

@@ -90,6 +90,17 @@ const SCENES = {
 	"menu/shalimar": { venue: "shalimar", who: [], cam: [[-34, 11, 56], [4, 8, -30], 52], size: [1200, 900] },
 };
 
+// Shoot the alternate time from the same camera for the live match setup preview.
+for (const [venue, time] of Object.entries({
+	marine: "day",
+	mcg: "day",
+	shalimar: "night",
+	lords: "night",
+	newlands: "night",
+})) {
+	SCENES[`menu/${venue}-${time}`] = { ...SCENES[`menu/${venue}`], time };
+}
+
 const browser = await chromium.launch({
 	channel: "chromium",
 	args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--enable-gpu", "--ignore-gpu-blocklist"],
@@ -103,7 +114,7 @@ for (const [name, s] of Object.entries(SCENES)) {
 	page.on("pageerror", (e) => console.log(e.message));
 	const q = draft ? "high" : "ultra";
 	await page.goto(
-		`${url}/?auto=watch&team=${s.bat ?? "ind"}&opponent=${s.opponent ?? "pak"}&bat=${s.bat ?? "ind"}&overs=2&seed=4&venue=${s.venue}&q=${q}&debug`,
+		`${url}/?auto=watch&team=${s.bat ?? "ind"}&opponent=${s.opponent ?? "pak"}&bat=${s.bat ?? "ind"}&overs=2&seed=4&venue=${s.venue}&time=${s.time ?? ""}&q=${q}&debug`,
 	);
 	await page.waitForFunction(() => document.title === "ready", null, { timeout: 120_000 });
 	await page.addStyleTag({ content: "#ui{display:none!important}" });

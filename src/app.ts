@@ -7,7 +7,7 @@ import "./ui/style.css";
 import * as THREE from "three";
 import { AudioDesk } from "./audio/audio.ts";
 import { defaultOpponent, type Sides, TEAMS, type TeamId } from "./data/teams.ts";
-import { VENUES, type VenueId } from "./data/venues.ts";
+import { type TimeOfDay, VENUES, type VenueId } from "./data/venues.ts";
 import { Abandoned } from "./game/clock.ts";
 import { Director } from "./game/director.ts";
 import { Input } from "./game/input.ts";
@@ -51,7 +51,7 @@ class App {
 	/** A ground has loaded since the game opened. */
 	private started = false;
 	/** The last choices that loaded. */
-	private loaded?: Pick<Settings, "venue" | "team" | "opponent">;
+	private loaded?: Pick<Settings, "venue" | "time" | "team" | "opponent">;
 
 	constructor() {
 		const canvas = document.querySelector("#view") as HTMLCanvasElement;
@@ -126,6 +126,7 @@ class App {
 				opponent: opponent && opponent !== team && Object.hasOwn(TEAMS, opponent) ? opponent : defaultOpponent(team),
 				overs: Number(q.get("overs") ?? 2),
 				venue: q.get("venue") ?? "marine",
+				time: q.get("time") === "day" || q.get("time") === "night" ? q.get("time") : undefined,
 			});
 			if (q.get("q")) this.settings.quality = q.get("q") as QualityName;
 			await this.playMatch(q.get("bat") as TeamId | null);
@@ -133,7 +134,7 @@ class App {
 			return;
 		}
 		for (;;) {
-			await this.prepare(this.settings.venue, [this.settings.team, this.settings.opponent]);
+			await this.prepare(this.settings.venue, [this.settings.team, this.settings.opponent], this.settings.time);
 			this.idleCamera();
 			this.atTitle = true;
 			void this.audio.music("theme", true);
@@ -149,11 +150,11 @@ class App {
 	}
 
 	/** Load the ground if it is not the one already standing. */
-	private async prepare(venue: VenueId, sides: Sides) {
+	private async prepare(venue: VenueId, sides: Sides, time = VENUES[venue].time) {
 		const quality = this.settings.quality === "auto" ? this.auto : this.settings.quality;
-		const key = `${venue}:${quality}:${[...sides].sort().join(":")}`;
+		const key = `${venue}:${time}:${quality}:${[...sides].sort().join(":")}`;
 		if (this.stage && this.stageKey === key) return;
-		const screen = this.started ? this.travel(venue) : boot;
+		const screen = this.started ? this.travel(venue, time) : boot;
 		this.stage?.dispose();
 		this.stage = undefined;
 		const t = performance.now();
@@ -163,7 +164,7 @@ class App {
 		tag("quality", quality);
 		let stage: Stage;
 		try {
-			stage = await Stage.load(this.host, this.renderer, venue, QUALITY[quality], loader, sides);
+			stage = await Stage.load(this.host, this.renderer, venue, QUALITY[quality], loader, sides, time);
 			stage.setFielding(sides[1]);
 			await stage.warmUp();
 		} catch (e) {
@@ -182,15 +183,15 @@ class App {
 		this.started = true;
 		this.stage = stage;
 		this.stageKey = key;
-		this.loaded = { venue, team: sides[0], opponent: sides[1] };
+		this.loaded = { venue, time, team: sides[0], opponent: sides[1] };
 		this.apply();
 		log("Stadium ready", { venue, quality, seconds: Math.round((performance.now() - t) / 100) / 10 });
 		screen.done();
 	}
 
 	/** Shown on the way to a different ground. The first one of all loads behind the start screen. */
-	private travel(venue: VenueId) {
-		const { name, city, time, blurb } = VENUES[venue];
+	private travel(venue: VenueId, time: TimeOfDay) {
+		const { name, city, blurb } = VENUES[venue];
 		const bar = h("i");
 		const el = h(
 			"div",
@@ -247,9 +248,9 @@ class App {
 		}
 		const back = restored ? from : undefined;
 		const s = this.settings;
-		const { overs, venue, difficulty } = back ?? s;
+		const { overs, venue, difficulty, time = VENUES[venue].time } = back ?? s;
 		const sides: Sides = restored?.match.sides ?? [s.team, s.opponent];
-		await this.prepare(venue, sides);
+		await this.prepare(venue, sides, time);
 		const stage = this.stage as Stage;
 		const human = back ? back.human : s.spectate ? undefined : s.team;
 		const hud = new Hud(this.ui, (a) => this.input.emit(a));
@@ -287,7 +288,7 @@ class App {
 					: {
 							ball: (b, m, reviews) => {
 								if (b) this.career.ball(b);
-								const saved = saveMatch(m, { venue, difficulty, human, reviews });
+								const saved = saveMatch(m, { venue, time, difficulty, human, reviews });
 								save("match", m.result ? undefined : saved);
 								desktop?.presence("#Status_Match", { score: saved.summary, ground: VENUES[venue].name });
 							},

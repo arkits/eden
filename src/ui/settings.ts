@@ -1,6 +1,6 @@
 import type { Levels } from "../audio/audio.ts";
 import { defaultOpponent, type TeamId } from "../data/teams.ts";
-import type { VenueId } from "../data/venues.ts";
+import type { TimeOfDay, VenueId } from "../data/venues.ts";
 import { type Bind, type Bindings, type Input, keyName } from "../game/input.ts";
 import { desktop, load, save } from "../platform.ts";
 import type { QualityName } from "../render/quality.ts";
@@ -13,6 +13,7 @@ export interface Settings {
 	opponent: TeamId;
 	spectate: boolean;
 	venue: VenueId;
+	time?: TimeOfDay;
 	overs: number;
 	difficulty: Difficulty;
 	autoRun: boolean;

@@ -16,6 +16,7 @@ float eFbm(vec2 p) {
 /** Mowing pattern: which way the grass was laid at a point, and how that looks from the camera. */
 export const TURF = /* glsl */ `
 uniform float uMow;
+uniform bool uFloodlit;
 vec3 eTurf(vec2 w, vec2 toCam, float detail) {
 	// 0: broad straight bands with a cross-cut. 1: diagonal chequerboard.
 	vec2 dir = uMow < 0.5 ? vec2(0.0, 1.0) : normalize(vec2(1.0, 1.0));
@@ -40,7 +41,7 @@ vec3 eTurf(vec2 w, vec2 toCam, float detail) {
 	vec3 c = mix(deep, fresh, clamp(0.53 + k + (mott - 0.5) * 0.84 + tracks * 0.14, 0.0, 1.0));
 	c = mix(c, dry, smoothstep(0.46, 0.83, eFbm(w * 0.07 + 9.0)) * 0.31);
 	// The beams overlap at the wicket and fall away near the boundary.
-	if (uMow > 0.5) c *= mix(1.18, 0.77, smoothstep(18.0, 75.0, length(w)));
+	if (uFloodlit) c *= mix(1.18, 0.77, smoothstep(18.0, 75.0, length(w)));
 	// The square around the pitch is shorter, paler and more worn.
 	vec2 q = abs(w) - vec2(11.0, 11.5);
 	float square = 1.0 - smoothstep(0.0, 1.2, max(q.x, q.y) + (eNoise(w * 0.8) - 0.5));

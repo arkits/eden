@@ -321,7 +321,11 @@ export class Director {
 		hud.visible(false);
 		hud.skippable(true);
 		void audio.music("intro");
-		if (match.sides.includes("ind") && match.sides.includes("pak") && (o.venue === "marine" || o.venue === "shalimar"))
+		if (
+			match.sides.includes("ind") &&
+			match.sides.includes("pak") &&
+			(stage.world.night ? o.venue === "marine" : o.venue === "shalimar")
+		)
 			audio.say(`intro_${o.venue}`, 3);
 		this.layoutIdle();
 		const opening = new Opening(

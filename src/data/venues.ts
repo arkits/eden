@@ -1,12 +1,14 @@
 import type { Sides, TeamId } from "./teams.ts";
 
 export type VenueId = "marine" | "shalimar" | "lords" | "mcg" | "newlands";
+export type TimeOfDay = "day" | "night";
 export interface Venue {
 	id: VenueId;
 	home: TeamId;
 	name: string;
 	city: string;
-	time: "night" | "day";
+	/** Default for new fixtures and matches saved before time selection. */
+	time: TimeOfDay;
 	blurb: string;
 	/** Pitch character, all multipliers around 1. */
 	bounce: number;

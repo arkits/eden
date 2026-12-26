@@ -14,9 +14,9 @@ import {
 import * as THREE from "three";
 import { VENUES, type VenueId } from "../data/venues.ts";
 import { Dissolve } from "./dissolve.ts";
-import { NOISE } from "./glsl.ts";
 import type { Quality } from "./quality.ts";
 import { shadowProxies } from "./shading.ts";
+import { sky } from "./sky.ts";
 import type { Stadium } from "./stadium.ts";
 import { StandSun } from "./standSun.ts";
 import { TemporalScenePass } from "./temporal.ts";
@@ -63,6 +63,7 @@ export class World {
 	readonly camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.12, 900);
 	readonly quality: Quality;
 	readonly night: boolean;
+	private readonly venue: VenueId;
 	private standSun?: StandSun;
 	private reflection?: Stadium["reflection"];
 	private readonly composer: EffectComposer;
@@ -82,11 +83,18 @@ export class World {
 	private fast = 0;
 	private readonly host: HTMLElement;
 
-	constructor(host: HTMLElement, renderer: THREE.WebGLRenderer, venue: VenueId, quality: Quality) {
+	constructor(
+		host: HTMLElement,
+		renderer: THREE.WebGLRenderer,
+		venue: VenueId,
+		quality: Quality,
+		time = VENUES[venue].time,
+	) {
 		this.host = host;
 		this.renderer = renderer;
 		this.quality = quality;
-		this.night = VENUES[venue].time === "night";
+		this.venue = venue;
+		this.night = time === "night";
 		renderer.shadowMap.enabled = true;
 		renderer.shadowMap.type = THREE.PCFShadowMap;
 		shadowProxies(renderer);
@@ -157,10 +165,12 @@ export class World {
 	light(stadium: Stadium, field: THREE.Object3D) {
 		const lamps = stadium.info.lights.map((l) => new THREE.Vector3(...l.pos));
 		const pm = new THREE.PMREMGenerator(this.renderer);
+		const s = new THREE.Vector3(...stadium.info.sun).normalize();
+		const dome = sky(this.venue, this.night, s);
 		if (this.night) {
 			this.scene.environment = pm.fromScene(this.nightStudio(lamps), 0.02).texture;
 			this.scene.environmentIntensity = 0.62;
-			this.addSky(this.nightSky());
+
 			// Keep the same total intensity across four and six tower grounds.
 			const towers = lamps.filter((p) => p.y >= 35);
 			towers.forEach((p, i) => {
@@ -168,11 +178,10 @@ export class World {
 				this.key(p.clone().normalize(), new THREE.Color(1, 0.985, 0.95), 5.28 / towers.length, casts);
 			});
 		} else {
-			const s = new THREE.Vector3(...stadium.info.sun).normalize();
 			this.standSun = new StandSun(this.renderer, stadium.architecture, field, s, this.quality);
 			const studio = new THREE.Scene();
 			studio.add(
-				this.daySky(s),
+				dome,
 				new THREE.Mesh(
 					new THREE.CircleGeometry(90, 48).rotateX(-Math.PI / 2).translate(0, -1.6, 0),
 					new THREE.MeshBasicMaterial({ color: new THREE.Color(0.13, 0.16, 0.07) }),
@@ -180,9 +189,10 @@ export class World {
 			);
 			this.scene.environment = pm.fromScene(studio, 0.01).texture;
 			this.scene.environmentIntensity = 1.35;
-			this.addSky(this.daySky(s));
+
 			this.key(s.clone(), new THREE.Color(1, 0.86, 0.68), 5.2, true, 2048);
 		}
+		this.addSky(dome);
 		pm.dispose();
 	}
 
@@ -244,55 +254,6 @@ export class World {
 		TemporalScenePass.backdrop(m);
 		this.skies.push(m);
 		this.scene.add(m);
-	}
-
-	private nightSky() {
-		return this.sky(/* glsl */ `
-			float h = max(d.y, 0.0);
-			vec3 c = mix(vec3(0.030, 0.052, 0.105), vec3(0.004, 0.009, 0.026), smoothstep(0.0, 0.55, h));
-			c += vec3(0.10, 0.075, 0.05) * exp(-h * 11.0);
-			float cl = eFbm(d.xz / (h + 0.22) * 1.1);
-			c += vec3(0.022, 0.03, 0.05) * smoothstep(0.5, 0.85, cl) * smoothstep(0.02, 0.3, h);
-			vec2 sp = d.xz / (h + 0.3) * 160.0;
-			float st = step(0.9965, eHash(floor(sp))) * smoothstep(0.25, 0.7, h) * (1.0 - smoothstep(0.45, 0.7, cl));
-			c += st * vec3(0.35, 0.4, 0.5) * smoothstep(0.5, 0.0, length(fract(sp) - 0.5));
-		`);
-	}
-
-	private daySky(sun: THREE.Vector3) {
-		return this.sky(
-			/* glsl */ `
-			float h = max(d.y, 0.0);
-			float s = max(dot(d, uSun), 0.0);
-			vec3 zen = vec3(0.13, 0.32, 0.74), hor = vec3(0.98, 0.84, 0.68);
-			vec3 c = mix(hor, zen, 1.0 - exp(-h * 5.6));
-			c = mix(c, vec3(1.0, 0.74, 0.42), pow(s, 5.0) * 0.5 * exp(-h * 1.6));
-			vec2 q = d.xz / (h + 0.16);
-			float a = eFbm(q * 0.75 + 3.0), b = eFbm(q * 2.3 + a * 1.7);
-			float cl = smoothstep(0.50, 0.86, a * 0.68 + b * 0.42) * smoothstep(0.015, 0.16, h);
-			float edge = eFbm(q * 0.75 + 3.0 + uSun.xz * 0.12);
-			vec3 cc = mix(vec3(0.62, 0.60, 0.66), vec3(1.35, 1.10, 0.86), clamp(0.55 + (a - edge) * 5.0 + pow(s, 3.0) * 0.4, 0.0, 1.0));
-			c = mix(c, cc, cl * 0.85);
-			c += vec3(1.0, 0.82, 0.55) * (pow(s, 900.0) * 14.0 + pow(s, 60.0) * 0.5);
-		`,
-			sun,
-		);
-	}
-
-	private sky(body: string, sun = new THREE.Vector3(0, 1, 0)) {
-		const m = new THREE.Mesh(
-			new THREE.SphereGeometry(600, 48, 24),
-			new THREE.ShaderMaterial({
-				side: THREE.BackSide,
-				depthWrite: false,
-				uniforms: { uSun: { value: sun } },
-				vertexShader: `varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }`,
-				fragmentShader: `varying vec3 vD; uniform vec3 uSun; ${NOISE} void main() { vec3 d = normalize(vD); ${body} gl_FragColor = vec4(c, 1.0); }`,
-			}),
-		);
-		m.frustumCulled = false;
-		m.renderOrder = -10;
-		return m;
 	}
 
 	/** Swing the sky and every light half a turn. */

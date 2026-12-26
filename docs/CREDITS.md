@@ -52,3 +52,5 @@ The music is original, synthesised by `tools/audio/compose.mjs`. Sound effects a
 ## Type
 
 [Barlow Condensed](https://github.com/jpt/barlow) by Jeremy Tribby, under the SIL Open Font License.
+
+The fictional sponsors use [Orbitron](https://github.com/theleagueof/orbitron), [Pacifico](https://github.com/googlefonts/Pacifico), [Archivo Black](https://github.com/Omnibus-Type/ArchivoBlack), [Cinzel](https://github.com/NDISCOVER/Cinzel), [Fraunces](https://github.com/undercasetype/Fraunces), [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) and Alfa Slab One under the SIL Open Font License, and Permanent Marker under Apache 2.0. Only the rendered designs ship with the game.

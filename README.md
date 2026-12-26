@@ -10,7 +10,7 @@ A cricket game for the browser and desktop, presented like a TV broadcast. Pick 
 
 - Full T20 matches, 50-over one-day matches, or 2, 5 and 10 over games
 - Five grounds with different pitch conditions, including recreations of Lord’s in London (St John’s Wood Ground), the MCG in Melbourne (Yarra Park Stadium) and Newlands in Cape Town (Table Mountain Oval)
-- Play under lights in Mumbai or Melbourne, or in daylight in Lahore, London or Cape Town
+- Choose daylight or floodlights at any of the five grounds
 - Batting on timing and direction, with 14 strokes that depend on the ball you get. On easy, the landing marker turns green when it is time to hit
 - Bowling with a choice of ball, a landing marker and a release meter
 - Powerplays, free hits, bowling limits, lbw reviews with ball tracking, and super overs
@@ -92,7 +92,7 @@ The [Desktop workflow](.github/workflows/desktop.yml) builds and tests all three
 The website is a progressive web app. `src/sw.ts` is its service worker, and `vite.config.ts` gives it the list of files at build time. It does not run under `npm run dev`.
 
 - In a browser tab, the grounds, teams and sounds you have played with are kept for playing offline.
-- Once installed, the app downloads all of them in the background, about 95 MB. It does not when the browser's data saver is on.
+- Once installed, the app downloads all of them in the background, about 100 MB. It does not when the browser's data saver is on.
 - A new version is picked up the next time the game opens online.
 
 To check all of this against a build, run `npm run build && node tools/offline.mjs`.

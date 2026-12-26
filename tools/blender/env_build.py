@@ -2096,7 +2096,8 @@ def build(city):
         sun = [0.7, 0.61, -0.37]
     meta = {"lights": lights, "cameras": cams, "sun": sun}
     if "--draft" not in sys.argv:
-        env_gi.bake(s, meta, city in ("marine", "mcg"))
+        for night in (False, True):
+            env_gi.bake(s, meta, night)
         s.bake(
             {
                 chair,

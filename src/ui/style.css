@@ -1086,7 +1086,7 @@ kbd {
 }
 .setup .form {
 	align-content: start;
-	gap: calc(var(--u) * 3);
+	gap: calc(var(--u) * 1.9);
 }
 .setup .opts button {
 	font-size: calc(var(--u) * 2.6);
@@ -1685,6 +1685,18 @@ kbd.face {
 	}
 	.card .how {
 		display: none;
+	}
+}
+@media (max-width: 760px) and (min-height: 700px) {
+	.setup .tiles:has(.chosen) {
+		grid-template-rows: auto 1fr;
+	}
+	.chosen {
+		display: grid;
+		padding-top: 14vh;
+	}
+	.chosen b {
+		font-size: calc(var(--u) * 3.2);
 	}
 }
 @media (max-height: 520px) {
