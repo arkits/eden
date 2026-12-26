@@ -1,6 +1,6 @@
 // Strokes: footwork without skating, and the fastest moment of the swing on the ball.
-import { clamp, ease, path, vec } from "./body.mjs";
-import { clearTurf, shiftHips, step } from "./moves.mjs";
+import { about, B, clamp, ease, NAMES, path, vec, window } from "./body.mjs";
+import { clearTurf, shiftHips, step, TRUNK } from "./moves.mjs";
 
 const TOE = vec(0, 0.86, 0);
 
@@ -122,5 +122,46 @@ export function slogMid(clip) {
 	tempo(clip, { t0: 0.17, t1: 0.68, peak: 20.5 });
 	step(clip, "L", { from: 0.18, to: 0.36, like: 0.46, free: 0.6, lift: 0.05, still: true });
 	step(clip, "L", { begin: 0.46, from: 1.4, to: 1.64, like: 2.1, level: true });
+	return clearTurf(clip);
+}
+
+const yaw = (r) => {
+	const z = vec(0, 0, 1).applyQuaternion(r);
+	return Math.atan2(z.x, z.z);
+};
+const turnY = (angle) => about(vec(0, 1, 0), angle);
+
+/** Down on the back knee like the sweep, with the swing of the slog. A kneeling batter cannot turn as far, so the chest
+ * takes about half of the slog's turn after the ball and the pelvis a third. */
+export function slogSweep(sweep, slog) {
+	const clip = sweep.clone("slog_sweep");
+	const UP = NAMES.slice(B.spine).filter((n) => !/^(thigh|shin|foot|toe|hips)/.test(n));
+	const square = -0.6;
+	step(clip, "L", { from: 0.02, to: 0.2, like: 0.36, free: 0.6, lift: 0.05 });
+	step(clip, "L", { begin: 0.36, from: 1.28, to: 1.52, like: 2.1 });
+	step(clip, "R", { from: 0.02, to: 0.2, free: 0.2, lift: 0.03 });
+	clip.each((b, t, i) => {
+		const s = slog.frames[i];
+		const chest = yaw(s.R[B.chest]);
+		const past = Math.max(0, chest - square);
+		const feet = ["L", "R"].map((side) => [b.at(`foot_${side}`), b.R[B[`foot_${side}`]].clone()]);
+		b.set("hips", turnY(0.3 * past).multiply(b.R[B.hips]));
+		for (const [k, side] of ["L", "R"].entries())
+			b.reach(`leg_${side}`, feet[k][0], { keep: true, rotation: feet[k][1] });
+		const pelvis = b.R[B.hips].clone();
+		for (const n of UP) {
+			b.q[B[n]].copy(s.q[B[n]]);
+			b.o[B[n]].copy(s.o[B[n]]);
+		}
+		b.solve();
+		const top = turnY(-0.5 * past).multiply(s.R[B.chest]);
+		for (const [k, n] of TRUNK.entries()) b.set(n, pelvis.clone().slerp(top, (k + 1) / 3));
+		// Meet the ball in front of the pad and clear of the turf.
+		const hit = window(t, 0.18, 0.38, 0.42, 0.62);
+		if (hit === 0) return;
+		b.turn(TRUNK, turnY(0.2 * hit));
+		for (const side of ["R", "L"])
+			b.reach(`arm_${side}`, b.at(`hand_${side}`).add(vec(0, 0.13, 0.06).multiplyScalar(hit)), { keep: true });
+	});
 	return clearTurf(clip);
 }

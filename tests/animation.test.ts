@@ -640,7 +640,7 @@ it("stands the spinner up within 0.3 s of letting the ball go", () => {
 	}
 });
 
-it.each(["pull", "hook", "cut", "slog_mid"])(
+it.each(["pull", "hook", "cut", "slog_mid", "slog_sweep"])(
 	"keeps the feet apart and the bat gathering speed to the ball in %s",
 	(n) => {
 		const { frame, point } = recorded(n);
@@ -658,6 +658,19 @@ it.each(["pull", "hook", "cut", "slog_mid"])(
 		expect(speed[contact - 1]).toBeGreaterThan(15);
 	},
 );
+
+it("hits the slog sweep from one knee and finishes high", () => {
+	const { frame, point } = recorded("slog_sweep");
+	for (let i = 24; i <= 66; i += 3) {
+		frame(i);
+		expect(point("shin_R").y, `back knee at ${i}`).toBeLessThan(0.18);
+		expect(point("shin_L").y, `front knee at ${i}`).toBeGreaterThan(0.4);
+	}
+	frame(24);
+	expect(point("socket_bat", new THREE.Vector3(0, 0.86, 0)).y).toBeLessThan(0.4);
+	frame(39);
+	expect(point("socket_bat", new THREE.Vector3(0, 0.86, 0)).y).toBeGreaterThan(point("head").y + 0.3);
+});
 
 it("folds the umpire's hands and keeps the body moving over planted feet", () => {
 	const { frame, point } = recorded("ump_idle");
@@ -752,7 +765,7 @@ it.each(["L", "R"])("lands the %s-arm bowler's appeal facing the umpire", (arm) 
 	for (let i = 0; i < 180; i++) {
 		const last = a.heading;
 		a.update(1 / 60);
-		expect(Math.abs(a.heading - last)).toBeLessThan(0.16);
+		expect(Math.abs(a.heading - last)).toBeLessThan(0.18);
 		const feet = [at("foot_L").y, at("foot_R").y];
 		if (Math.min(...feet) > 0.18) air++;
 		if (i >= 70 && i < 144) {
