@@ -1,6 +1,9 @@
-export type VenueId = "marine" | "shalimar";
+import type { Sides, TeamId } from "./teams.ts";
+
+export type VenueId = "marine" | "shalimar" | "lords" | "mcg" | "newlands";
 export interface Venue {
 	id: VenueId;
+	home: TeamId;
 	name: string;
 	city: string;
 	time: "night" | "day";
@@ -13,22 +16,64 @@ export interface Venue {
 export const VENUES: Record<VenueId, Venue> = {
 	marine: {
 		id: "marine",
+		home: "ind",
 		name: "Marine Bay Stadium",
 		city: "Mumbai",
 		time: "night",
-		blurb: "Night match under lights. Quick, true bounce and a fast outfield.",
+		blurb: "Quick, true bounce and a fast outfield.",
 		bounce: 1.06,
 		pace: 1.02,
 		turn: 0.85,
 	},
 	shalimar: {
 		id: "shalimar",
+		home: "pak",
 		name: "Shalimar Gardens Ground",
 		city: "Lahore",
 		time: "day",
-		blurb: "Late-afternoon sun on a dry surface. It grips, and spinners enjoy it.",
+		blurb: "A dry pitch with plenty of grip for spinners.",
 		bounce: 0.94,
 		pace: 0.97,
 		turn: 1.3,
 	},
+	lords: {
+		id: "lords",
+		home: "eng",
+		name: "St John’s Wood Ground",
+		city: "London",
+		time: "day",
+		blurb: "A grassy pitch takes a little pace off the ball.",
+		bounce: 1.02,
+		pace: 0.98,
+		turn: 0.95,
+	},
+	mcg: {
+		id: "mcg",
+		home: "aus",
+		name: "Yarra Park Stadium",
+		city: "Melbourne",
+		time: "night",
+		blurb: "A hard pitch gives the quicks extra bounce.",
+		bounce: 1.12,
+		pace: 1.03,
+		turn: 0.82,
+	},
+	newlands: {
+		id: "newlands",
+		home: "sa",
+		name: "Table Mountain Oval",
+		city: "Cape Town",
+		time: "day",
+		blurb: "Good carry for seamers and a little turn.",
+		bounce: 1.05,
+		pace: 1.01,
+		turn: 1.08,
+	},
 };
+
+/** At a neutral ground, split the stands evenly between the two teams. */
+export function crowdSides(venue: VenueId, sides: Sides): Sides {
+	const home = VENUES[venue].home;
+	const swap = home === sides[1] || (home !== sides[0] && sides[1] < sides[0]);
+	return swap ? [sides[1], sides[0]] : sides;
+}

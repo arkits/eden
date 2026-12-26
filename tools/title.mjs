@@ -26,7 +26,8 @@ for (const [name, o] of Object.entries({
 	await tap("Done");
 	for (const [press, menu] of [
 		["New match", "team"],
-		["Pakistan", "stadium"],
+		["Pakistan", "opponent"],
+		["India", "stadium"],
 		["Marine Bay", "length"],
 	]) {
 		await tap(press);

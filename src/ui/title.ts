@@ -38,7 +38,9 @@ export function titleScreen(
 			el.className = `title ${cls}`;
 			el.replaceChildren(h("div", { class: "in" }, ...body));
 			el.scrollTop = 0;
-			el.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+			const selected = el.querySelector<HTMLElement>(focus);
+			selected?.focus({ preventScroll: true });
+			selected?.scrollIntoView({ block: "nearest" });
 		};
 
 		const main = (at = 0) => {
@@ -97,40 +99,73 @@ export function titleScreen(
 				h("span", null, ...text),
 			);
 
+		const teams = (pick: (id: TeamId) => void, exclude?: TeamId) =>
+			h(
+				"div",
+				{ class: "tiles choices" },
+				...Object.values(TEAMS)
+					.filter((t) => t.id !== exclude)
+					.map((t) =>
+						tile(
+							t.id,
+							`team-${t.id}`,
+							() => pick(t.id),
+							h("b", null, t.name),
+							h("small", null, `Captain ${t.players.find((p) => p.captain)?.name}`),
+						),
+					),
+			);
+
+		const selectTeam = (id: TeamId, spectate: boolean) => {
+			if (id === s.opponent) s.opponent = s.team;
+			s.team = id;
+			s.spectate = spectate;
+			saveSettings(s);
+			opponent();
+		};
+
 		const team = () => {
-			const pick = (t: Settings["team"]) => () => {
-				set("team")(t);
-				ground();
-			};
-			const captain = (t: TeamId) => TEAMS[t].players.find((p) => p.captain)?.name;
 			step(
 				"Choose your team",
-				`[data-id="${s.team}"]`,
+				`[data-id="${s.spectate ? "watch" : s.team}"]`,
 				() => main(saved ? 1 : 0),
-				h(
-					"div",
-					{ class: "tiles" },
-					...(["ind", "pak"] as const).map((t) =>
-						tile(t, `team-${t}`, pick(t), h("b", null, TEAMS[t].name), h("small", null, `Captain ${captain(t)}`)),
-					),
-				),
+				teams((id) => selectTeam(id, false)),
 				h(
 					"button",
-					{ type: "button", class: "watch", "data-id": "watch", onclick: pick("watch"), onpointerenter: point },
+					{ type: "button", class: "watch", "data-id": "watch", onclick: watch, onpointerenter: point },
 					"Watch a match",
 					h("small", null, "The computer plays both sides"),
 				),
 			);
 		};
 
+		const watch = () =>
+			step(
+				"Choose the first team",
+				`[data-id="${s.team}"]`,
+				team,
+				teams((id) => selectTeam(id, true)),
+			);
+
+		const opponent = () =>
+			step(
+				`Who will play ${TEAMS[s.team].name}?`,
+				`[data-id="${s.opponent}"]`,
+				s.spectate ? watch : team,
+				teams((id) => {
+					set("opponent")(id);
+					ground();
+				}, s.team),
+			);
+
 		const ground = () => {
 			step(
 				"Choose a stadium",
 				`[data-id="${s.venue}"]`,
-				team,
+				opponent,
 				h(
 					"div",
-					{ class: "tiles" },
+					{ class: "tiles choices grounds" },
 					...Object.values(VENUES).map((v) =>
 						tile(
 							v.id,
@@ -150,7 +185,7 @@ export function titleScreen(
 
 		const match = () => {
 			step(
-				s.team === "watch" ? "Match length" : "Length and difficulty",
+				s.spectate ? "Match length" : "Length and difficulty",
 				".play",
 				ground,
 				h(
@@ -159,6 +194,7 @@ export function titleScreen(
 					h(
 						"div",
 						{ class: "form" },
+						h("h3", { class: "fixture" }, `${TEAMS[s.team].name} v ${TEAMS[s.opponent].name}`),
 						options(
 							"Overs a side",
 							[
@@ -171,7 +207,7 @@ export function titleScreen(
 							s.overs,
 							set("overs"),
 						),
-						s.team !== "watch" &&
+						!s.spectate &&
 							options(
 								"Difficulty",
 								[
@@ -193,11 +229,7 @@ export function titleScreen(
 							null,
 							h("small", { class: "where" }, `${VENUES[s.venue].city}, ${VENUES[s.venue].time}`),
 							h("b", null, VENUES[s.venue].name),
-							h(
-								"small",
-								null,
-								s.team === "watch" ? "The computer plays both sides" : `You play as ${TEAMS[s.team].name}`,
-							),
+							h("small", null, s.spectate ? "The computer plays both sides" : `You play as ${TEAMS[s.team].name}`),
 						),
 					),
 				),
@@ -206,7 +238,7 @@ export function titleScreen(
 
 		main();
 		// So the pictures are there when the menus that use them open.
-		for (const id of ["ind", "pak", ...Object.keys(VENUES)]) new Image().src = picture(id);
+		for (const id of [...Object.keys(TEAMS), ...Object.keys(VENUES)]) new Image().src = picture(id);
 	});
 }
 

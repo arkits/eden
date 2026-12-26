@@ -6,7 +6,7 @@ import "@fontsource/barlow-condensed/latin-800-italic.css";
 import "./ui/style.css";
 import * as THREE from "three";
 import { AudioDesk } from "./audio/audio.ts";
-import { otherTeam, type TeamId } from "./data/teams.ts";
+import { defaultOpponent, type Sides, TEAMS, type TeamId } from "./data/teams.ts";
 import { VENUES, type VenueId } from "./data/venues.ts";
 import { Abandoned } from "./game/clock.ts";
 import { Director } from "./game/director.ts";
@@ -112,9 +112,14 @@ class App {
 		boot.say("Loading");
 		const auto = q.get("auto");
 		if (auto) {
-			// Straight into a match, for tests: ?auto=ind|pak|watch&overs=2&venue=marine
+			// Straight into a match, e.g. ?auto=watch&team=eng&opponent=aus&bat=eng&venue=lords
+			const requested = auto === "watch" ? (q.get("team") ?? "ind") : auto;
+			const team = Object.hasOwn(TEAMS, requested) ? (requested as TeamId) : "ind";
+			const opponent = q.get("opponent");
 			Object.assign(this.settings, {
-				team: auto,
+				team,
+				spectate: auto === "watch",
+				opponent: opponent && opponent !== team && Object.hasOwn(TEAMS, opponent) ? opponent : defaultOpponent(team),
 				overs: Number(q.get("overs") ?? 2),
 				venue: q.get("venue") ?? "marine",
 			});
@@ -124,7 +129,7 @@ class App {
 			return;
 		}
 		for (;;) {
-			await this.prepare(this.settings.venue);
+			await this.prepare(this.settings.venue, [this.settings.team, this.settings.opponent]);
 			this.idleCamera();
 			this.atTitle = true;
 			void this.audio.music("theme", true);
@@ -139,9 +144,9 @@ class App {
 	}
 
 	/** Load the ground if it is not the one already standing. */
-	private async prepare(venue: VenueId) {
+	private async prepare(venue: VenueId, sides: Sides) {
 		const quality = this.settings.quality === "auto" ? this.auto : this.settings.quality;
-		const key = `${venue}:${quality}`;
+		const key = `${venue}:${quality}:${[...sides].sort().join(":")}`;
 		if (this.stage && this.stageKey === key) return;
 		const screen = this.started ? this.travel(venue) : boot;
 		this.stage?.dispose();
@@ -153,9 +158,8 @@ class App {
 		tag("quality", quality);
 		let stage: Stage;
 		try {
-			stage = await Stage.load(this.host, this.renderer, venue, QUALITY[quality], loader);
-			stage.setFielding("pak");
-			stage.setBatters("ind", []);
+			stage = await Stage.load(this.host, this.renderer, venue, QUALITY[quality], loader, sides);
+			stage.setFielding(sides[1]);
 			await stage.warmUp();
 		} catch (e) {
 			this.fail("The ground could not be loaded.", e);
@@ -197,8 +201,7 @@ class App {
 	private idleCamera() {
 		const stage = this.stage as Stage;
 		stage.setEnd(false);
-		stage.setFielding(otherTeam(this.settings.team === "pak" ? "pak" : "ind"));
-		stage.setBatters("ind", []);
+		stage.setFielding(this.settings.opponent);
 		stage.ballHolder = undefined;
 		stage.ball.object.visible = false;
 		stage.mood = 0.3;
@@ -231,9 +234,10 @@ class App {
 		const back = restored ? from : undefined;
 		const s = this.settings;
 		const { overs, venue, difficulty } = back ?? s;
-		await this.prepare(venue);
+		const sides: Sides = restored?.match.sides ?? [s.team, s.opponent];
+		await this.prepare(venue, sides);
 		const stage = this.stage as Stage;
-		const human = back ? back.human : s.team === "watch" ? undefined : s.team;
+		const human = back ? back.human : s.spectate ? undefined : s.team;
 		const hud = new Hud(this.ui, (a) => this.input.emit(a));
 		hud.visible(false);
 		void this.audio.preload();
@@ -241,10 +245,10 @@ class App {
 		const untouch = this.input.touch && human ? touchControls(this.ui, this.input) : undefined;
 
 		// The toss.
-		let first: TeamId = back?.first ?? forced ?? (Math.random() < 0.5 ? "ind" : "pak");
+		let first = forced && sides.includes(forced) ? forced : sides[Math.random() < 0.5 ? 0 : 1];
 		if (!back && !forced && human) {
-			if (Math.random() < 0.5) first = (await hud.toss()) === "bat" ? human : otherTeam(human);
-			else first = Math.random() < 0.55 ? human : otherTeam(human);
+			if (Math.random() < 0.5) first = (await hud.toss()) === "bat" ? human : s.opponent;
+			else first = Math.random() < 0.55 ? human : s.opponent;
 		}
 		const seed = q.get("seed");
 		const test = q.has("auto") && !q.has("career");
@@ -281,7 +285,7 @@ class App {
 							},
 						},
 			},
-			first,
+			first === sides[0] ? sides : [sides[1], sides[0]],
 		); // prettier-ignore
 		this.director = director;
 		director.onPause = () => this.pause(hud);

@@ -114,7 +114,7 @@ function checkUV(part, mode) {
 		}
 	}
 }
-for (const city of ["marine", "shalimar"]) {
+for (const city of ["marine", "shalimar", "lords", "mcg", "newlands"]) {
 	const path = base + "stadiums/" + city + "/";
 	const { groups, materials, calls, tris, size } = await load(path + "stadium.glb");
 	assert(materials <= 40 && calls <= 80 && tris >= 300000 && tris <= 450000 && size <= 12000000);
@@ -136,7 +136,8 @@ for (const city of ["marine", "shalimar"]) {
 	if (city === "marine") {
 		required.Ribbon = "Ribbon";
 		required.Bay = "Bay";
-	} else assert(!groups.has("Ribbon"));
+	} else if (city === "shalimar") assert(!groups.has("Ribbon"));
+	else required.Ribbon = "Ribbon";
 	for (const [name, m] of Object.entries(required)) {
 		const g = groups.get(name);
 		assert(g, name);

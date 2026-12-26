@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Rng } from "../core/math.ts";
+import type { VenueId } from "../data/venues.ts";
 import type { Loader } from "./assets.ts";
 
 export function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -62,15 +63,22 @@ export async function loadTurf(loader: Loader): Promise<TurfTextures> {
 /** Rolled clay: colour and height for the 22-yard strip. Canvas covers 3.66 m by 24 m. */
 export const PITCH_W = 3.66;
 export const PITCH_L = 24;
-export function pitchTextures(tone: "marine" | "shalimar") {
+export function pitchTextures(venue: VenueId) {
 	const W = 1024;
 	const H = 4096;
-	const rng = new Rng(tone === "marine" ? 21 : 34);
+	const { seed, base, grass, cracks } = {
+		marine: { seed: 21, base: [186, 160, 118], grass: 26000, cracks: 70 },
+		shalimar: { seed: 34, base: [196, 158, 112], grass: 7000, cracks: 260 },
+		lords: { seed: 59, base: [170, 157, 107], grass: 36500, cracks: 48 },
+		mcg: { seed: 71, base: [196, 171, 132], grass: 16000, cracks: 85 },
+		newlands: { seed: 127, base: [181, 153, 108], grass: 21000, cracks: 148 },
+	}[venue];
+	const rng = new Rng(seed);
 	const [c, g] = canvas(W, H);
 	const [hc, hg] = canvas(W, H);
 	const px = (x: number) => (x / PITCH_W + 0.5) * W;
 	const pz = (z: number) => (z / PITCH_L + 0.5) * H;
-	const base = tone === "marine" ? [186, 160, 118] : [196, 158, 112];
+
 	g.fillStyle = `rgb(${base.join(",")})`;
 	g.fillRect(0, 0, W, H);
 	hg.fillStyle = "#808080";
@@ -89,7 +97,6 @@ export function pitchTextures(tone: "marine" | "shalimar") {
 		g.fillRect(x - r, y - r, r * 2, r * 2);
 	}
 	// Leftover live grass, thicker on the fresher surface.
-	const grass = tone === "marine" ? 26000 : 7000;
 	for (let i = 0; i < grass; i++) {
 		const x = rng.next() * W;
 		const y = rng.next() * H;
@@ -112,12 +119,11 @@ export function pitchTextures(tone: "marine" | "shalimar") {
 		g.fillRect(rng.next() * W, rng.next() * H, rng.range(1, 2.6), rng.range(1, 2.6));
 	}
 	// Cracks: a wandering network, far heavier on the dry surface.
-	const cracks = tone === "marine" ? 70 : 260;
 	for (let i = 0; i < cracks; i++) {
 		let x = rng.next() * W;
 		let y = rng.next() * H;
 		let a = rng.next() * Math.PI * 2;
-		const alpha = rng.range(0.2, tone === "marine" ? 0.34 : 0.55);
+		const alpha = rng.range(0.2, cracks < 100 ? 0.34 : 0.55);
 		g.beginPath();
 		hg.beginPath();
 		g.moveTo(x, y);

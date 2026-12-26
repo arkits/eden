@@ -14,7 +14,7 @@ node tools/trees/strip.mjs
 node tools/trees/check.mjs
 if [[ ${1:-} == --install ]]; then
     cp tools/out/trees/trees.glb public/models/props/
-    for city in shalimar marine; do
+    for city in shalimar marine lords mcg newlands; do
         cp "tools/out/trees/$city/trees.json" "public/models/stadiums/$city/"
     done
     cp tools/out/trees/shalimar/stadium.glb public/models/stadiums/shalimar/

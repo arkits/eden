@@ -40,9 +40,9 @@ FULL_ONE_DAY,description,Win a 50-over match
 HARD_WIN,name,Hard yards
 HARD_WIN,description,Win a match on Hard
 BOTH_SIDES,name,Both dressing rooms
-BOTH_SIDES,description,Win with India and with Pakistan
+BOTH_SIDES,description,Win with two different teams
 BOTH_GROUNDS,name,Home and away
-BOTH_GROUNDS,description,Win at both grounds
+BOTH_GROUNDS,description,Win at two different grounds
 WINS_10,name,On a run
 WINS_10,description,Win ten matches
 RUNS_1000,name,Run machine

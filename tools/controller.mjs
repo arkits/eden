@@ -76,17 +76,23 @@ await press("b");
 await reach("New match", "up");
 await press("a");
 await reach("Watch", "down");
-await reach("India", "up");
+await press("up", "up");
+await reach("India", "left");
 await reach("Pakistan", "right");
 await shot("team");
+await press("a");
+await reach("India", "left");
+await shot("opponent");
 await press("a");
 await reach("Mumbai", "left");
 await shot("stadium");
 await press("b");
+expect((await focus()).startsWith("India"), "going back keeps the opponent");
+await press("b");
 expect((await focus()).startsWith("Pakistan"), "going back keeps the team");
 await press("b");
 expect((await focus()).startsWith("New match"), "going back again returns to the main menu");
-for (const menu of ["Choose your team", "Choose a stadium", "Length and difficulty"]) {
+for (const menu of ["Choose your team", "Who will play Pakistan?", "Choose a stadium", "Length and difficulty"]) {
 	await press("a");
 	expect(await page.getByRole("heading", { name: menu }).isVisible(), `A opens "${menu}"`);
 }

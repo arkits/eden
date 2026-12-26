@@ -10,7 +10,7 @@ Eden Cricket Sim
 
 At most 300 characters.
 
-> Cricket under lights, shown like a TV broadcast. Take India or Pakistan through a T20 or a 50-over match: time your shots, set up batters ball by ball, review lbw calls with ball tracking, and defend the last over in front of a full stadium.
+> Cricket under lights, shown like a TV broadcast. Take one of six teams through a T20 or a 50-over match: time your shots, set up batters ball by ball, review lbw calls with ball tracking, and defend the last over in front of a full stadium.
 
 ## About this game
 
@@ -28,7 +28,7 @@ TV cameras, slow-motion replays, a scorebug, a speed gun and commentary. Lbw rev
 [*]2, 5, 10, 20 or 50 overs a side
 [*]Powerplays, free hits, wides, bowling limits and super overs
 [*]Three fields to choose from, and three levels of difficulty
-[*]Marine Bay Stadium in Mumbai at night, Shalimar Gardens Ground in Lahore in the afternoon
+[*]Five grounds in Mumbai, Lahore, London, Melbourne and Cape Town, each with its own pitch conditions
 [*]A career record, 25 achievements and a match you can leave and pick up later
 [/list]
 

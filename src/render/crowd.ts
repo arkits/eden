@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { damp, Rng } from "../core/math.ts";
-import { TEAMS } from "../data/teams.ts";
-import type { VenueId } from "../data/venues.ts";
+import { type Sides, TEAMS, type TeamId } from "../data/teams.ts";
+import { crowdSides, VENUES, type VenueId } from "../data/venues.ts";
 import { CAST, LIGHT, type People, SKIN } from "./people.ts";
 import type { Quality } from "./quality.ts";
 import { type Seats, Spectators } from "./spectators.ts";
@@ -57,6 +57,9 @@ const PROPS: Chances = [
 
 /** Who comes to each ground, by index in the cast. Jerseys, shirts, kurtas, children. */
 const MIX: Record<VenueId, number[]> = {
+	lords: [8, 13, 13, 2, 8, 10, 6, 8, 3, 9, 7, 6, 5, 9, 4, 5],
+	mcg: [13, 8, 12, 3, 7, 7, 9, 13, 4, 8, 12, 5, 6, 8, 7, 6],
+	newlands: [11, 9, 10, 4, 7, 8, 9, 11, 4, 9, 12, 7, 8, 9, 6, 6],
 	marine: [9, 9, 9, 6, 3, 8, 8, 10, 5, 7, 8, 2, 4, 7, 4, 4],
 	shalimar: [8, 9, 8, 13, 1, 6, 7, 9, 12, 8, 5, 8, 0, 7, 3, 4],
 };
@@ -138,7 +141,7 @@ export class Crowd {
 		uHaze: { value: 0 },
 	};
 
-	constructor(where: Float32Array, people: People, venue: VenueId, quality: Quality, light: CrowdLight) {
+	constructor(where: Float32Array, people: People, venue: VenueId, sides: Sides, quality: Quality, light: CrowdLight) {
 		this.people = people;
 		const rng = new Rng(77);
 		const rows: number[] = [];
@@ -177,17 +180,23 @@ export class Crowd {
 		};
 		const mix = MIX[venue];
 		const total = mix.reduce((a, b) => a + b, 0);
-		const home = TEAMS[venue === "marine" ? "ind" : "pak"];
-		const away = TEAMS[venue === "marine" ? "pak" : "ind"];
+		const [home, away] = crowdSides(venue, sides);
+		const neutral = home !== VENUES[venue].home;
 		const c = new THREE.Color();
+		const colours = (id: TeamId) => {
+			const { primary, secondary } = TEAMS[id];
+			return id === "aus" ? ([secondary, primary] as const) : ([primary, secondary] as const);
+		};
+		const hosts = colours(home),
+			guests = colours(away);
 		rows.forEach((r, k) => {
 			s.seat.set(where.subarray(r, r + 4), k * 4);
 			const x = where[r] as number;
 			const z = where[r + 2] as number;
 			// Away fans sit together in one block.
 			const angle = Math.atan2(x, z);
-			const visitors = angle > 1.9 && angle < 2.4;
-			const team = visitors ? away : home;
+			const visitors = neutral ? x < 0 : angle > 1.9 && angle < 2.4;
+			const [shirt, trim] = visitors ? guests : hosts;
 			let pick = rng.next() * total;
 			let who = 0;
 			while (who < CAST - 1 && pick >= (mix[who] as number)) pick -= mix[who++] as number;
@@ -203,12 +212,12 @@ export class Crowd {
 			s.seat[k * 4 + 3] = (s.seat[k * 4 + 3] as number) + rng.gauss() * 0.1;
 			const roll = rng.next();
 			if (JERSEYS.includes(who) || this.fan[k])
-				c.set(roll < 0.86 ? team.primary : team.secondary).offsetHSL(
+				c.set(roll < 0.86 ? shirt : trim).offsetHSL(
 					rng.gauss() * 0.014,
 					-0.14 + rng.gauss() * 0.08,
 					rng.gauss() * 0.055,
 				);
-			else if (roll < 0.14) c.set(team.primary).offsetHSL(rng.gauss() * 0.02, -0.25, 0.04 + rng.gauss() * 0.06);
+			else if (roll < 0.14) c.set(shirt).offsetHSL(rng.gauss() * 0.02, -0.25, 0.04 + rng.gauss() * 0.06);
 			else c.set(rng.pick(CLOTH)).offsetHSL(rng.gauss() * 0.015, 0, rng.gauss() * 0.05);
 			s.tint.set([c.r, c.g, c.b], k * 6);
 			const dress = who >= 9 && who <= 13 && who !== 10;

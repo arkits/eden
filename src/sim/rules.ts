@@ -1,4 +1,4 @@
-import { otherTeam, type Player, TEAMS, type TeamId } from "../data/teams.ts";
+import { defaultOpponent, type Player, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 
 export type Dismissal = "bowled" | "caught" | "lbw" | "runout" | "stumped";
 
@@ -105,10 +105,14 @@ export function ballLabel(r: BallResult): string {
 
 export class Match {
 	readonly overs: number;
+	readonly sides: Sides;
 	readonly innings: Innings[] = [];
 	result?: MatchResult;
 
-	constructor(overs: number, battingFirst: TeamId) {
+	constructor(overs: number, battingFirst: TeamId, bowlingFirst: TeamId = defaultOpponent(battingFirst)) {
+		if (battingFirst === bowlingFirst || !Object.hasOwn(TEAMS, battingFirst) || !Object.hasOwn(TEAMS, bowlingFirst))
+			throw new Error("A match needs two different teams");
+		this.sides = [battingFirst, bowlingFirst];
 		this.overs = overs;
 		this.startInnings(battingFirst, false);
 	}
@@ -179,7 +183,7 @@ export class Match {
 		const first = this.innings.at(-1);
 		this.innings.push({
 			batting,
-			bowling: otherTeam(batting),
+			bowling: batting === this.sides[0] ? this.sides[1] : this.sides[0],
 			superOver,
 			maxOvers: superOver ? 1 : this.overs,
 			maxWickets: superOver ? 2 : 10,

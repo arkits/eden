@@ -1,4 +1,4 @@
-import { otherTeam, type TeamId } from "./data/teams.ts";
+import type { TeamId } from "./data/teams.ts";
 import type { VenueId } from "./data/venues.ts";
 import { load, save } from "./platform.ts";
 import type { Difficulty } from "./sim/ai.ts";
@@ -60,8 +60,8 @@ export const ACHIEVEMENTS: readonly Achievement[] = [
 	{ id: "FULL_T20", name: "The full forty", text: "Win a 20-over match" },
 	{ id: "FULL_ONE_DAY", name: "The full hundred", text: "Win a 50-over match" },
 	{ id: "HARD_WIN", name: "Hard yards", text: "Win a match on Hard" },
-	{ id: "BOTH_SIDES", name: "Both dressing rooms", text: "Win with India and with Pakistan" },
-	{ id: "BOTH_GROUNDS", name: "Home and away", text: "Win at both grounds" },
+	{ id: "BOTH_SIDES", name: "Both dressing rooms", text: "Win with two different teams" },
+	{ id: "BOTH_GROUNDS", name: "Home and away", text: "Win at two different grounds" },
 	{ id: "WINS_10", name: "On a run", text: "Win ten matches", progress: { stat: "wins", goal: 10 } },
 	{ id: "RUNS_1000", name: "Run machine", text: "Score 1,000 runs", progress: { stat: "runs", goal: 1000 } },
 	{ id: "WICKETS_50", name: "Strike bowler", text: "Take 50 wickets", progress: { stat: "wickets", goal: 50 } },
@@ -216,8 +216,8 @@ export class Career {
 				this.earn("HARD_WIN", o.difficulty === "hard");
 				this.earn("SUPER_OVER", last.superOver);
 				this.earn("LAST_OVER", chased && !last.superOver && last.balls > (last.maxOvers - 1) * 6);
-				this.earn("BOTH_SIDES", wonWith.includes(o.human) && wonWith.includes(otherTeam(o.human)));
-				this.earn("BOTH_GROUNDS", wonAt.length === 2);
+				this.earn("BOTH_SIDES", wonWith.length >= 2);
+				this.earn("BOTH_GROUNDS", wonAt.length >= 2);
 			}
 		}
 		this.milestones();

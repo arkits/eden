@@ -1,4 +1,5 @@
 import type { Levels } from "../audio/audio.ts";
+import { defaultOpponent, type TeamId } from "../data/teams.ts";
 import type { VenueId } from "../data/venues.ts";
 import { type Bind, type Bindings, type Input, keyName } from "../game/input.ts";
 import { desktop, load, save } from "../platform.ts";
@@ -8,7 +9,9 @@ import { h } from "./dom.ts";
 import { key, padBar, refreshPrompts } from "./prompts.ts";
 
 export interface Settings {
-	team: "ind" | "pak" | "watch";
+	team: TeamId;
+	opponent: TeamId;
+	spectate: boolean;
 	venue: VenueId;
 	overs: number;
 	difficulty: Difficulty;
@@ -28,6 +31,8 @@ export interface Settings {
 }
 const DEFAULTS: Settings = {
 	team: "ind",
+	opponent: "pak",
+	spectate: false,
 	venue: "marine",
 	overs: 5,
 	difficulty: "easy",
@@ -45,10 +50,14 @@ const DEFAULTS: Settings = {
 };
 
 export function loadSettings(): Settings {
-	const s = load<Partial<Settings>>("settings");
+	const s = load<Partial<Omit<Settings, "team"> & { team: TeamId | "watch" }>>("settings");
+	const team = s?.team && s.team !== "watch" ? s.team : "ind";
 	return {
 		...structuredClone(DEFAULTS),
 		...s,
+		team,
+		opponent: s?.opponent && s.opponent !== team ? s.opponent : defaultOpponent(team),
+		spectate: s?.spectate ?? s?.team === "watch",
 		levels: { ...DEFAULTS.levels, ...s?.levels },
 		bindings: { ...s?.bindings },
 	};

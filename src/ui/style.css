@@ -75,6 +75,23 @@ button {
 	--t2: var(--pak-2);
 }
 
+.team-aus {
+	--t: #07533e;
+	--t2: #ffcc28;
+}
+.team-eng {
+	--t: #c52540;
+	--t2: #87cfff;
+}
+.team-sa {
+	--t: #00746d;
+	--t2: #ffd23e;
+}
+.team-nz {
+	--t: #242934;
+	--t2: #cad3dc;
+}
+
 /* Score bug */
 .hud {
 	position: absolute;
@@ -853,6 +870,34 @@ kbd {
 	gap: calc(var(--u) * 1.6);
 	min-height: calc(var(--u) * 30);
 }
+.choices {
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	grid-auto-rows: 1fr;
+}
+.choices .tile {
+	grid-column: span 2;
+	scroll-margin: 6px;
+}
+.choices:where(:has(> :last-child:nth-child(5))) .tile:nth-child(n + 4) {
+	grid-column: span 3;
+}
+.choices .tile b {
+	font-size: calc(var(--u) * 3.5);
+}
+.choices .tile img {
+	height: 80%;
+	object-position: 50% 22%;
+}
+.choices.grounds .tile img {
+	object-position: center;
+}
+.grounds .tile span {
+	min-height: calc(var(--u) * 14);
+}
+.fixture {
+	font-size: calc(var(--u) * 3.5);
+	color: var(--gold);
+}
 .tile {
 	position: relative;
 	overflow: hidden;
@@ -1446,6 +1491,45 @@ kbd.face {
 	.tiles {
 		grid-template-columns: 1fr;
 	}
+	.choices {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.choices .tile:nth-child(n) {
+		grid-column: span 1;
+	}
+	.choices .tile:last-child:nth-child(5) {
+		grid-column: 1 / -1;
+	}
+	.choices .tile b {
+		font-size: calc(var(--u) * 2.8);
+	}
+	.choices .tile small {
+		font-size: max(14px, calc(var(--u) * 1.75));
+	}
+	.choices.grounds {
+		grid-template-columns: 1fr;
+		grid-auto-rows: minmax(min-content, 1fr);
+		gap: 10px;
+	}
+	.choices.grounds .tile {
+		padding: 0;
+		grid-template-columns: 34% 1fr;
+		align-content: stretch;
+	}
+	.choices.grounds .tile img {
+		position: relative;
+		height: 100%;
+		min-height: 0;
+	}
+	.grounds .tile span {
+		padding: 10px;
+		align-content: center;
+		min-height: 0;
+		border: none;
+	}
+	.choices.grounds .tile b {
+		font-size: calc(var(--u) * 2.45);
+	}
 	.chosen {
 		display: none;
 	}
@@ -1494,6 +1578,22 @@ kbd.face {
 	}
 	.setup .form {
 		gap: 10px;
+	}
+	.choices .tile {
+		padding-top: 50px;
+	}
+	.choices .tile b {
+		font-size: calc(var(--u) * 2.9);
+	}
+	.choices .tile span {
+		padding: 5px 9px;
+		min-height: 0;
+	}
+	.choices .tile img {
+		object-position: 50% 20%;
+	}
+	.choices.grounds .tile img {
+		object-position: 50% 43%;
 	}
 	.menu button {
 		font-size: 24px;

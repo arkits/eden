@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clamp, smoothstep, type Vec3 } from "../core/math.ts";
-import { type Player, TEAMS, type TeamId } from "../data/teams.ts";
+import { type Player, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import {
@@ -39,7 +39,15 @@ const DECALS = ["Decal_Name", "Decal_Number", "Decal_ChestNumber"];
 const LODS = ["", "_LOD1", "_LOD2"];
 /** Shape keys which are settled once per costume and baked into the mesh. */
 const FACE = ["blink", "jawOpen", "smile", "effort"] as const;
-const TINT: Record<Side, string> = { ind: "#1c4fb8", pak: "#0c5a37", ump: "#ffffff" };
+const TINT: Record<Side, string> = {
+	ind: "#1c4fb8",
+	pak: "#0c5a37",
+	aus: "#ffcb25",
+	eng: "#223863",
+	sa: "#026556",
+	nz: "#22252c",
+	ump: "#ffffff",
+};
 /** Average colour of the arm texture, which is dyed to match each face. */
 const ARM = new THREE.Color("#a2694b");
 const STRIDES = /^(walk|jog|sprint|bowl_run|bat_run|celebrate_run)$/;
@@ -70,7 +78,7 @@ export class PlayerKit {
 	private readonly parts = new Map<string, Part[]>();
 	private readonly baked = new Map<string, Part[]>();
 	private readonly heads: Record<string, HeadInfo>;
-	private readonly kits: Record<Side, { shirt: THREE.Texture; trousers: THREE.Texture }>;
+	private readonly kits = new Map<Side, { shirt: THREE.Texture; trousers: THREE.Texture }>();
 	private readonly folds: Record<"shirt" | "trousers" | "raise" | "twist" | "bend" | "masks", THREE.Texture>;
 	private readonly materials = new Map<string, THREE.Material>();
 	private readonly foldBones: FoldBones;
@@ -86,6 +94,7 @@ export class PlayerKit {
 		bat: THREE.Object3D;
 		ball: THREE.Object3D;
 		textures: THREE.Texture[];
+		sides: Sides;
 	}) {
 		this.info = p.info;
 		this.heads = p.heads;
@@ -128,11 +137,9 @@ export class PlayerKit {
 			shinR: at("shin_R"),
 		};
 		const tex = (i: number) => p.textures[i] as THREE.Texture;
-		this.kits = {
-			ind: { shirt: tex(0), trousers: tex(1) },
-			pak: { shirt: tex(2), trousers: tex(3) },
-			ump: { shirt: tex(4), trousers: tex(5) },
-		};
+		for (const [i, side] of [...p.sides, "ump" as const].entries()) {
+			this.kits.set(side, { shirt: tex(2 * i), trousers: tex(2 * i + 1) });
+		}
 		this.folds = { shirt: tex(6), trousers: tex(7), raise: tex(8), twist: tex(9), bend: tex(10), masks: tex(11) };
 		const [c, g] = canvas(128, 128);
 		const grd = g.createRadialGradient(64, 64, 4, 64, 64, 62);
@@ -144,7 +151,7 @@ export class PlayerKit {
 		this.blob = canvasTexture(c);
 	}
 
-	static async load(loader: Loader) {
+	static async load(loader: Loader, sides: Sides) {
 		const d = "/models/players/";
 		const image = (n: string, srgb = false) => loader.texture(`${d}${n}.webp`, srgb);
 		const [body, heads, gear, anims, bat, ball, info, faces, ...textures] = await Promise.all([
@@ -156,12 +163,7 @@ export class PlayerKit {
 			loader.model(`${d}ball.glb`),
 			loader.json<Record<string, ClipInfo>>(`${d}anims.json`),
 			loader.json<Record<string, HeadInfo>>(`${d}heads.json`),
-			image("kit_ind_shirt", true),
-			image("kit_ind_trousers", true),
-			image("kit_pak_shirt", true),
-			image("kit_pak_trousers", true),
-			image("kit_ump_shirt", true),
-			image("kit_ump_trousers", true),
+			...[...sides, "ump"].flatMap((id) => [image(`kit_${id}_shirt`, true), image(`kit_${id}_trousers`, true)]),
 			image("kit_shirt_normal"),
 			image("kit_trousers_normal"),
 			image("shirt_fold_raise"),
@@ -176,6 +178,7 @@ export class PlayerKit {
 			heads: faces,
 			bat: bat.scene,
 			ball: ball.scene,
+			sides,
 			textures,
 		});
 	}
@@ -212,7 +215,9 @@ export class PlayerKit {
 		m.envMapIntensity = 0.9;
 		if (n === "M_Shirt" || n === "M_Trousers") {
 			const shirt = n === "M_Shirt";
-			m.map = shirt ? this.kits[side].shirt : this.kits[side].trousers;
+			const kit = this.kits.get(side);
+			if (!kit) throw new Error(`Kit unavailable for ${side}`);
+			m.map = shirt ? kit.shirt : kit.trousers;
 			m.normalMap = shirt ? this.folds.shirt : this.folds.trousers;
 			m.normalScale.setScalar(shirt ? 1.7 : 1.25);
 			cloth(m, shirt ? "shirt" : "trousers", this.foldBones, this.folds);
@@ -346,7 +351,8 @@ export class PlayerKit {
 
 	/** Name and number on one sheet: the name across the top, the number below. */
 	private lettering(player: Player, side: Side) {
-		const [ink, line] = side === "ind" ? ["#e4e7ee", "#0b2f86"] : ["#e2e5d6", "#064427"];
+		const [ink, line] =
+			side === "aus" ? ["#073e32", "#ffdf67"] : ["#f6f5ee", side === "ump" ? "#202539" : TEAMS[side].primary];
 		const [c, g] = canvas(512, 512);
 		g.textAlign = "center";
 		g.textBaseline = "middle";

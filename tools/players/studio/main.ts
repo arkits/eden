@@ -32,17 +32,18 @@ await Promise.all([
 ]);
 const loader = new Loader();
 const world = new World(host, renderer, venue, quality);
+const sides = [(query.get("team") ?? "ind") as TeamId, (query.get("opponent") ?? "pak") as TeamId] as const;
 const flag = new THREE.Texture();
 const [stadium, kit, turf] = await Promise.all([
-	Stadium.load(loader, venue, quality, flag),
-	PlayerKit.load(loader),
+	Stadium.load(loader, venue, quality, flag, sides),
+	PlayerKit.load(loader, sides),
 	loadTurf(loader),
 ]);
 const field = new Field(venue, quality, turf);
 world.light(stadium, field.group);
 world.scene.add(stadium.group, field.group);
 stadium.crowd.bake(renderer);
-if (venue === "shalimar") {
+if (!world.night) {
 	await loadPhysics();
 	const arena = new Arena();
 	for (const m of stadium.solids()) arena.addStand(m);
@@ -127,7 +128,7 @@ if (query.has("live")) {
 	const clip = query.get("clip") ?? Object.keys(kit.info)[0];
 	const a = studio.put(
 		(query.get("as") ?? "fielder") as Costume,
-		"ind",
+		sides[0],
 		Number(query.get("n") ?? 0),
 		clip as string,
 		0,

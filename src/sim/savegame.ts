@@ -1,7 +1,9 @@
-import type { TeamId } from "../data/teams.ts";
+import { TEAMS, type TeamId } from "../data/teams.ts";
 import type { VenueId } from "../data/venues.ts";
 import type { Difficulty } from "./ai.ts";
 import { type BallResult, Match } from "./rules.ts";
+
+export type Reviews = Partial<Record<TeamId, number>>;
 
 export interface SavedMatch {
 	v: 1;
@@ -11,7 +13,9 @@ export interface SavedMatch {
 	difficulty: Difficulty;
 	human?: TeamId;
 	first: TeamId;
-	reviews: Record<TeamId, number>;
+	/** Absent on original India vs Pakistan saves. */
+	second?: TeamId;
+	reviews: Reviews;
 	/** Every ball so far, one list per innings: who bowled it and what came of it. */
 	innings: [bowler: string, result: BallResult][][];
 	/** Shown on the title screen. */
@@ -29,10 +33,11 @@ export function saveMatch(m: Match, c: SaveContext): SavedMatch {
 		venue: c.venue,
 		difficulty: c.difficulty,
 		human: c.human,
-		first: (m.innings[0] ?? i).batting,
+		first: m.sides[0],
+		second: m.sides[1],
 		reviews: { ...c.reviews },
 		innings: m.innings.map((x) => x.log.map((b) => [b.bowler, b.result])),
-		summary: `${i.batting.toUpperCase()} ${i.runs}/${i.wickets} (${Math.floor(i.balls / 6)}.${i.balls % 6} of ${i.maxOvers})`,
+		summary: `${TEAMS[i.batting].code} ${i.runs}/${i.wickets} (${Math.floor(i.balls / 6)}.${i.balls % 6} of ${i.maxOvers}) v ${TEAMS[i.bowling].code}`,
 	};
 }
 
@@ -40,7 +45,8 @@ export function saveMatch(m: Match, c: SaveContext): SavedMatch {
 export function restoreMatch(s: SavedMatch): { match: Match; midOver: boolean } | undefined {
 	try {
 		if (s.v !== 1 || !s.innings.length) return undefined;
-		const match = new Match(s.overs, s.first);
+		const match = new Match(s.overs, s.first, s.second);
+		if (s.human && !match.sides.includes(s.human)) return undefined;
 		let midOver = false;
 		for (const [k, balls] of s.innings.entries()) {
 			if (k > 0) match.nextInnings();

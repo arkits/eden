@@ -121,6 +121,27 @@ describe("career", () => {
 		expect([slow.FULL_T20, slow.FULL_ONE_DAY, slow.BIG_TOTAL].map(Boolean)).toEqual([false, true, false]);
 	});
 
+	it("counts wins with any two distinct teams and at any two distinct grounds", () => {
+		const career = new Career(undefined, () => {});
+		const win = (human: "eng" | "sa", venue: "lords" | "newlands") => {
+			const m = new Match(1, "nz", human);
+			m.setBowler(m.eligibleBowlers()[0]?.id as string);
+			for (let k = 0; k < 6; k++) m.record({ runs: 0 });
+			m.nextInnings();
+			m.setBowler(m.eligibleBowlers()[0]?.id as string);
+			m.record({ runs: 1 });
+			if (!m.result) throw new Error("Expected a result");
+			career.finished(m, m.result, { human, venue, difficulty: "medium", played: 7 });
+		};
+		win("eng", "lords");
+		win("eng", "lords");
+		expect(career.profile.earned.BOTH_SIDES).toBeUndefined();
+		expect(career.profile.earned.BOTH_GROUNDS).toBeUndefined();
+		win("sa", "newlands");
+		expect(career.profile.earned.BOTH_SIDES).toBeDefined();
+		expect(career.profile.earned.BOTH_GROUNDS).toBeDefined();
+	});
+
 	it("has unique, Steam-safe achievement names", () => {
 		expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(ACHIEVEMENTS.length);
 		for (const a of ACHIEVEMENTS) expect(a.id).toMatch(/^[A-Z0-9_]+$/);

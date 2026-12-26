@@ -1,8 +1,8 @@
 // Play whole matches at high speed in headless Chromium and check they reach a result.
-// node tools/fullmatch.mjs <base url> <team> <bat first> <overs> <seed> [turbo]
+// node tools/fullmatch.mjs <base url> <team> <bat first> <overs> <seed> [turbo] [screenshot] [opponent] [venue]
 import { chromium } from "playwright";
 
-const [base, team, bat, overs, seed, turbo = "40", shot] = process.argv.slice(2);
+const [base, team, bat, overs, seed, turbo = "40", shot, opponent, venue] = process.argv.slice(2);
 const browser = await chromium.launch({
 	channel: "chromium",
 	args: [
@@ -18,7 +18,7 @@ const problems = [];
 page.on("console", (m) => m.type() === "error" && problems.push(m.text().slice(0, 700)));
 page.on("pageerror", (e) => problems.push(e.stack?.slice(0, 900)));
 await page.goto(
-	`${base}/?auto=${team}&bat=${bat}&overs=${overs}&seed=${seed}&turbo=${turbo}&q=low&venue=${Number(seed) % 2 ? "marine" : "shalimar"}`,
+	`${base}/?auto=${team}&bat=${bat}&overs=${overs}&seed=${seed}&turbo=${turbo}&q=low&opponent=${opponent ?? ""}&venue=${venue ?? (Number(seed) % 2 ? "marine" : "shalimar")}`,
 );
 await page.waitForFunction(() => document.title === "ready", null, { timeout: 120_000 });
 // The stand-in player presses something sensible whenever the game is waiting.

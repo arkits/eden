@@ -70,7 +70,7 @@ Modern T20 kit is cut close. Measured against the body underneath, at rest:
 ### Kit colour
 
 Base colour textures per side, 4096 px for the shirt and 2048 px for trousers, swapped on shared UVs:
-`kit_{ind,pak,ump}_{shirt,trousers}.webp`. Folds live in the normal and ORM maps, never in the colour.
+`kit_{ind,pak,aus,eng,sa,nz,ump}_{shirt,trousers}.webp`. Folds live in the normal and ORM maps, never in the colour.
 
 ### Dynamic folds
 

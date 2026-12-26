@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import type { VenueId } from "../data/venues.ts";
+import type { Sides } from "../data/teams.ts";
+import { VENUES, type VenueId } from "../data/venues.ts";
 import type { Loader } from "./assets.ts";
 import { Crowd } from "./crowd.ts";
 import { lampGlow, lightStructure } from "./floodlights.ts";
@@ -19,6 +20,9 @@ export interface StadiumInfo {
 }
 
 const HAZE: Record<VenueId, { color: string; amount: number }> = {
+	lords: { color: "#d6dfef", amount: 0.00065 },
+	mcg: { color: "#18243f", amount: 0.0012 },
+	newlands: { color: "#bfd5e6", amount: 0.00095 },
 	marine: { color: "#0d1b33", amount: 0.0011 },
 	shalimar: { color: "#e3cdb0", amount: 0.0005 },
 };
@@ -57,7 +61,7 @@ export class Stadium {
 		const [c, ctx] = canvas(1280, 640);
 		this.screen = { canvas: c, ctx, texture: canvasTexture(c) };
 		this.screen.texture.flipY = false;
-		const night = venue === "marine";
+		const night = VENUES[venue].time === "night";
 		const haze = HAZE[venue];
 		const lights = info.lights.map((l) => new THREE.Vector3(...l.pos));
 		const banks = lights.filter((p) => p.y < 35);
@@ -151,7 +155,7 @@ export class Stadium {
 		this.group.add(scene, crowd.group, this.trees.group);
 	}
 
-	static async load(loader: Loader, venue: VenueId, quality: Quality, flagMap: THREE.Texture) {
+	static async load(loader: Loader, venue: VenueId, quality: Quality, flagMap: THREE.Texture, sides: Sides) {
 		const dir = `/models/stadiums/${venue}/`;
 		const [gltf, info, seats, people, trees, spots] = await Promise.all([
 			loader.model(`${dir}stadium.glb`, 6),
@@ -161,9 +165,9 @@ export class Stadium {
 			loader.model("/models/props/trees.glb", 3),
 			loader.json<TreeSpot[]>(`${dir}trees.json`),
 		]);
-		const night = venue === "marine";
+		const night = VENUES[venue].time === "night";
 		const haze = HAZE[venue];
-		const crowd = new Crowd(seats, people, venue, quality, {
+		const crowd = new Crowd(seats, people, venue, sides, quality, {
 			ambient: night ? new THREE.Color(0.24, 0.28, 0.38) : new THREE.Color(0.58, 0.67, 0.83),
 			sun: night ? new THREE.Color(0, 0, 0) : new THREE.Color(1.86, 1.48, 1.04),
 			dir: new THREE.Vector3(...info.sun).normalize(),

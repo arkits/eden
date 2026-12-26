@@ -172,7 +172,7 @@ describe("results", () => {
 		expect(m.result).toMatchObject({ winner: "ind", text: "India won by 5 runs" });
 	});
 	it("settles a tie with super overs, and repeats them if needed", () => {
-		const m = new Match(1, "ind");
+		const m = new Match(1, "eng", "nz");
 		play(m, 1, 0, 0, 0, 0, 0);
 		m.nextInnings();
 		play(m, 1, 0, 0, 0, 0, 0);
@@ -186,5 +186,7 @@ describe("results", () => {
 		}
 		play(m, 6);
 		expect(m.result?.text).toContain("super over");
+		expect(m.innings.map((i) => i.batting)).toEqual(["eng", "nz", "nz", "eng", "eng", "nz"]);
+		expect(m.result?.winner).toBe("nz");
 	});
 });

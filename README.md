@@ -2,14 +2,15 @@
 
 # Eden
 
-A cricket game for the browser and desktop, presented like a TV broadcast. India play Pakistan. You take one side and the computer takes the other.
+A cricket game for the browser and desktop, presented like a TV broadcast. Pick any two of India, Pakistan, Australia, England, South Africa and New Zealand. Play against the computer or watch it play both sides.
 
 **Play it at [eden.kindaworks.net](https://eden.kindaworks.net).**
 
 ![A batter lifting the ball over the leg side under lights at Marine Bay Stadium](docs/screenshot.jpg)
 
 - Full T20 matches, 50-over one-day matches, or 2, 5 and 10 over games
-- Two grounds: Marine Bay Stadium in Mumbai at night, and Shalimar Gardens Ground in Lahore in the afternoon
+- Five grounds with different pitch conditions, including recreations of Lord’s in London (St John’s Wood Ground), the MCG in Melbourne (Yarra Park Stadium) and Newlands in Cape Town (Table Mountain Oval)
+- Play under lights in Mumbai or Melbourne, or in daylight in Lahore, London or Cape Town
 - Batting on timing and direction, with 14 strokes that depend on the ball you get
 - Bowling with a choice of ball, a landing marker and a release meter
 - Powerplays, free hits, bowling limits, lbw reviews with ball tracking, and super overs
@@ -17,7 +18,7 @@ A cricket game for the browser and desktop, presented like a TV broadcast. India
 - A career record, 25 achievements, and matches you can leave and pick up later
 - Full controller support, and Steam features on desktop
 
-The players and sponsors are fictional.
+The players, kits, sponsors and in-game ground names are fictional. All five grounds use the same boundary dimensions.
 
 ## Controls
 

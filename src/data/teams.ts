@@ -1,4 +1,5 @@
-export type TeamId = "ind" | "pak";
+export type TeamId = "ind" | "pak" | "aus" | "eng" | "sa" | "nz";
+export type Sides = readonly [TeamId, TeamId];
 export type BowlStyle = "fast" | "medium" | "offspin" | "legspin" | "orthodox";
 export type Hand = "R" | "L";
 
@@ -117,9 +118,93 @@ export const TEAMS: Record<TeamId, Team> = {
 			["Waleed Anwar", 97, "bowl", "R", 20, 46, 72, "A", ["fast", "R", 145, 88, 78]],
 		]),
 	},
+	aus: {
+		id: "aus",
+		name: "Australia",
+		code: "AUS",
+		primary: "#07533e",
+		secondary: "#ffcc28",
+		ink: "#ffffff",
+		players: squad("aus", 3, [
+			["Riley Foster", 17, "bat", "L", 86, 93, 82, "G"],
+			["Ashton Ward", 39, "bat", "R", 89, 83, 83, "C"],
+			["Will Fraser", 28, "bat", "R", 91, 76, 91, "B"],
+			["Nate Lawson", 14, "all", "R", 84, 91, 88, "A", ["offspin", "R", 91, 72, 60]],
+			["Lucas Fincham", 9, "wk", "L", 80, 85, 88, "F"],
+			["Beau Harding", 46, "all", "R", 75, 95, 80, "D", ["medium", "R", 132, 80, 74]],
+			["Tom Reeve", 51, "all", "L", 70, 79, 84, "E", ["medium", "L", 135, 78, 73]],
+			["Declan Price", 62, "bowl", "R", 44, 66, 77, "C", ["fast", "R", 143, 91, 77]],
+			["Finn Archer", 12, "bowl", "L", 32, 56, 72, "B", ["fast", "L", 148, 89, 86]],
+			["Harry Doyle", 87, "bowl", "R", 25, 38, 76, "G", ["legspin", "R", 89, 85, 83]],
+			["Joel Briggs", 31, "bowl", "R", 17, 40, 69, "A", ["fast", "R", 141, 86, 72]],
+		]),
+	},
+	eng: {
+		id: "eng",
+		name: "England",
+		code: "ENG",
+		primary: "#c52540",
+		secondary: "#87cfff",
+		ink: "#ffffff",
+		players: squad("eng", 0, [
+			["Theo Clarke", 22, "wk", "R", 87, 94, 86, "B"],
+			["Miles Benton", 6, "bat", "L", 85, 91, 78, "C"],
+			["Ollie North", 13, "bat", "R", 90, 77, 84, "G"],
+			["Adam Karim", 48, "bat", "R", 83, 90, 85, "D"],
+			["George Haines", 27, "all", "L", 79, 92, 86, "A", ["medium", "R", 131, 76, 68]],
+			["Jude Walsh", 81, "bat", "R", 80, 94, 80, "F"],
+			["Samir Ilyas", 72, "all", "L", 71, 84, 82, "E", ["offspin", "R", 89, 80, 76]],
+			["Max Dyer", 34, "bowl", "R", 43, 68, 78, "B", ["fast", "R", 141, 87, 79]],
+			["Reece Wyatt", 95, "bowl", "L", 31, 46, 80, "D", ["fast", "L", 139, 86, 90]],
+			["Isaac Grant", 15, "bowl", "R", 29, 43, 74, "C", ["legspin", "R", 85, 87, 85]],
+			["Jamie Fielding", 63, "bowl", "R", 16, 38, 69, "G", ["fast", "R", 147, 90, 80]],
+		]),
+	},
+	sa: {
+		id: "sa",
+		name: "South Africa",
+		code: "SA",
+		primary: "#00746d",
+		secondary: "#ffd23e",
+		ink: "#ffffff",
+		players: squad("sa", 2, [
+			["Luan Venter", 58, "wk", "L", 87, 89, 87, "F"],
+			["Thabo Molefe", 12, "bat", "R", 86, 84, 82, "E"],
+			["Keegan Daniels", 4, "bat", "R", 89, 78, 91, "D"],
+			["Zaid Essop", 30, "bat", "L", 85, 89, 81, "A"],
+			["Pieter Nel", 67, "bat", "R", 82, 96, 85, "C"],
+			["Sipho Dlamini", 55, "all", "R", 75, 92, 89, "E", ["fast", "R", 138, 78, 70]],
+			["Armand Smit", 21, "all", "L", 70, 75, 87, "B", ["orthodox", "L", 92, 81, 66]],
+			["Ruan Bothma", 37, "bowl", "R", 48, 64, 73, "G", ["medium", "R", 134, 84, 88]],
+			["Kabelo Maseko", 88, "bowl", "R", 31, 53, 78, "D", ["fast", "R", 148, 94, 82]],
+			["Imran Salie", 20, "bowl", "L", 23, 46, 80, "F", ["legspin", "R", 86, 85, 88]],
+			["Lwazi Zondi", 76, "bowl", "R", 18, 45, 71, "E", ["fast", "L", 143, 87, 84]],
+		]),
+	},
+	nz: {
+		id: "nz",
+		name: "New Zealand",
+		code: "NZ",
+		primary: "#242934",
+		secondary: "#cad3dc",
+		ink: "#ffffff",
+		players: squad("nz", 2, [
+			["Caleb Ross", 3, "bat", "R", 83, 93, 82, "A"],
+			["Eli Morton", 44, "wk", "L", 86, 83, 87, "G"],
+			["Kieran Bell", 26, "bat", "R", 93, 74, 89, "F"],
+			["Hamish Cole", 19, "bat", "L", 85, 86, 83, "B"],
+			["Tama Wilson", 72, "all", "R", 81, 91, 92, "D", ["medium", "R", 129, 75, 68]],
+			["Josh Faumuina", 52, "all", "L", 77, 93, 83, "E", ["offspin", "R", 88, 76, 72]],
+			["Lachlan West", 10, "all", "R", 70, 82, 85, "C", ["medium", "L", 135, 82, 84]],
+			["Arun Shah", 65, "bowl", "L", 45, 60, 88, "F", ["orthodox", "L", 90, 87, 79]],
+			["Levi Morgan", 29, "bowl", "R", 34, 67, 76, "A", ["fast", "R", 144, 88, 76]],
+			["Connor Hurst", 54, "bowl", "L", 23, 48, 72, "B", ["fast", "L", 140, 92, 94]],
+			["Ben Keane", 91, "bowl", "R", 19, 39, 71, "G", ["fast", "R", 142, 84, 80]],
+		]),
+	},
 };
 
-export const otherTeam = (id: TeamId): TeamId => (id === "ind" ? "pak" : "ind");
+export const defaultOpponent = (id: TeamId): TeamId => (id === "ind" ? "pak" : "ind");
 export const isSpin = (b: Bowling) => b.style === "offspin" || b.style === "legspin" || b.style === "orthodox";
 export const STYLE_LABEL: Record<BowlStyle, string> = {
 	fast: "Fast",

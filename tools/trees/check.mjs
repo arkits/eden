@@ -119,7 +119,7 @@ for (const shape of variants) {
 	positions.set(shape, xyz);
 	console.log(shape, counts.join("/"));
 }
-for (const city of ["shalimar", "marine"]) {
+for (const city of ["shalimar", "marine", "lords", "mcg", "newlands"]) {
 	const folder = `${path + city}/`;
 	const rows = JSON.parse(readFileSync(`${folder}trees.json`));
 	const { lights } = JSON.parse(readFileSync(`public/models/stadiums/${city}/stadium.json`));

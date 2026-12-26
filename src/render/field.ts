@@ -40,7 +40,7 @@ export class Field {
 
 	constructor(venue: VenueId, quality: Quality, turf: TurfTextures) {
 		for (const t of Object.values(turf)) t.anisotropy = quality.anisotropy;
-		this.uniforms.uMow.value = venue === "marine" ? 1 : 0;
+		this.uniforms.uMow.value = venue === "marine" || venue === "lords" || venue === "mcg" ? 1 : 0;
 		this.uniforms.uGrass.value = turf.grass;
 		this.uniforms.uLogo.value = paintedLogo();
 

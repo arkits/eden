@@ -12,7 +12,7 @@ import {
 	ToneMappingMode,
 } from "postprocessing";
 import * as THREE from "three";
-import type { VenueId } from "../data/venues.ts";
+import { VENUES, type VenueId } from "../data/venues.ts";
 import { NOISE } from "./glsl.ts";
 import type { Quality } from "./quality.ts";
 import { shadowProxies } from "./shading.ts";
@@ -84,7 +84,7 @@ export class World {
 		this.host = host;
 		this.renderer = renderer;
 		this.quality = quality;
-		this.night = venue === "marine";
+		this.night = VENUES[venue].time === "night";
 		renderer.shadowMap.enabled = true;
 		renderer.shadowMap.type = THREE.PCFShadowMap;
 		shadowProxies(renderer);
@@ -159,11 +159,11 @@ export class World {
 			this.scene.environment = pm.fromScene(this.nightStudio(lamps), 0.02).texture;
 			this.scene.environmentIntensity = 0.62;
 			this.addSky(this.nightSky());
-			// The four towers give the classic star of soft shadows.
-			const towers = [...lamps].sort((a, b) => b.y - a.y).slice(0, 4);
+			// Keep the same total intensity across four and six tower grounds.
+			const towers = lamps.filter((p) => p.y >= 35);
 			towers.forEach((p, i) => {
 				const casts = i < this.quality.shadowLights;
-				this.key(p.clone().normalize(), new THREE.Color(1, 0.985, 0.95), 1.32, casts);
+				this.key(p.clone().normalize(), new THREE.Color(1, 0.985, 0.95), 5.28 / towers.length, casts);
 			});
 		} else {
 			const s = new THREE.Vector3(...stadium.info.sun).normalize();

@@ -24,9 +24,10 @@ const batter = (over) => ({
 	...over,
 });
 /** A captain in front of two of the side. They are fielding, so `bat` is the other team. */
-const squad = (bat, captain) => ({
+const squad = (side, captain) => ({
 	venue: "marine",
-	bat,
+	bat: side === "ind" ? "pak" : "ind",
+	opponent: side,
 	who: [
 		["field", captain, 0, 0, -0.1, "idle_2", 1.2],
 		["field", 5, -0.68, -0.6, 0.2, "idle", 0.5],
@@ -76,8 +77,15 @@ const SCENES = {
 	ground: { venue: "marine", who: [], cam: [[-30, 9, 58], [6, 9, -30], 52] },
 	groundDay: { venue: "shalimar", who: [], cam: [[-34, 11, 56], [4, 8, -30], 52] },
 	// The cards on the team and stadium menus. Saved as WebP in public/menu.
-	"menu/ind": squad("pak", 2),
-	"menu/pak": squad("ind", 1),
+	"menu/ind": squad("ind", 2),
+	"menu/pak": squad("pak", 1),
+	"menu/aus": squad("aus", 3),
+	"menu/eng": squad("eng", "wk"),
+	"menu/sa": squad("sa", 1),
+	"menu/nz": squad("nz", 1),
+	"menu/lords": { venue: "lords", who: [], cam: [[-11, 8, 19], [0, 10, -63], 37], size: [1200, 900] },
+	"menu/mcg": { venue: "mcg", who: [], cam: [[-36, 12, 48], [-9, 22, -25], 57], size: [1200, 900] },
+	"menu/newlands": { venue: "newlands", who: [], cam: [[30, 9, 16], [-61, 14, 1], 46], size: [1200, 900] },
 	"menu/marine": { venue: "marine", who: [], cam: [[-30, 9, 58], [6, 9, -30], 52], size: [1200, 900] },
 	"menu/shalimar": { venue: "shalimar", who: [], cam: [[-34, 11, 56], [4, 8, -30], 52], size: [1200, 900] },
 };
@@ -94,7 +102,9 @@ for (const [name, s] of Object.entries(SCENES)) {
 	});
 	page.on("pageerror", (e) => console.log(e.message));
 	const q = draft ? "high" : "ultra";
-	await page.goto(`${url}/?auto=watch&bat=${s.bat ?? "ind"}&overs=2&seed=4&venue=${s.venue}&q=${q}&debug`);
+	await page.goto(
+		`${url}/?auto=watch&team=${s.bat ?? "ind"}&opponent=${s.opponent ?? "pak"}&bat=${s.bat ?? "ind"}&overs=2&seed=4&venue=${s.venue}&q=${q}&debug`,
+	);
 	await page.waitForFunction(() => document.title === "ready", null, { timeout: 120_000 });
 	await page.addStyleTag({ content: "#ui{display:none!important}" });
 	await page.evaluate(

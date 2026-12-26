@@ -1,6 +1,6 @@
-"""Generate the two stadiums from the project root.
+"""Generate the stadiums from the project root.
 BLENDER_USER_RESOURCES=$PWD/tools/.cache/env blender -b -t 4 --factory-startup --python-exit-code 1 -P tools/blender/env_build.py
-Append -- marine or -- shalimar to rebuild one ground.
+Append -- marine, for example, to rebuild one ground.
 """
 
 import gc
@@ -44,7 +44,7 @@ def init(city):
         accent, \
         deep, \
         tiles
-    M = city == "marine"
+    M = city != "shalimar"
     s = Scene()
     rng = random.Random(2781)
     box = s.box
@@ -94,6 +94,11 @@ def init(city):
     cream = "ebedf1" if M else "f4d7a4"
     accent = "25c9ce" if M else "147668"
     deep = "152f69" if M else "234e49"
+    deep, accent = {
+        "lords": ("53243b", "efb860"),
+        "mcg": ("123e56", "45cac2"),
+        "newlands": ("234b80", "f9bf36"),
+    }.get(city, (deep, accent))
 
 
 def plaque(x, y, z, w, h, title=None, gate=None):
@@ -257,10 +262,12 @@ def seat(x, y, z, tone):
     seats.append([*s.pt((x, y, z)), atan2(-s.out.x, -s.out.z)])
 
 
-def tier(i, upper=False):
+def tier(i, upper=False, palette=None, layout=None):
     start, y0, rows, rise = (
         (94, 12.8, 13, 0.477) if upper else (82, 1.56, 13 if M else 26, 0.384 if M else 0.359)
     )
+    if layout:
+        start, y0, rows, rise = layout
     step = 0.838
     end = start + step * rows
     top = y0 + (rows - 1) * rise
@@ -269,6 +276,7 @@ def tier(i, upper=False):
         if M
         else ["236b62", "6a9681", "ddb366", "c76447", "d59658", "398378"]
     )
+    pal = palette or pal
     selected = (i // 2 + (3 if upper else 0)) % len(pal)
     for r in range(rows):
         z = start + step * r
@@ -303,7 +311,7 @@ def tier(i, upper=False):
             if r < rows - 1:
                 limits(concrete, (min(a, b), y, z + 0.44), (max(a, b), y + rise * 0.5, zp), 1.0, "bdlr")
                 panel(paint, (a + b) / 2, y + rise * 0.5 - 0.024, z + 0.437, abs(b - a), 0.042, "e8bb56")
-        exitway = i % 2 == 0 and r in range(4, 10)
+        exitway = rows >= 10 and i % 2 == 0 and r in range(4, 10)
         count = int((2 * w - 1.58) / 0.536)
         for j in range(count):
             x = (j - (count - 1) / 2) * 0.536
@@ -324,7 +332,7 @@ def tier(i, upper=False):
             (-T * end, top - 1.24, end),
             0.58,
         )
-    if i % 2 == 0:
+    if i % 2 == 0 and rows >= 10:
         z = start + 4 * step
         y = y0 + rise * 4
         # Hooded vomitory with a dark recessed landing and cheek walls.
@@ -1185,10 +1193,354 @@ def dressing():
         rod(dark, (0, 4.93, 79.05), (0, 4.93, 78.48), 0.211, n=8, cap=True)
 
 
-def build(city):
-    init(city)
-    field_edge()
-    dressing()
+def pavilion():
+    # Lord's, Pavilion End. Long Room arches, two tiers of members' balconies,
+    # twin corner pavilions with domed lanterns and the tall central gable.
+    s.at(pi)
+    ivory, slate, red = "fff3da", "405265", "ba5846"
+    box(brick, (0, 9.2, 93), (48, 18.4, 16), red)
+    for y in (1, 6.3, 11.1, 15.9, 18.5):
+        box(trim, (0, y, 84.9), (48.3, 0.39, 0.67), ivory)
+    for i in range(-5, 6):
+        x = 3.36 * i
+        panel(glass, x, 3, 84.97, 2.62, 3.6)
+        for j in range(12):
+
+            def arc(k, r):
+                return (x + r * cos(pi * k / 12), 4.8 + r * sin(pi * k / 12), 84.88)
+
+            s.face(glass, [(x, 4.8, 84.88), arc(j, 1.32), arc(j + 1, 1.32)])
+            quad(trim, arc(j, 1.32), arc(j + 1, 1.32), arc(j + 1, 1.49), arc(j, 1.49), ivory)
+        for dx in (-1.4, -0.48, 0.48, 1.4):
+            box(trim, (x + dx, 3, 84.82), (0.12, 3.7, 0.18), ivory)
+        for y in (8.65, 13.45):
+            glazing(x, y, 84.92, 2.8, 3.9, 3)
+            for dx in (-1.61, 1.61):
+                rod(trim, (x + dx, y - 2.3, 82), (x + dx, y + 2.3, 82), 0.092, ivory)
+                for side in (-1, 1):
+                    rod(trim, (x + dx, y + 1.5, 82), (x + dx + side * 0.68, y + 2.3, 82), 0.06, ivory)
+        for y in (6.5, 11.3, 16.1):
+            box(trim, (x, y, 83.34), (3.36, 0.35, 3.6), ivory)
+            box(paint, (x, y, 81.5), (3.36, 0.13, 0.1), deep)
+            rail(x - 1.68, x + 1.68, y + 0.17, 81.61, 12, 1, trim)
+    for side in (-1, 1):
+        x = side * 21
+        box(brick, (x, 10.4, 89.5), (6.7, 20.8, 15), red)
+        for y in (3.6, 8.7, 13.6, 18):
+            glazing(x, y, 81.94, 4.83, 3.28, 4)
+            box(trim, (x, y + 1.84, 81.82), (6.9, 0.35, 0.54), ivory)
+            for dx in (-2.84, 2.84):
+                box(trim, (x + dx, y, 81.79), (0.37, 3.66, 0.53), ivory)
+        box(trim, (x, 20.74, 85.5), (7.3, 0.48, 7.8), ivory)
+        lathe(paint, (x, 21, 85.5), [(0, 3.8), (0.7, 3.5), (2.5, 3), (3.7, 2), (4.1, 1.22)], slate, 16)
+        lathe(trim, (x, 25.1, 85.5), [(0, 1.36), (0.2, 1.15), (1.42, 1.15), (1.53, 1.38)], ivory, 12)
+        for k in range(8):
+            a = k * pi / 4
+            rod(
+                dark,
+                (x + 1.14 * sin(a), 25.4, 85.5 + 1.14 * cos(a)),
+                (x + 1.14 * sin(a), 26.4, 85.5 + 1.14 * cos(a)),
+                0.23,
+            )
+        lathe(paint, (x, 26.6, 85.5), [(0, 1.44), (0.77, 0.95), (1.45, 0.17)], slate, 12)
+        flag(x, 28, 85.5, 4.3, 2.65)
+        for k in (8, 12, 16):
+            box(brick, (side * k, 19.6, 87), (1, 2.6, 1), red)
+            box(trim, (side * k, 20.84, 87), (1.3, 0.36, 1.3), ivory)
+    box(brick, (0, 19.1, 87), (12, 6.5, 9), red)
+    glazing(0, 19.2, 82.43, 10.7, 4, 9)
+    for side in (-1, 1):
+        s.face(brick, [(0, 22.3, 82.5), (side * 6, 22.3, 82.5), (0, 26.3, 82.5)], red)
+        rod(trim, (side * 6.6, 22, 82.31), (0, 26.5, 82.31), 0.28, ivory)
+        quad(paint, (side * 6.6, 22, 82.3), (0, 26.5, 82.3), (0, 26.5, 96), (side * 6.6, 22, 96), slate)
+    for r, z, c in ((1.38, 82.22, ivory), (1.17, 82.08, deep)):
+        rod(trim, (0, 23.41, z + 0.16), (0, 23.41, z), r, c, 32, True)
+    for dx, dy in ((-0.7, 0.46), (0.52, 0.86)):
+        rod(trim, (0, 23.41, 82), (dx, 23.41 + dy, 82), 0.07, ivory)
+    flag(0, 26, 87, 7, 3.8)
+    plaque(0, 16.62, 81.39, 9, 1.2)
+
+
+def media_centre():
+    # A rounded monocoque raised on two concrete cores. The continuous
+    # lip rolls around the tilted window, with the widest section at mid-height.
+    s.at()
+    for x in (-9, 9):
+        rod(concrete, (x, 0, 100), (x, 18, 100), 2.68, n=20)
+        for y in range(3, 17, 3):
+            rod(trim, (x, y, 100), (x, y + 0.22, 100), 2.74, cream, 20)
+
+    def ring(k, w, h, z, tilt=0):
+        a = k * tau / 64
+
+        def rounded(v):
+            return np.sign(v) * abs(v) ** 0.65
+
+        return (w * rounded(cos(a)), 22 + h * rounded(sin(a)), z - tilt * rounded(sin(a)))
+
+    profile = [
+        (0.1, 0.1, 110),
+        (14, 6.5, 106),
+        (17, 7.9, 99),
+        (17, 7.9, 94, 1),
+        (16.2, 7.2, 90, 1.65),
+        (15, 6.2, 88.7, 1.8),
+        (14.4, 5.9, 89.1, 1.8),
+    ]
+    for a, b in zip(profile, profile[1:]):
+        for k in range(64):
+            quad(paint, ring(k, *a), ring(k + 1, *a), ring(k + 1, *b), ring(k, *b), "fafbff", smooth=True)
+    for k in range(32):
+        top = ring(k, *profile[-1])
+        bot = ring(-k, *profile[-1])
+        quad(glass, top, ring(k + 1, *profile[-1]), ring(-k - 1, *profile[-1]), bot, "83b9d3")
+        if 0 < k < 31 and k % 2 == 0:
+            rod(trim, top, bot, 0.063, cream)
+    for y in (19.8, 22, 24.2):
+        box(trim, (0, y, 89.02 - (y - 22) * 1.8 / 5.9), (28, 0.14, 0.18), cream)
+    plaque(0, 15.86, 89.86, 7, 0.91)
+
+
+def awning(i, height, front, rear, arch=0):
+    # Segmented cantilevers with a translucent leading edge, purlins and
+    # exposed triangular webs. All bays meet at the same radial cut.
+    def point(u, v):
+        r = front + v * (rear - front)
+        return V((u * T * r, height - 2.1 * v + arch * cos(pi * u / 2), r))
+
+    for j in range(-6, 6):
+        a, b = j / 6, (j + 1) / 6
+        for v, w in [(0, 0.22), (0.22, 1)]:
+            quad(
+                linen,
+                point(a, v),
+                point(b, v),
+                point(b, w),
+                point(a, w),
+                "f3f6ff" if not v else "b9c3ce",
+                sc=(1, 1, 0.79, 0.79),
+            )
+        p, q = point(a, 0), point(b, 0)
+        quad(trim, p, q, q - Y * 0.73, p - Y * 0.73, cream)
+        rod(trim, p - Y * 0.62, q - Y * 0.62, 0.11, deep)
+        for v in (0.22, 0.62, 1):
+            rod(steel, point(a, v), point(b, v), 0.119)
+    for u in (-1, 0):
+        p = point(u, 1)
+        rod(steel, (p.x, 0, p.z), p, 0.34, n=8)
+
+        def beam(t, lower):
+            return point(u, t) - Y * (0.18 + lower * (0.35 + 2.5 * t))
+
+        for k in range(8):
+            a, b = k / 8, (k + 1) / 8
+            rod(steel, beam(a, 1), beam(b, 1), 0.17)
+            rod(trim, beam(a, k % 2), beam(b, 1 - k % 2), 0.112, cream)
+            rod(steel, beam(a, 0), beam(b, 0), 0.109)
+    if i % 2 == 0:
+        flag(0, height - 2.1 + arch, rear, 4)
+
+
+def mast(i, height, distance, nx, ny):
+    s.at(i * A)
+    rod(concrete, (0, 0, distance), (0, height, distance), 2.51, n=16, r2=1.27)
+    box(steel, (0, height, distance), (nx + 0.8, 0.39, 3.8))
+    for side in (-1, 1):
+        rod(trim, (0, height - 6, distance), (side * nx * 0.4, height, distance), 0.28, cream, 8)
+        rod(steel, (side * nx * 0.4, height, distance), (side * nx * 0.4, height + ny, distance), 0.16)
+        box("M_LightStrip", (side * nx * 0.4, height + ny, distance), (0.36, 0.37, 0.36), "ff3737")
+    rail(-nx / 2, nx / 2, height, distance + 1.8, 12, 1.1)
+    bank(0, height + ny / 2 + 0.28, distance - 1.85, nx, ny, 0.97)
+
+
+def melbourne(i):
+    pal = ["234a56", "36766b", "1c4656", "377269", "254e56", "1e615d"]
+    tier(i, palette=pal)
+    suite(i)
+    if i in (5, 21):
+        glazing(0, 17, 104, 20, 9, 10)
+    else:
+        tier(i, True, pal, (94, 12.8, 8, 0.72))
+    # The deep upper bowl rises behind two narrow members' levels.
+    box(concrete, (0, 10.45, 107), (21, 20.9, 4))
+    glazing(0, 21.72, 105.08, 20.65, 2.86, 10)
+    box(trim, (0, 23.33, 105.12), (20.75, 0.56, 1.63), cream)
+    box("M_LightStrip", (0, 23.01, 104.43), (20.4, 0.13, 0.22), "ffcf83")
+    tier(i, True, pal, (105.6, 23.68, 7, 1.05))
+    for side in (-1, 1):
+        rod(concrete, (side * 10, 0, 115), (side * 10, 34, 115), 0.72, n=6)
+    panel(dark, 0, 32.6, 115, 22.72, 4.26)
+    north = 8 <= i < 24
+    awning(i, 39 if north else 37, 90 if north else 93, 118, 1.54 if north else 0)
+    if north:
+        rod(trim, (0, 35, 118), (0, 47, 115), 0.5, cream, 8, r2=0.24)
+        for side in (-1, 1):
+            rod(trim, (0, 47, 115), (side * 8.85, 39, 90), 0.106, cream)
+    if i % 2 == 0:
+        bank(0, 33.6, 92, 10, 2, 0.68)
+        for x in (-2.8, 2.8):
+            rod(steel, (x, 33.5, 92), (x, 38 if north else 37, 94), 0.17)
+    if i in (0, 16):
+        plaque(0, 23.58, 104.17, 20.51, 1.92)
+
+
+def table_mountain():
+    # View west from the Railway Stand. Broken sandstone bands over a
+    # wooded lower slope, with the saddle and Devil's Peak to the right.
+    s.at(24 * A)
+    profile = [
+        (-335, 12),
+        (-260, 32),
+        (-184, 44),
+        (-155, 66),
+        (-116, 82),
+        (-100, 106),
+        (-89, 121),
+        (-58, 120),
+        (-22, 122),
+        (5, 121),
+        (23, 119),
+        (36, 97),
+        (62, 80),
+        (80, 75),
+        (111, 96),
+        (132, 116),
+        (151, 95),
+        (162, 92),
+        (193, 63),
+        (235, 48),
+        (300, 24),
+        (335, 9),
+    ]
+    # Sample the long slopes more densely than the narrow ledges. Vary the
+    # direction of each spur as it descends into the foothills.
+    levels = [*np.linspace(0, 0.7, 24), 0.72, 0.76, 0.79, 0.81, 0.86, 0.89, 0.94, 0.98, 1]
+    rock = s.material("M_Ridge", "ffffff", 0.94, 0, "sandstone_blocks_04", 16)
+    previous = None
+    for x in range(-335, 336):
+        h = np.interp(x, *zip(*profile)) + rng.uniform(-0.5, 0.5)
+        row = []
+        for k, t in enumerate(levels):
+            cliff = max(0, t - 0.7) / 0.3
+            u = x + 11 * sin(5 * t + x * 0.03)
+            spur = 6 * sin(u * 0.08) + 3 * sin(u * 0.19 + t * 7) + sin(x * 0.58 + 16 * t)
+            r = 184 + 153 * min(1, t / 0.74) ** 1.35 + 19 * t + (1 - 0.88 * cliff) * spur
+            y = (
+                t * h
+                + (1 - cliff) * (sin(0.15 * x + t * 11) + 0.6 * sin(0.57 * x + 18 * t))
+                + rng.uniform(-0.36, 0.36)
+            )
+            row.append((x, y, r + rng.uniform(-0.85, 0.85)))
+            if k and previous:
+                points = [previous[k - 1], previous[k], row[k], row[k - 1]]
+                face = t > 0.72 + 0.024 * sin(x / 7) + 0.015 * cos(x / 4)
+                if face:
+                    colour = ["79757b", "868080", "767278", "88817b"][k % 4]
+                else:
+                    colour = "596145" if t > 0.53 + 0.1 * sin(x / 14 + t * 31) else "3c503b"
+                quad(
+                    rock if face else grass,
+                    *points,
+                    dim(colour, rng.uniform(0.88, 1.11)),
+                    uv=[(px / 19, (py + pz * 0.35) / 19) for px, py, pz in points],
+                    smooth=True,
+                )
+        previous = row
+
+
+def international_bowl(city):
+    # Continuous apron and the roofs of the neighbourhood beyond the trees.
+    for j in range(64):
+        s.at(tau * j / 64)
+        t = tan(pi / 64)
+        quad(
+            paint,
+            (-82 * t, -0.146, 82),
+            (-300 * t, -0.146, 300),
+            (300 * t, -0.146, 300),
+            (82 * t, -0.146, 82),
+            "425043",
+        )
+        if city != "mcg":
+            for x in (-6, 6):
+                h = rng.uniform(8, 21) if city == "lords" else rng.uniform(5, 12)
+                box(brick if city == "lords" else concrete, (x, h / 2, 166), (12, h, 14))
+                box(paint, (x, h, 166), (12.4, 0.65, 14.4), "556375")
+                for y in range(3, int(h), 3):
+                    for a in (-4, 0, 4):
+                        panel(glass, x + a, y, 158.95, 2.23, 1.7)
+    if city == "lords":
+        pavilion()
+        media_centre()
+    if city == "newlands":
+        table_mountain()
+    for i in range(32):
+        s.at(i * A)
+        if city == "mcg":
+            melbourne(i)
+            continue
+        if city == "lords" and i in (15, 16, 17):
+            continue
+        if city == "newlands" and i in (7, 8, 23, 24):
+            quad(grass, (-82 * T, 0.4, 82), (-106 * T, 8.8, 106), (106 * T, 8.8, 106), (82 * T, 0.4, 82))
+            box(concrete, (0, 0.2, 82), (16.15, 0.4, 0.5))
+            for j in range(1, 7):
+                z = 82 + j * 3.5
+                y = 0.4 + (z - 82) * 0.35
+                box(concrete, (0, y, z), (2 * z * T, 0.31, 0.25))
+                for x in (-5, 0, 5):
+                    if rng.random() < 0.4:
+                        x += rng.uniform(-0.9, 0.9)
+                        parasol(x, y - 0.54, z - 1.55)
+                        box(trim, (x, y - 0.06, z - 1.55), (2.21, 0.14, 0.85), cream)
+                        for offset in (-0.85, 0.85):
+                            box(concrete, (x + offset, y - 0.36, z - 1.55), (0.18, 0.55, 0.6))
+            rail(-10.4, 10.4, 8.8, 106, 12, 1.15)
+            continue
+        pal = (
+            ["38634c", "466356", "7b9a75", "355943", "597769", "405b58"]
+            if city == "lords"
+            else ["207ad0", "225796", "4b85b0", "5195c6", "e2bf5b", "175084"]
+        )
+        tier(i, palette=pal)
+        if city == "lords" and i in (0, 1, 31):
+            continue
+        if city == "newlands" and i in (6, 9, 10, 11, 20, 22, 25, 26, 27):
+            tier(i, True, pal, (94, 7.54, 13, 0.4))
+            if i in (9, 10, 11, 26, 27):
+                awning(i, 18.65, 90, 106)
+            continue
+        suite(i)
+        if i in (5, 21):
+            continue
+        tier(i, True, pal)
+        if city == "lords":
+            # The Compton and Edrich roofs frame the Media Centre.
+            curve = min(i, 32 - i) <= 5
+            awning(i, 26.3 if curve else 24.9, 84 if curve else 89, 107, 2.3 if curve else 0.55)
+            if curve:
+                for x in (-8, 8):
+                    rod(trim, (x, 26.65, 84), (x, 31, 96), 0.22, cream, 8)
+                    rod(trim, (x, 31, 96), (x, 20, 106), 0.25, cream, 8)
+        else:
+            awning(i, 25.3, 88, 106, 0.23)
+            if i in (0, 16):
+                plaque(0, 23.91, 87.92, 15.4, 1.7)
+                for x in (-6, 6):
+                    rod(steel, (x, 23.5, 88), (x, 25.6, 88), 0.12)
+    if city == "mcg":
+        # Opposing pairs, in order of shadow priority.
+        for i in (2, 18, 7.33, 23.33, 12.67, 28.67):
+            mast(i, 75, 130, 16, 10)
+    elif city == "lords":
+        for i in (4.5, 11.5, 20.5, 27.5):
+            mast(i, 40, 110, 11, 7)
+    else:
+        for i in (3.5, 12.5, 19.5, 28.5):
+            tower(i)
+
+
+def original_bowl():
     for i in range(32):
         s.at(i * A)
         if M:
@@ -1238,6 +1590,16 @@ def build(city):
     if not M:
         palace()
     backdrop()
+
+
+def build(city):
+    init(city)
+    field_edge()
+    dressing()
+    if city in ("marine", "shalimar"):
+        original_bowl()
+    else:
+        international_bowl(city)
     print("SPECTATORS", len(seats), flush=True)
     path = PUBLIC / "stadiums" / city
     cams = dict(
@@ -1247,7 +1609,16 @@ def build(city):
         side_W=[-70.2, 9.1, -2.3],
         beauty=[[55, 42, -66] if M else [-43, 36, 63], [0, 5, 4 if M else -9]],
     )
-    meta = dict(lights=lights, cameras=cams, sun=[0.52, 0.77, -0.37] if M else [0.78, 0.438, 0.447])
+    sun = [0.52, 0.77, -0.37] if M else [0.78, 0.438, 0.447]
+    if city == "lords":
+        cams["beauty"] = [[-24, 32, 69], [0, 6, -19]]
+        sun = [0.48, 0.58, 0.66]
+    elif city == "mcg":
+        cams["beauty"] = [[-51, 45, 51], [0, 12, 0]]
+    elif city == "newlands":
+        cams["beauty"] = [[68, 29, 17], [-14, 10, 0]]
+        sun = [0.7, 0.61, -0.37]
+    meta = dict(lights=lights, cameras=cams, sun=sun)
     if "--draft" not in sys.argv:
         s.bake(
             {
@@ -1279,8 +1650,9 @@ def build(city):
 
 if __name__ == "__main__":
     subprocess.run(["python3", str(ROOT / "tools/blender/env_sources.py")], check=True, cwd=ROOT)
-    for city in ["marine", "shalimar"]:
-        if city in sys.argv or not {"marine", "shalimar"}.intersection(sys.argv):
+    cities = ["marine", "shalimar", "lords", "mcg", "newlands"]
+    for city in cities:
+        if city in sys.argv or not set(cities).intersection(sys.argv):
             build(city)
             s = None
             gc.collect()

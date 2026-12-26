@@ -159,3 +159,13 @@ for i in [0, 1.8, 4.85, 5.25, 10.76, 11.06, 14, 18.6, 21.1, 23, 26.8, 29.7]:
 for a in (0.99, 2.16, 4.27, 5.97):
     put("neem", 134 * sin(a), 134 * cos(a), u(0.52, 0.67), "outer")
 save("marine")
+
+# Broadleaf clusters behind the roofs, with a denser belt along the Newlands banks.
+for city, seed, count in [("lords", 998, 82), ("newlands", 843, 108), ("mcg", 321, 38)]:
+    rows = []
+    rng.seed(seed)
+    for j in range(count):
+        a = (j + u(-0.22, 0.22)) * tau / count
+        d = u(155, 163) if city == "mcg" else u(130, 134)
+        put(rng.choice(["neem", "raintree", "banyan"]), d * sin(a), d * cos(a), u(0.79, 1.17), "outer")
+    save(city)

@@ -125,6 +125,11 @@ def signage(city):
     """One atlas for the venue name, section numbers, stand names and dugouts."""
     night = city == "marine"
     base, accent, ink = ("#091b32", "#29d8ed", "#eefaff") if night else ("#113833", "#daae62", "#ffe7b4")
+    base, accent, ink = {
+        "lords": ("#352238", "#fcc873", "#fffae7"),
+        "mcg": ("#052743", "#30c1cf", "#ffffff"),
+        "newlands": ("#0c3c65", "#fbcc4d", "#ffffff"),
+    }.get(city, (base, accent, ink))
     im = Image.new("RGB", (2048, 1024), base)
     draw = ImageDraw.Draw(im)
     font = "node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-800-normal.woff"
@@ -138,7 +143,8 @@ def signage(city):
             x += w + tracking
 
     name = "MARINE BAY STADIUM" if night else "SHALIMAR GARDENS"
-    label(name, 1024, 113, 173, 21, ink)
+    names = {"lords": "ST JOHN’S WOOD", "mcg": "YARRA PARK STADIUM", "newlands": "TABLE MOUNTAIN OVAL"}
+    label(names.get(city, name), 1024, 113, 173, 21, ink)
     for y in (16, 216):
         draw.line((12, y, 2036, y), accent, 7)
     for i, title in enumerate(["NORTH", "EAST", "SOUTH", "WEST", "CLUB", "MEDIA", "HOME", "VISITORS"]):
@@ -200,3 +206,5 @@ if __name__ == "__main__":
     finishes()
     signage("marine")
     signage("shalimar")
+    for city in ("lords", "mcg", "newlands"):
+        signage(city)

@@ -51,6 +51,16 @@ def rgb(h):
     return np.asarray(list(bytes.fromhex(h[1:])), dtype="f")
 
 
+NATIONS = {
+    "ind": ("INDIA", "#ffad50"),
+    "pak": ("PAKISTAN", "#f5f5da"),
+    "aus": ("AUSTRALIA", "#073e32"),
+    "eng": ("ENGLAND", "#ffffff"),
+    "sa": ("SOUTH AFRICA", "#ffdf67"),
+    "nz": ("NEW ZEALAND", "#eeeeef"),
+}
+
+
 def chest_art(image, code, dark, flash):
     # Screen print the badge and lettering in the plane of the chest,
     # then inverse-map it to the actual relaxed cutting table.
@@ -62,16 +72,15 @@ def chest_art(image, code, dark, flash):
     uv = pat.uv * 2
     x, y = raster(2048, uv, region, mesh[: len(pat.p), :2], 0).transpose(2, 0, 1)
     canvas = Image.new("RGBA", (2048, 1400))
-    ink = "#ffad50" if code == "ind" else "#f5f5da"
     if code != "ump":
-        word = "INDIA" if code == "ind" else "PAKISTAN"
+        word, ink = NATIONS[code]
         text(
             canvas,
             word,
             (1024, 1050),
             (1175 if code == "ind" else 1380, 301),
             ink,
-            dark,
+            "#ffda56" if code == "aus" else dark,
             25 if code == "ind" else 8,
         )
     else:
@@ -91,9 +100,17 @@ def paint(code, shirt):
     palette = dict(
         ind=("#1657bf", "#092d82", "#ff782a", "#ffc16c", "#53b6ff"),
         pak=("#006344", "#003a31", "#75bd55", "#deee84", "#2fa884"),
+        aus=("#ffce22", "#da810d", "#00513e", "#ffe483", "#11604b"),
+        eng=("#e03143", "#96102e", "#192d56", "#eeeeff", "#81cdff"),
+        sa=("#009681", "#005052", "#ffc729", "#ffed99", "#49dfb2"),
+        nz=("#252935", "#080911", "#aebac7", "#f5f7fc", "#798597"),
         ump=("#93263e", "#56192d", "#202539", "#c9d0d7", "#b85463"),
     )
     main, dark, flash, trim, light = palette[code]
+    if code == "eng" and not shirt:
+        main, dark, flash = "#233557", "#0c142d", "#e03143"
+    if code == "sa" and not shirt:
+        main, dark = "#07554c", "#033232"
     if code == "ump" and not shirt:
         main, dark, flash, trim, light = ("#30313a", "#1f222b", "#373a43", "#464c56", "#50515c")
     N = 4096 if shirt else 2048
@@ -109,6 +126,14 @@ def paint(code, shirt):
             line = (y * 37) % 1
             ticks = ((a * 39 + v * 8) % 1 > 0.29) & (line > 0.68)
             shade = 0.1 + 0.34 * v + 0.12 * fade((a - 0.14) / 0.1)
+            if code == "aus":
+                shade += 0.12 * ticks + 0.09 * np.sin(y * 72)
+            if code == "nz":
+                shade += 0.24 * (line < 0.55) * np.cos(a * 24)
+            if code == "eng":
+                shade += 0.16 * ((a * 52) % 1 < 0.4)
+            if code == "sa":
+                shade += 0.2 * ((line < 0.5) ^ ((v + a * 0.46) * 37 % 1 < 0.5))
             if code == "ind":
                 shade += 0.09 * ticks + 0.045 * np.cos(y * 54) + 0.042 * (line < 0.5)
             if code == "pak":
@@ -175,6 +200,6 @@ def paint(code, shirt):
 
 
 if __name__ == "__main__":
-    for team in sys.argv[1:] or ["ind", "pak", "ump"]:
+    for team in sys.argv[1:] or [*NATIONS, "ump"]:
         for shirt in [True, False]:
             paint(team, shirt)

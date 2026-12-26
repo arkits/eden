@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import type { AudioDesk } from "../audio/audio.ts";
 import { clamp, damp, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
-import { isSpin, otherTeam, type Player, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
-import { VENUES, type VenueId } from "../data/venues.ts";
+import { isSpin, type Player, type Sides, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
+import { crowdSides, VENUES, type VenueId } from "../data/venues.ts";
 import type { BallReport } from "../profile.ts";
 import { type Actor, rootAt } from "../render/players.ts";
 import {
@@ -49,6 +49,7 @@ import {
 	oversText,
 	type RecordOutcome,
 } from "../sim/rules.ts";
+import type { Reviews } from "../sim/savegame.ts";
 import { type Hud, howOut } from "../ui/hud.ts";
 import { type Shot, shots } from "./camera.ts";
 import { Clock } from "./clock.ts";
@@ -67,10 +68,10 @@ export interface MatchOptions {
 	autoRun: boolean;
 	seed?: number;
 	/** A match picked up from a save. */
-	resume?: { match: Match; midOver: boolean; reviews: Record<TeamId, number> };
+	resume?: { match: Match; midOver: boolean; reviews: Reviews };
 	/** Told about every ball and the result, for saves, records and achievements. */
 	watch?: {
-		ball(report: BallReport | undefined, match: Match, reviews: Record<TeamId, number>): void;
+		ball(report: BallReport | undefined, match: Match, reviews: Reviews): void;
 		review(won: boolean): void;
 		finished(match: Match, result: MatchResult, played: number): void;
 	};
@@ -117,7 +118,7 @@ export class Director {
 	private readonly o: MatchOptions;
 	private readonly rng: Rng;
 	private readonly unsubscribe: () => void;
-	private readonly reviews: Record<TeamId, number> = { ind: 1, pak: 1 };
+	private readonly reviews: Reviews = {};
 	private preset: FieldPreset = "balanced";
 	private aiPreset: FieldPreset = "balanced";
 	private variation = 0;
@@ -136,7 +137,7 @@ export class Director {
 	/** Last camera shot of live play, restored after a replay. */
 	private readonly ends: Record<"near" | "far", Record<"S" | "N" | "E" | "W", [number, number, number]>>;
 
-	constructor(stage: Stage, hud: Hud, audio: AudioDesk, input: Input, o: MatchOptions, battingFirst: TeamId) {
+	constructor(stage: Stage, hud: Hud, audio: AudioDesk, input: Input, o: MatchOptions, sides: Sides) {
 		this.stage = stage;
 		stage.arena.onKnock = (what, speed) => {
 			// The stumps have their own sound, played by whoever knows how they were hit.
@@ -149,7 +150,7 @@ export class Director {
 		this.input = input;
 		this.o = o;
 		this.rng = new Rng(o.seed);
-		this.match = o.resume?.match ?? new Match(o.overs, battingFirst);
+		this.match = o.resume?.match ?? new Match(o.overs, ...sides);
 		if (o.resume) this.midOver = o.resume.midOver;
 		const c = stage.stadium.info.cameras;
 		const [S, N] = c.end_S[2] < 0 ? [c.end_S, c.end_N] : [c.end_N, c.end_S];
@@ -280,7 +281,7 @@ export class Director {
 		this.syncBatters();
 		this.hud.score(this.match);
 		drawScreens(this.stage, this.match);
-		this.reviews.ind = this.reviews.pak = 1;
+		this.reviews[i.batting] = this.reviews[i.bowling] = 1;
 		this.marker.x = 0.12;
 		this.marker.z = LENGTHS.good;
 	}
@@ -298,13 +299,18 @@ export class Director {
 		hud.visible(false);
 		hud.skippable(true);
 		void audio.music("intro");
-		audio.say(`intro_${o.venue}`, 3);
+		if (
+			this.match.sides.includes("ind") &&
+			this.match.sides.includes("pak") &&
+			(o.venue === "marine" || o.venue === "shalimar")
+		)
+			audio.say(`intro_${o.venue}`, 3);
 		this.layoutIdle();
 		stage.camera.cut(
 			shots.glide(
 				[g[0][0] * 1.05, g[0][1] + 10, g[0][2] * 1.05],
 				[g[0][0] * 0.7, g[0][1] * 0.62, g[0][2] * 0.8],
-				[0, 10, -20],
+				g[1],
 				[0, 2, 0],
 				52,
 				7,
@@ -313,7 +319,7 @@ export class Director {
 		hud.lower(i.batting, venue.name, `${venue.city}. ${o.overs} overs a side`, [], 5.5);
 		await this.beat(5.8);
 		hud.clearLower();
-		hud.versus("ind", "pak", `India against Pakistan at ${venue.name}`);
+		hud.versus(i.batting, i.bowling, `${TEAMS[i.batting].name} against ${TEAMS[i.bowling].name} at ${venue.name}`);
 		stage.camera.cut(shots.glide([26, 3.2, -6], [15, 2.1, 5], [0, 1.4, 0], [0, 1.2, 5], 40, 6));
 		await this.beat(4.6);
 		hud.clearVersus();
@@ -1131,11 +1137,12 @@ export class Director {
 	/** A good moment for one side. */
 	private cheer(team: TeamId, seconds: number, scale = 1) {
 		this.excite(this.crowdFor(team) * scale, seconds);
-		this.stage.stadium.crowd.favour(team === (this.o.venue === "marine" ? "ind" : "pak"), seconds);
+		this.stage.stadium.crowd.favour(team === crowdSides(this.o.venue, this.match.sides)[0], seconds);
 	}
 	/** The home crowd roars louder for its own side. */
 	private crowdFor(team: TeamId) {
-		const home: TeamId = this.o.venue === "marine" ? "ind" : "pak";
+		const home = VENUES[this.o.venue].home;
+		if (!this.match.sides.includes(home)) return 0.8;
 		return team === home ? 1 : 0.55;
 	}
 
@@ -1343,7 +1350,7 @@ export class Director {
 		// Either side may ask for ball-tracking.
 		const aggrieved = given ? s.i.batting : s.i.bowling;
 		let review = false;
-		if (this.reviews[aggrieved] > 0) {
+		if (this.reviews[aggrieved]) {
 			if (this.o.human === aggrieved) {
 				const ask = hud.review(
 					given ? "The umpire has given you out leg before wicket." : "The umpire has turned the appeal down.",
@@ -1420,7 +1427,7 @@ export class Director {
 			stage.ball.object.visible = true;
 			stage.guides.clearTrack();
 			hud.visible(true);
-			if (upheld === given && technical !== "umpire's call") this.reviews[aggrieved]--;
+			if (upheld === given && technical !== "umpire's call") this.reviews[aggrieved] = 0;
 			stage.camera.cut(this.closeUp(ump, { dist: 4, angle: -0.2, drop: 0.3, fov: 26 }));
 			if (given !== upheld) {
 				ump.play("ump_revoke", { fade: 0.15 });
@@ -1799,7 +1806,7 @@ export class Director {
 		audio.sfx("applause", 0.9);
 		stage.camera.cut(shots.glide([-60, 40, 40], [-20, 34, 66], [0, 4, 0], [0, 4, 0], 48, 30));
 		hud.visible(false);
-		const next = TEAMS[otherTeam(i.batting)];
+		const next = TEAMS[i.bowling];
 		await hud.scorecard(m, {
 			title: `${TEAMS[i.batting].name}`,
 			button: tied ? "Play the super over" : "Start the chase",
@@ -1817,7 +1824,7 @@ export class Director {
 		this.o.watch?.finished(m, result, this.played);
 		this.endSkip();
 		void audio.music("sting_win");
-		audio.say(`win_${w}`, 4);
+		if (w === "ind" || w === "pak") audio.say(`win_${w}`, 4);
 		this.cheer(w, 14);
 		audio.sfx("roar", 1);
 		stage.stadium.flash(TEAMS[w].primary);
@@ -1826,7 +1833,6 @@ export class Director {
 		hud.event(TEAMS[w].name, result.text, "plain", w);
 		// The winners gather in the middle.
 		stage.setFielding(w);
-		stage.setBatters(otherTeam(w), []);
 		stage.wickets.striker.reset();
 		stage.wickets.bowler.reset();
 		stage.ball.object.visible = false;

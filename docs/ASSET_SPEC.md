@@ -13,7 +13,7 @@ runtime (`src/**`). Player models come from `tools/players/**`. Names, axes and 
   are fine). Record each in `docs/CREDITS.md`. Never commit downloads over 5 MB; have the script
   fetch them into `tools/.cache/` (git-ignored).
 - **No real-world likenesses, board crests, team logos, sponsor logos or real ground names.**
-  Players are fictional. Wordmarks "INDIA" and "PAKISTAN" are fine; crests are our own invention.
+  Players are fictional. Country wordmarks are fine. Crests are our own invention.
 - Raw exports go in `tools/out/` (git-ignored). Game-ready files go in `public/models/`, compressed
   with `npx gltf-transform` (meshopt geometry, WebP textures; no Draco, no KTX2).
 - PBR metal/rough materials only, no emissive tricks unless specified. sRGB base colour, OpenGL normals.
@@ -88,7 +88,7 @@ Each `grab` clip also has `grabPoint` in root space.
 
 ## Stadiums: `public/models/stadiums/<id>/`
 
-Two grounds that look nothing alike from any broadcast camera.
+Five grounds with distinct silhouettes and lighting. The last three adapt real venues to Eden’s field dimensions and use fictional names in the game.
 
 1. **`marine`** - "Marine Bay Stadium, Mumbai". Night match. Modern two-tier concrete-and-steel bowl,
    white tensile cantilever roof with visible trusses, LED ribbon boards, glass media centre at one
@@ -97,6 +97,12 @@ Two grounds that look nothing alike from any broadcast camera.
    sandstone ground: Mughal-arched pavilion with chhatris and jharokha balconies at one end, single
    open-tier stands with fabric shade sails, grass banks, four lattice floodlight towers, big
    trees beyond, minarets and low city roofline in the distance.
+3. **`lords`** - St John’s Wood Ground, London. The brick pavilion with domed towers faces the elevated,
+   rounded media centre across the pitch.
+4. **`mcg`** - Yarra Park Stadium, Melbourne. Six tall floodlight towers surround a three-tier bowl with
+   a continuous roof and two levels of glass suites.
+5. **`newlands`** - Table Mountain Oval, Cape Town. Low stands, lawn terraces and broadleaf trees
+   frame a view of Table Mountain and Devil’s Peak.
 
 Per stadium:
 
@@ -108,7 +114,7 @@ Per stadium:
 - Named meshes: `Screen_1`, `Screen_2` (big replay screens, UV 0-1, material `M_Screen`), `Boards_Inner`
   (LED perimeter boards just outside the rope at the 72/76 ellipse, 0.9 m high, U running along the
   circumference in metres / 8, V 0-1, material `M_Boards`), `Ribbon` (tier-front LED ribbon, same UV
-  rule, `M_Ribbon`; marine only), `SightScreen_N`, `SightScreen_S`, `Lamps` (luminaire faces, `M_Lamps`),
+  rule, `M_Ribbon`, except at Shalimar), `SightScreen_N`, `SightScreen_S`, `Lamps` (luminaire faces, `M_Lamps`),
   `Glass` (`M_Glass`).
 - Dressing: dugouts with benches, broadcast camera platforms, stairs, vomitories, railings, flag poles
   (`Flags` mesh, UV 0-1 per flag, pole edge at U = 0, `M_Flags`), roof trusses, speakers, aisles.
