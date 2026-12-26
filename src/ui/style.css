@@ -774,13 +774,6 @@ kbd {
 	line-height: 0.78;
 	letter-spacing: -0.02em;
 }
-.title h1 small {
-	display: block;
-	font-size: 0.2em;
-	letter-spacing: 0;
-	line-height: 1.5;
-	color: var(--gold);
-}
 .title .note {
 	display: flex;
 	align-items: center;
@@ -1691,11 +1684,6 @@ kbd.face {
 	}
 	.title h1 {
 		font-size: 52px;
-	}
-	.title h1 small {
-		display: inline;
-		font-size: 22px;
-		margin-left: 12px;
 	}
 	.setup header {
 		grid-template-columns: auto 1fr;

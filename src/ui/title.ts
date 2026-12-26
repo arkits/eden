@@ -51,7 +51,7 @@ export function titleScreen(
 			show(
 				"main",
 				`.menu button:nth-child(${at + 1})`,
-				h("h1", null, "Eden", h("small", null, "Cricket sim")),
+				h("h1", null, "Eden"),
 				h(
 					"nav",
 					{ class: "menu", "aria-label": "Main menu" },
