@@ -1,11 +1,14 @@
 import * as THREE from "three";
+import { Rng } from "../core/math.ts";
 import type { VenueId } from "../data/venues.ts";
 import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 import { NOISE, TURF } from "./glsl.ts";
 import type { Quality } from "./quality.ts";
-import { canvas, canvasTexture, PITCH_L, PITCH_W, pitchTextures, SOIL, type TurfTextures } from "./textures.ts";
+import { ADS, canvas, canvasTexture, PITCH_L, PITCH_W, pitchTextures, SOIL, type TurfTextures } from "./textures.ts";
 
 const CIRCLE = 27.4;
+/** Adverts on the rope, by place in boards.webp. */
+const ROPE_ADS = [0, 5, 8, 3, 2, 9, 4, 1];
 /** The sun is far stronger than the lamps. This keeps pale soil from burning out by day. */
 const SUNLIT = 0.84;
 /** Colour of the grass at each ground against the shared mix. */
@@ -128,7 +131,7 @@ export class Field {
 		const ground = new THREE.Mesh(ellipseDisc(72.6, 76.6, 160), this.turf);
 		ground.receiveShadow = true;
 		this.group.add(ground);
-		this.group.add(this.pitch(venue, quality, turf, night), this.rope(boards), this.circle());
+		this.group.add(this.pitch(venue, quality, turf, night), this.rope(boards), this.circle(), this.litter());
 		if (quality.blades) this.group.add(this.makeBlades(quality.blades));
 	}
 
@@ -189,7 +192,7 @@ export class Field {
 
 	private rope(boards: THREE.Texture) {
 		// Individual padded wedges with rounded shoulders, crimped ends and a
-		// recessed seam. Map a complete ad to each, facing the pitch.
+		// recessed seam. Map a complete ad to each, facing the pitch, four alike in a row.
 		const count = 208;
 		const pos: number[] = [],
 			uv: number[] = [],
@@ -217,7 +220,7 @@ export class Field {
 				for (const [k, [o, y, v]] of profile.entries()) {
 					const b = pos.length / 3;
 					pos.push(x + nx * scale * o, y * (seam ? 0.87 : 1), z + nz * scale * o);
-					uv.push((i + t) / 8, 1 - v);
+					uv.push(((ROPE_ADS[Math.floor(i / 4) % ROPE_ADS.length] as number) + 0.01 + t * 0.98) / ADS, 1 - v);
 					const tone = seam ? 0.21 : 0.64 + y * 1.8;
 					colors.push(tone, tone, tone);
 					if (t > 0 && k > 0) {
@@ -272,6 +275,33 @@ export class Field {
 		spots.forEach(([x, z], i) => {
 			m.setMatrixAt(i, M.makeTranslation(x, 0.01, z));
 		});
+		return m;
+	}
+	/** Scraps of paper and tape blown in from the stands. More of them lie out by the rope. */
+	private litter() {
+		const rng = new Rng(311);
+		const count = 64;
+		const g = new THREE.PlaneGeometry(1, 1, 2, 1).rotateX(-Math.PI / 2);
+		// A crease down the middle, so that the two halves catch the light differently.
+		const p = g.getAttribute("position");
+		for (let i = 0; i < p.count; i++) p.setY(i, Math.abs(p.getX(i)) * 0.35);
+		const m = new THREE.InstancedMesh(
+			g.toNonIndexed(),
+			new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide, flatShading: true }),
+			count,
+		);
+		const M = new THREE.Matrix4();
+		const c = new THREE.Color();
+		for (let i = 0; i < count; i++) {
+			const a = rng.next() * Math.PI * 2;
+			const r = 0.42 + 0.6 * Math.sqrt(rng.next());
+			const size = rng.range(0.03, 0.08);
+			M.makeRotationY(rng.next() * Math.PI).scale(new THREE.Vector3(size, size, size * rng.range(0.5, 1)));
+			M.setPosition(Math.cos(a) * r * 70, 0.012, Math.sin(a) * r * 74);
+			m.setMatrixAt(i, M);
+			m.setColorAt(i, c.set(rng.pick(["#d8d6cc", "#bfbdb2", "#e4e3dc", "#a89878", "#8fa3ad"])));
+		}
+		m.receiveShadow = true;
 		return m;
 	}
 

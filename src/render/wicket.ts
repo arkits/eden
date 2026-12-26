@@ -33,7 +33,7 @@ export class Wicket {
 				const mat = mesh.material as THREE.MeshStandardMaterial;
 				if (mat.name === "M_StumpLED") {
 					const c = mat.clone();
-					// Red plastic, and a light no brighter than 1.4: the tone curve turns stronger reds orange.
+					// Red plastic, and a light no brighter than 0.7: the tone curve turns stronger reds orange.
 					c.color.setRGB(0.4, 0.02, 0.012);
 					c.emissive.set(0xff0402);
 					c.emissiveIntensity = 0;
@@ -69,6 +69,6 @@ export class Wicket {
 
 	update(time: number) {
 		const off = this.home.some((h, i) => (this.parts[3 + i] as THREE.Object3D).position.distanceToSquared(h) > 1e-4);
-		for (const m of this.led) m.emissiveIntensity = off ? (Math.sin(time * 22) > -0.2 ? 1.4 : 0.1) : 0;
+		for (const m of this.led) m.emissiveIntensity = off ? (Math.sin(time * 22) > -0.2 ? 0.7 : 0.05) : 0;
 	}
 }

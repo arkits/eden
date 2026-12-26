@@ -197,6 +197,8 @@ export class Crowd {
 		/** Cloth in a stand looks paler than the same shirt out in the middle. */
 		const faded = (colour: string, keep: number) => {
 			c.set(colour).getHSL(hsl);
+			// Royal blue washes out to sky blue. Paled at the same hue it turns lilac in the sun.
+			if (hsl.h > 0.56 && hsl.h < 0.7) hsl.h -= 0.045;
 			return c.setHSL(hsl.h, hsl.s * keep, hsl.l);
 		};
 		const colours = (id: TeamId) => {

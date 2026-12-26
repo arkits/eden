@@ -124,7 +124,8 @@ Per stadium:
 - Named meshes: `Screen_1`, `Screen_2` (big replay screens, UV 0-1, material `M_Screen`), `Boards_Inner`
   (LED perimeter boards just outside the rope at the 72/76 ellipse, 0.9 m high, U running along the
   circumference in metres / 8, V 0-1, material `M_Boards`), `Ribbon` (tier-front LED ribbon, same UV
-  rule, `M_Ribbon`, except at Shalimar), `SightScreen_N`, `SightScreen_S`, `Lamps` (luminaire faces, `M_Lamps`),
+  rule, `M_Ribbon`, except at Shalimar), `SightScreen_N`, `SightScreen_S` (`M_Sight`: black, and the game
+  prints the home sponsor on whichever one is behind the batter), `Lamps` (luminaire faces, `M_Lamps`),
   `Glass` (`M_Glass`).
 - Dressing: dugouts with benches, broadcast camera platforms, stairs, vomitories, railings, flag poles
   (`Flags` mesh, UV 0-1 per flag, pole edge at U = 0, `M_Flags`), roof trusses, speakers, aisles.
@@ -136,10 +137,11 @@ Per stadium:
 
 Shared props in `public/models/props/`:
 
-- `boards.webp` contains eight fictional ads. Running `python tools/players/garments/kit.py` generates
+- `boards.webp` contains ten fictional ads, the last two on white. Running `python tools/players/garments/kit.py` generates
   the strip and matching shirt prints. The first run caches the lettering fonts under `tools/.cache/lettering`.
 - `stumps.glb`: nodes `Stump_1..3` (origin at each stump's base, 0.71 m tall, on the crease line along X, 0.2286 m
-  overall width) and `Bail_1..2`; LED-style zing bails and stumps with a separate `M_StumpLED` material.
+  overall width) and `Bail_1..2`; LED-style zing bails and stumps with a separate `M_StumpLED` material, which flashes red
+  while a bail is out of its groove.
 - `camera_op.glb` (TV camera on tripod with operator, <4k tris), `drinks_cart.glb`, `boundary_cone.glb`.
 
 ## Trees: `public/models/props/trees.glb` and `stadiums/<id>/trees.json`

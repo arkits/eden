@@ -3,7 +3,7 @@ import "@fontsource/barlow-condensed/700.css";
 import "@fontsource/barlow-condensed/800.css";
 import * as THREE from "three";
 import { TEAMS, type TeamId } from "../../../src/data/teams.ts";
-import type { VenueId } from "../../../src/data/venues.ts";
+import { type TimeOfDay, VENUES, type VenueId } from "../../../src/data/venues.ts";
 import { Arena } from "../../../src/physics/arena.ts";
 import { loadPhysics } from "../../../src/physics/rapier.ts";
 import { Loader } from "../../../src/render/assets.ts";
@@ -17,6 +17,7 @@ import { World } from "../../../src/render/world.ts";
 
 const query = new URLSearchParams(location.search);
 const venue = (query.get("venue") ?? "shalimar") as VenueId;
+const time = (query.get("time") ?? VENUES[venue].time) as TimeOfDay;
 const quality = QUALITY[(query.get("q") ?? "ultra") as QualityName];
 const host = document.getElementById("host") as HTMLElement;
 
@@ -31,11 +32,11 @@ await Promise.all([
 	document.fonts.load('700 40px "Barlow Condensed"'),
 ]);
 const loader = new Loader();
-const world = new World(host, renderer, venue, quality);
+const world = new World(host, renderer, venue, quality, time);
 const sides = [(query.get("team") ?? "ind") as TeamId, (query.get("opponent") ?? "pak") as TeamId] as const;
 const flag = new THREE.Texture();
 const [stadium, kit, turf] = await Promise.all([
-	Stadium.load(loader, venue, quality, flag, sides),
+	Stadium.load(loader, venue, quality, flag, sides, time),
 	PlayerKit.load(loader, sides),
 	loadTurf(loader),
 ]);
@@ -62,6 +63,7 @@ const m4 = new THREE.Matrix4();
 const studio = {
 	world,
 	stadium,
+	field,
 	kit,
 	cast,
 	THREE,

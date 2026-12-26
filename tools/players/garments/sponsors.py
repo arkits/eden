@@ -106,9 +106,16 @@ def lockup(code, ink, accent, width):
 
 
 def boards():
-    # Eight panels wrap a single strip, including two spot adverts with campaign copy.
-    strip = Image.new("RGB", (4096, 128))
-    for i, code in enumerate(["ind", "pak", "eng", "sa", "nz", "aus", "sky", "peak"]):
+    # Ten panels in a strip: six brands, two spot adverts with campaign copy, and two brands on white.
+    codes = ["ind", "pak", "eng", "sa", "nz", "aus", "sky", "peak"]
+    strip = Image.new("RGB", (5120, 128))
+    for i, (code, colour) in enumerate([("ind", "#1a3fb8"), ("aus", "#d92c17")], len(codes)):
+        panel = Image.new("RGB", (1536, 384), "#f6f7f5")
+        logo = lockup(code, colour, BRANDS[code][3 if code == "aus" else 1], 1180)
+        panel.paste(logo, (178, 64), logo)
+        ImageDraw.Draw(panel).rectangle((0, 352, 1536, 384), fill=colour)
+        strip.paste(panel.resize((512, 128), Image.Resampling.LANCZOS), (512 * i, 0))
+    for i, code in enumerate(codes):
         brand = {"sky": "ind", "peak": "nz"}.get(code, code)
         _, bg, ink, accent = BRANDS[brand]
         panel = Image.new("RGB", (1536, 384), bg)
