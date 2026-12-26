@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { Rng } from "../src/core/math.ts";
 import { TEAMS } from "../src/data/teams.ts";
 import { DIFFICULTY } from "../src/sim/ai.ts";
+import { ropeRatio } from "../src/sim/ballistics.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
 import { dropChance, fumbleChance, makeFielders, Play, type PlayEvent } from "../src/sim/play.ts";
 
@@ -44,14 +45,14 @@ test("but still gets a thin edge into the gloves", () => {
 });
 
 /** Play out a struck ball. `slips` far above 1 all but guarantees a mistake. */
-function playOut(v: { x: number; y: number; z: number }, seed: number, slips: number) {
+function playOut(v: { x: number; y: number; z: number }, seed: number, slips: number, dt = 1 / 120) {
 	const players = TEAMS.ind.players;
 	const bowler = players.find((p) => p.bowl?.style === "legspin")?.id as string;
 	const fielders = makeFielders(players, bowler, placeField("balanced", 5, 1), keeperSpot(true, 1));
 	const play = new Play({ rng: new Rng(seed), from: { x: -0.2, y: 0.5, z: 8.7 }, v, fielders, slips, autoRun: 0.3 });
 	const events: (PlayEvent & { y: number })[] = [];
 	while (!play.dead) {
-		play.update(1 / 120);
+		play.update(dt);
 		for (const e of play.drain()) events.push({ ...e, y: play.ball.p.y });
 	}
 	return { play, events };
@@ -130,3 +131,69 @@ test("the ball always comes back, however badly it is fielded or wherever it sto
 		expect(play.t, JSON.stringify(v)).toBeLessThan(20);
 	}
 }, 60_000);
+
+/** High hits that come down on the boundary, where a rider has to run out to them. */
+function* toTheRope(tries: number) {
+	const rng = new Rng(21);
+	for (let k = 0; k < tries; k++) {
+		const [angle, pace] = [rng.range(-1.9, -1), rng.range(24, 27)];
+		// Struck flatter the harder it is hit, to land about the same distance away.
+		const up = 19.3 - (pace - 25) * 0.8 - (angle + 1.45) * -1.6 + rng.range(-0.5, 0.5);
+		yield { seed: k, v: { x: Math.sin(angle) * pace, y: up, z: -Math.cos(angle) * pace } };
+	}
+}
+
+test("a catch on the rope is lobbed up before the feet go over, and only counts back inside", () => {
+	const seen = { catches: 0, lobs: 0, relays: 0, dropped: 0 };
+	for (const { v, seed } of toTheRope(500)) {
+		const players = TEAMS.ind.players;
+		const fielders = makeFielders(players, "ind-7", placeField("balanced", 5, 1), keeperSpot(true, 1));
+		const play = new Play({ rng: new Rng(seed), from: { x: -0.2, y: 0.5, z: 8.7 }, v, fielders });
+		const events: PlayEvent[] = [];
+		let farthest = 0;
+		while (!play.dead) {
+			play.update(1 / 60);
+			for (const e of play.drain()) {
+				events.push(e);
+				if (e.type === "lob") expect(ropeRatio(e.fielder), "lets go inside the rope").toBeLessThan(1);
+				if (e.type === "catch") expect(ropeRatio(e.fielder), "holds it inside the rope").toBeLessThan(1);
+			}
+			if (play.lob && play.t < play.lob.at) farthest = Math.max(farthest, ropeRatio(play.lob.fielder));
+		}
+		if (play.caught) seen.catches++;
+		const lob = events.find((e) => e.type === "lob");
+		if (!lob) continue;
+		seen.lobs++;
+		expect(farthest).toBeGreaterThan(1);
+		expect(events.filter((e) => e.type === "lob")).toHaveLength(1);
+		expect(lob.at - lob.start).toBeGreaterThan(0.8);
+		const relay = events.find((e) => e.type === "relay");
+		if (relay) {
+			seen.relays++;
+			expect(relay.from).toBe(lob.fielder);
+			expect(play.caught).toBe(relay.fielder);
+		}
+		// It ends as a catch or as a drop, never both, and never as a six.
+		expect(Boolean(play.caught)).toBe(!play.dropped);
+		expect(play.boundary).not.toBe(6);
+		if (play.dropped) seen.dropped++;
+	}
+	expect(seen.lobs).toBeGreaterThan(10);
+	expect(seen.relays).toBeGreaterThan(0);
+	expect(seen.dropped).toBeGreaterThan(0);
+	expect(seen.lobs).toBeLessThan(seen.catches / 2);
+}, 120_000);
+
+test("a catch on the rope ends the same way however often it is drawn", () => {
+	let lobs = 0;
+	for (const { v, seed } of toTheRope(500)) {
+		if (lobs === 6) break;
+		const smooth = playOut(v, seed, 1);
+		if (!smooth.play.lob) continue;
+		lobs++;
+		const jerky = playOut(v, seed, 1, 1 / 30);
+		expect(jerky.play.caught?.player.id).toBe(smooth.play.caught?.player.id);
+		expect(jerky.play.lob?.to.player.id).toBe(smooth.play.lob.to.player.id);
+	}
+	expect(lobs).toBe(6);
+}, 120_000);
