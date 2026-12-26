@@ -146,6 +146,9 @@ without the motion model. It takes a few seconds.
   it 0.03 s before release. The hips now carry the speed of the run-up through. The foot swings over the grass, lands heel
   first 0.12 s before release and stays put over a firm knee until the bowler hops off it. The ball leaves from the same point.
 - `bowl_spin`: the trunk comes up within 0.3 s of release and the eyes stay on the ball.
+- `pull`, `hook`, `cut`, `slog_mid`: the bat was already slowing at contact, so the swing runs on a new clock that peaks at
+  0.4 s with the same poses and contact point. In the first three the feet met or crossed; the back foot now steps back
+  first and the front foot opens after it, 0.68 m or more apart up to the ball.
 
 ### Markerless cricket capture
 

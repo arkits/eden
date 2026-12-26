@@ -1,0 +1,126 @@
+// Strokes: footwork without skating, and the fastest moment of the swing on the ball.
+import { clamp, ease, path, vec } from "./body.mjs";
+import { clearTurf, shiftHips, step } from "./moves.mjs";
+
+const TOE = vec(0, 0.86, 0);
+
+/** Run the same swing on a new clock so that the bat gathers speed all the way to the ball and eases off after it. The
+ * poses, their order and the contact frame do not change. `peak` is in m/s at the toe, from `t0` to `t1`. */
+function tempo(clip, { t0, t1, peak }) {
+	const base = clip.clone();
+	const { fps, frames } = base;
+	const hit = clip.info.events.contact;
+	const fine = 8;
+	const n = (frames.length - 1) * fine;
+	const arc = [0];
+	let last = base.sample(0).at("socket_bat", TOE);
+	for (let i = 1; i <= n; i++) {
+		const toe = base.sample(i / fine / fps).at("socket_bat", TOE);
+		arc.push(arc[i - 1] + toe.distanceTo(last));
+		last = toe;
+	}
+	const along = (t) => {
+		const f = clamp(t * fps * fine, 0, n - 1);
+		const i = Math.floor(f);
+		return arc[i] + (arc[i + 1] - arc[i]) * (f - i);
+	};
+	const speed = (t) => (along(t + 0.02) - along(t - 0.02)) / 0.04;
+	// The speed follows a power curve from the edge of the window to the ball, bent to cover the same distance.
+	const side = (edge) => {
+		const span = Math.abs(hit - edge);
+		const slow = speed(edge);
+		const way = Math.abs(along(hit) - along(edge));
+		const p = ((peak - slow) * span) / (way - slow * span) - 1;
+		if (!(p > 0.3 && p < 8)) throw new Error(`${clip.name}: no smooth way to ${peak} m/s from ${edge}: ${p}`);
+		return (t) => {
+			const u = Math.abs(t - edge) / span;
+			return slow * Math.abs(t - edge) + ((peak - slow) * span * u ** (p + 1)) / (p + 1);
+		};
+	};
+	const [up, down] = [side(t0), side(t1)];
+	clip.frames.forEach((b, i) => {
+		const t = i / fps;
+		if (t <= t0 || t >= t1) return;
+		const want = t < hit ? along(t0) + up(t) : along(t1) - down(t);
+		let j = arc.findIndex((a) => a >= want);
+		if (j < 1) j = 1;
+		const k = (want - arc[j - 1]) / Math.max(1e-9, arc[j] - arc[j - 1]);
+		base.sample((j - 1 + k) / fine / fps, b);
+	});
+	return clip;
+}
+
+/** The bake slides the front foot back until the feet touch or cross, then jumps them apart. Step back and across with
+ * the back foot, then open the front one, with the hips travelling between them and back on the bake's own line at the
+ * ball. `hips` is [t, x, y, z] and `home` when the front foot is back in the stance. */
+function backFoot(clip, { hips, back, front, home }) {
+	const was = clip.clone();
+	const way = path(hips);
+	const hit = clip.info.events.contact;
+	shiftHips(clip, (t, i) => {
+		if (t >= hit) return vec();
+		const own = 1 - ease((t - hit + 0.14) / 0.14);
+		return way(t).sub(was.frames[i].at("hips")).multiplyScalar(own);
+	});
+	step(clip, "R", { still: true, free: 0.7, ...back });
+	step(clip, "L", { still: true, ...front });
+	step(clip, "L", { begin: front.like, from: home - 0.26, to: home, like: 2.1, level: true });
+	step(clip, "R", { begin: back.like, from: home, to: home + 0.24, like: 2.1 });
+	return clearTurf(clip);
+}
+
+export function pull(clip) {
+	tempo(clip, { t0: 0.19, t1: 0.66, peak: 21.5 });
+	return backFoot(clip, {
+		hips: [
+			[0, 0, 0.84, 0],
+			[0.12, 0.02, 0.865, -0.09],
+			[0.24, 0.045, 0.885, -0.19],
+			[0.34, 0.06, 0.91, -0.225],
+			[0.42, 0.05, 0.945, -0.232],
+		],
+		back: { from: 0.03, to: 0.18, like: 0.4 },
+		front: { from: 0.14, to: 0.31, like: 0.42, free: 0.5 },
+		home: 1.5,
+	});
+}
+
+export function hook(clip) {
+	tempo(clip, { t0: 0.19, t1: 0.9, peak: 20.5 });
+	return backFoot(clip, {
+		hips: [
+			[0, 0, 0.84, 0],
+			[0.12, 0.02, 0.87, -0.08],
+			[0.24, 0.05, 0.9, -0.17],
+			[0.34, 0.065, 0.93, -0.205],
+			[0.42, 0.055, 0.95, -0.212],
+		],
+		back: { from: 0.03, to: 0.18, like: 0.42 },
+		front: { from: 0.14, to: 0.31, like: 0.45, free: 0.55 },
+		home: 1.46,
+	});
+}
+
+export function cut(clip) {
+	tempo(clip, { t0: 0.2, t1: 0.66, peak: 19 });
+	return backFoot(clip, {
+		hips: [
+			[0, 0, 0.84, 0],
+			[0.12, -0.04, 0.87, -0.09],
+			[0.24, -0.1, 0.9, -0.19],
+			[0.34, -0.15, 0.915, -0.235],
+			[0.44, -0.2, 0.92, -0.24],
+		],
+		back: { from: 0.03, to: 0.19, like: 0.53 },
+		front: { from: 0.15, to: 0.32, like: 0.5, free: 0.6 },
+		home: 1.46,
+	});
+}
+
+/** The feet are apart, but the front one skated open and the bat was already slowing at the ball. */
+export function slogMid(clip) {
+	tempo(clip, { t0: 0.17, t1: 0.68, peak: 20.5 });
+	step(clip, "L", { from: 0.18, to: 0.36, like: 0.46, free: 0.6, lift: 0.05, still: true });
+	step(clip, "L", { begin: 0.46, from: 1.4, to: 1.64, like: 2.1, level: true });
+	return clearTurf(clip);
+}

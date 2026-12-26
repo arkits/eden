@@ -640,6 +640,25 @@ it("stands the spinner up within 0.3 s of letting the ball go", () => {
 	}
 });
 
+it.each(["pull", "hook", "cut", "slog_mid"])(
+	"keeps the feet apart and the bat gathering speed to the ball in %s",
+	(n) => {
+		const { frame, point } = recorded(n);
+		const contact = info[n].rootMotion.findIndex(([t]) => t === info[n].events.contact);
+		const toes: THREE.Vector3[] = [];
+		for (let i = 0; i <= contact + 6; i++) {
+			frame(i);
+			toes.push(point("socket_bat", new THREE.Vector3(0, 0.86, 0)));
+			const stride = point("foot_L").sub(point("foot_R")).setY(0).length();
+			expect(stride, `stride at ${i}`).toBeGreaterThan(0.6);
+		}
+		const speed = toes.slice(1).map((p, i) => p.distanceTo(toes[i]) * 60);
+		const fastest = speed.indexOf(Math.max(...speed)) + 0.5;
+		expect(Math.abs(fastest - contact)).toBeLessThan(1);
+		expect(speed[contact - 1]).toBeGreaterThan(15);
+	},
+);
+
 it("folds the umpire's hands and keeps the body moving over planted feet", () => {
 	const { frame, point } = recorded("ump_idle");
 	const seen = { hips: [] as number[], turn: [] as number[], feet: [] as number[] };

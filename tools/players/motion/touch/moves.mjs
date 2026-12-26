@@ -1,6 +1,6 @@
 // Edits shared by several clips.
 import * as THREE from "three";
-import { about, B, quat, REST, vec, window } from "./body.mjs";
+import { about, B, clamp, ease, quat, REST, vec, window } from "./body.mjs";
 
 export const TRUNK = ["spine", "spine2", "chest"];
 /** Ankle height with the sole flat on the turf. */
@@ -27,6 +27,14 @@ export function clearTurf(clip, from = 0, to = Infinity) {
 		}
 	});
 	return clip;
+}
+
+/** A foot turned as given, but tipped down flat if it would rock back on its heel. */
+function flat(rotation) {
+	const out = (part) => ankleOver("L", part, vec(), rotation).negate();
+	const along = out(BALL).sub(out(HEEL)).normalize();
+	if (along.y <= 0) return rotation;
+	return quat().setFromUnitVectors(along, along.clone().setY(0).normalize()).multiply(rotation);
 }
 
 /** How far the spine is from upright, and the axis that brings it up. */
@@ -81,4 +89,47 @@ export function look(b, direction, weight = 1) {
 			.multiply(b.R[B.neck]),
 	);
 	b.set("head", head);
+}
+
+/** Replace the footwork from `begin` to `free` with one clean step. The foot rests on the ball where it stood, leaves at
+ * `from`, and is down at `to` in the place and direction the clip has it at `like`. `still` also stops it swivelling
+ * before the step, and `level` stops it rocking back on the heel. */
+export function step(
+	clip,
+	side,
+	{ begin = 0, from, to, like = to, free = 99, lift = 0.08, out = 0.12, still = false, level = false, shift = vec() },
+) {
+	const foot = `foot_${side}`;
+	const [start, off, end] = [begin, still ? begin : from, like].map((t) => clip.sample(t));
+	const [r0, r1] = [off, end].map((b) => b.R[B[foot]].clone());
+	const [p0, p1] = [start, end].map((b, i) => sole(b, side)[BALL].setY(0).addScaledVector(shift, i));
+	return clip.each((b, t) => {
+		if (t < begin) return;
+		const on = 1 - ease((t - free) / out);
+		if (on <= 0) return;
+		const k = clamp((t - from) / (to - from), 0, 1);
+		const go = ease(k);
+		const own = level ? flat(b.R[B[foot]].clone()) : b.R[B[foot]].clone();
+		const turn = t >= like ? own : t < from && !still ? own : r0.clone().slerp(r1, go);
+		const ball = p0.clone().lerp(p1, go);
+		ball.y = lift * Math.sin(Math.PI * k ** 0.85);
+		const ankle = ankleOver(side, BALL, ball, turn);
+		// A heel lower than the ball of the foot would sink.
+		ankle.y = Math.max(ankle.y, ankleOver(side, HEEL, ball, turn).y);
+		b.reach(`leg_${side}`, b.at(foot).lerp(ankle, on), { keep: true, rotation: own.slerp(turn, on) });
+	});
+}
+
+/** Move the hips without moving the feet. */
+export function shiftHips(clip, offset) {
+	return clip.each((b, t, i) => {
+		const by = offset(t, i);
+		if (by.lengthSq() < 1e-10) return;
+		const feet = ["L", "R"].map((s) => [b.at(`foot_${s}`), b.R[B[`foot_${s}`]].clone()]);
+		b.root.x += by.x;
+		b.root.z += by.z;
+		b.o[B.hips].y += by.y;
+		b.solve();
+		for (const [i, s] of ["L", "R"].entries()) b.reach(`leg_${s}`, feet[i][0], { keep: true, rotation: feet[i][1] });
+	});
 }
