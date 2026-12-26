@@ -294,14 +294,14 @@ class App {
 		if (q.has("debug") || q.has("auto"))
 			Object.assign(window, { eden: { director, stage, hud, input: this.input, THREE } });
 		document.title = "ready";
+		let failure: unknown;
 		try {
 			const r = await director.run();
 			log("Match finished", { result: r.text });
 		} catch (e) {
 			if (!(e instanceof Abandoned)) {
 				director.abandon();
-				this.fail("The match hit a problem and had to stop.", e);
-				throw e;
+				failure = e;
 			}
 		} finally {
 			this.director = undefined;
@@ -312,6 +312,11 @@ class App {
 			void this.audio.music(undefined);
 			stage.replayAt = undefined;
 			stage.guides.hideAll();
+		}
+		if (failure) {
+			// Only now: putting the match graphics away clears everything on screen.
+			this.fail("The match hit a problem and had to stop.", failure);
+			throw failure;
 		}
 	}
 	private hud?: Hud;

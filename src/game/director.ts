@@ -357,6 +357,7 @@ export class Director {
 		const i = m.current;
 		this.layoutIdle();
 		stage.camera.cut(shots.glide([26, 3.2, -6], [15, 2.1, 5], [0, 1.4, 0], [0, 1.2, 5], 40, 6));
+		hud.visible(true);
 		hud.skippable(true);
 		hud.lower(
 			i.batting,

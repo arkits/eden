@@ -1,3 +1,4 @@
+import { asset } from "../core/asset.ts";
 import { clamp, damp } from "../core/math.ts";
 import { CAPTIONS } from "./lines.ts";
 
@@ -108,7 +109,7 @@ export class AudioDesk {
 	private load(path: string) {
 		let p = this.buffers.get(path);
 		if (!p) {
-			p = fetch(BASE + path)
+			p = fetch(asset(BASE + path))
 				.then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${path}: ${r.status}`))))
 				.then((b) => this.ctx?.decodeAudioData(b))
 				.catch((e) => {
