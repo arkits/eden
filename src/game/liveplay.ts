@@ -334,6 +334,16 @@ export class LivePlay {
 		const v1 = turned(rootAt(info, grab + 0.05).sub(rootAt(info, grab - 0.05))).multiplyScalar(10 * rate);
 		const v0 = new THREE.Vector3(f.vx, 0, f.vz);
 		if (plan.again && f.drawn) v0.set(f.drawn.vx, 0, f.drawn.vz);
+		if (DOWN.test(clip)) {
+			actor.reactToDive?.({
+				velocity: v0,
+				heading,
+				diveSide: left >= 0 ? 1 : -1,
+				catchHeight: plan.height,
+				isKeeper: keeper,
+				delay: Math.max(0, (grab - from) / Math.max(0.5, rate) + 0.06),
+			});
+		}
 		// A planted clip cannot absorb an entire sprint in one footfall.
 		// Keep horizontal momentum through the leap and brake on landing.
 		const carry = new THREE.Vector3();

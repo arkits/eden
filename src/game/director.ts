@@ -1297,6 +1297,9 @@ export class Director {
 		});
 		const live = new LivePlay(stage, play, s.striker, s.nonStriker, s.bowler.id, stage.ball.position, s.backing);
 		const speed = Math.hypot(c.v?.x ?? 0, c.v?.z ?? 0);
+		if (!loose && c.quality !== "miss" && c.quality !== "leave") {
+			s.batActor.reactToImpact({ quality: c.quality, exitVelocity: c.v as Vec3, incomingKmh: d.kmh, height: at.y });
+		}
 		if (loose) audio.sfx("pad", loose.off === "legbye" ? 1 : 0.4);
 		else if (c.quality === "edge") audio.sfx("bat_edge", 1);
 		else if (speed > 21) audio.sfx("bat_hard", clamp(speed / 34, 0.55, 1));
@@ -1664,6 +1667,12 @@ export class Director {
 			const end = path[Math.round(zAt(STUMPS_Z - 0.04) * 480)] as Vec3;
 			if (how === "playedOn") {
 				audio.sfx("bat_edge", 0.9);
+				s.batActor.reactToImpact({
+					quality: "edge",
+					exitVelocity: { x: 0, y: -2, z: 6 },
+					incomingKmh: d.kmh,
+					height: stage.ball.position.y,
+				});
 				// Bend the last metre on to the stumps.
 				const k0 = Math.round(t * 480);
 				const k1 = Math.round(zAt(STUMPS_Z - 0.04) * 480);
@@ -1705,6 +1714,13 @@ export class Director {
 		if (how === "pads") {
 			await step(Math.min(t + 0.05, zAt(STANCE_Z - 0.15)));
 			const p = stage.ball.position.clone();
+			s.batActor.reactToImpact({
+				quality: "mistimed",
+				exitVelocity: { x: 0, y: 0.8, z: -1.4 },
+				incomingKmh: d.kmh,
+				height: p.y,
+				padHit: true,
+			});
 			const offered = c.shot !== "leave";
 			const check = lbwCheck(d, s.side, offered);
 			const interest = m.canBeOut("lbw", extra) && lbwAppeal(rng, check);

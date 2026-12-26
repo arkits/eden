@@ -24,8 +24,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 
-from scipy.ndimage import gaussian_filter1d
-
 import clear
 import extract
 import flow
@@ -33,44 +31,13 @@ import recovery
 import refine
 import retarget
 import shoulder
-from rigmath import BI, BN, BP, REST, Q, T, ease, fingers, mv, slerp, unit
+from rigmath import BI, BN, BP, ease, fingers, slerp
 
 OUT = ROOT / "tools/out/motion"
 LINE_TAGS = ("l", "c", "r")    # wide off (-X), canonical mid, tight/leg (+X) in clip space
 HEIGHT_TAGS = ("d", "m", "u")  # low bounce, canonical mid, high bounce
 
 
-def align_creases(loc: np.ndarray, off: np.ndarray, fps: float) -> None:
-    """Eliminate residual elbow-crease twist on high overhead wraps where swing-twist clamps at 116 deg.
-
-    Rotates only axially around the upper-arm vector `el - sh`, leaving shoulder, elbow, wrist,
-    hand orientation, cloth clearance, and bat contact point 100% unchanged.
-    """
-    r, p = refine.world(loc, off)
-    for side in "LR":
-        a, b, h = shoulder.bones(side)
-        upper, lower = unit(REST[b] - REST[a]), unit(REST[h] - REST[b])
-        hinge = unit(np.cross(upper, lower))
-        axis = unit(p[:, b] - p[:, a])
-        fore = unit(p[:, h] - p[:, b])
-        cr = np.cross(axis, fore)
-        mag = np.linalg.norm(cr, axis=1)
-        weight = np.clip((mag - 0.30) / 0.22, 0.0, 1.0) ** 2
-        fold_u = unit(cr)
-        now = mv(r[:, a], hinge)
-        need = np.arctan2((np.cross(now, fold_u) * axis).sum(1), (now * fold_u).sum(1))
-        # Smooth in 2D phasor space so straight-arm frames (weight=0 -> (0, 1)) never wind by 2*pi!
-        sig = 0.025 * fps
-        sin_s = gaussian_filter1d(weight * np.sin(need), sigma=sig, mode="nearest")
-        cos_s = gaussian_filter1d(weight * np.cos(need) + (1.0 - weight), sigma=sig, mode="nearest")
-        corr = np.arctan2(sin_s, cos_s)
-        if np.abs(corr).max() < np.radians(5.0):
-            continue
-        turn = Q.from_rotvec(corr[:, None] * axis).as_matrix()
-        r[:, a] = turn @ r[:, a]
-        r[:, b] = clear.between(mv(r[:, a], lower), fore) @ r[:, a]
-        for i in (a, b, h):
-            loc[:, i] = T(r[:, BP[i]]) @ r[:, i]
 def _polish_variant(job):
     """Run boundary pinning, cloth clearance, glove seating, recovery, and elbow-crease alignment on one 30 Hz variant."""
     v_name, shot, loc, off, rm, base_loc0, base_off0, idle_frame = job
@@ -144,7 +111,7 @@ def _polish_variant(job):
     # without jumping to the opposite side of the reach axis!
     R_w, P_w = refine.world(loc, off)
     shoulder.fold(loc, R_w, P_w, fps, False)
-    align_creases(loc, off, fps)
+    shoulder.align_creases(loc, off, fps)
 
     # Measure final baked sweet-spot contactPoint in clip root space at frame 12 (t = 0.40 s).
     R_fin, P_fin = refine.world(loc, off)
@@ -306,7 +273,7 @@ def main():
         loaded = shoulder.load(OUT / "anims.glb", defaultdict(dict, info_map))
         for name, (loc, off, _, inf) in loaded.items():
             if "__" in name:
-                align_creases(loc, off, inf["fps"])
+                shoulder.align_creases(loc, off, inf["fps"])
         retarget.glb(loaded, OUT / "anims.glb")
         print("Aligned creases across all variant clips in", OUT / "anims.glb")
         return

@@ -72,6 +72,10 @@ test("a ball along the ground slows and stops, and one through the rope hits the
 	const end = slow.path.at(-1);
 	expect(end?.speed).toBeLessThan(0.3);
 	expect(ropeRatio(end as { x: number; z: number })).toBeLessThan(1);
+	// Lobbed back into play from hands that have gone over the rope.
+	const lob = flight(newBall({ x: 0, y: 2.4, z: -72 }, { x: 0, y: 4.5, z: 2.5 }));
+	expect(lob.rope).toBeUndefined();
+	expect(lob.path.length).toBeGreaterThan(20);
 	const four = flight(newBall({ x: 0, y: 0.5, z: 8 }, { x: 34, y: 5, z: 0 }));
 	expect(four.rope).toBeGreaterThan(1.5);
 	expect(four.rope).toBeLessThan(4.5);

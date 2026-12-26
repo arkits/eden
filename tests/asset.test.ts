@@ -4,7 +4,12 @@ import { expect, test } from "vitest";
 import { asset } from "../src/core/asset.ts";
 
 test("cached files are asked for by content, so new code never meets old animations", () => {
-	for (const path of ["/models/players/anims.json", "/models/players/anims.glb", "/audio/sfx/pad.mp3"]) {
+	for (const path of [
+		"/models/players/anims.json",
+		"/models/players/anims.glb",
+		"/models/players/neural.bin",
+		"/audio/sfx/pad.mp3",
+	]) {
 		const hash = createHash("sha256")
 			.update(readFileSync(`public${path}`))
 			.digest("hex")
