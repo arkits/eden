@@ -55,7 +55,16 @@ test("AI versus AI matches look like T20 cricket", () => {
 	expect(sixes / N).toBeLessThan(12);
 	expect(fours / N).toBeGreaterThan(9);
 	expect(fours / N).toBeLessThan(22);
-	for (const h of ["bowled", "caught", "lbw", "runout", "stumped"]) expect(how[h] ?? 0).toBeGreaterThan(0);
+	// Every way of getting out turns up, in roughly the shares of real T20 cricket.
+	const share = (h: string) => (how[h] ?? 0) / wickets;
+	expect(share("caught")).toBeGreaterThan(0.6);
+	expect(share("bowled")).toBeGreaterThan(0.05);
+	expect(share("lbw")).toBeGreaterThan(0.04);
+	expect(share("lbw")).toBeLessThan(0.14);
+	for (const h of ["runout", "stumped"]) {
+		expect(share(h), h).toBeGreaterThan(0.01);
+		expect(share(h), h).toBeLessThan(0.08);
+	}
 }, 120_000);
 
 test("AI versus AI matches over fifty overs look like one-day cricket", () => {
