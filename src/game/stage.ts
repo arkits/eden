@@ -66,8 +66,6 @@ export class Stage {
 	private readonly m4 = new THREE.Matrix4();
 	private time = 0;
 	private castKey = "";
-	/** The bails of each wicket at rest, and its lights. */
-	private readonly bails: { parts: THREE.Object3D[]; home: THREE.Vector3[]; led: THREE.MeshStandardMaterial[] }[];
 
 	private constructor(p: Pick<Stage, "world" | "stadium" | "field" | "kit" | "wickets">) {
 		this.world = p.world;
@@ -99,15 +97,6 @@ export class Stage {
 		this.world.reflect(this.stadium);
 		this.wickets.striker.join(this.arena);
 		this.wickets.bowler.join(this.arena);
-		this.bails = [this.wickets.striker, this.wickets.bowler].map(({ parts, group }) => {
-			const led = new Set<THREE.MeshStandardMaterial>();
-			group.traverse((o) => {
-				const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-				if (m?.name === "M_StumpLED") led.add(m);
-			});
-			const loose = parts.slice(3);
-			return { parts: loose, home: loose.map((p) => p.position.clone()), led: [...led] };
-		});
 		const ump = (x: number, z: number, h: number, face: string, from = 0) => {
 			const a = this.kit.create("umpire", "ump", undefined, face);
 			a.place(x, z, h);
@@ -219,11 +208,6 @@ export class Stage {
 		this.time += dt;
 		if (this.replayAt !== undefined) {
 			this.recorder.pose(this.replayAt);
-			// A recording holds where the bails were, not their lights, and the lights are what a line decision goes by.
-			for (const { parts, home, led } of this.bails) {
-				const off = parts.some((p, i) => p.position.distanceToSquared(home[i] as THREE.Vector3) > 0.004 ** 2);
-				for (const m of led) m.emissiveIntensity = off ? 7 : 0;
-			}
 		} else {
 			const ball = this.ball.object.visible ? this.ball.position : undefined;
 			for (const a of this.allActors) {
@@ -237,8 +221,6 @@ export class Stage {
 				this.arena.bodies(near.slice(0, 4).flatMap((a) => a.limbs()));
 			}
 			this.arena.update(gdt, this.ball.position);
-			this.wickets.striker.update(gdt, this.time);
-			this.wickets.bowler.update(gdt, this.time);
 			if (this.ballHolder) {
 				this.holdBall();
 				this.ballHolder.handPosition(this.ball.position);
@@ -246,6 +228,8 @@ export class Stage {
 			}
 			this.recorder.capture(gdt);
 		}
+		this.wickets.striker.update(this.time);
+		this.wickets.bowler.update(this.time);
 		this.guides.update(dt);
 		this.stadium.update(dt, this.mood);
 	}
