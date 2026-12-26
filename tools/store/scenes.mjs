@@ -6,6 +6,9 @@
 export const SCENES = {
 	night: { query: { auto: "ind", bat: "ind", overs: 20, seed: 10, venue: "marine" } },
 	day: { query: { auto: "ind", bat: "pak", overs: 20, seed: 55, venue: "shalimar" } },
+	/** Nobody at the controls, for the pictures television would show. */
+	watch: { query: { auto: "watch", team: "ind", opponent: "aus", bat: "aus", overs: 20, seed: 21, venue: "marine" } },
+	watchday: { query: { auto: "watch", team: "ind", opponent: "eng", bat: "ind", overs: 20, seed: 33, venue: "lords" } },
 	chase: {
 		query: { auto: "ind", bat: "ind", overs: 2, seed: 10, venue: "marine" },
 		plan: [

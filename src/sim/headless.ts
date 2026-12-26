@@ -3,11 +3,12 @@ import { isSpin, type Player, TEAMS } from "../data/teams.ts";
 import type { Venue } from "../data/venues.ts";
 import { aiField, aiPickBowler, aiPlan, aiRunMargin, aiShot, aiTiming, DIFFICULTY, type Difficulty } from "./ai.ts";
 import { STUMPS_Z } from "./ballistics.ts";
-import { type Contact, lbwCheck, playShot, resolveMiss } from "./batting.ts";
+import { byeChance, type Contact, lbwCheck, offPads, pastKeeper, playShot, resolveMiss } from "./batting.ts";
+import { conditions, slippery } from "./conditions.ts";
 import { bowl, type Delivery, isWide } from "./delivery.ts";
-import { keeperSpot, placeField } from "./field.ts";
-import { makeFielders, Play } from "./play.ts";
-import { type Reviews, settleLbw } from "./reviews.ts";
+import { keeperSpot, keeperUp, placeField } from "./field.ts";
+import { type Fielder, makeFielders, Play } from "./play.ts";
+import { lbwAppeal, type Reviews, settleLbw } from "./reviews.ts";
 import type { BallResult, Match, RecordOutcome } from "./rules.ts";
 import { carry } from "./stats.ts";
 
@@ -23,20 +24,28 @@ export function releasePoint(p: Player): Vec3 {
 	return { x: p.bowl?.arm === "L" ? -0.46 : 0.46, y: spin ? 2.12 : 2.22, z: -STUMPS_Z + releaseReach(spin) };
 }
 
+/** What the ball came off when it was not the bat. */
+export type Extras = "bye" | "legbye" | "wide";
+
 /** Score a ball whose live phase has finished. */
-export function scorePlay(play: Play, c: Contact | undefined, d: Delivery, byes?: BallResult["byes"]): BallResult {
+export function scorePlay(play: Play, c: Contact | undefined, d: Delivery, off?: Extras): BallResult {
 	const r: BallResult = { runs: play.boundary ?? play.runs, kmh: Math.round(d.kmh) };
-	if (play.boundary) r.boundary = play.boundary;
+	if (play.overthrown) {
+		r.overthrow = true;
+		if (play.boundary) r.runs += play.runs;
+	} else if (play.boundary) r.boundary = play.boundary;
 	if (play.boundary === 6 && c?.v) r.metres = Math.round(carry(c.from, c.v));
 	if (d.noball) r.extra = "noball";
-	if (byes) r.byes = byes;
+	else if (off === "wide") r.extra = "wide";
+	// Wides that get away are all wides, but behind a no-ball they are byes.
+	if (off && r.extra !== "wide") r.byes = off === "legbye" ? "legbye" : "bye";
 	if (play.caught) {
 		r.runs = 0;
 		r.wicket = { how: "caught", who: "striker", fielder: play.caught.player.short };
 	} else if (play.runout) {
-		r.wicket = { how: "runout", who: play.runout.who, fielder: play.runout.fielder.player.short };
+		const { who, fielder, crossed } = play.runout;
+		r.wicket = { how: "runout", who, fielder: fielder.player.short, crossed };
 	}
-	if (c?.quality === "edge" && byes) r.byes = undefined;
 	return r;
 }
 
@@ -59,47 +68,73 @@ export function simulateBall(
 	const bowler = (m.bowlerCard as { player: Player }).player;
 	const batter = m.striker.player;
 	const side = sideOf(batter);
-	const spin = isSpin(bowler.bowl as NonNullable<Player["bowl"]>);
-	const spots = placeField(aiField(rng, m), m.maxOutside, side, spin);
+	const kind = bowler.bowl as NonNullable<Player["bowl"]>;
+	const up = keeperUp(kind, m.inPowerplay);
+	const pitch = conditions(m, venue);
+	const spots = placeField(aiField(rng, m), m.maxOutside, side, isSpin(kind));
 	const d = bowl(
 		rng,
 		bowler,
-		aiPlan(rng, m, bowler, side, tune, venue, releasePoint(bowler)),
-		venue,
+		aiPlan(rng, m, bowler, side, tune, pitch, releasePoint(bowler)),
+		pitch,
 		releasePoint(bowler),
 	);
 	const wide = isWide(d, side);
 	const intent = aiShot(rng, d, m, side, wide, spots);
 	const settled = settledness(m.striker.balls);
-	const c = playShot(rng, d, intent, aiTiming(rng, d, batter, settled, tune), { batter, side, window: 1, settled });
+	const c = playShot(rng, d, intent, aiTiming(rng, d, batter, settled, tune, intent.kind === "loft"), {
+		batter,
+		side,
+		window: 1,
+		settled,
+	});
 	const extra = d.noball ? "noball" : undefined;
 	const kmh = Math.round(d.kmh);
 
 	if (c.playedOn && m.canBeOut("bowled", extra))
 		return m.record({ runs: 0, kmh, extra, wicket: { how: "bowled", who: "striker" } });
-	if (!c.v) {
-		if (c.playedOn) return m.record({ runs: 0, kmh, extra });
-		const hit = resolveMiss(rng, d, c.shot, side, spin);
-		if (wide && hit === "keeper") return m.record({ runs: 0, kmh, extra: extra ?? "wide" });
-		if (hit === "bowled" && m.canBeOut("bowled", extra))
-			return m.record({ runs: 0, kmh, extra, wicket: { how: "bowled", who: "striker" } });
-		if (hit === "stumped" && m.canBeOut("stumped", extra)) {
-			const wk = TEAMS[i.bowling].players.find((p) => p.role === "wk") as Player;
-			return m.record({ runs: 0, kmh, extra, wicket: { how: "stumped", who: "striker", fielder: wk.short } });
-		}
-		if (hit === "pads" && m.canBeOut("lbw", extra) && settleLbw(rng, lbwCheck(d, side, c.shot !== "leave"), i, reviews))
-			return m.record({ runs: 0, kmh, extra, wicket: { how: "lbw", who: "striker" } });
-		return m.record({ runs: 0, kmh, extra });
+	const field = () => makeFielders(TEAMS[i.bowling].players, bowler.id, spots, keeperSpot(up, side));
+	const live = (from: Vec3, v: Vec3, off?: Extras, fielders = field(), past?: Fielder) => {
+		const play = new Play({
+			rng,
+			from,
+			v,
+			fielders,
+			past,
+			noCatch: off !== undefined,
+			catchNotOut: !m.canBeOut("caught", extra),
+			autoRun: aiRunMargin(rng, m, off !== undefined),
+			slips: slips * slippery(m, venue),
+		});
+		while (!play.dead) play.update(1 / 30);
+		return m.record(scorePlay(play, off ? undefined : c, d, off));
+	};
+	if (c.v) return live(c.from, c.v);
+	if (c.playedOn) return m.record({ runs: 0, kmh, extra });
+
+	const hit = resolveMiss(rng, d, c.shot, side, up);
+	if (hit === "bowled" && m.canBeOut("bowled", extra))
+		return m.record({ runs: 0, kmh, extra, wicket: { how: "bowled", who: "striker" } });
+	if (hit === "stumped" && m.canBeOut("stumped", extra)) {
+		const wk = TEAMS[i.bowling].players.find((p) => p.role === "wk") as Player;
+		return m.record({ runs: 0, kmh, extra, wicket: { how: "stumped", who: "striker", fielder: wk.short } });
 	}
-	const play = new Play({
-		rng,
-		from: c.from,
-		v: c.v,
-		fielders: makeFielders(TEAMS[i.bowling].players, bowler.id, spots, keeperSpot(spin, side)),
-		catchNotOut: !m.canBeOut("caught", extra),
-		autoRun: aiRunMargin(rng, m),
-		slips,
-	});
-	while (!play.dead) play.update(1 / 30);
-	return m.record(scorePlay(play, c, d));
+	if (hit === "pads") {
+		const offered = c.shot !== "leave";
+		const check = lbwCheck(d, side, offered);
+		const appeal = lbwAppeal(rng, check);
+		if (appeal && m.canBeOut("lbw", extra) && settleLbw(rng, check, i, reviews))
+			return m.record({ runs: 0, kmh, extra, wicket: { how: "lbw", who: "striker" } });
+		// Leg byes need a shot, and nobody runs while the umpire is being asked.
+		if (!offered || appeal) return m.record({ runs: 0, kmh, extra });
+		return live({ ...d.atBat.p }, offPads(rng, d, side), "legbye");
+	}
+	if (hit === "bowled") return m.record({ runs: 0, kmh, extra });
+	const fielders = field();
+	const keeper = fielders[0] as Fielder;
+	if (rng.chance(byeChance(d, keeper.player.field, up))) {
+		const from = { ...(up ? d.atStumps : d.atKeeper).p, z: keeper.z + 0.4 };
+		return live(from, pastKeeper(rng, d), wide ? "wide" : "bye", fielders, keeper);
+	}
+	return m.record({ runs: 0, kmh, extra: extra ?? (wide ? "wide" : undefined) });
 }

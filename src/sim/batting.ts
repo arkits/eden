@@ -1,7 +1,7 @@
 import { clamp, DEG, type Rng, type Vec3 } from "../core/math.ts";
 import type { Player } from "../data/teams.ts";
-import { BALL_R, CREASE_Z, STUMPS_HALF_WIDTH } from "./ballistics.ts";
-import type { Delivery } from "./delivery.ts";
+import { BALL_R, CREASE_Z, STUMPS_HALF_WIDTH, STUMPS_Z } from "./ballistics.ts";
+import { type Delivery, SEAMERS } from "./delivery.ts";
 
 export type ShotKind = "ground" | "loft" | "defend" | "leave";
 export type ShotName =
@@ -113,6 +113,41 @@ export function chooseShot(intent: ShotIntent, b: BallAtBat): ShotName {
 	return options.reduce((best, s) => (suitability(s, b) > suitability(best, b) + 0.05 ? s : best));
 }
 
+/** Furthest round behind square anyone means to hit it, in degrees. Beyond this it is only a gift to the keeper. */
+const FINEST = 150;
+/** How far a batter will shift a ground shot to miss a fielder in the ring. */
+const NUDGE = 10;
+
+/**
+ * What a person holding a direction means by it. Straight behind is a glance or a late cut, whichever suits the ball.
+ * A ground shot aimed at a fielder in the ring goes a little to the side with more room, as any batter would play it.
+ */
+export function steer(
+	kind: "ground" | "loft",
+	aimed: number,
+	ball: BallAtBat,
+	field: { x: number; z: number }[],
+	side: 1 | -1,
+): ShotIntent {
+	let angle = aimed;
+	if (Math.abs(aimed) > FINEST) {
+		// Within a few degrees of dead behind there is no side to speak of.
+		const off = Math.abs(aimed) > 176 ? ball.x > 0 : aimed > 0;
+		angle = off ? FINEST : -FINEST;
+	}
+	if (kind === "loft") return { kind, angle };
+	const ring = field
+		.filter((f) => Math.hypot(f.x, STUMPS_Z - f.z) < 45)
+		.map((f) => Math.atan2(f.x * side, STUMPS_Z - f.z) / DEG);
+	const room = (a: number) => Math.min(...ring.map((r) => Math.abs(((a - r + 540) % 360) - 180)));
+	let best = angle;
+	for (let by = -NUDGE; by <= NUDGE; by += 2) {
+		const to = clamp(angle + by, -FINEST, FINEST);
+		if (room(to) > room(best) + 0.5) best = to;
+	}
+	return { kind, angle: best };
+}
+
 export type ContactQuality = "perfect" | "good" | "mistimed" | "edge" | "miss" | "leave";
 
 export interface Contact {
@@ -179,14 +214,15 @@ export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: numb
 	const defend = intent.kind === "defend";
 	const loft = intent.kind === "loft";
 	// Movement off the pitch or through the air pulls the ball away from where the bat is going.
-	const deviation = Math.abs(d.bounce.turn) * 0.055 + Math.abs(d.swing) * 0.018;
+	const deviation = Math.abs(d.bounce.turn) * (SEAMERS.has(d.variation.id) ? 0.3 : 0.055) + Math.abs(d.swing) * 0.018;
 	const hurry = clamp((ball.speed - 30) / 12, 0, 1) * 0.12;
+	// Going up asks more of the timing, and a lofted shot has something against it before it starts.
 	let error =
-		(Math.abs(timing) / sigma) * TIMING_WEIGHT +
+		(Math.abs(timing) / sigma) * TIMING_WEIGHT * (loft ? 1.45 : 1) +
 		(1 - fit) * 1.15 +
 		(deviation + hurry) * (1.35 - skill) +
 		Math.abs(rng.gauss()) * 0.3 * (1.45 - skill) +
-		(loft ? 0.02 : 0);
+		(loft ? 0.06 : 0);
 	if (defend) error *= 0.58;
 	base.error = error;
 
@@ -204,7 +240,7 @@ export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: numb
 		}
 		const outsideEdge = rng.chance(clamp(0.6 + late * 0.2 + ball.x * 0.35, 0.1, 0.92));
 		const speed = pace * rng.range(0.55, 0.85) * (defend ? 0.75 : 1);
-		if (outsideEdge) return struck(base, "edge", rng.range(142, 176), rng.range(-9, 19), speed, c.side);
+		if (outsideEdge) return struck(base, "edge", rng.range(142, 176), rng.range(-9, 16), speed, c.side);
 		if (Math.abs(ball.x) < 0.42 && rng.chance(0.26)) return { ...base, quality: "edge", playedOn: true };
 		return struck(base, "edge", -rng.range(128, 172), rng.range(-14, 9), speed, c.side);
 	}
@@ -220,15 +256,19 @@ export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: numb
 
 	const n = NEEDS[shot];
 	const middle =
-		quality === "perfect" ? rng.range(0.96, 1.03) : quality === "good" ? 1.02 - error * 0.2 : 0.98 - error * 0.36;
+		quality === "perfect"
+			? rng.range(0.96, 1.03)
+			: quality === "good"
+				? 1.02 - error * (loft ? 0.5 : 0.2)
+				: 0.98 - error * 0.36;
 	// Glances and late cuts use the bowler's pace instead of the batter's power.
 	const behind = clamp((Math.abs(angle) - 85) / 60, 0, 1);
 	const hit = 30.8 * power * n.power * middle;
 	let speed = hit * (1 - behind * 0.45) + pace * behind * 0.42;
 	let elevation: number;
 	if (loft) {
-		speed *= 1.14;
-		elevation = quality === "perfect" ? rng.range(29, 38) : quality === "good" ? rng.range(26, 46) : rng.range(38, 68);
+		speed *= 1.14 * (1 + rng.gauss() * 0.06);
+		elevation = quality === "perfect" ? rng.range(33, 45) : quality === "good" ? rng.range(26, 50) : rng.range(38, 68);
 		if (quality === "mistimed") speed *= 0.84;
 	} else {
 		elevation = quality === "perfect" ? rng.range(-3, 3) : quality === "good" ? rng.range(-7, 7) : rng.range(-12, 15);
@@ -302,15 +342,39 @@ export function lbwCheck(d: Delivery, side: 1 | -1, offeredShot: boolean): LbwCh
 	return { pitching, impact, wickets, live, out: live && wickets === "hitting" };
 }
 
+/** Off the pads. A glancing blow runs away fine; a full one drops close by, where only quick feet make a leg bye. */
+export function offPads(rng: Rng, d: Delivery, side: 1 | -1): Vec3 {
+	const pace = Math.hypot(d.atBat.v.x, d.atBat.v.z);
+	const glance = rng.chance(0.58);
+	const angle = (glance ? -rng.range(112, 165) : rng.range(-125, 35)) * DEG;
+	const h = pace * (glance ? rng.range(0.3, 0.62) : rng.range(0.07, 0.24));
+	return { x: Math.sin(angle) * h * side, y: rng.range(0.3, 1.6), z: -Math.cos(angle) * h };
+}
+
+/** Chance of the keeper letting one through: low, wide, or taken up at the stumps with no time to see it. */
+export function byeChance(d: Delivery, keeping: number, up: boolean) {
+	const { x, y } = d.atKeeper.p;
+	const awkward = clamp((0.3 - y) / 0.3, 0, 1) * 0.05 + clamp((Math.abs(x) - 0.8) / 1.2, 0, 1) * 0.12;
+	return (0.037 + awkward + (up ? 0.015 : 0)) * (1.9 - keeping / 100);
+}
+/** The ball after it has beaten the keeper. */
+export function pastKeeper(rng: Rng, d: Delivery): Vec3 {
+	const { x, z } = d.atKeeper.v;
+	const keep = rng.range(0.45, 0.85);
+	return { x: x * keep + rng.gauss() * 1.6, y: rng.range(0.4, 1.6), z: z * keep };
+}
+
 export type MissOutcome = "bowled" | "pads" | "keeper" | "stumped";
 
 /** The bat missed it. What does the ball hit? */
-export function resolveMiss(rng: Rng, d: Delivery, shot: ShotName, side: 1 | -1, spin: boolean): MissOutcome {
+export function resolveMiss(rng: Rng, d: Delivery, shot: ShotName, side: 1 | -1, up: boolean): MissOutcome {
 	const x = d.atBat.p.x * side;
 	const y = d.atBat.p.y;
 	const padsInLine = x > -0.5 && x < 0.28 && y < 0.68;
+	// Above the pads it finds the hip or the ribs.
+	if (x > -0.6 && x < 0.2 && y >= 0.68 && y < 1.3 && rng.chance(0.84)) return "pads";
 	if (padsInLine && rng.chance(PAD_CHANCE[shot] ?? 0.35)) return "pads";
 	if (d.hittingStumps) return "bowled";
 	const outOfGround = shot.startsWith("loft") || shot === "slog_mid" || shot.startsWith("drive");
-	return spin && outOfGround && rng.chance(0.8) ? "stumped" : "keeper";
+	return up && outOfGround && rng.chance(0.3) ? "stumped" : "keeper";
 }

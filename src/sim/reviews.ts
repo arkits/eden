@@ -49,9 +49,8 @@ export const umpireGives = (rng: Rng, c: LbwCheck) =>
 export const aiReviews = (rng: Rng, c: LbwCheck, given: boolean) =>
 	given ? !c.out && rng.chance(0.75) : c.out && rng.chance(0.6);
 
-/** An appeal from start to finish, with both sides played by the computer. */
+/** What becomes of an appeal, with both sides played by the computer. */
 export function settleLbw(rng: Rng, c: LbwCheck, i: { batting: TeamId; bowling: TeamId }, left = freshReviews(i)) {
-	if (!lbwAppeal(rng, c)) return false;
 	const given = umpireGives(rng, c);
 	const side = given ? i.batting : i.bowling;
 	if (!left[side] || !aiReviews(rng, c, given)) return given;

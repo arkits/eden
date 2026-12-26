@@ -59,6 +59,21 @@ describe("scoring", () => {
 		expect(m.bowlerCard?.runs).toBe(0);
 		expect(m.striker.runs).toBe(0);
 	});
+	it("adds overthrows to what was run, and leaves the batters where the run left them", () => {
+		const m = new Match(20, "ind");
+		play(m, { runs: 5, overthrow: true });
+		const i = m.current;
+		expect(i.runs).toBe(5);
+		expect(i.batters[0]).toMatchObject({ runs: 5, balls: 1, fours: 0 });
+		expect(i.striker).toBe(1);
+	});
+	it("gives nobody a four for byes that reach the rope", () => {
+		const m = new Match(20, "ind");
+		play(m, { runs: 4, boundary: 4, byes: "bye" }, { runs: 4, boundary: 4, byes: "legbye" });
+		expect(m.current.batters[0]).toMatchObject({ runs: 0, balls: 2, fours: 0 });
+		expect(m.current.extras).toMatchObject({ byes: 4, legbyes: 4 });
+		expect(m.bowlerCard?.runs).toBe(0);
+	});
 	it("records a maiden", () => {
 		const m = new Match(20, "ind");
 		m.setBowler((m.eligibleBowlers()[0] as { id: string }).id);
@@ -81,6 +96,14 @@ describe("dismissals", () => {
 		expect(m.current.wickets).toBe(2);
 		expect(m.bowlerCard?.wickets).toBe(1);
 		expect(m.current.batters[1]?.out?.bowler).toBeUndefined();
+	});
+	it("leaves the survivor of a run out at the end they had crossed to", () => {
+		const m = new Match(20, "ind");
+		play(m, { runs: 0, wicket: { how: "runout", who: "striker", crossed: false } });
+		expect(m.striker.player.id).toBe(m.current.batters[2]?.player.id);
+		play(m, { runs: 0, wicket: { how: "runout", who: "striker", crossed: true } });
+		// The non-striker is at the striker's end now, and the new batter comes in at the other.
+		expect(m.current.striker).toBe(1);
 	});
 	it("only allows a run out on a free hit", () => {
 		const m = new Match(20, "ind");

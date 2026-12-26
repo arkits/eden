@@ -1,4 +1,5 @@
 import { DEG } from "../core/math.ts";
+import { type Bowling, isSpin } from "../data/teams.ts";
 import { CIRCLE_R, ROPE_X, ROPE_Z, STUMPS_Z } from "./ballistics.ts";
 
 export type FieldPreset = "attack" | "balanced" | "defend";
@@ -196,8 +197,13 @@ export function outsideCircle(p: { x: number; z: number }) {
 	return Math.hypot(p.x, dz) > CIRCLE_R;
 }
 
-export const keeperSpot = (spin: boolean, side: 1 | -1) => ({
+/** Medium pace a keeper will stand up to, in km/h, to keep the batter in the crease. */
+const UP_TO = 132;
+/** Does the keeper stand up to the stumps? Always for spin, and for the slower seamers once the ball is old. */
+export const keeperUp = (b: Bowling, inPowerplay: boolean) =>
+	isSpin(b) || (b.style === "medium" && b.pace <= UP_TO && !inPowerplay);
+export const keeperSpot = (up: boolean, side: 1 | -1) => ({
 	name: "Wicketkeeper",
-	x: (spin ? 0.18 : 0.45) * side,
-	z: STUMPS_Z + (spin ? 1.15 : 13.5),
+	x: (up ? 0.18 : 0.45) * side,
+	z: STUMPS_Z + (up ? 1.15 : 13.5),
 });

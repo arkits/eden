@@ -2,9 +2,9 @@ import { expect, test } from "vitest";
 import { Rng } from "../src/core/math.ts";
 import { TEAMS } from "../src/data/teams.ts";
 import { DIFFICULTY } from "../src/sim/ai.ts";
-import { ropeRatio } from "../src/sim/ballistics.ts";
+import { ropeGap, ropeRatio, STUMPS_Z } from "../src/sim/ballistics.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
-import { dropChance, fumbleChance, makeFielders, Play, type PlayEvent } from "../src/sim/play.ts";
+import { dropChance, FEET, fumbleChance, makeFielders, Play, type PlayEvent } from "../src/sim/play.ts";
 
 /** Where the first chance goes for a ball struck from the crease with the keeper up to the stumps. */
 function first(vx: number, vy: number, vz: number, seed = 1) {
@@ -197,3 +197,104 @@ test("a catch on the rope ends the same way however often it is drawn", () => {
 	}
 	expect(lobs).toBe(6);
 }, 120_000);
+
+const BALLS = 2400;
+const played: { play: Play; events: PlayEvent[] }[] = [];
+/** Lofted to the rope, hit hard along the ground, and pushed into the ring for a risky run, in turn. */
+function manyBalls(watch: (play: Play, events: PlayEvent[], k: number) => void) {
+	const players = TEAMS.ind.players;
+	const bowler = players.find((p) => p.bowl?.style === "legspin")?.id as string;
+	const rng = new Rng(5);
+	for (let k = played.length; k < BALLS; k++) {
+		const kind = k % 3;
+		const [angle, up] = [rng.range(-1.9, 1.9), kind === 0 ? rng.range(0.4, 0.85) : rng.range(-0.08, 0.14)];
+		const pace = kind === 2 ? rng.range(8, 22) : rng.range(29, 36);
+		const flat = Math.cos(up) * pace;
+		const play = new Play({
+			rng: new Rng(k),
+			from: { x: 0, y: 0.6, z: 8.5 },
+			v: { x: Math.sin(angle) * flat, y: Math.sin(up) * pace, z: -Math.cos(angle) * flat },
+			fielders: makeFielders(players, bowler, placeField("balanced", 5, 1), keeperSpot(true, 1)),
+			autoRun: kind === 2 ? -0.35 : 0.2,
+		});
+		const events: PlayEvent[] = [];
+		while (!play.dead) {
+			play.update(1 / 60);
+			events.push(...play.drain());
+			const f = play.holder;
+			if (f && !play.boundary && !play.runout && ropeGap(f) < FEET)
+				expect.fail(`ball ${k}: over the rope with the ball in hand, and no boundary`);
+		}
+		played.push({ play, events });
+	}
+	for (const [k, { play, events }] of played.entries()) watch(play, events, k);
+}
+
+test("at the rope a fielder leaps, parries, relays or is beaten, and the boundary is given honestly", () => {
+	const seen: Record<string, number> = {};
+	let carried = 0;
+	manyBalls((play, events, k) => {
+		for (const e of events) seen[e.type] = (seen[e.type] ?? 0) + 1;
+		const say = `ball ${k}: ${events.map((e) => e.type).join(" ")}`;
+		const four = events.find((e) => e.type === "boundary");
+		if (four?.by) carried++;
+		if (events.some((e) => e.type === "ropeMiss")) {
+			const miss = events.findIndex((e) => e.type === "ropeMiss");
+			expect(
+				events.slice(miss + 1).some((e) => e.type === "boundary"),
+				say,
+			).toBe(true);
+		}
+		if (four && !four.overthrow) {
+			// Never six once it has touched the grass.
+			const bounced = events.slice(0, events.indexOf(four)).some((e) => e.type === "bounce");
+			if (bounced) expect(four.runs, say).toBe(4);
+			expect(play.caught, say).toBeUndefined();
+		}
+		const relay = events.findIndex((e) => e.type === "relay");
+		if (relay >= 0) {
+			const e = events[relay] as PlayEvent & { type: "relay" };
+			expect(e.from, say).not.toBe(e.fielder);
+			expect(events[relay + 1]?.type, say).toMatch(/catch|grab/);
+			expect(
+				events.slice(0, relay).some((x) => (x.type === "parry" || x.type === "lob") && x.fielder === e.from),
+				say,
+			).toBe(true);
+		}
+		const leap = events.findIndex((e) => e.type === "leap");
+		if (leap >= 0) expect(events[leap + 1]?.type, say).toMatch(/catch|grab|parry|lob|drop|fumble|relay/);
+	});
+	for (const e of ["leap", "parry", "lob", "relay", "ropeMiss", "catch", "grab"])
+		expect(seen[e] ?? 0, e).toBeGreaterThan(0);
+	// They know where the rope is, so treading on it with the ball is a rarity.
+	expect(carried).toBeLessThan(BALLS * 0.01);
+}, 60_000);
+
+test("a run out says who was short, at which end and by how long", () => {
+	let outs = 0;
+	const seen = { direct: 0, crossed: 0, overthrow: 0 };
+	manyBalls((play, events, k) => {
+		const throwAstray = events.find((e) => e.type === "overthrow");
+		if (throwAstray) {
+			seen.overthrow++;
+			const at = events.indexOf(throwAstray);
+			expect(events.slice(0, at).some((e) => e.type === "throw" && e.fielder === throwAstray.fielder)).toBe(true);
+			// Whoever goes after it, the runs already made still count.
+			expect(play.runs, `ball ${k}`).toBeGreaterThanOrEqual(play.overthrown?.runs ?? 99);
+		}
+		const e = events.find((x) => x.type === "runout");
+		if (!e) return;
+		outs++;
+		if (e.direct) seen.direct++;
+		if (e.crossed) seen.crossed++;
+		expect(e.margin).toBeGreaterThan(0);
+		expect(e.margin).toBeLessThan(1.6);
+		// A direct hit runs on past them. Otherwise somebody is at the stumps with it.
+		if (!e.direct) expect(Math.abs(play.ball.p.z - e.end * STUMPS_Z), `ball ${k}`).toBeLessThan(1.5);
+		// On an odd run the striker is on the way back.
+		const toEnd = play.runs % 2 === 0 ? -1 : 1;
+		expect(e.who === "striker" ? toEnd : -toEnd, `ball ${k}`).toBe(e.crossed ? e.end : -e.end);
+	});
+	expect(outs).toBeGreaterThan(5);
+	for (const [what, n] of Object.entries(seen)) expect(n, what).toBeGreaterThan(0);
+}, 60_000);

@@ -145,8 +145,8 @@ export class Career {
 			const offBat = !r.byes && r.extra !== "wide";
 			if (r.extra !== "wide") t.balls++;
 			if (offBat) t.runs += r.runs;
-			if (r.boundary === 4) t.fours++;
-			if (r.boundary === 6) t.sixes++;
+			if (offBat && r.boundary === 4) t.fours++;
+			if (offBat && r.boundary === 6) t.sixes++;
 			if (b.contact.v && b.contact.quality === "perfect") {
 				t.perfect++;
 				this.perfect++;

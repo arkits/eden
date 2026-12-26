@@ -7,7 +7,7 @@ const G = 9.81;
 /** Quadratic drag for a 156 g ball, 72 mm across, Cd 0.42. */
 const DRAG = 0.0066;
 /** Turf: how bouncy, how grippy, and how quickly it stops a rolling ball in m/s². */
-export const TURF = { restitution: 0.44, friction: 0.62, roll: 3.2 };
+export const TURF = { restitution: 0.44, friction: 0.62, roll: 3.05 };
 /** The LED boards stand on this ellipse. */
 export const BOARDS = { x: 72, z: 76, height: 0.9 };
 

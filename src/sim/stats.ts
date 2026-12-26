@@ -20,8 +20,10 @@ function tally(log: BallLog[]): Spell {
 		if (isLegal(l.result)) s.balls++;
 		s.runs += costs(l);
 		if (l.result.wicket) s.wickets++;
-		if (l.result.boundary === 4) s.fours++;
-		if (l.result.boundary === 6) s.sixes++;
+		if (!l.result.byes && l.result.extra !== "wide") {
+			if (l.result.boundary === 4) s.fours++;
+			if (l.result.boundary === 6) s.sixes++;
+		}
 		if (!costs(l)) s.dots++;
 	}
 	return s;

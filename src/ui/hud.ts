@@ -143,11 +143,19 @@ export class Hud {
 		this.tags.replaceChildren(...(i.freeHit ? [h("span", { class: "fh" }, "Free hit")] : []));
 	}
 
+	/** Counts up to the speed of the last ball. */
 	speed(kmh: number, label: string) {
+		const [whole, tenth] = kmh.toFixed(1).split(".");
 		this.show(
 			"speed",
-			h("div", { class: "speed" }, h("b", null, kmh.toFixed(1)), h("small", null, "km/h"), h("p", null, label)),
-			5,
+			h(
+				"div",
+				{ class: "speed" },
+				h("b", { style: `--to: ${whole}`, "data-tenth": `.${tenth}`, role: "img", "aria-label": `${whole}.${tenth}` }),
+				h("small", null, "km/h"),
+				h("p", null, label),
+			),
+			4,
 		);
 	}
 	timing(text: string, cls: "perfect" | "good" | "bad") {
@@ -580,7 +588,11 @@ export class Hud {
 					"tr",
 					null,
 					h("td", null, "Extras"),
-					h("td", { class: "how" }, `w ${i.extras.wides}, nb ${i.extras.noballs}`),
+					h(
+						"td",
+						{ class: "how" },
+						`w ${i.extras.wides}, nb ${i.extras.noballs}, b ${i.extras.byes}, lb ${i.extras.legbyes}`,
+					),
 					h("td", null, h("b", null, extras)),
 					h("td", { colspan: 4 }),
 				),

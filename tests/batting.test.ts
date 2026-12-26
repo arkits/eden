@@ -4,7 +4,8 @@ import { type Player, TEAMS } from "../src/data/teams.ts";
 import { VENUES } from "../src/data/venues.ts";
 import { aiPlan, aiShot, DIFFICULTY } from "../src/sim/ai.ts";
 import { STUMPS_Z } from "../src/sim/ballistics.ts";
-import { chooseShot, playShot, readBall, timingCue, timingSpread } from "../src/sim/batting.ts";
+import { type BallAtBat, chooseShot, playShot, readBall, steer, timingCue, timingSpread } from "../src/sim/batting.ts";
+import { conditions } from "../src/sim/conditions.ts";
 import { bowl, LENGTHS } from "../src/sim/delivery.ts";
 import { placeField } from "../src/sim/field.ts";
 import { releasePoint } from "../src/sim/headless.ts";
@@ -58,7 +59,7 @@ function strokes(bowler: Player, balls: number) {
 	const from = releasePoint(bowler);
 	const field = placeField("balanced", 5, 1);
 	return Array.from({ length: balls }, () => {
-		const plan = aiPlan(rng, m, bowler, 1, DIFFICULTY.medium, VENUES.marine, from);
+		const plan = aiPlan(rng, m, bowler, 1, DIFFICULTY.medium, conditions(m, VENUES.marine), from);
 		const d = bowl(rng, bowler, plan, VENUES.marine, from);
 		return { shot: chooseShot(aiShot(rng, d, m, 1, false, field), readBall(d, 1)), kmh: d.kmh };
 	});
@@ -83,3 +84,34 @@ test("a lofted hit to midwicket is a slog sweep off slow bowling, whoever is bat
 		expect.objectContaining({ shot: "slog_sweep" }),
 	);
 }, 60_000);
+
+test("holding straight back is a glance or a late cut, not a ball hit at the keeper", () => {
+	const at = (x: number): BallAtBat => ({ x, y: 0.75, len: 7, speed: 33, kmh: 135 });
+	for (const side of [1, -1] as const) {
+		const field = placeField("balanced", 5, side);
+		const off = steer("ground", 180, at(0.35), field, side).angle;
+		const leg = steer("ground", -180, at(-0.2), field, side).angle;
+		expect(off).toBeGreaterThan(130);
+		expect(off).toBeLessThanOrEqual(150);
+		expect(leg).toBeLessThan(-130);
+		expect(leg).toBeGreaterThanOrEqual(-150);
+		expect(chooseShot({ kind: "ground", angle: off }, at(0.35))).toBe("late_cut");
+		expect(chooseShot({ kind: "ground", angle: leg }, at(-0.2))).toBe("flick");
+	}
+	// A clear lean to one side is kept, whatever the line of the ball.
+	expect(steer("loft", 165, at(-0.3), [], 1).angle).toBe(150);
+	expect(steer("loft", -165, at(0.3), [], 1).angle).toBe(-150);
+});
+
+test("a ground shot aimed straight at someone in the ring goes beside them, and a lofted one goes where it is aimed", () => {
+	const ball: BallAtBat = { x: 0.2, y: 0.6, len: 7, speed: 33, kmh: 135 };
+	const field = placeField("balanced", 5, 1);
+	for (const f of field) {
+		const at = (Math.atan2(f.x, STUMPS_Z - f.z) * 180) / Math.PI;
+		if (Math.hypot(f.x, STUMPS_Z - f.z) > 44 || Math.abs(at) > 140) continue;
+		const to = steer("ground", at, ball, field, 1).angle;
+		expect(Math.abs(to - at), f.name).toBeGreaterThan(3);
+		expect(Math.abs(to - at), f.name).toBeLessThanOrEqual(10);
+		expect(steer("loft", at, ball, field, 1).angle).toBe(at);
+	}
+});

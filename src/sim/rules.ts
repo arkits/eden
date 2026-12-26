@@ -6,6 +6,7 @@ export type Dismissal = "bowled" | "caught" | "lbw" | "runout" | "stumped";
 export interface BallResult {
 	/** Runs completed by the batters, or 4/6 for a boundary. */
 	runs: number;
+	/** Not set for overthrows that reach the rope: `runs` has them, and the batters stay where the run left them. */
 	boundary?: 4 | 6;
 	/** How fast it was bowled, km/h. */
 	kmh?: number;
@@ -14,12 +15,15 @@ export interface BallResult {
 	extra?: "wide" | "noball";
 	/** The runs came off the body or nothing at all, not the bat. */
 	byes?: "bye" | "legbye";
+	/** A throw went astray and there were more runs in it, all counted in `runs`. */
+	overthrow?: boolean;
 	wicket?: {
 		how: Dismissal;
 		/** Which batter is out. Everything except a run out dismisses the striker. */
 		who: "striker" | "nonStriker";
 		fielder?: string;
-		/** For run outs and catches: did the batters cross? Laws give the new batter the strike on a catch. */
+		/** For a run out: they had crossed on the run that was not completed, so the survivor stays at the other end. */
+		crossed?: boolean;
 	};
 }
 
@@ -293,7 +297,7 @@ export class Match {
 		});
 
 		// Batters change ends for each completed run; boundaries leave them where they were.
-		if (!r.boundary && r.runs % 2 === 1) this.swapEnds();
+		if (!r.boundary && (r.runs + (r.wicket?.crossed ? 1 : 0)) % 2 === 1) this.swapEnds();
 
 		let hatTrick = false;
 		if (r.wicket) {

@@ -4,7 +4,7 @@ import { type Line, versus } from "../audio/lines.ts";
 import { clamp, damp, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import { battingStyle, type RunUp, runUp } from "../data/styles.ts";
 import { isSpin, type Player, type Sides, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
-import { crowdSides, VENUES, type VenueId } from "../data/venues.ts";
+import { crowdSides, VENUES, type Venue, type VenueId } from "../data/venues.ts";
 import type { BallReport } from "../profile.ts";
 import { type Actor, contactAt, rootAt } from "../render/players.ts";
 import {
@@ -19,20 +19,25 @@ import {
 } from "../sim/ai.ts";
 import { BALL_R, CREASE_Z, newBall, ROPE_X, ROPE_Z, STUMPS_Z, stepAir } from "../sim/ballistics.ts";
 import {
+	byeChance,
 	type Contact,
 	chooseShot,
 	type LbwCheck,
 	lbwCheck,
+	offPads,
+	pastKeeper,
 	playShot,
 	readBall,
 	resolveMiss,
 	type ShotIntent,
 	type ShotName,
+	steer,
 	suitability,
 	type TimingCue,
 	timingCue,
 	timingSpread,
 } from "../sim/batting.ts";
+import { conditions, slippery } from "../sim/conditions.ts";
 import {
 	bowl,
 	type Delivery,
@@ -43,9 +48,9 @@ import {
 	lengthName,
 	variationsFor,
 } from "../sim/delivery.ts";
-import { type FieldPreset, keeperSpot, type Position, placeField } from "../sim/field.ts";
-import { releaseReach, scorePlay, settledness, sideOf, simulateBall } from "../sim/headless.ts";
-import { type Fielder, makeFielders, Play } from "../sim/play.ts";
+import { type FieldPreset, keeperSpot, keeperUp, type Position, placeField } from "../sim/field.ts";
+import { type Extras, releaseReach, scorePlay, settledness, sideOf, simulateBall } from "../sim/headless.ts";
+import { type Fielder, makeFielders, Play, type PlayEvent } from "../sim/play.ts";
 import {
 	aiReviews,
 	freshReviews,
@@ -147,6 +152,8 @@ interface BallScene {
 	nonStriker: Player;
 	side: 1 | -1;
 	spin: boolean;
+	/** The keeper is standing up to the stumps. */
+	up: boolean;
 	arm: 1 | -1;
 	fielders: Fielder[];
 	spots: Position[];
@@ -269,6 +276,10 @@ export class Director {
 	}
 	private get tune() {
 		return DIFFICULTY[this.o.difficulty];
+	}
+	/** The ground at the time of day this match is really played. */
+	private get venue(): Venue {
+		return { ...VENUES[this.o.venue], time: this.stage.world.night ? "night" : "day" };
 	}
 	/** Easier games have butterfingered opponents and safe hands on the player's own side. */
 	private get slips() {
@@ -600,7 +611,7 @@ export class Director {
 		const to = this.simTo;
 		if (i.balls % 6 === 0 && i.bowler && i.bowler !== i.previousBowler && !i.thisOver.length) m.setBowler(i.bowler);
 		for (;;) {
-			const r = simulateBall(this.rng, m, VENUES[this.o.venue], this.o.difficulty, this.slips, this.reviews);
+			const r = simulateBall(this.rng, m, this.venue, this.o.difficulty, this.slips, this.reviews);
 			if (r.overComplete || r.inningsComplete) this.o.watch?.ball(undefined, m, this.reviews);
 			if (r.inningsComplete || (r.overComplete && to === "over")) break;
 		}
@@ -728,7 +739,8 @@ export class Director {
 		const arm = bowler.bowl?.arm === "L" ? -1 : 1;
 		const preset = this.humanBowls ? this.preset : this.aiPreset;
 		const spots = placeField(preset, m.maxOutside, side, spin);
-		const keeperAt = keeperSpot(spin, side);
+		const up = keeperUp(bowler.bowl as NonNullable<Player["bowl"]>, m.inPowerplay);
+		const keeperAt = keeperSpot(up, side);
 		const fielders = makeFielders(TEAMS[i.bowling].players, bowler.id, spots, keeperAt);
 		stage.wickets.striker.reset();
 		stage.wickets.bowler.reset();
@@ -788,6 +800,7 @@ export class Director {
 			nonStriker,
 			side,
 			spin,
+			up,
 			arm,
 			fielders,
 			spots,
@@ -940,7 +953,7 @@ export class Director {
 				() => {},
 			);
 		}
-		const d = bowl(this.rng, s.bowler, plan, VENUES[this.o.venue], s.from);
+		const d = bowl(this.rng, s.bowler, plan, conditions(m, this.venue), s.from);
 		stage.recorder.mark("release");
 		hud.speed(d.kmh, d.variation.label);
 		return this.flight(s, d);
@@ -949,9 +962,9 @@ export class Director {
 	/** Choose the ball. Returns undefined if the player asked to simulate instead. */
 	private async preBall(s: BallScene): Promise<DeliveryPlan | undefined> {
 		const { hud, stage, clock, match: m, rng } = this;
-		const venue = VENUES[this.o.venue];
+		const pitch = conditions(m, this.venue);
 		if (!this.humanBowls) {
-			const plan = aiPlan(rng, m, s.bowler, s.side, this.tune, venue, s.from);
+			const plan = aiPlan(rng, m, s.bowler, s.side, this.tune, pitch, s.from);
 			if (this.humanBats) {
 				if (this.ballsSeen <= 12)
 					hud.hints([
@@ -1007,7 +1020,7 @@ export class Director {
 			this.marker.z = clamp(this.marker.z + aim.z * dt * 5, CREASE_Z - 10.5, CREASE_Z + 0.3);
 			const plan = this.humanPlan(menu[this.variation]?.id ?? "stock");
 			stage.guides.showCue(this.marker, 0xffb42e, 1.15);
-			const at = expectedLine(s.bowler, plan, venue, s.from);
+			const at = expectedLine(s.bowler, plan, pitch, s.from);
 			stage.guides.showLine(this.marker, { x: at.x, z: CREASE_Z - 0.55 });
 			return go || this.simTo !== undefined;
 		});
@@ -1140,12 +1153,12 @@ export class Director {
 			this.onAction = (a) => {
 				if (contact || (a !== "ground" && a !== "loft" && a !== "defend")) return;
 				const timing = (t - ideal) / scale;
-				decide(this.humanIntent(a, d, s.side), timing, this.tune.window);
+				decide(this.humanIntent(a, d, s), timing, this.tune.window);
 				this.feedback(contact as unknown as Contact);
 			};
 		}
 		const ai = this.humanBats ? undefined : aiShot(rng, d, m, s.side, wide, s.spots);
-		const aiOff = ai ? aiTiming(rng, d, s.striker, settled, this.tune) : 0;
+		const aiOff = ai ? aiTiming(rng, d, s.striker, settled, this.tune, ai.kind === "loft") : 0;
 		const aiAt = ideal + clamp(aiOff, -0.12, 0.1) * scale;
 
 		const showSpot = this.humanBats && this.o.difficulty !== "hard" && d.pitched;
@@ -1230,18 +1243,18 @@ export class Director {
 		return path;
 	}
 
-	private humanIntent(a: "ground" | "loft" | "defend", d: Delivery, side: 1 | -1): ShotIntent {
+	private humanIntent(a: "ground" | "loft" | "defend", d: Delivery, s: BallScene): ShotIntent {
 		const aim = this.worldAim();
-		const ball = readBall(d, side);
+		const ball = readBall(d, s.side);
 		if (a === "defend") return { kind: "defend", angle: ball.x > 0.1 ? 18 : -12 };
-		if (aim.on) return { kind: a, angle: (Math.atan2(aim.x * side, -aim.z) * 180) / Math.PI };
+		if (aim.on) return steer(a, (Math.atan2(aim.x * s.side, -aim.z) * 180) / Math.PI, ball, s.fielders, s.side);
 		// No direction held: play the natural stroke for the ball.
 		const options = a === "loft" ? [0, -38, 40, -70, 88] : [0, 38, -30, -62, 80, 125];
 		const angle = options.reduce((best, x) => {
 			const fits = (v: number) => suitability(chooseShot({ kind: a, angle: v }, ball), ball);
 			return fits(x) > fits(best) + 0.04 ? x : best;
 		});
-		return { kind: a, angle };
+		return steer(a, angle, ball, s.fielders, s.side);
 	}
 	private feedback(c: Contact) {
 		const late = c.timing > 0;
@@ -1254,7 +1267,14 @@ export class Director {
 
 	// ---------------------------------------------------------------- ball in play
 
-	private async livePlay(s: BallScene, d: Delivery, c: Contact, at: THREE.Vector3): Promise<RecordOutcome> {
+	/** `loose` is a ball that came off the pads or got past the keeper instead of off the bat. */
+	private async livePlay(
+		s: BallScene,
+		d: Delivery,
+		c: Contact,
+		at: THREE.Vector3,
+		loose?: { off: Extras; v: Vec3; past?: Fielder },
+	): Promise<RecordOutcome> {
 		const { stage, hud, clock, match: m, rng, audio } = this;
 		const extra = d.noball ? ("noball" as const) : undefined;
 		const human = this.humanBats;
@@ -1267,19 +1287,22 @@ export class Director {
 		const play = new Play({
 			rng,
 			from: { x: at.x, y: Math.max(at.y, BALL_R + 0.02), z: at.z },
-			v: c.v as Vec3,
+			v: loose?.v ?? (c.v as Vec3),
 			fielders: s.fielders,
+			past: loose?.past,
+			noCatch: loose !== undefined,
 			catchNotOut: !m.canBeOut("caught", extra),
-			autoRun: human ? (this.o.autoRun ? 0.3 : undefined) : aiRunMargin(rng, m),
-			slips: this.slips,
+			autoRun: human ? (this.o.autoRun ? 0.3 : undefined) : aiRunMargin(rng, m, loose !== undefined),
+			slips: this.slips * slippery(m, this.venue),
 		});
 		const live = new LivePlay(stage, play, s.striker, s.nonStriker, s.bowler.id, stage.ball.position, s.backing);
 		const speed = Math.hypot(c.v?.x ?? 0, c.v?.z ?? 0);
-		if (c.quality === "edge") audio.sfx("bat_edge", 1);
+		if (loose) audio.sfx("pad", loose.off === "legbye" ? 1 : 0.4);
+		else if (c.quality === "edge") audio.sfx("bat_edge", 1);
 		else if (speed > 21) audio.sfx("bat_hard", clamp(speed / 34, 0.55, 1));
 		else audio.sfx("bat_soft", 0.8);
-		if (speed > 26 && c.quality !== "mistimed") stage.camera.shake(0.35);
-		if (human)
+		if (!loose && speed > 26 && c.quality !== "mistimed") stage.camera.shake(0.35);
+		if (human && !loose)
 			this.input.rumble(
 				clamp(speed / 40, 0.1, 0.9),
 				c.quality === "perfect" ? 0.8 : 0.3,
@@ -1349,7 +1372,7 @@ export class Director {
 						stage.recorder.mark("moment");
 					}
 				}
-				this.onPlayEvent(e, play, s, c);
+				this.onPlayEvent(e, play, s, c, loose?.off);
 			}
 			const p = stage.ball.position;
 			stage.world.setFocus(clamp(p.x, -74, 74), clamp(p.z, -76, 76), 16);
@@ -1365,7 +1388,7 @@ export class Director {
 
 		this.wander(s, 0);
 
-		const result = scorePlay(play, c, d);
+		const result = scorePlay(play, loose ? undefined : c, d, loose?.off);
 		let checked = false;
 		const { race } = play;
 		// Not if they were good enough for another run after it.
@@ -1396,6 +1419,8 @@ export class Director {
 		}
 		// Named once the ball is dead, so the card never hides the scramble.
 		if (spiller && !result.boundary && !result.wicket) hud.event("Dropped", spiller.name, "plain", s.i.bowling);
+		else if (result.overthrow && !play.boundary && !result.wicket && result.runs)
+			hud.event("Overthrow", result.runs === 1 ? "One run" : `${result.runs} runs`, "plain", s.i.batting);
 		return this.finishBall(s, result, {
 			contact: c,
 			delivery: d,
@@ -1414,7 +1439,7 @@ export class Director {
 		return [Math.cos(a) * (ROPE_X + 3), 1.7, Math.sin(a) * (ROPE_Z + 3)];
 	}
 
-	private onPlayEvent(e: ReturnType<Play["drain"]>[number], play: Play, s: BallScene, c: Contact) {
+	private onPlayEvent(e: PlayEvent, play: Play, s: BallScene, c: Contact, off?: Extras) {
 		const { audio, stage, hud } = this;
 		const pan = clamp(-stage.ball.position.x / 60, -0.7, 0.7);
 		switch (e.type) {
@@ -1446,6 +1471,17 @@ export class Director {
 				audio.sfx("ooh", 0.9);
 				stage.recorder.mark("lob");
 				this.excite(0.8, 3);
+				break;
+			case "parry":
+				audio.sfx("catch", 0.4, pan);
+				audio.sfx("ooh", 0.8);
+				stage.recorder.mark("moment");
+				break;
+			case "ropeMiss":
+				audio.sfx("ooh", 0.6);
+				break;
+			case "overthrow":
+				audio.sfx("ooh", 0.9);
 				break;
 			case "arrive": {
 				const broken = () => {
@@ -1484,9 +1520,12 @@ export class Director {
 				// Nobody has much to add when the chase is already lost, or when it came off the edge.
 				const lucky = !six && c.quality === "edge";
 				const lost = (this.match.requiredRate ?? 0) > 15;
-				audio.say(six ? "six" : lucky ? "edgefour" : "four", 2, {
-					reply: lucky || lost ? undefined : remark(six ? 0.6 : 0.35, six ? "after_six" : "after_four", `runs_${team}`),
-				});
+				// The calls all praise the shot, so there is nothing to say when there was not one.
+				if (!off && !e.overthrow)
+					audio.say(six ? "six" : lucky ? "edgefour" : "four", 2, {
+						reply:
+							lucky || lost ? undefined : remark(six ? 0.6 : 0.35, six ? "after_six" : "after_four", `runs_${team}`),
+					});
 				void audio.music(six ? "sting_six" : "sting_four");
 				stage.stadium.flash(six ? "#ffb42e" : TEAMS[team].primary);
 				if (six) stage.stadium.flames();
@@ -1495,7 +1534,10 @@ export class Director {
 					color: six ? "#ffb42e" : TEAMS[team].primary,
 					ink: six ? "#07130d" : "#ffffff",
 				});
-				hud.event(six ? "Six" : "Four", s.striker.name, six ? "six" : "four", team);
+				const what = e.overthrow
+					? "Overthrows"
+					: { bye: "Four byes", legbye: "Four leg byes", wide: "Five wides" }[off as Extras];
+				hud.event(what ?? (six ? "Six" : "Four"), what ? "" : s.striker.name, six ? "six" : "four", team);
 				if (six) stage.camera.shake(0.5);
 				break;
 			}
@@ -1599,8 +1641,8 @@ export class Director {
 	): Promise<RecordOutcome> {
 		const { stage, clock, match: m, rng, audio } = this;
 		const extra = d.noball ? ("noball" as const) : undefined;
-		let how: Miss = c.playedOn ? "playedOn" : resolveMiss(rng, d, c.shot, s.side, s.spin);
-		if (how === "stumped" && (!m.canBeOut("stumped", extra) || !s.spin)) how = "keeper";
+		let how: Miss = c.playedOn ? "playedOn" : resolveMiss(rng, d, c.shot, s.side, s.up);
+		if (how === "stumped" && (!m.canBeOut("stumped", extra) || !s.up)) how = "keeper";
 		this.wander(s, 0.9);
 		let t = t0;
 		const zAt = (z: number) =>
@@ -1663,13 +1705,21 @@ export class Director {
 		if (how === "pads") {
 			await step(Math.min(t + 0.05, zAt(STANCE_Z - 0.15)));
 			const p = stage.ball.position.clone();
+			const offered = c.shot !== "leave";
+			const check = lbwCheck(d, s.side, offered);
+			const interest = m.canBeOut("lbw", extra) && lbwAppeal(rng, check);
+			// Leg byes need a shot, and nobody runs while the umpire is being asked.
+			if (offered && !interest) {
+				clock.scale = 1;
+				return this.livePlay(s, d, c, p, { off: "legbye", v: offPads(rng, d, s.side) });
+			}
 			audio.sfx("pad", 1);
 			stage.recorder.mark("moment");
 			// Whatever it does off the pad, it does not break the wicket.
 			stage.arena.guard(1, true);
 			stage.freeBall({ x: rng.gauss() * 1.2, y: 0.8, z: -1.4 });
 			clock.scale = 1;
-			return this.lbw(s, d, c, path, p.z);
+			return this.lbw(s, d, c, path, p.z, interest ? check : undefined);
 		}
 
 		// Through to the keeper.
@@ -1684,10 +1734,13 @@ export class Director {
 		const shuffle = point.clone().sub(keeper.toWorld(reach.toArray())).setY(0).clampLength(0, 1.6);
 		const began = t;
 		const lead = Math.max(0.02, arrive - t);
+		const gloves = s.fielders[0] as Fielder;
+		const past = how === "keeper" && rng.chance(byeChance(d, gloves.player.field, s.up));
 		// Even if the foot gets back in time, the keeper may have the bails off to ask.
 		const asks =
 			how === "keeper" &&
-			s.spin &&
+			!past &&
+			s.up &&
 			CHARGE.test(c.shot) &&
 			!wide &&
 			m.canBeOut("stumped", extra) &&
@@ -1714,9 +1767,13 @@ export class Director {
 			drag(gdt);
 			keeper.sync(clamp(grab + t - arrive, 0, grab));
 			stage.ball.position.set(p.x, p.y, p.z);
-			if (t >= arrive) stage.ballHolder = keeper;
+			if (t >= arrive && !past) stage.ballHolder = keeper;
 			return t >= arrive;
 		});
+		if (past) {
+			const at = stage.ball.position.clone();
+			return this.livePlay(s, d, c, at, { off: wide ? "wide" : "bye", v: pastKeeper(rng, d), past: gloves });
+		}
 		audio.sfx("catch", 0.7);
 		clock.scale = 1;
 
@@ -1759,11 +1816,18 @@ export class Director {
 		return this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d, beaten: close });
 	}
 
-	private async lbw(s: BallScene, d: Delivery, c: Contact, path: Vec3[], impactZ: number): Promise<RecordOutcome> {
-		const { stage, clock, match: m, rng, audio } = this;
+	/** `check` is what there is to appeal about, if anyone does. */
+	private async lbw(
+		s: BallScene,
+		d: Delivery,
+		c: Contact,
+		path: Vec3[],
+		impactZ: number,
+		check?: LbwCheck,
+	): Promise<RecordOutcome> {
+		const { stage, clock, rng, audio } = this;
 		const extra = d.noball ? ("noball" as const) : undefined;
-		const check = lbwCheck(d, s.side, c.shot !== "leave");
-		if (!m.canBeOut("lbw", extra) || !lbwAppeal(rng, check)) {
+		if (!check) {
 			await clock.wait(0.8);
 			return this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d });
 		}
@@ -2016,7 +2080,9 @@ export class Director {
 				hud.lower(
 					s.i.batting,
 					r.extra === "wide" ? "Wide" : "No-ball",
-					r.extra === "wide" ? "One run, ball to be bowled again" : "One run and a free hit",
+					r.extra === "wide"
+						? `${r.runs ? `${r.runs + 1} runs` : "One run"}, ball to be bowled again`
+						: "One run and a free hit",
 					[],
 					1.8,
 				);
@@ -2059,7 +2125,14 @@ export class Director {
 				await this.beat(1.7);
 				await this.replay(s.i.bowling, [this.slowly(() => this.replayShot(s, x.land), "moment", 1)]);
 			} else {
-				if (r.runs === 1) audio.say("single", 0, { chance: 0.25 });
+				if (r.byes && r.runs && !r.overthrow)
+					hud.event(
+						r.byes === "bye" ? "Byes" : "Leg byes",
+						r.runs === 1 ? "One run" : `${r.runs} runs`,
+						"plain",
+						s.i.batting,
+					);
+				else if (r.runs === 1) audio.say("single", 0, { chance: 0.25 });
 				else if (r.runs === 2) audio.say("two", 0, { chance: 0.4 });
 				else if (r.runs === 3) audio.say("three", 0);
 				else if (!r.runs && !x.beaten && x.contact.quality === "edge") audio.say("edge", 0, { chance: 0.8 });

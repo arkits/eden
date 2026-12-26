@@ -273,6 +273,23 @@ button {
 	font-weight: 800;
 	line-height: 1;
 }
+@property --kmh {
+	syntax: "<integer>";
+	inherits: false;
+	initial-value: 0;
+}
+.speed b::before {
+	--kmh: var(--to);
+	counter-reset: kmh var(--kmh);
+	content: counter(kmh) attr(data-tenth);
+	font-variant-numeric: tabular-nums;
+	animation: count-up 0.8s ease-out;
+}
+@keyframes count-up {
+	from {
+		--kmh: 0;
+	}
+}
 .speed small {
 	font-size: calc(var(--u) * 1.6);
 	font-weight: 600;
@@ -1746,7 +1763,8 @@ kbd.face {
 @media (prefers-reduced-motion: reduce) {
 	.event .slab,
 	.event .slab::before,
-	.wipe i {
+	.wipe i,
+	.speed b::before {
 		animation-duration: 0.01s;
 	}
 	.wipe div {

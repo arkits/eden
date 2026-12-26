@@ -1,7 +1,7 @@
 import { clamp, type Rng, type Vec3 } from "../core/math.ts";
 import { type Bowling, isSpin, type Player } from "../data/teams.ts";
-import type { Venue } from "../data/venues.ts";
 import { aimAt, type Bounce, CREASE_Z, type Crossing, deliveryPath, hitsStumps, STUMPS_Z } from "./ballistics.ts";
+import type { Pitch } from "./conditions.ts";
 
 export type Variation =
 	"stock" | "inswing" | "outswing" | "slower" | "cutter" | "offbreak" | "legbreak" | "googly" | "topspin" | "slider";
@@ -25,6 +25,8 @@ const SEAM: VariationInfo[] = [
 	{ id: "slower", label: "Slower ball", pace: 0.76, swing: 0, turn: 0.3, bounce: 0.95 },
 	{ id: "cutter", label: "Off cutter", pace: 0.88, swing: 0, turn: 1.7, bounce: 0.93 },
 ];
+/** The balls that seamers bowl. */
+export const SEAMERS: ReadonlySet<Variation> = new Set(SEAM.map((v) => v.id));
 const SPIN: Record<"offspin" | "legspin" | "orthodox", VariationInfo[]> = {
 	offspin: [
 		{ id: "offbreak", label: "Off break", pace: 1, swing: -1, turn: 2.6, bounce: 1 },
@@ -106,25 +108,25 @@ export const BAT_PLANE = CREASE_Z - 0.55;
  * Turn a plan into an actual ball. `side` is +1 for right-handers, -1 for left-handers: it mirrors
  * "in" and "away" movement, because +X is a right-hander's off side.
  */
-export function bowl(rng: Rng, bowler: Player, plan: DeliveryPlan, venue: Venue, from: Vec3): Delivery {
-	return launch(bowler, plan, venue, from, rng);
+export function bowl(rng: Rng, bowler: Player, plan: DeliveryPlan, pitch: Pitch, from: Vec3): Delivery {
+	return launch(bowler, plan, pitch, from, rng);
 }
 
 /** Where a perfectly executed plan would pass the bat, for aiming. */
-export function expectedLine(bowler: Player, plan: DeliveryPlan, venue: Venue, from: Vec3): Vec3 {
-	return launch(bowler, plan, venue, from).atBat.p;
+export function expectedLine(bowler: Player, plan: DeliveryPlan, pitch: Pitch, from: Vec3): Vec3 {
+	return launch(bowler, plan, pitch, from).atBat.p;
 }
 
 /** Shift the landing spot so the ball reaches the bat on `line`, whatever the angle, swing and turn. */
-export function aimLine(bowler: Player, plan: DeliveryPlan, venue: Venue, from: Vec3, line: number): DeliveryPlan {
+export function aimLine(bowler: Player, plan: DeliveryPlan, pitch: Pitch, from: Vec3, line: number): DeliveryPlan {
 	const target = { ...plan.target };
-	for (let i = 0; i < 2; i++) target.x += line - expectedLine(bowler, { ...plan, target }, venue, from).x;
+	for (let i = 0; i < 2; i++) target.x += line - expectedLine(bowler, { ...plan, target }, pitch, from).x;
 	target.x = clamp(target.x, -1.25, 1.25);
 	return { ...plan, target };
 }
 
 /** Without an RNG the ball is perfectly executed. */
-function launch(bowler: Player, plan: DeliveryPlan, venue: Venue, from: Vec3, rng?: Rng): Delivery {
+function launch(bowler: Player, plan: DeliveryPlan, pitch: Pitch, from: Vec3, rng?: Rng): Delivery {
 	const b = bowler.bowl;
 	if (!b) throw new Error(`${bowler.name} does not bowl`);
 	const gauss = () => rng?.gauss() ?? 0;
@@ -142,12 +144,13 @@ function launch(bowler: Player, plan: DeliveryPlan, venue: Venue, from: Vec3, rn
 	// Movement is defined for a right-armer; a left-armer's stock swing goes the other way.
 	const arm = b.style === "orthodox" || b.arm === "R" ? 1 : -1;
 	const amount = (0.4 + (b.movement / 100) * 0.55) * (0.7 + 0.3 * plan.release);
-	const swing = -info.swing * arm * amount * (spin ? 1 : 0.8);
-	const seam = spin ? 0 : gauss() * 0.22;
+	const { seam: live = 1 } = pitch;
+	const swing = -info.swing * arm * amount * (spin ? 1 : 0.8 * (0.8 + live * 0.2));
+	const seam = spin ? 0 : gauss() * 0.22 * live;
 	const bounce: Bounce = {
-		restitution: clamp((spin ? 0.62 : 0.53) * info.bounce * venue.bounce * (1 + gauss() * 0.03), 0.3, 0.8),
-		pace: clamp((spin ? 0.82 : 0.885) * venue.pace, 0.6, 0.95),
-		turn: -info.turn * arm * amount * (spin ? venue.turn : 1) + seam,
+		restitution: clamp((spin ? 0.62 : 0.53) * info.bounce * pitch.bounce * (1 + gauss() * 0.03), 0.3, 0.8),
+		pace: clamp((spin ? 0.82 : 0.885) * pitch.pace, 0.6, 0.95),
+		turn: -info.turn * arm * amount * (spin ? pitch.turn : 1) + seam,
 	};
 
 	const v = aimAt(from, target, kmh / 3.6, swing);

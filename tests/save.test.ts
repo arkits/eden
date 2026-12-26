@@ -94,6 +94,15 @@ describe("career", () => {
 		expect(career.profile.best.score).toMatchObject({ runs: 36, balls: 6 });
 	});
 
+	it("does not count a boundary in byes as the batter's own", () => {
+		const career = new Career(undefined, () => {});
+		const m = new Match(5, "ind");
+		m.setBowler(m.eligibleBowlers()[0]?.id as string);
+		play(career, m, { runs: 4, boundary: 4, byes: "legbye" });
+		play(career, m, { runs: 5, overthrow: true });
+		expect(career.profile.totals).toMatchObject({ runs: 5, balls: 2, fours: 0 });
+	});
+
 	it("does not reward a match that was mostly simulated", () => {
 		const career = new Career(undefined, () => {});
 		const rng = new Rng(9);

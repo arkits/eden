@@ -68,6 +68,12 @@ export function bouncePitch(b: Ball, k: Bounce) {
 /** > 1 is over the rope. */
 export const ropeRatio = (p: { x: number; z: number }) => (p.x / ROPE_X) ** 2 + (p.z / ROPE_Z) ** 2;
 
+/** Metres left before the rope. Negative is over it. */
+export function ropeGap(p: { x: number; z: number }) {
+	const k = Math.sqrt(ropeRatio(p));
+	return k < 0.01 ? ROPE_X : Math.hypot(p.x, p.z) * (1 / k - 1);
+}
+
 /** Release velocity that lands the ball on `target`, allowing for drag and swing. */
 export function aimAt(from: Vec3, target: { x: number; z: number }, speed: number, swing: number): Vec3 {
 	let yaw = Math.atan2(target.x - from.x, target.z - from.z);

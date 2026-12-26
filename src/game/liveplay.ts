@@ -2,8 +2,8 @@ import * as THREE from "three";
 import { clamp, damp, dist2d, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import type { Player } from "../data/teams.ts";
 import { type Actor, rootAt } from "../render/players.ts";
-import { CREASE_Z, STUMPS_Z } from "../sim/ballistics.ts";
-import type { Fielder, Play, PlayEvent, Race, Spill } from "../sim/play.ts";
+import { CREASE_Z, ropeGap, STUMPS_Z } from "../sim/ballistics.ts";
+import { FEET, type Fielder, type Play, type PlayEvent, type Race, type Spill } from "../sim/play.ts";
 import { Follower, type Stage } from "./stage.ts";
 
 interface Act {
@@ -14,8 +14,8 @@ interface Act {
 	/** Carry unspent approach speed into a landing. */
 	carry: THREE.Vector3;
 	landed?: number;
-	/** The ball got away. */
-	spilled?: Spill;
+	/** The ball got away, or they knocked it back in from the rope. */
+	spilled?: Spill | "parry";
 	/** Play time at which the hands meet the ball. */
 	at: number;
 	from: THREE.Vector3;
@@ -41,8 +41,15 @@ interface State {
 	aim?: number;
 	/** Seconds until they react to a dropped catch. */
 	shock?: number;
-	/** Finish the clip that was running when play began, such as a bowler's follow-through. */
+	/** Finish the clip that was running when play began: a bowler's follow-through, or a dive for a wide. */
 	busy: boolean;
+}
+
+/** Slow someone enough to pull up inside the rope. `most` is the speed that can be lost in so many metres. */
+function mindRope(v: THREE.Vector3, at: THREE.Vector3, most: (room: number) => number) {
+	const out = (v.x * at.x + v.z * at.z) / Math.max(1, Math.hypot(at.x, at.z));
+	const limit = most(Math.max(0, ropeGap(at) - FEET - 0.1));
+	if (out > limit) v.multiplyScalar(limit / out);
 }
 
 /** Clips that end up on the grass, so getting out of them takes a while. */
@@ -139,7 +146,9 @@ export class LivePlay {
 		stage.ballHolder = undefined;
 		this.states = play.fielders.map((f) => {
 			const actor = stage.fielder(f.player.id);
-			return { f, actor, throwing: false, busy: f.player.id === bowlerId && /^bowl_(fast|spin)$/.test(actor.clip) };
+			const bowling = f.player.id === bowlerId && /^bowl_(fast|spin)$/.test(actor.clip);
+			// The keeper may already be diving for a wide that the batter then reached.
+			return { f, actor, throwing: false, busy: bowling || /^keep_take_[LR]$/.test(actor.clip) };
 		});
 		this.backing = backing;
 		// The non-striker runs on the side they are standing, and the striker on the other.
@@ -199,7 +208,10 @@ export class LivePlay {
 			}
 			this.released = true;
 		} else if (e.type === "boundary") {
+			// Carried over: it stays in the hands of whoever touched the rope.
+			if (e.by) return;
 			// Over the rope, and out of anyone's hands.
+			this.inHand = undefined;
 			this.stage.freeBall(e.v);
 			this.wild = true;
 		} else if (e.type === "arrive" && e.direct) {
@@ -223,6 +235,11 @@ export class LivePlay {
 					actor.play("keep_stump", { from: Math.max(0, off - wait), fade: 0.12, travel: false, next: "ready" });
 				}
 			}
+		} else if (e.type === "parry") {
+			const s = this.state(e.fielder);
+			s.actor.grasp(this.stage.ball.position, 0.3);
+			// Over the rope they go, and no further say in it until the movement is done.
+			if (s.act) s.act.spilled = "parry";
 		} else if (e.type === "drop" || e.type === "fumble") {
 			// The body finishes what it started while the hands go after the ball.
 			const s = this.state(e.fielder);
@@ -277,7 +294,7 @@ export class LivePlay {
 		let clip: string;
 		if (plan.act === "dive" && moving && plan.height < 0.32) {
 			clip = "slide_stop";
-		} else if (plan.act === "dive" && plan.height < 1.22) {
+		} else if (plan.act === "ropeDive" || (plan.act === "dive" && plan.height < 1.22)) {
 			const toLeft = left > 0;
 			// The clips are mirrored a second time on a left-arm player.
 			clip = `${keeper ? "keep_take" : "dive"}_${toLeft !== actor.lefty ? "L" : "R"}`;
@@ -323,9 +340,10 @@ export class LivePlay {
 		if (!running && moving) {
 			const speed = Math.max(0, v0.length() - v1.length() - T * 3);
 			carry.copy(v0).setLength(speed);
+			mindRope(carry, to, (room) => room * 5);
 			v1.add(carry);
 		}
-		const most = T * clamp(v0.length() + 7 * T + (plan.act === "dive" ? 2.5 : 0), 1.6, 8.6);
+		const most = T * clamp(v0.length() + 7 * T + (plan.act === "dive" || plan.act === "ropeDive" ? 2.5 : 0), 1.6, 8.6);
 		const gap = to.clone().sub(pos);
 		if (gap.length() > most) to.copy(pos).addScaledVector(gap.normalize(), most);
 		s.act = {
@@ -355,6 +373,7 @@ export class LivePlay {
 		f.led = false;
 		if (dt > 0) {
 			const v = p.clone().sub(was).divideScalar(dt).clampLength(0, 7);
+			if (this.inHand === s) mindRope(v, p, (room) => Math.sqrt(12 * room));
 			f.vx = v.x;
 			f.vz = v.z;
 			f.speed = v.length();
@@ -412,13 +431,15 @@ export class LivePlay {
 			const release = this.inHand === s ? play.releaseAt : undefined;
 			const down = DOWN.test(act.clip);
 			// See the attempt through before setting off after a ball that got away.
-			const until = !act.spilled ? 0.1 : down ? 1.35 : act.spilled === "drop" ? 0.42 : 0.24;
+			const until = !act.spilled ? 0.1 : down ? 1.35 : act.spilled === "drop" || act.spilled === "parry" ? 0.42 : 0.24;
 			const missed = this.inHand !== s && play.t > act.at + until && f.plan?.at !== act.at;
 			if (
 				actor.done ||
 				actor.clip !== act.clip ||
 				(missed && (!down || act.spilled)) ||
-				(release !== undefined && release - play.t < 0.47 && play.t - act.at > 0.16)
+				(release !== undefined && release - play.t < 0.47 && play.t - act.at > 0.16) ||
+				// Taken wide of the stumps: off to break them.
+				(this.inHand === s && f.goal && play.t - act.at > 0.16)
 			)
 				this.release(s, dt, was);
 			if (s.act) return;
@@ -428,11 +449,10 @@ export class LivePlay {
 		// Throwing in: start the action so it lets go when the simulation does.
 		const release = this.inHand === s ? play.releaseAt : undefined;
 		if (release !== undefined && !s.throwing) {
-			const near = dist2d(f, { x: 0, z: STUMPS_Z }) < dist2d(f, { x: 0, z: -STUMPS_Z }) ? 1 : -1;
-			const end = play.running ? near : 1;
-			const d = Math.hypot(f.x, end * STUMPS_Z - f.z);
+			const end = play.throwEnd(f);
 			const left = release - play.t;
-			if ((d > 3 || play.running) && left < 0.6) {
+			if (end && left < 0.6) {
+				const d = Math.hypot(f.x, end * STUMPS_Z - f.z);
 				s.throwing = true;
 				const clip = d < 24 ? "throw_under" : "throw_over";
 				const releaseTime = actor.infoOf(clip).events.release;
@@ -580,6 +600,7 @@ export class LivePlay {
 	/** The ball is dead: everyone stops running and the holder keeps hold of it. */
 	settle() {
 		this.stage.ballHolder = this.inHand?.actor;
+		const near = this.nearest();
 		for (const { actor } of this.states)
 			if (actor === this.culprit?.actor && /ready|idle|walk|throw|jog/.test(actor.clip))
 				actor.play("disappoint", { fade: 0.35, travel: false, next: "idle" });
@@ -587,7 +608,7 @@ export class LivePlay {
 			else if (actor.clip === "walk") actor.play("idle", { fade: 0.4 });
 			// The rest applaud the effort.
 			else if (actor.clip === "ready" && !actor.hidden)
-				actor.play(actor === this.nearest() ? "idle_3" : "idle", { fade: 0.4 });
+				actor.play((["clap", "idle_3"] as const)[near.indexOf(actor)] ?? "idle", { fade: 0.4 });
 		// Nobody else moves them from here, so a roll or a slide has to finish by itself.
 		for (const s of this.states) if (s.act && s.actor.clip === s.act.clip) s.actor.carryOn();
 		for (const { body } of this.runners)
@@ -595,17 +616,15 @@ export class LivePlay {
 			else if (/^bat_(slide|ground)$/.test(body.actor.clip)) body.actor.carryOn();
 	}
 
-	/** The closest fielder to whoever has the ball. */
-	private nearest() {
+	/** The fielders closest to whoever has the ball, nearest first. */
+	private nearest(): Actor[] {
 		const p = this.inHand?.actor.group.position;
-		if (!p) return;
-		let best: Actor | undefined;
-		let gap = Number.POSITIVE_INFINITY;
-		for (const s of this.states) {
-			const d = s.actor.group.position.distanceTo(p);
-			if (s !== this.inHand && s.f.role === "field" && d < gap) [best, gap] = [s.actor, d];
-		}
-		return best;
+		if (!p) return [];
+		const gap = (a: Actor) => a.group.position.distanceTo(p);
+		return this.states
+			.filter((s) => s !== this.inHand && s.f.role === "field")
+			.map((s) => s.actor)
+			.sort((a, b) => gap(a) - gap(b));
 	}
 
 	/** Which way the ball went, for choosing cameras. */

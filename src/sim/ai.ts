@@ -1,9 +1,9 @@
 import { clamp, type Rng, type Vec3 } from "../core/math.ts";
 import { isSpin, type Player } from "../data/teams.ts";
-import type { Venue } from "../data/venues.ts";
-import { CREASE_Z } from "./ballistics.ts";
-import { chooseShot, readBall, type ShotIntent, SLOW_KMH, suitability } from "./batting.ts";
-import { aimLine, type Delivery, type DeliveryPlan, LENGTHS, variationsFor } from "./delivery.ts";
+import { CREASE_Z, STUMPS_Z } from "./ballistics.ts";
+import { type BallAtBat, chooseShot, readBall, type ShotIntent, SLOW_KMH, suitability } from "./batting.ts";
+import type { Pitch } from "./conditions.ts";
+import { aimLine, type Delivery, type DeliveryPlan, LENGTHS, SEAMERS, variationsFor } from "./delivery.ts";
 import type { FieldPreset, Position } from "./field.ts";
 import type { BallLog, Match } from "./rules.ts";
 
@@ -47,10 +47,11 @@ export function aggression(m: Match): number {
 	const i = m.current;
 	const wicketsLeft = i.maxWickets - i.wickets;
 	const phase = i.balls / (i.maxOvers * 6);
-	let a = m.inPowerplay ? 0.56 : 0.42 + phase * 0.32;
-	if (phase > 0.8) a += 0.16;
+	let a = m.inPowerplay ? 0.57 : 0.46 + phase * 0.33;
+	if (phase > 0.75) a += 0.13;
 	const rr = m.requiredRate;
-	if (rr !== undefined) a = clamp(0.28 + (rr - 5) * 0.052, 0.2, 1);
+	// A chase is batted like any other innings, pushed on or held back by what is needed.
+	if (rr !== undefined) a = clamp(a + (rr - 8.9) * 0.06, 0.2, 1);
 	const oversLeft = m.ballsLeft / 6;
 	if (wicketsLeft < oversLeft * 0.45) a -= 0.13;
 	// Wickets in hand are worth nothing once the overs run out.
@@ -59,7 +60,7 @@ export function aggression(m: Match): number {
 }
 
 /** Balls a new batter takes to get their eye in. */
-const SIGHTER = 7;
+const SIGHTER = 12;
 
 /** What the striker's own innings adds to their aggression: careful when new to the crease, restless after dot balls. */
 export function temper(m: Match): number {
@@ -67,7 +68,7 @@ export function temper(m: Match): number {
 	// With the overs or the chase running out there is no time to settle.
 	const hurry = clamp(((m.requiredRate ?? 0) - 9) / 4, 0, 1);
 	const time = clamp(m.ballsLeft / 24, 0, 1) * (1 - hurry);
-	const nerves = Math.max(0, 1 - balls / SIGHTER) * 0.1 * time;
+	const nerves = Math.max(0, 1 - balls / SIGHTER) * 0.23 * time;
 	let dots = 0;
 	for (let k = m.current.log.length - 1; k >= 0 && dots < 6; k--) {
 		const l = m.current.log[k] as BallLog;
@@ -75,10 +76,43 @@ export function temper(m: Match): number {
 		if (l.result.runs) break;
 		dots++;
 	}
-	return Math.max(0, dots - 2) * 0.04 - nerves;
+	// Over fifty overs there is less to be restless about.
+	return Math.max(0, dots - 2) * (m.oneDay ? 0.015 : 0.05) - nerves;
 }
 
 const LINES = [-150, -120, -92, -72, -50, -32, -14, 0, 14, 32, 48, 64, 84, 104, 135];
+
+/** Going down on one knee to pace. */
+const reckless = (kind: "ground" | "loft", angle: number, ball: BallAtBat) =>
+	ball.kmh > SLOW_KMH && chooseShot({ kind, angle }, ball) === "sweep";
+
+/** The best line for a stroke: one that suits the ball and has room between the fielders who could stop it. */
+function aiLine(rng: Rng, kind: "ground" | "loft", ball: BallAtBat, batter: Player, side: 1 | -1, field: Position[]) {
+	let best = { angle: 0, v: -9, fit: 0 };
+	for (const angle of LINES) {
+		// Lofted squarer than this it only goes up in the air.
+		if (kind === "loft" && Math.abs(angle) > 80) continue;
+		if (reckless(kind, angle, ball)) continue;
+		const fit = suitability(chooseShot({ kind, angle }, ball), ball);
+		// Look for the gap: how far is the nearest fielder from this line?
+		const rad = (angle * Math.PI) / 180;
+		let gap = 1;
+		for (const f of field) {
+			const fx = f.x * side;
+			const fz = STUMPS_Z - f.z;
+			const r = Math.hypot(fx, fz);
+			const deep = r > 45;
+			if (kind === "loft" && !deep) continue;
+			let da = Math.abs(Math.atan2(fx, fz) - rad);
+			if (da > Math.PI) da = 2 * Math.PI - da;
+			// Along the ground a sweeper only turns four into one.
+			gap = Math.min(gap, da / 0.45 + (kind === "ground" && deep ? 0.38 : 0));
+		}
+		const v = fit * 1.5 + gap * 0.7 * (batter.bat / 90) + rng.next() * 0.35;
+		if (v > best.v) best = { angle, v, fit };
+	}
+	return best;
+}
 
 export function aiShot(rng: Rng, d: Delivery, m: Match, side: 1 | -1, wide: boolean, field: Position[]): ShotIntent {
 	const ball = readBall(d, side);
@@ -87,46 +121,37 @@ export function aiShot(rng: Rng, d: Delivery, m: Match, side: 1 | -1, wide: bool
 	if (wide && rng.chance(0.82)) return { kind: "leave", angle: 0 };
 	if (!d.hittingStumps && ball.x > 0.5 && a < 0.4 && rng.chance(0.3)) return { kind: "leave", angle: 0 };
 
-	const loftChance = clamp((a - 0.36) * 0.55 * (0.4 + batter.power / 130), 0.015, 0.75);
-	const loft = rng.chance(loftChance);
+	const loftChance = clamp((a - 0.36) * 0.74 * (0.4 + batter.power / 130), 0.015, 0.8);
+	const up = rng.chance(loftChance) ? aiLine(rng, "loft", ball, batter, side, field) : undefined;
+	// Going big waits for a ball in the slot. The rest are played along the ground.
+	const loft = up !== undefined && up.fit > 0.79;
+	const line = loft ? up : aiLine(rng, "ground", ball, batter, side, field);
 	const kind = loft ? "loft" : "ground";
-	const reckless = (angle: number) => d.kmh > SLOW_KMH && chooseShot({ kind, angle }, ball) === "sweep";
-	let best: { angle: number; v: number } = { angle: 0, v: -9 };
-	for (const angle of LINES) {
-		if (reckless(angle)) continue;
-		const fit = suitability(chooseShot({ kind, angle }, ball), ball);
-		// Look for the gap: how far is the nearest fielder from this line?
-		const rad = (angle * Math.PI) / 180;
-		let gap = 1;
-		for (const f of field) {
-			const fx = f.x * side;
-			const fz = 10 - f.z;
-			const r = Math.hypot(fx, fz);
-			if (loft ? r < 45 : r > 45) continue;
-			let da = Math.abs(Math.atan2(fx, fz) - rad);
-			if (da > Math.PI) da = 2 * Math.PI - da;
-			gap = Math.min(gap, da / 0.45);
-		}
-		const v = fit * 1.5 + gap * 0.5 * (batter.bat / 90) + rng.next() * 0.35;
-		if (v > best.v) best = { angle, v };
-	}
-	let angle = best.angle + rng.gauss() * 6;
-	if (reckless(angle)) angle = best.angle;
+	let angle = line.angle + rng.gauss() * 12;
+	if (reckless(kind, angle, ball)) angle = line.angle;
 	const fit = suitability(chooseShot({ kind, angle }, ball), ball);
-	const block = clamp(0.68 - a * 0.75 + (d.hittingStumps ? 0.1 : -0.05) + (0.8 - fit) * 0.7, 0.02, 0.92);
+	const block = clamp(0.72 - a * 0.74 + (d.hittingStumps ? 0.1 : -0.05) + (0.8 - fit) * 0.7, 0.02, 0.92);
 	if (rng.chance(block)) return { kind: "defend", angle: ball.x > 0.1 ? 18 : -12 };
 	return { kind, angle };
 }
 
-export function aiTiming(rng: Rng, d: Delivery, batter: Player, settled: number, t: Tuning): number {
+export function aiTiming(rng: Rng, d: Delivery, batter: Player, settled: number, t: Tuning, loft = false): number {
 	const skill = batter.bat / 100;
-	let e = rng.gauss() * 0.0505 * (1.42 - skill) * t.aiError * (1.12 - settled * 0.2);
+	let e = rng.gauss() * 0.0325 * (loft ? 0.53 : 1) * (1.42 - skill) * t.aiError * (1.12 - settled * 0.2);
 	// Changes of pace draw the shot early, real pace makes it late.
 	if (d.variation.id === "slower") e -= 0.03 * (1.4 - skill);
 	if (d.kmh > 140) e += 0.014 * (1.5 - skill);
 	// Now and then a good ball simply beats the bat.
-	const threat = 0.075 + Math.abs(d.bounce.turn) * 0.035 + Math.abs(d.swing) * 0.012 + (d.kmh > 138 ? 0.03 : 0);
-	if (rng.chance(threat * (1.55 - skill) * t.aiError)) e += (rng.chance(0.4) ? -1 : 1) * rng.range(0.08, 0.24);
+	const seamer = SEAMERS.has(d.variation.id);
+	// For a seamer that is all in the movement, which is why the new ball is the one to fear.
+	const threat =
+		(seamer ? 0 : 0.036) +
+		Math.abs(d.bounce.turn) * (seamer ? 0.45 : 0.035) +
+		Math.abs(d.swing) * 0.012 +
+		(d.kmh > 138 ? 0.03 : 0);
+	// Playing at one that is leaving the stumps is what brings the edge.
+	if (rng.chance(threat * (d.hittingStumps ? 0.9 : 1.7) * (loft ? 0.6 : 1) * (1.55 - skill) * t.aiError))
+		e += (rng.chance(0.4) ? -1 : 1) * rng.range(0.08, 0.24);
 	return e;
 }
 
@@ -136,7 +161,7 @@ export function aiPlan(
 	bowler: Player,
 	side: 1 | -1,
 	t: Tuning,
-	venue: Venue,
+	pitch: Pitch,
 	from: Vec3,
 ): DeliveryPlan {
 	const b = bowler.bowl as NonNullable<Player["bowl"]>;
@@ -149,7 +174,7 @@ export function aiPlan(
 	const variation = rng.weighted(
 		menu.map((v, k) => {
 			let w = k === 0 ? 3 : 1;
-			if (v.id === "slower") w = (death ? 2.4 : 1) * (punished ? 2.2 : 1);
+			if (v.id === "slower") w = (death ? 1.2 : 0.8) * (punished ? 1.8 : 1);
 			if ((v.id === "inswing" || v.id === "outswing") && m.inPowerplay) w = 2.2;
 			return [v.id, w] as const;
 		}),
@@ -163,8 +188,8 @@ export function aiPlan(
 			] as const)
 		: death
 			? rng.weighted([
-					["yorker", 4],
-					["full", 1.6],
+					["yorker", 2.2],
+					["full", 2.2],
 					["good", 1.8],
 					["short", 1.2],
 					["bouncer", 0.8],
@@ -183,7 +208,7 @@ export function aiPlan(
 		[0.45, 1],
 		[-0.12, 0.8],
 	] as const);
-	const z = LENGTHS[length] + (spin && length === "good" ? 1.1 : 0) + rng.gauss() * 0.4;
+	const z = LENGTHS[length] + (spin && length === "good" ? 1.1 : 0) + rng.gauss() * (length === "yorker" ? 0.8 : 0.4);
 	const plan: DeliveryPlan = {
 		variation,
 		target: { x: line * side, z: Math.min(z, CREASE_Z + 0.3) },
@@ -191,7 +216,7 @@ export function aiPlan(
 		noball: rng.chance(spin ? 0.002 : 0.007),
 		effort: rng.chance(0.2) ? 0.8 : 0.3,
 	};
-	return aimLine(bowler, plan, venue, from, line * side);
+	return aimLine(bowler, plan, pitch, from, line * side);
 }
 
 export function aiPickBowler(rng: Rng, m: Match): Player {
@@ -206,7 +231,8 @@ export function aiPickBowler(rng: Rng, m: Match): Player {
 			const card = i.bowlers.get(p.id);
 			const spin = isSpin(b);
 			let w = (b.skill / 80) ** 6;
-			if (m.inPowerplay || death) w *= spin ? 0.4 : 1.6;
+			if (death) w *= spin ? 0.18 : 1.6;
+			else if (m.inPowerplay) w *= spin ? 0.6 : 1.6;
 			else w *= spin ? 2.2 : 0.75;
 			// Hold back an over of the best seamers for the death.
 			const left = m.maxOversPerBowler - (card?.balls ?? 0) / 6;
@@ -218,16 +244,21 @@ export function aiPickBowler(rng: Rng, m: Match): Player {
 }
 
 export function aiField(rng: Rng, m: Match): FieldPreset {
-	if (m.inPowerplay) return m.current.wickets >= 1 || rng.chance(0.4) ? "attack" : "balanced";
+	// Slips in for the new ball.
+	if (m.inPowerplay) return m.current.balls < 12 || m.current.wickets >= 1 || rng.chance(0.4) ? "attack" : "balanced";
 	const rr = m.requiredRate;
 	if (rr !== undefined && rr > 11) return "defend";
-	if (m.current.balls > m.current.maxOvers * 6 * 0.75) return "defend";
+	// Few captains get every sweeper right at the end, and scoring there would dry up if they did.
+	if (m.current.balls > m.current.maxOvers * 6 * 0.75 && rng.chance(0.3)) return "defend";
 	// A slip for the spinner while somebody is new to the crease.
 	const bowler = m.bowlerCard?.player.bowl;
 	const fresh = bowler && isSpin(bowler) && Math.min(m.striker.balls, m.nonStriker.balls) < 6;
 	return rng.chance(fresh ? 0.3 : 0.15) ? "attack" : "balanced";
 }
 
-/** Seconds of safety the AI batters want before running. Now and then they misjudge one, and that is a run out. */
-export const aiRunMargin = (rng: Rng, m: Match) =>
-	0.65 - aggression(m) * 0.42 + rng.gauss() * 0.14 - (rng.chance(0.035) ? 0.6 : 0);
+/**
+ * Seconds of safety the AI batters want before running. They take more on when it is `loose`, off the pads or past
+ * the keeper, because nobody in the field saw it coming.
+ */
+export const aiRunMargin = (rng: Rng, m: Match, loose = false) =>
+	0.62 - aggression(m) * 0.42 + rng.gauss() * 0.44 - (loose ? 0.53 : 0);
