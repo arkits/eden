@@ -25,7 +25,11 @@ export function during(name, loop, seconds) {
 
 /** A place for a hand. `tip` or `wrist` is an offset from the joint `on`, `fingers` and `palm` are directions, all in the
  * frame of `on`, or of the world when `level`. With `bat` the direction of the bat takes the place of the fingers. */
-const at = (on, place) => ({ on, elbow: [0, -1, 0], ...place });
+export const at = (on, place) => ({ on, elbow: [0, -1, 0], ...place });
+
+/** The turn of a hand with its fingers and its palm facing given ways. */
+export const facing = (side, fingers, palm) =>
+	basis(fingers, palm).multiply(basis(HANDS[side].fingers, HANDS[side].palm).invert());
 
 function resolve(b, side, { on, level, tip, wrist, fingers, palm, bat, elbow, grip }) {
 	const turn = level ? quat() : b.R[B[on]];
@@ -84,7 +88,7 @@ function glance(clip, keys) {
 	});
 }
 
-const grips = (clip, t = 0) => {
+export const grips = (clip, t = 0) => {
 	const b = clip.sample(t);
 	return Object.fromEntries(["L", "R"].map((s) => [s, fingersOf(s).map((i) => b.q[i].clone())]));
 };

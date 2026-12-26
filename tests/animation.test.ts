@@ -1007,6 +1007,60 @@ it.each(["catch_low", "catch_high", "catch_run", "keep_take"])("cushions %s into
 	expect(give).toBeLessThan(0.17);
 });
 
+it.each(["catch_leap", "catch_scoop", "catch_prone_hold"])("keeps %s above the turf", (name) => {
+	const { frame, point } = recorded(name);
+	const parts = { head: 0.08, neck: 0.05, hips: 0.09, forearm_L: 0.025, forearm_R: 0.025, hand_L: 0.02, hand_R: 0.02 };
+	for (let i = 0; i < info[name].rootMotion.length; i++) {
+		frame(i);
+		for (const [part, least] of Object.entries(parts)) expect(point(part).y, `${part} at ${i}`).toBeGreaterThan(least);
+	}
+});
+
+it("leaps for a catch in one hand and rolls over backwards on to the feet", () => {
+	const { frame, point } = recorded("catch_leap");
+	const grab = Math.round((info.catch_leap.events.grab as number) * 30);
+	frame(grab);
+	for (const s of ["L", "R"]) expect(point(`foot_${s}`).y).toBeGreaterThan(0.35);
+	expect(point("hand_R").y - point("head").y).toBeGreaterThan(0.2);
+	expect(point("hand_R").distanceTo(point("hand_L"))).toBeGreaterThan(0.5);
+	const upright = (i: number) => {
+		frame(i);
+		return point("neck").y - point("hips").y;
+	};
+	// Feet over the head at the top of the roll, head up again at the end.
+	expect(upright(51)).toBeLessThan(-0.2);
+	expect(Math.min(point("foot_L").y, point("foot_R").y) - point("head").y).toBeGreaterThan(0.3);
+	expect(upright(info.catch_leap.rootMotion.length - 1)).toBeGreaterThan(0.45);
+});
+
+it("scoops a catch off the turf in both hands", () => {
+	const { frame, point } = recorded("catch_scoop");
+	const [, y, z] = info.catch_scoop.grabPoint as number[];
+	expect(y).toBeGreaterThan(0.05);
+	expect(y).toBeLessThan(0.15);
+	expect(z).toBeGreaterThan(0.7);
+	for (const i of [16, 24, 32]) {
+		frame(i);
+		expect(point("hand_L").distanceTo(point("hand_R")), `hands at ${i}`).toBeLessThan(0.16);
+	}
+});
+
+it("dives for the held catch exactly as for any other, then lifts the ball while lying down", () => {
+	const hold = recorded("catch_prone_hold");
+	const dive = recorded("dive_R");
+	for (let i = 0; i <= 24; i += 3) {
+		hold.frame(i);
+		dive.frame(i);
+		for (const j of ["hips", "head", "hand_L", "hand_R", "foot_L", "foot_R"])
+			expect(hold.point(j).distanceTo(dive.point(j)), `${j} at ${i}`).toBeLessThan(0.005);
+	}
+	for (const i of [51, 60, 66]) {
+		hold.frame(i);
+		expect(hold.point("hand_R").y).toBeGreaterThan(0.4);
+		expect(hold.point("hips").y).toBeLessThan(0.3);
+	}
+});
+
 it.each(["pickup_run", "pickup_still", "slide_stop"])("bakes a grounded scoop and lift into %s", (name) => {
 	const { frame, point } = recorded(name);
 	const c = info[name];
