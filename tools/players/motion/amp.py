@@ -39,6 +39,7 @@ from rigmath import BI, Q
 
 PUBLIC_NEURAL = ROOT / "public/models/players/neural.bin"
 OUT_MOTION = ROOT / "tools/out/motion"
+YT_CORPUS_PATH = pathlib.Path.home() / ".cache/eden-motion/yt_corpus.npz"
 
 # 14 physical reaction DOFs shared across batting impact and diving turf absorption.
 # Angles are in radians (about canonical right-handed local axes), `hips_y` is metres.
@@ -192,9 +193,33 @@ def build_reference_transitions(info_raw: dict, clips_30: dict) -> tuple[np.ndar
         mir[:, [11, 12]] = mir[:, [12, 11]]
         append_pairs(dive_pairs, mir)
 
+    # Enrich both AMP discriminators with real YouTube slow-motion batting & diving transitions when available.
+    yt_bat_n, yt_dive_n = 0, 0
+    if YT_CORPUS_PATH.exists():
+        yt = np.load(YT_CORPUS_PATH, allow_pickle=True)
+        if "bat_local" in yt:
+            for loc, off in zip(yt["bat_local"], yt["bat_off"]):
+                traj = extract_14dof_trajectory(loc, off[:, 0, 1])
+                append_pairs(bat_pairs, traj[15:55])
+                yt_bat_n += 1
+        if "dive_local" in yt:
+            for loc, off in zip(yt["dive_local"], yt["dive_off"]):
+                traj = extract_14dof_trajectory(loc, off[:, 0, 1])
+                append_pairs(dive_pairs, traj)
+                mir = traj.copy()
+                mir[:, [1, 2, 4, 5, 7, 10]] *= -1.0
+                mir[:, [8, 9]] = mir[:, [9, 8]]
+                mir[:, [11, 12]] = mir[:, [12, 11]]
+                append_pairs(dive_pairs, mir)
+                yt_dive_n += 1
+
     bat_arr = np.concatenate(bat_pairs, axis=0).astype(np.float32)
     dive_arr = np.concatenate(dive_pairs, axis=0).astype(np.float32)
-    print(f"[amp] Reference transitions: batting={len(bat_arr):,}, diving={len(dive_arr):,}", flush=True)
+    print(
+        f"[amp] Reference transitions: batting={len(bat_arr):,} (+{yt_bat_n} YT), "
+        f"diving={len(dive_arr):,} (+{yt_dive_n} YT)",
+        flush=True,
+    )
     return bat_arr, dive_arr
 
 

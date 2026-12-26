@@ -221,12 +221,15 @@ To retrain and export `public/models/players/neural.bin` after updating `anims.g
 
 1. `node tools/players/install.mjs unpack`
 2. `python tools/players/motion/extract.py corpus [--footage-dir path/to/mp4s]`
-3. `python tools/players/motion/deepphase.py train`
-4. `python tools/players/motion/amp.py train`
-5. `python tools/players/motion/vqvae.py train`
-6. `python tools/players/motion/bowling.py train`
-7. `npm test -- tests/neural.test.ts tests/animation.test.ts`
-8. `node tools/players/studio/qa_neural.mjs tools/out/renders/qa` (with dev server on port 5199)
+3. (Optional) Download slow-motion cricket coaching clips into git-ignored `tools/.cache/cricket/yt/` and run
+   `python tools/players/motion/yt_corpus.py` to build `~/.cache/eden-motion/yt_corpus.npz` (consumed automatically
+   by all four trainers below).
+4. `python tools/players/motion/deepphase.py train`
+5. `python tools/players/motion/amp.py train`
+6. `python tools/players/motion/vqvae.py train`
+7. `python tools/players/motion/bowling.py train`
+8. `npm test -- tests/neural.test.ts tests/animation.test.ts`
+9. `node tools/players/studio/qa_neural.mjs tools/out/renders/qa` (with dev server on port 5199)
 
 `node tools/players/studio/strip.mjs <out> <costume> <clip>` draws a film strip of a clip on the finished model, with the dev server running on port 5199.
 `hands.mjs` in the same folder films close-ups of the arms and hands.

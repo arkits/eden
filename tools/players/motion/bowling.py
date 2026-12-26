@@ -42,6 +42,7 @@ from rigmath import BI, Q
 PUBLIC_NEURAL = ROOT / "public/models/players/neural.bin"
 OUT_MOTION = ROOT / "tools/out/motion"
 CORPUS_PATH = pathlib.Path.home() / ".cache/eden-motion/cricket_corpus.npz"
+YT_CORPUS_PATH = pathlib.Path.home() / ".cache/eden-motion/yt_corpus.npz"
 
 BOWL_STYLES = ("fast", "medium", "offspin", "legspin", "orthodox")
 
@@ -77,32 +78,50 @@ MAX_BOWL = np.array(
 
 
 def extract_empirical_bowling_profile() -> dict[str, np.ndarray]:
-    """Extract empirical trunk side-bend & arm-whip curves from extracted cricket footage if present."""
-    profile = dict(
+    """Extract empirical per-style bowling kinematics from YouTube + public-domain cricket footage."""
+    profile: dict[str, np.ndarray] = dict(
         trunk_side_peak=np.float32(0.18),
         shoulder_sep_peak=np.float32(0.24),
         guide_pull_peak=np.float32(0.22),
+        arm_slot_span=np.float32(0.24),
+        legspin_wrist=np.float32(0.28),
+        offspin_wrist=np.float32(0.22),
+        fast_knee_brace=np.float32(0.16),
     )
-    if not CORPUS_PATH.exists():
-        return profile
-    data = np.load(CORPUS_PATH, allow_pickle=True)
-    if "bowl_video_local" not in data or len(data["bowl_video_local"]) == 0:
-        return profile
-    loc = data["bowl_video_local"][0]  # (50, 68, 3, 3)
-    sp = Q.from_matrix(loc[:, BI["spine"]]).as_rotvec()
-    ch = Q.from_matrix(loc[:, BI["chest"]]).as_rotvec()
-    aL = Q.from_matrix(loc[:, BI["upperarm_L"]]).as_rotvec()
-    # Clamp measured empirical peaks into anatomically clean modulation amplitudes.
-    profile["trunk_side_peak"] = np.float32(np.clip(np.percentile(np.abs(sp[:, 2] + ch[:, 2]), 90) * 0.45, 0.12, 0.24))
-    profile["shoulder_sep_peak"] = np.float32(np.clip(np.percentile(np.abs(ch[:, 1] - sp[:, 1]), 90) * 0.55, 0.16, 0.30))
-    profile["guide_pull_peak"] = np.float32(np.clip(np.percentile(np.abs(aL[:, 0]), 90) * 0.35, 0.14, 0.28))
-    print(
-        f"[bowling] Empirical video profile from {CORPUS_PATH.name}: "
-        f"side_bend={math.degrees(profile['trunk_side_peak']):.1f}deg, "
-        f"sep={math.degrees(profile['shoulder_sep_peak']):.1f}deg, "
-        f"guide={math.degrees(profile['guide_pull_peak']):.1f}deg",
-        flush=True,
-    )
+    if CORPUS_PATH.exists():
+        data = np.load(CORPUS_PATH, allow_pickle=True)
+        if "bowl_video_local" in data and len(data["bowl_video_local"]) > 0:
+            loc = data["bowl_video_local"][0]
+            sp = Q.from_matrix(loc[:, BI["spine"]]).as_rotvec()
+            ch = Q.from_matrix(loc[:, BI["chest"]]).as_rotvec()
+            aL = Q.from_matrix(loc[:, BI["upperarm_L"]]).as_rotvec()
+            profile["trunk_side_peak"] = np.float32(np.clip(np.percentile(np.abs(sp[:, 2] + ch[:, 2]), 90) * 0.45, 0.12, 0.24))
+            profile["shoulder_sep_peak"] = np.float32(np.clip(np.percentile(np.abs(ch[:, 1] - sp[:, 1]), 90) * 0.55, 0.16, 0.30))
+            profile["guide_pull_peak"] = np.float32(np.clip(np.percentile(np.abs(aL[:, 0]), 90) * 0.35, 0.14, 0.28))
+
+    if YT_CORPUS_PATH.exists():
+        yt = np.load(YT_CORPUS_PATH, allow_pickle=True)
+        # Blend per-style empirical measurements from slow-motion YouTube pace & spin clips
+        pace_keys = [k for k in ("bowl_metric_fast_higharm", "bowl_metric_fast_sling", "bowl_metric_fast_stock") if k in yt]
+        if pace_keys:
+            pace_m = np.mean([yt[k] for k in pace_keys], axis=0)
+            profile["trunk_side_peak"] = np.float32(np.clip(0.5 * profile["trunk_side_peak"] + 0.5 * pace_m[0], 0.12, 0.26))
+            profile["shoulder_sep_peak"] = np.float32(np.clip(0.5 * profile["shoulder_sep_peak"] + 0.5 * pace_m[1], 0.16, 0.32))
+            profile["guide_pull_peak"] = np.float32(np.clip(0.5 * profile["guide_pull_peak"] + 0.5 * pace_m[2], 0.14, 0.30))
+            profile["arm_slot_span"] = np.float32(np.clip(pace_m[3], 0.18, 0.32))
+            profile["fast_knee_brace"] = np.float32(np.clip(pace_m[5], 0.12, 0.22))
+        if "bowl_metric_legspin" in yt:
+            profile["legspin_wrist"] = np.float32(np.clip(yt["bowl_metric_legspin"][4], 0.18, 0.36))
+        spin_f = [k for k in ("bowl_metric_offspin", "bowl_metric_orthodox") if k in yt]
+        if spin_f:
+            profile["offspin_wrist"] = np.float32(np.clip(np.mean([yt[k][4] for k in spin_f]), 0.16, 0.30))
+        print(
+            f"[bowling] Empirical YouTube+DVIDS profile: side_bend={math.degrees(profile['trunk_side_peak']):.1f}deg, "
+            f"sep={math.degrees(profile['shoulder_sep_peak']):.1f}deg, guide={math.degrees(profile['guide_pull_peak']):.1f}deg, "
+            f"slot={math.degrees(profile['arm_slot_span']):.1f}deg, leg_wrist={math.degrees(profile['legspin_wrist']):.1f}deg, "
+            f"off_wrist={math.degrees(profile['offspin_wrist']):.1f}deg",
+            flush=True,
+        )
     return profile
 
 
@@ -115,6 +134,10 @@ def synthesize_bowling_dataset(emp: dict[str, np.ndarray], n_samples: int = 14_0
     side_peak = float(emp["trunk_side_peak"])
     sep_peak = float(emp["shoulder_sep_peak"])
     guide_peak = float(emp["guide_pull_peak"])
+    slot_span = float(emp["arm_slot_span"])
+    leg_w = float(emp["legspin_wrist"])
+    off_w = float(emp["offspin_wrist"])
+    knee_brace = float(emp["fast_knee_brace"])
 
     for i in range(n_samples):
         style_idx = int(rng.integers(0, len(BOWL_STYLES)))
@@ -216,26 +239,26 @@ def synthesize_bowling_dataset(emp: dict[str, np.ndarray], n_samples: int = 14_0
         Y[i, 9] = (0.12 * side_on + (0.14 if is_leg else 0.08 if is_finger else 0.0)) * gather - 0.10 * rel
 
         # 6. Bowling arm slot & whip (armR_z = high 12 o'clock vs slingy round-arm; armR_y = wrist-spin rip vs offspin)
-        slot_ang = (0.24 * arm_slot - 0.09 * is_bouncer + 0.06 * is_yorker) * (0.4 * gather + 1.0 * rel + 0.3 * follow)
+        slot_ang = (slot_span * arm_slot - 0.09 * is_bouncer + 0.06 * is_yorker) * (0.4 * gather + 1.0 * rel + 0.3 * follow)
         Y[i, 12] = slot_ang
         Y[i, 10] = (0.11 * effort + 0.08 * is_bouncer - 0.15 * is_slower) * rel - 0.08 * is_slower * follow
         Y[i, 11] = ((0.24 if is_leg else -0.14 if is_finger else 0.04 * arm_slot) + (0.18 if (is_leg and is_trick) else 0.0)) * rel
 
-        # 7. Wrist mechanics at release (back-of-hand slower ball, off-cutter roll, legbreak rip, googly inversion)
+        # 7. Wrist mechanics at release (back-of-the-hand slower ball, off-cutter roll, legbreak rip, googly inversion)
         if is_pace:
             Y[i, 13] = (-0.28 * is_slower + 0.12 * is_bouncer + 0.08 * is_yorker) * rel
             Y[i, 14] = (0.22 * is_trick - 0.10 * is_slower) * rel
         elif is_leg:
             # Legbreak cocks wrist sideways & rips across; googly flips back-of-hand forward
-            Y[i, 13] = (0.30 * is_trick - 0.14 * (1.0 - is_trick)) * rel
-            Y[i, 14] = (0.26 * (1.0 - is_trick) - 0.22 * is_trick) * rel
+            Y[i, 13] = (leg_w * 1.08 * is_trick - leg_w * 0.50 * (1.0 - is_trick)) * rel
+            Y[i, 14] = (leg_w * 0.95 * (1.0 - is_trick) - leg_w * 0.80 * is_trick) * rel
         else:
             # Finger-spin (offspin / orthodox): upright cock + carrom flick on trick ball
-            Y[i, 13] = (0.24 * is_trick + 0.10 * is_slower) * rel
-            Y[i, 14] = (-0.20 * (1.0 - is_trick) + 0.16 * is_trick) * rel
+            Y[i, 13] = (off_w * 1.10 * is_trick + 0.10 * is_slower) * rel
+            Y[i, 14] = (-off_w * 0.92 * (1.0 - is_trick) + off_w * 0.72 * is_trick) * rel
 
         # 8. Front-knee bracing at delivery stride (express pace straightens/braces front leg; spinners pivot softer)
-        Y[i, 15] = (-0.16 * pace_norm - 0.06 * effort + 0.07 * is_slower + (0.10 if not is_pace else 0.0)) * rel
+        Y[i, 15] = (-knee_brace * pace_norm - 0.06 * effort + 0.07 * is_slower + (0.10 if not is_pace else 0.0)) * rel
 
     Y = np.clip(Y, -MAX_BOWL[None, :], MAX_BOWL[None, :])
     return X, Y
