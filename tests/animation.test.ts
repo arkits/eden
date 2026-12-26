@@ -14,6 +14,7 @@ import { FLESH, Muscles } from "../src/render/muscle.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
 import { Recorder } from "../src/render/replay.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
+import { releaseReach } from "../src/sim/headless.ts";
 import { type Fielder, makeFielders, Play } from "../src/sim/play.ts";
 
 // Exercise the shipped animation data and the same skeleton update used during
@@ -600,6 +601,44 @@ it.each(["bowl_fast", "bowl_spin", "throw_over", "throw_under"])(
 		}
 	},
 );
+
+it("plants the front foot behind the crease and braces the knee before a fast ball", () => {
+	const { frame, point } = recorded("bowl_fast");
+	const c = info.bowl_fast;
+	const release = c.rootMotion.findIndex(([t]) => t === c.events.release);
+	const ball = () => point("toe_L");
+	const heel = () => point("foot_L", new THREE.Vector3(0.012, -0.1066, -0.075));
+	frame(release);
+	const [at, back] = [ball(), heel()];
+	expect(back.y).toBeLessThan(0.02);
+	// From the release point to the crease, as the game places the bowler.
+	const z = (c.releasePoint as number[])[2] + c.rootMotion[release][3];
+	expect(back.z - z + releaseReach(false) - 10.06).toBeLessThan(-8.84 - 0.03);
+	expect(at.y).toBeLessThan(0.04);
+	for (let i = release - 7; i <= release + 4; i++) {
+		frame(i);
+		expect(heel().distanceTo(back), `heel at ${i}`).toBeLessThan(0.02);
+		const knee = point("shin_L");
+		const bend = point("thigh_L").sub(knee).angleTo(point("foot_L").sub(knee));
+		expect(THREE.MathUtils.radToDeg(bend), `knee at ${i}`).toBeGreaterThan(142);
+	}
+	// It comes down from above the grass rather than along it.
+	frame(release - 14);
+	expect(heel().y).toBeGreaterThan(0.12);
+});
+
+it("stands the spinner up within 0.3 s of letting the ball go", () => {
+	const { frame, point } = recorded("bowl_spin");
+	const c = info.bowl_spin;
+	const release = c.rootMotion.findIndex(([t]) => t === c.events.release);
+	for (let i = release + 18; i < c.rootMotion.length; i += 2) {
+		frame(i);
+		const back = point("neck").sub(point("hips"));
+		expect(THREE.MathUtils.radToDeg(back.angleTo(new THREE.Vector3(0, 1, 0))), `${i}`).toBeLessThan(21);
+		if (i < release + 50)
+			expect(point("head", new THREE.Vector3(0, 0, 1)).sub(point("head")).y, `${i}`).toBeGreaterThan(-0.25);
+	}
+});
 
 it("folds the umpire's hands and keeps the body moving over planted feet", () => {
 	const { frame, point } = recorded("ump_idle");

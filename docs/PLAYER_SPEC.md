@@ -126,11 +126,26 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    - A full bake can move existing contact points by a few centimetres. `retarget.py --keep <clip> ...` bakes only the
      named clips and copies the rest from the last bake in `tools/out/motion`.
 5. `node tools/players/install.mjs anims` compresses the result into `public/models/players`.
-6. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
+6. `node tools/players/motion/touchup.mjs` applies hand edits to the installed clips. See below.
+7. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
 `node tools/players/studio/strip.mjs <out> <costume> <clip>` draws a film strip of a clip on the finished model, with the dev server running on port 5199.
 `hands.mjs` in the same folder films close-ups of the arms and hands.
+
+### Touch-ups without a bake
+
+`tools/players/motion/touchup.mjs` edits the packed clips directly, so a pose can be corrected or a clip added on a machine
+without the motion model. It takes a few seconds.
+
+- Edits start from the clips at the git revision `BASE`, never from the installed files. Running it twice gives the same bytes.
+  After a full bake, commit the result, point `BASE` at that commit, and run it again. Drop an edit once the bake covers it.
+- `touch/body.mjs` holds the skeleton and a two-bone solver that keeps knees and elbows folding along their own crease.
+  `touch/pack.mjs` reads and writes the files the way `install.mjs` does. The other files in `touch` hold the edits.
+- `bowl_fast`: the bake let the hips stall over the back foot while the front foot glided 1.2 m along the grass, and planted
+  it 0.03 s before release. The hips now carry the speed of the run-up through. The foot swings over the grass, lands heel
+  first 0.12 s before release and stays put over a firm knee until the bowler hops off it. The ball leaves from the same point.
+- `bowl_spin`: the trunk comes up within 0.3 s of release and the eyes stay on the ball.
 
 ### Markerless cricket capture
 
