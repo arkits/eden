@@ -161,6 +161,8 @@ function watch(cast: Actor[], step: (dt: number) => boolean, limit: number) {
 	const changes = cast.map(() => 0);
 	const gaps: number[] = [];
 	const { touch } = meeting(cast[0] as Actor, "high_five");
+	/** How near anyone else comes to the middle of two with their hands up. */
+	let between = Infinity;
 	let t = 0;
 	for (let done = false; !done; t += dt) {
 		expect(t).toBeLessThan(limit);
@@ -174,6 +176,13 @@ function watch(cast: Actor[], step: (dt: number) => boolean, limit: number) {
 			(a, k) => a.clip === "high_five" && (before[k] as number) < touch && a.time >= touch && a.time < touch + 0.05,
 		);
 		for (const a of meet) gaps.push(Math.min(...meet.filter((b) => b !== a).map((b) => handGap(a, b))));
+		const [mid, up] = [new THREE.Vector3(), cast.filter((a) => a.clip === "high_five" && a.time < touch + 0.5)];
+		for (const a of up)
+			for (const b of up) {
+				if (a === b || a.group.position.distanceTo(b.group.position) > 1.4) continue;
+				mid.lerpVectors(a.group.position, b.group.position, 0.5);
+				for (const c of cast) if (c !== a && c !== b) between = Math.min(between, mid.distanceTo(c.group.position));
+			}
 		cast.forEach((a, k) => {
 			const p = was[k] as THREE.Vector3;
 			// Nobody jumps from one place to another.
@@ -183,14 +192,14 @@ function watch(cast: Actor[], step: (dt: number) => boolean, limit: number) {
 			clips[k] = a.clip;
 		});
 	}
-	return { gaps, changes };
+	return { gaps, changes, between };
 }
 
 test("team-mates run to whoever took the wicket, and their hands meet", () => {
 	const side = [...actors.values()];
 	const field = makeFielders(players, bowler.id, placeField("balanced", 5, 1), keeperSpot(true, 1));
 	const kinds: Joy[] = ["clap", "five", "sprint"];
-	for (let k = 0; k < 12; k++) {
+	for (let k = 0; k < 24; k++) {
 		const rng = new Rng(k);
 		for (const f of field) {
 			const a = actors.get(f.player.id) as Actor;
@@ -202,9 +211,10 @@ test("team-mates run to whoever took the wicket, and their hands meet", () => {
 		const hero = k % 3 === 2 ? rng.pick(side) : bowled;
 		const delight = rng.pick(["stroll", "fist", "roar", "jump", "wings", "dash"] as const);
 		const party = new Rejoicing(rng, side, hero, bowled, kinds[k % 3] as Joy, delight);
-		const { gaps, changes } = watch(side, (dt) => party.step(dt), 25);
+		const { gaps, changes, between } = watch(side, (dt) => party.step(dt), 25);
 		expect(gaps.length, `wicket ${k}`).toBeGreaterThanOrEqual(4);
 		for (const gap of gaps) expect(gap, `wicket ${k}`).toBeLessThan(0.16);
+		expect(between, `wicket ${k}`).toBeGreaterThan(0.9);
 		// Up, on their way, there, and whatever they do on arrival. Not back and forth between running and standing.
 		for (const n of changes) expect(n, `wicket ${k}`).toBeLessThan(16);
 		for (const a of side)

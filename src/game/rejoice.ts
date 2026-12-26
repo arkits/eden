@@ -35,6 +35,14 @@ interface Spot {
 	heading: number;
 }
 
+/** Ground to keep off: a person, or two who are busy with each other. */
+interface Taken {
+	x: number;
+	z: number;
+	/** As near as its middle may be passed. */
+	clear: number;
+}
+
 /** Somebody on their way to a spot, which may itself be moving. */
 export class Walker {
 	readonly actor: Actor;
@@ -51,7 +59,7 @@ export class Walker {
 	}
 
 	/** One step nearer, round anyone standing in between. True once there. */
-	go(to: Spot, dt: number, around: readonly Actor[]) {
+	go(to: Spot, dt: number, around: readonly Taken[]) {
 		const { actor } = this;
 		if (DOWN.test(actor.clip) && !actor.done) return false;
 		const p = actor.group.position;
@@ -73,23 +81,23 @@ export class Walker {
 		}
 		dx /= d;
 		dz /= d;
-		for (const { group } of around) {
-			const [ox, oz] = [group.position.x - p.x, group.position.z - p.z];
+		for (const { x, z, clear } of around) {
+			const [ox, oz] = [x - p.x, z - p.z];
 			const along = ox * dx + oz * dz;
 			if (along < 0 || along > Math.min(d, 3)) continue;
 			const off = ox * dz - oz * dx;
-			const push = Math.max(0, 0.85 - Math.abs(off)) * (off > 0 ? -1.4 : 1.4);
+			const push = Math.max(0, clear + 0.23 - Math.abs(off)) * (off > 0 ? -1.4 : 1.4);
 			[dx, dz] = [dx + dz * push, dz - dx * push];
 		}
 		const k = step / Math.hypot(dx, dz);
 		p.x += dx * k;
 		p.z += dz * k;
 		// Brushing past is as close as it gets.
-		for (const { group } of around) {
-			const [ox, oz] = [p.x - group.position.x, p.z - group.position.z];
+		for (const { x, z, clear } of around) {
+			const [ox, oz] = [p.x - x, p.z - z];
 			const gap = Math.hypot(ox, oz);
-			if (gap > APART || gap < 0.01) continue;
-			const out = Math.min(APART - gap, 3 * dt) / gap;
+			if (gap > clear || gap < 0.01) continue;
+			const out = Math.min(clear - gap, 3 * dt) / gap;
 			p.x += ox * out;
 			p.z += oz * out;
 		}
@@ -125,8 +133,13 @@ export class Greeting {
 	has(a: Actor) {
 		return this.host === a || this.guest.actor === a;
 	}
+	/** The ground the two take up between them: nobody cuts through the middle. */
+	get taken(): Taken {
+		const [p, q] = [this.host.group.position, this.guest.actor.group.position];
+		return { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, clear: Math.hypot(p.x - q.x, p.z - q.z) / 2 + APART };
+	}
 	/** `heading` is the way the host faces for it, from where they stand or are about to. `free`: the host has time for it. */
-	step(at: Spot, free: boolean, dt: number, around: readonly Actor[]) {
+	step(at: Spot, free: boolean, dt: number, around: readonly Taken[]) {
 		const { host, guest, clip } = this;
 		if (this.done) return;
 		const { x, z } = standWith(host, guest.actor, clip, at.heading, at);
@@ -187,6 +200,7 @@ export class Rejoicing {
 	private readonly pairs: { greeting: Greeting; host: Walker; spot: () => Spot }[] = [];
 	private readonly ring: { walker: Walker; clip: string }[] = [];
 	private readonly far: { actor: Actor; delay: number; clip: string }[];
+	/** Everyone on the move, and those they meet. */
 	private readonly cast: Actor[];
 
 	constructor(rng: Rng, side: Actor[], hero: Actor, bowler: Actor, kind: Joy, delight: Delight) {
@@ -237,12 +251,12 @@ export class Rejoicing {
 		rest.forEach((a, k) => {
 			this.ring.push({ walker: walker(a, k), clip: rng.pick(ARRIVALS) });
 		});
+		this.cast = side.filter((a) => !others.includes(a));
 		this.far = others.map((actor, k) => ({
 			actor,
 			delay: 0.15 + gap(actor, hero) * 0.018,
 			clip: k % 3 ? "clap" : "celebrate_fist",
 		}));
-		this.cast = [hero, ...mates];
 	}
 
 	private meet(rng: Rng, kind: Joy, host: Walker, guest: Walker, spot: () => Spot) {
@@ -264,6 +278,23 @@ export class Rejoicing {
 		return { x: x + Math.sin(a) * far, z: z + Math.cos(a) * far, heading: a + Math.PI };
 	}
 
+	/** What `a` has to go round. */
+	private near(a: Actor): Taken[] {
+		const people = this.cast.filter((b) => b !== a);
+		const taken = people.map(({ group }): Taken => ({ x: group.position.x, z: group.position.z, clear: APART }));
+		for (const { greeting } of [...this.fans, ...this.pairs])
+			if (greeting.on && !greeting.has(a)) taken.push(greeting.taken);
+		return taken;
+	}
+
+	/** Nobody else is still on their way through between the two. */
+	private open(greeting: Greeting) {
+		const { x, z, clear } = greeting.taken;
+		return this.cast.every(
+			(a) => greeting.has(a) || Math.hypot(a.group.position.x - x, a.group.position.z - z) > clear - 0.2,
+		);
+	}
+
 	/** True once everybody has arrived and nothing is left to do. */
 	step(dt: number): boolean {
 		this.t += dt;
@@ -276,12 +307,12 @@ export class Rejoicing {
 		}
 		const free = this.still > 0.9;
 		const busy = this.fans.some(({ greeting }) => greeting.on);
-		const near = (a: Actor) => this.cast.filter((b) => b !== a);
 		let first = true;
 		for (const [k, { greeting, side }] of this.fans.entries()) {
 			if (this.t < 0.25 + k * 0.15) continue;
 			const { guest } = greeting;
-			greeting.step(this.facing(side), free && first && (!busy || greeting.on), dt, near(guest.actor));
+			const turn = free && first && (!busy || greeting.on) && this.open(greeting);
+			greeting.step(this.facing(side), turn, dt, this.near(guest.actor));
 			// Waiting for their turn.
 			if (guest.there && !greeting.on && !greeting.done && /^(run_stop|idle)$/.test(guest.actor.clip))
 				guest.actor.play("clap", { fade: 0.3 });
@@ -292,17 +323,17 @@ export class Rejoicing {
 			if (this.t < 0.5) all = false;
 			else if (!greeting.done) {
 				const at = spot();
-				const there = host.there || host.go(at, dt, near(host.actor));
+				const there = host.there || host.go(at, dt, this.near(host.actor));
 				const { x, z } = there ? host.actor.group.position : at;
 				if (there && !greeting.on) host.turn(at.heading, dt, 5);
-				greeting.step({ x, z, heading: at.heading }, there, dt, near(greeting.guest.actor));
+				greeting.step({ x, z, heading: at.heading }, there && this.open(greeting), dt, this.near(greeting.guest.actor));
 				all &&= greeting.done;
 			}
 		}
 		this.ring.forEach(({ walker, clip }, k) => {
 			if (this.t < 0.6 + k * 0.15) return;
 			const was = walker.there;
-			if (!walker.go(this.around(Math.PI + 0.35 + k * 0.7, 1.7), dt, near(walker.actor))) all = false;
+			if (!walker.go(this.around(Math.PI + 0.35 + k * 0.7, 1.7), dt, this.near(walker.actor))) all = false;
 			else if (!was) walker.actor.play(clip, { fade: 0.25, travel: false, next: "clap" });
 		});
 		return all;
