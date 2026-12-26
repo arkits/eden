@@ -284,7 +284,7 @@ class App {
 				seed: seed ? Number(seed) : undefined,
 				// For a look at particular shots, e.g. ?auto=watch&opening=crowd,practice
 				opening: q.get("opening")?.split(",").filter(isScene),
-				resume: restored && back ? { ...restored, reviews: back.reviews } : undefined,
+				resume: restored,
 				watch: test
 					? undefined
 					: {
