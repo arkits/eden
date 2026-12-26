@@ -16,6 +16,7 @@ import random
 import subprocess
 from math import atan2, cos, pi, sin, tan, tau
 
+import env_gi
 import numpy as np
 from env_mesh import OUT, PUBLIC, ROOT, Scene, V, Y, dim
 
@@ -2095,6 +2096,7 @@ def build(city):
         sun = [0.7, 0.61, -0.37]
     meta = {"lights": lights, "cameras": cams, "sun": sun}
     if "--draft" not in sys.argv:
+        env_gi.bake(s, meta, city in ("marine", "mcg"))
         s.bake(
             {
                 chair,

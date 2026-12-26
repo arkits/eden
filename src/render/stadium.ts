@@ -3,7 +3,7 @@ import type { Sides } from "../data/teams.ts";
 import { VENUES, type VenueId } from "../data/venues.ts";
 import type { Loader } from "./assets.ts";
 import { Crowd } from "./crowd.ts";
-import { lampGlow, lightStructure } from "./floodlights.ts";
+import { lampGlow } from "./floodlights.ts";
 import { BowlReflection, roomGlass } from "./glass.ts";
 import { NOISE } from "./glsl.ts";
 import { People } from "./people.ts";
@@ -26,6 +26,28 @@ const HAZE: Record<VenueId, { color: string; amount: number }> = {
 	marine: { color: "#0d1b33", amount: 0.0011 },
 	shalimar: { color: "#e3cdb0", amount: 0.0005 },
 };
+
+/** Cycles bakes white Lambertian radiance, excluding the direct sun.
+ * Decode before interpolation. Supply the diffuse irradiance to Three's PBR
+ * shader while keeping the live environment for view-dependent reflections. */
+function bakedLight(m: THREE.MeshStandardMaterial, night: boolean) {
+	const previous = m.onBeforeCompile;
+	m.onBeforeCompile = (shader, renderer) => {
+		previous.call(m, shader, renderer);
+		shader.vertexShader = shader.vertexShader
+			.replace("#include <common>", "#include <common>\nattribute vec4 _gi; varying vec3 vBakedLight;")
+			.replace("#include <begin_vertex>", "#include <begin_vertex>\nvBakedLight = 4.0 * _gi.rgb * _gi.rgb;");
+		shader.fragmentShader = shader.fragmentShader
+			.replace("#include <common>", "#include <common>\nvarying vec3 vBakedLight;")
+			.replace(
+				"#include <lights_fragment_end>",
+				/* glsl */ `// Cycles includes the local lamp banks at night.
+				${night ? "reflectedLight.directDiffuse = vec3(0.0);" : ""}
+				iblIrradiance = PI * vBakedLight;
+				#include <lights_fragment_end>`,
+			);
+	};
+}
 
 export class Stadium {
 	readonly group = new THREE.Group();
@@ -64,7 +86,6 @@ export class Stadium {
 		const night = VENUES[venue].time === "night";
 		const haze = HAZE[venue];
 		const lights = info.lights.map((l) => new THREE.Vector3(...l.pos));
-		const banks = lights.filter((p) => p.y < 35);
 		if (night) this.group.add(lampGlow(lights));
 		const strip = ledStrip();
 		strip.flipY = false;
@@ -146,9 +167,7 @@ export class Stadium {
 						src.color.setScalar(0.12);
 					}
 			}
-			if (night && ["M_Galvanised", "M_Canopy", "M_Precast", "M_Trim", "M_Bronze"].includes(src.name)) {
-				lightStructure(mesh, src, banks);
-			}
+			if (mesh.geometry.hasAttribute("_gi")) bakedLight(src, night);
 			this.addHaze(mesh.material as THREE.Material, haze);
 		});
 		this.trees = new Trees(grove.model, grove.spots, venue, quality, (m) => this.addHaze(m, haze));

@@ -45,7 +45,7 @@ async function load(path) {
 					`${material.getName()} missing surface maps`,
 				);
 			}
-			parts.push({ points, idx, uv, material: material.getName(), color });
+			parts.push({ points, idx, uv, material: material.getName(), color, gi: p.getAttribute("_GI") });
 			tris += idx.length / 3;
 		}
 		assert(!groups.has(name));
@@ -54,6 +54,25 @@ async function load(path) {
 	const materials = root.listMaterials().length;
 	console.log(`${path}  ${size} bytes  ${tris} tris  ${materials} materials  ${calls} calls`);
 	return { groups, materials, calls, tris, size, textures: root.listTextures() };
+}
+// Check the actual attribute after welding, quantization and meshopt decoding.
+function checkLighting(groups) {
+	for (const { parts } of groups.values()) {
+		for (const { material, points, gi } of parts) {
+			const lit = [
+				"M_Precast", "M_LahoriBrick", "M_Sandstone", "M_Terracotta", "M_Pavers", "M_Bank",
+				"M_Galvanised", "M_Trim", "M_Paint", "M_Bronze", "M_Seats", "M_Canopy", "M_Gilt", "M_Glaze",
+			].includes(material);
+			assert.equal(Boolean(gi), lit, `${material} unexpected GI coverage`);
+			if (!gi) continue;
+			assert.equal(gi.getCount(), points.length, material);
+			assert.equal(gi.getType(), "VEC4", material);
+			assert(gi.getNormalized() && gi.getArray() instanceof Uint8Array, material);
+			const min = gi.getMin([]), max = gi.getMax([]);
+			assert(max.slice(0, 3).every((v, i) => v > min[i]), `${material} missing light variation`);
+			assert.equal(min[3], 255, material);
+		}
+	}
 }
 function outside(a, b, c) {
 	// Project every triangle onto the unit ellipse. Test all edges and the
@@ -117,6 +136,7 @@ function checkUV(part, mode) {
 for (const city of ["marine", "shalimar", "lords", "mcg", "newlands"]) {
 	const path = base + "stadiums/" + city + "/";
 	const { groups, materials, calls, tris, size } = await load(path + "stadium.glb");
+	checkLighting(groups);
 	assert(materials <= 40 && calls <= 80 && tris >= 300000 && tris <= 450000 && size <= 12000000);
 	const required = {
 		Screen_1: "Screen",

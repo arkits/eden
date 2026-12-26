@@ -111,6 +111,13 @@ Per stadium:
   72/76 ellipse. 300-450k tris, 12 MB max compressed, at most 40 materials and 80 draw calls: join by
   material. Trim sheets/tiling textures at real texel density. Bake ambient occlusion into vertex colour
   (`COLOR_0`, white = unoccluded) - this matters a lot for realism.
+- The production build runs Blender Cycles on the static architecture and seats at 64 samples per
+  vertex with up to three diffuse bounces. The separate `_GI` attribute is a normalized unsigned-byte
+  `VEC4`. Decode white diffuse radiance as `4 * rgb * rgb` in the vertex shader, with alpha reserved
+  at 255. Keep albedo and occlusion in `COLOR_0`. Day bakes include skylight and reflected sunlight.
+  Night bakes include direct and reflected floodlighting. The game supplies direct sunlight, specular
+  reflections and all moving-object lighting. Rebuild after changing geometry, the sun or the lamp
+  layout. The `--draft` build skips the lighting bakes.
 - Named meshes: `Screen_1`, `Screen_2` (big replay screens, UV 0-1, material `M_Screen`), `Boards_Inner`
   (LED perimeter boards just outside the rope at the 72/76 ellipse, 0.9 m high, U running along the
   circumference in metres / 8, V 0-1, material `M_Boards`), `Ribbon` (tier-front LED ribbon, same UV
