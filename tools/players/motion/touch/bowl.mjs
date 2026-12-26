@@ -154,7 +154,10 @@ export function spin(clip) {
 		b.o[B.hips].y += 0.075 * window(t, 1.36, 1.54, 1.66, 1.9);
 		b.solve();
 		for (const [i, s] of ["L", "R"].entries()) b.reach(`leg_${s}`, feet[i], { keep: true });
-		straighten(b, (angle - want) * ease((t - release) / 0.05));
+		const up = (angle - want) * ease((t - release) / 0.05);
+		straighten(b, up);
+		// The spine bones pivot at different heights, so one pass falls a little short.
+		straighten(b, leaning(b).angle - (angle - up));
 		look(b, vec(0, -0.09, 1), window(t, release, release + 0.26, 2.5, 3));
 	});
 	plant(clip, "R", 1.55, 1.83, { at: 1.6 });
