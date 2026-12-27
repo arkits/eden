@@ -6,7 +6,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from common import CACHE, OUT, REF, mix, ramp, rgb, unit
+from common import CACHE, OUT, PUBLIC, REF, mix, ramp, rgb, unit
 from PIL import Image
 from scipy.interpolate import RBFInterpolator
 
@@ -293,6 +293,17 @@ def plates(m, g, sheet):
     shade = mix(skin * 0.95, rgb(m.hair) + 10, stubble[:, :, None])
     shade += (noise * (3 + stubble * 4) * ramp(edge, 0.37, 0.08))[:, :, None]
     color = mix(color, shade, hair_zone[:, :, None] * ramp(edge, -0.123, -0.017)[:, :, None])
+    if m.letter in "AEG":
+        # A shaved variant keeps the beard, brows and ears. Continue the skin
+        # grain over the crown, with a little follicle shadow at the nape.
+        zone = ramp(edge, -0.22, -0.07) * (1 - ear) * ramp(y, -105, -71)
+        dusk = ramp(edge, -0.1, 0.05) * ramp(y, 78, 5)
+        bare = fill * (1.01 - 0.105 * dusk[:, :, None]) + noise[:, :, None] * 2.2
+        shaved = pad(mix(color, bare, zone[:, :, None]), ok)
+        shaved += (shaved - blur(shaved, 1.8)) * 0.52
+        shaved[~ok] = skin
+        shaved[abs(uv[:, :, 12] - 2) < 0.4] = [61, 23, 24]
+        Image.fromarray(pad(byte(shaved), ok)).save(PUBLIC / f"shaved_{m.letter}.webp", quality=89)
     # Recover microcontrast lost in the resampling and mip chain.
     # Unknown pixels outside a chart must never contribute to the
     # sharpening kernel. Otherwise the lower UV cut gets a bright outline.

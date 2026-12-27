@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { smoothstep } from "../core/math.ts";
+import type { FaceShape } from "../data/teams.ts";
 
 type Sculpt = (v: THREE.Vector3) => THREE.Vector3;
 
@@ -88,4 +89,37 @@ export function heavyBuild(v: THREE.Vector3) {
 	v.x += x * body * (0.094 + 0.056 * smoothstep(0.81, 0.99, y) + 0.184 * waist) * (1 - 0.89 * panel);
 	v.z += body * (z * 0.195 + 0.026 * front * smoothstep(0, 0.13, z) - 0.022 * back * smoothstep(0, -0.085, z));
 	return v;
+}
+
+// Proportions below the common eye line. First two values are fractional
+// changes in width, the others move the chin and bridge in metres.
+const FACES: Record<FaceShape, [jaw: number, cheek: number, length: number, bridge: number]> = {
+	oval: [0, 0, 0, 0],
+	square: [0.105, 0.015, -0.002, 0.002],
+	broad: [0.065, 0.085, -0.004, -0.001],
+	tapered: [-0.076, 0.05, 0.004, 0.0025],
+	lean: [-0.062, -0.055, 0.006, 0.0015],
+	round: [0.065, 0.06, -0.007, -0.002],
+};
+
+/** Apply to the mouth and beard as well as the skin. Stop short of the
+ * eyelids, ears and neck seam so the same sockets and kit still fit. */
+export function faceSculpt(shape: FaceShape): Sculpt | undefined {
+	if (shape === "oval") return;
+	const [jaw, cheek, length, bridge] = FACES[shape];
+	return (v) => {
+		const { x, y, z } = v;
+		const lower = smoothstep(1.546, 1.59, y) * smoothstep(1.68, 1.65, y);
+		const front = smoothstep(0.05, 0.102, z);
+		const mid = smoothstep(1.6, 1.655, y);
+		v.x += x * lower * front * (jaw * (1 - mid) + cheek * mid);
+		v.y -= length * lower * front * smoothstep(1.655, 1.594, y);
+		v.z +=
+			bridge *
+			smoothstep(1.629, 1.663, y) *
+			smoothstep(1.71, 1.675, y) *
+			smoothstep(0.022, 0.006, Math.abs(x)) *
+			smoothstep(0.135, 0.158, z);
+		return v;
+	};
 }

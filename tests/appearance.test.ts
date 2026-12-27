@@ -50,3 +50,18 @@ it("packs every fielding combination at each distance and keeps batting and keep
 		expect([...seen]).toEqual(expect.arrayContaining(["Sun_Hat", "Cap", "Sunglasses", "Towel"]));
 	}
 });
+
+it("gives each XI distinct faces and ships a scalp texture for every bald player", () => {
+	for (const team of Object.values(TEAMS)) {
+		const faces = new Set<string>();
+		for (const p of team.players) {
+			expect(p.complexion).toMatch(/^#[a-f0-9]{6}$/);
+			faces.add(p.head + p.shape);
+			if (p.details.includes("bald")) {
+				const map = readFileSync(`public/models/players/shaved_${p.head}.webp`);
+				expect(map.toString("ascii", 8, 12)).toBe("WEBP");
+			}
+		}
+		expect(faces.size).toBe(team.players.length);
+	}
+});

@@ -6,7 +6,7 @@ import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import { BatBlur } from "./batblur.ts";
 import { BowlingController, type BowlingDeliveryOptions } from "./bowling.ts";
-import { fullArms, fullFace, heavyBuild, sculpt } from "./build.ts";
+import { faceSculpt, fullArms, fullFace, heavyBuild, sculpt } from "./build.ts";
 import { LifeController, type LifeRole } from "./life.ts";
 import {
 	Arms,
@@ -120,6 +120,7 @@ export class PlayerKit {
 	private readonly parts = new Map<string, Part[]>();
 	private readonly baked = new Map<string, Part[]>();
 	private readonly heads: Record<string, HeadInfo>;
+	private readonly shaved: Map<string, THREE.Texture>;
 	private readonly kits = new Map<Side, { shirt: THREE.Texture; trousers: THREE.Texture }>();
 	private readonly folds: Record<"shirt" | "trousers" | "raise" | "twist" | "bend" | "masks" | "tense", THREE.Texture>;
 	private readonly materials = new Map<string, THREE.Material>();
@@ -133,6 +134,7 @@ export class PlayerKit {
 		anims: THREE.AnimationClip[];
 		info: Record<string, ClipInfo>;
 		heads: Record<string, HeadInfo>;
+		shaved: Map<string, THREE.Texture>;
 		bat: THREE.Object3D;
 		ball: THREE.Object3D;
 		textures: THREE.Texture[];
@@ -141,6 +143,7 @@ export class PlayerKit {
 	}) {
 		this.info = p.info;
 		this.heads = p.heads;
+		this.shaved = p.shaved;
 		this.bat = lodProp(p.bat);
 		this.ball = lodProp(p.ball);
 		let skeleton: THREE.Skeleton | undefined;
@@ -206,7 +209,10 @@ export class PlayerKit {
 	static async load(loader: Loader, sides: Sides) {
 		const d = "/models/players/";
 		const image = (n: string, srgb = false) => loader.texture(`${d}${n}.webp`, srgb);
-		const [body, heads, gear, anims, bat, ball, info, faces, neural, ...textures] = await Promise.all([
+		const bald = new Set(
+			sides.flatMap((id) => TEAMS[id].players.filter((p) => p.details.includes("bald")).map((p) => p.head)),
+		);
+		const [body, heads, gear, anims, bat, ball, info, faces, neural, shaved, ...textures] = await Promise.all([
 			loader.model(`${d}body.glb`, 3),
 			loader.model(`${d}heads.glb`, 6),
 			loader.model(`${d}gear.glb`, 4),
@@ -216,6 +222,7 @@ export class PlayerKit {
 			loader.json<Record<string, ClipInfo>>(`${d}anims.json`),
 			loader.json<Record<string, HeadInfo>>(`${d}heads.json`),
 			loader.bytes(`${d}neural.bin`, 0.15),
+			Promise.all([...bald].map(async (id) => [id, await image(`shaved_${id}`, true)] as const)),
 			...[...sides, "ump"].flatMap((id) => [image(`kit_${id}_shirt`, true), image(`kit_${id}_trousers`, true)]),
 			image("kit_shirt_normal"),
 			image("kit_trousers_normal"),
@@ -230,6 +237,7 @@ export class PlayerKit {
 			anims: anims.animations,
 			info,
 			heads: faces,
+			shaved: new Map(shaved),
 			bat: bat.scene,
 			ball: ball.scene,
 			sides,
@@ -271,7 +279,12 @@ export class PlayerKit {
 		src: THREE.MeshStandardMaterial,
 		side: Side,
 		head: string,
-		wear?: { dirt: THREE.IUniform<number>; sweat: THREE.IUniform<number>; own: (THREE.Material | THREE.Texture)[] },
+		wear?: {
+			player?: Player;
+			dirt: THREE.IUniform<number>;
+			sweat: THREE.IUniform<number>;
+			own: (THREE.Material | THREE.Texture)[];
+		},
 	): THREE.Material {
 		const n = src.name;
 		const isCloth = n === "M_Shirt" || n === "M_Trousers";
@@ -294,12 +307,15 @@ export class PlayerKit {
 			m.normalScale.setScalar(shirt ? 1.7 : 1.25);
 			cloth(m, shirt ? "shirt" : "trousers", this.foldBones, this.folds, wear?.dirt);
 		} else if (n === "M_Headwear" || n === "M_Pads") teamTint(m, new THREE.Color(TINT[side]), n === "M_Pads");
-		else if (n === "M_Skin") {
-			const want = new THREE.Color((this.heads[head] as HeadInfo).skin);
-			m.color.setRGB(want.r / ARM.r, want.g / ARM.g, want.b / ARM.b);
-			skin(m, { map: this.folds.tense, shapes: FLESH.Arms as string[] }, wear?.sweat);
-		} else if (n.startsWith("M_Skin_")) skin(m, undefined, wear?.sweat);
-		else if (/Hair|Beard|Crop|Lash/.test(n)) hair(m);
+		else if (isSkin) {
+			// Dye from each texture’s own swatch to one complexion in linear light.
+			const base = new THREE.Color(this.heads[head].skin);
+			const target = wear?.player ? new THREE.Color(wear.player.complexion) : base;
+			const source = n === "M_Skin" ? ARM : base;
+			m.color.setRGB(target.r / source.r, target.g / source.g, target.b / source.b);
+			if (n !== "M_Skin" && wear?.player?.details.includes("bald")) m.map = this.shaved.get(head) ?? m.map;
+			skin(m, n === "M_Skin" ? { map: this.folds.tense, shapes: FLESH.Arms as string[] } : undefined, wear?.sweat);
+		} else if (/Hair|Beard|Crop|Lash/.test(n)) hair(m);
 		else if (n.startsWith("M_Eyes")) {
 			m.envMapIntensity = 1.4;
 			eye(m);
@@ -408,14 +424,18 @@ export class PlayerKit {
 		return out;
 	}
 
-	private head(name: string, hat: string, live: readonly string[]): Part[] {
-		const key = `${name}|${hat}|worn`;
+	private head(name: string, hat: string, live: readonly string[], player?: Player): Part[] {
+		const bald = player?.details.includes("bald");
+		const key = `${name}|${hat}|${player?.shape}|${bald}|worn`;
 		const done = this.baked.get(key);
 		if (done) return done;
 		const lod = /_LOD\d$/.exec(name)?.[0] ?? "";
 		// Hats differ in shape, so each cuts its own copy.
-		const fresh = this.part(name, hat ? ["hat"] : [], live).map((p) => ({ ...p, geometry: shallow(p.geometry) }));
-		if (name.startsWith("Head_H")) for (const p of fresh) sculpt(p.geometry, fullFace);
+		const fresh = this.part(name, hat ? ["hat"] : [], live)
+			.filter((p) => !bald || !/Hair|Crop/.test(p.source.name))
+			.map((p) => ({ ...p, geometry: shallow(p.geometry) }));
+		const shape = name.startsWith("Head_H") ? fullFace : faceSculpt(player?.shape ?? "oval");
+		if (shape) for (const p of fresh) if (/Skin|Mouth|Beard/.test(p.source.name)) sculpt(p.geometry, shape);
 		const out = hat ? this.tuck(fresh, hat + lod) : fresh;
 		this.baked.set(key, out);
 		return out;
@@ -554,7 +574,7 @@ export class PlayerKit {
 		};
 		const letters = player && this.lettering(player, side);
 		if (letters) own.push(letters, letters.map as THREE.Texture);
-		const actorWear = costume === "umpire" ? undefined : { dirt: { value: 0 }, sweat: { value: 0 }, own };
+		const actorWear = costume === "umpire" ? undefined : { player, dirt: { value: 0 }, sweat: { value: 0 }, own };
 		const actorMats = new Map<string, THREE.Material>();
 		const matFor = (src: THREE.MeshStandardMaterial) => {
 			if (!actorWear) return this.material(src, side, face);
@@ -589,15 +609,18 @@ export class PlayerKit {
 				const top = [
 					...(hat ? this.outfit(headwear, lod) : []),
 					// Tears and lashes are too small to see past arm's length.
-					...this.head(`Head_${face}${lod}`, hat ? (headwear[0] as string) : "", level === 0 ? FACE : []).filter(
-						(p) => level === 0 || !/Water|Lash/.test(p.source.name),
-					),
+					...this.head(
+						`Head_${face}${lod}`,
+						hat ? (headwear[0] as string) : "",
+						level === 0 ? FACE : [],
+						player,
+					).filter((p) => level === 0 || !/Water|Lash/.test(p.source.name)),
 				];
 				for (const m of wearing(hat ? d.hat : d.bare, top)) if (level === 0 && m.morphTargetInfluences) d.face.push(m);
 				if (level === 0) continue;
 				const caster = add(
 					[],
-					this.silhouette(`${clothes}|${face}|${hat ? headwear : "bare"}|${lod}`, [...body, ...top]),
+					this.silhouette(`${clothes}|${player?.id ?? face}|${hat ? headwear : "bare"}|${lod}`, [...body, ...top]),
 					SHADOW_ONLY,
 				);
 				caster.castShadow = true;
@@ -878,6 +901,7 @@ export class Actor {
 		this.wear = parts.wear ?? { dirt: { value: 0 }, sweat: { value: 0 } };
 		this.player = parts.player;
 		this.costume = parts.costume;
+		this.capOff(false);
 		this.lefty = (parts.costume === "batter" ? parts.player?.hand : parts.player?.bowl?.arm) === "L";
 		this.bones = bones;
 		const seed = [...(parts.player?.id ?? parts.costume)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
@@ -962,7 +986,7 @@ export class Actor {
 	}
 	/** Bowlers hand their cap to the umpire before an over. */
 	capOff(off: boolean) {
-		this.bare = off && this.costume === "fielder";
+		this.bare = this.costume === "fielder" && (off || !!this.player?.details.includes("bald"));
 	}
 	get done() {
 		return this.finished;
