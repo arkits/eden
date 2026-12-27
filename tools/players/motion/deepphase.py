@@ -106,6 +106,10 @@ BATTING_CLIPS = (
     "defend_back",
     "late_cut",
     "slog_sweep",
+    "scoop",
+    "ramp",
+    "reverse_sweep",
+    "switch_hit",
 )
 
 FIELDING_CLIPS = (

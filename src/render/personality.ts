@@ -101,11 +101,14 @@ export function applyPersonality(
 
 	if (contactTime !== undefined) {
 		// Pre-impact stance openness fades out smoothly before ball contact;
-		// post-impact follow-through flourish fades in after contact (upper-body only, feet untouched).
+		// post-impact follow-through flourish fades in after contact on attacking strokes only
+		// (blocks and leaves keep the blade dead and down).
 		const pre = 1 - smoothstep(contactTime - 0.28, contactTime - 0.12, time);
-		const post =
-			smoothstep(contactTime + 0.22, contactTime + 0.42, time) *
-			(1 - smoothstep(Math.max(contactTime + 0.65, duration - 0.35), duration, time));
+		const isDefensive = clip === "defend_front" || clip === "defend_back" || clip === "leave";
+		const post = isDefensive
+			? 0
+			: smoothstep(contactTime + 0.22, contactTime + 0.42, time) *
+				(1 - smoothstep(Math.max(contactTime + 0.65, duration - 0.35), duration, time));
 
 		if (pre > 1e-3) {
 			const lift = p.backlift * pre;
