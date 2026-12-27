@@ -920,6 +920,8 @@ export class Actor {
 	private batBlur?: BatBlur;
 	private finished = false;
 	private bare = false;
+	/** Pieces of them that may never have been drawn. */
+	private raw: THREE.SkinnedMesh[];
 	private readonly look = { yaw: 0, pitch: 0, eyeYaw: 0, eyePitch: 0 };
 	private readonly lastWatch = V();
 	/** How much an umpire cares about the ball: all of it in play, then their eyes wander. */
@@ -952,6 +954,10 @@ export class Actor {
 		const fat = parts.heavy ? 1 : clamp((build - 1) / 0.03 + ((((seed >>> 13) % 101) / 101) * 2 - 1) * 0.35, -0.8, 1);
 		this.muscles = new Muscles(kit.rig, fat, parts.costume === "batter" || parts.costume === "keeper");
 		this.flesh = parts.details.flatMap((d) => fleshy(d.always));
+		this.raw = [
+			...parts.details.flatMap((d) => [...d.always, ...d.hat, ...d.bare]),
+			...parts.shadows.map((s) => s.mesh),
+		];
 		this.life = (seed % 1000) / 100;
 		this.blinkAt = this.life + 1;
 		this.group.add(model);
@@ -1886,6 +1892,37 @@ export class Actor {
 		this.muscles.apply(this.flesh, this.bones);
 		if (this.bat) this.bat.visible = seen;
 		this.blob.position.y = 0.012;
+	}
+
+	/** Everything about them has been drawn. */
+	prepared() {
+		this.raw = [];
+	}
+	/**
+	 * A shape goes to the graphics card when it is first drawn. Someone who comes out during a match has some fifty, and
+	 * all at once they hold up the picture. So while they are out of shot or hidden, have one drawn with each frame, far
+	 * below the ground. Call it after `cull`, and what it returns once the frame is drawn.
+	 */
+	prepare(): (() => void) | undefined {
+		const { group } = this;
+		if (group.visible) return;
+		const piece = this.raw.pop();
+		if (!piece) return;
+		const { details, shadows } = this.parts;
+		for (const d of details) for (const m of [...d.always, ...d.hat, ...d.bare]) m.visible = false;
+		for (const s of shadows) s.mesh.visible = false;
+		const { frustumCulled } = piece;
+		group.visible = piece.visible = true;
+		piece.frustumCulled = false;
+		const { y } = group.position;
+		group.position.y = -1000;
+		return () => {
+			group.visible = piece.visible = false;
+			piece.frustumCulled = frustumCulled;
+			group.position.y = y;
+			// The hands and the loose cloth go by where the bones were last.
+			group.updateMatrixWorld(true);
+		};
 	}
 
 	/** Smear the bat for as long as the shutter is open. Call after posing, with the viewer's own time step. */

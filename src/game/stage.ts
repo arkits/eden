@@ -24,6 +24,8 @@ import { CREASE_Z } from "../sim/ballistics.ts";
 import { CameraRig } from "./camera.ts";
 
 export const STANCE_Z = CREASE_Z + 0.22;
+/** How many players new to the ground may have a piece of them got ready in one frame. */
+const PIECES = 2;
 
 function flagTexture(): THREE.Texture {
 	const c = document.createElement("canvas");
@@ -349,7 +351,13 @@ export class Stage {
 			a.cull(cam, this.frustum, this.world.quality);
 			if (smears) a.expose(dt);
 		}
+		const done: (() => void)[] = [];
+		for (const a of this.allActors) {
+			const undo = done.length < PIECES && a.prepare();
+			if (undo) done.push(undo);
+		}
 		this.world.render(dt);
+		for (const undo of done) undo();
 	}
 
 	/**
@@ -386,6 +394,7 @@ export class Stage {
 		this.spare = spare;
 		await this.loader.upload(renderer);
 		await this.world.warmUp();
+		for (const a of this.allActors) a.prepared();
 		this.render(0, 0.001);
 	}
 	private spare?: Actor;

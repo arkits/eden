@@ -381,7 +381,7 @@ export class World {
 		for (const { light } of lights) light.intensity *= this.floodlit / ground;
 	}
 
-	/** Compile the shaders for everything in the scene, hidden or not, and for the close-up blur. */
+	/** Get everything in the scene ready to draw, hidden or not, and the effects that come and go. */
 	async warmUp() {
 		const { renderer } = this;
 		// A shader is built for the colours of the target it draws into, and the match is drawn into this buffer, not
@@ -390,10 +390,50 @@ export class World {
 		const ready = renderer.compileAsync(this.scene, this.camera);
 		renderer.setRenderTarget(null);
 		await ready;
-		if (!this.dof) return;
+		// With the close-up blur, as that is only switched on now and then.
 		this.setDof(new THREE.Vector3());
-		this.composer.render(0);
+		this.drawEverything();
 		this.setDof();
+		this.mixer.hold(renderer, 1);
+		this.mixer.draw(renderer, 0);
+		this.mixer.drop();
+	}
+
+	/**
+	 * One frame with all there is in it, out of shot or hidden, at every level of detail. Shapes, skeletons and faces go to
+	 * the graphics card when they are first drawn, and it finishes building each shader then too. Left to the match, a
+	 * player coming into shot for the first time held it up for 100 to 200 ms.
+	 */
+	private drawEverything() {
+		const undo: (() => void)[] = [];
+		this.scene.traverse((o) => {
+			const { visible, frustumCulled } = o;
+			undo.push(() => Object.assign(o, { visible, frustumCulled }));
+			o.visible = true;
+			o.frustumCulled = false;
+			if (o instanceof THREE.LOD && o.autoUpdate) {
+				undo.push(() => {
+					o.autoUpdate = true;
+				});
+				o.autoUpdate = false;
+			}
+			// With no copies to draw, nothing is got ready either.
+			if (o instanceof THREE.InstancedMesh && !o.count) {
+				undo.push(() => {
+					o.count = 0;
+				});
+				o.count = 1;
+			}
+			const g = (o as THREE.Mesh).geometry;
+			if (g instanceof THREE.InstancedBufferGeometry && !g.instanceCount) {
+				undo.push(() => {
+					g.instanceCount = 0;
+				});
+				g.instanceCount = 1;
+			}
+		});
+		this.composer.render(0);
+		for (const f of undo) f();
 	}
 
 	render(dt: number) {
