@@ -1,5 +1,6 @@
 import type { MenuMove } from "../game/input.ts";
 import { CIRCLE_R, CREASE_Z, ROPE_X, ROPE_Z, STUMPS_Z } from "../sim/ballistics.ts";
+import { LANE } from "../sim/boundary.ts";
 import {
 	type FieldCheck,
 	type FieldPreset,
@@ -14,6 +15,7 @@ import { h } from "./dom.ts";
 import { key, padBar } from "./prompts.ts";
 
 export interface FieldEdit {
+	alley?: boolean;
 	/** The field as it stands, and the plan it came from unless it was set by hand. */
 	spots: Position[];
 	preset?: FieldPreset;
@@ -47,7 +49,15 @@ const MOVES: Partial<Record<MenuMove, [x: number, z: number]>> = {
 	right: [-STEP, 0],
 };
 
-const ground = (side: 1 | -1) => {
+const ground = (side: 1 | -1, alley = false) => {
+	if (alley) {
+		const left = side > 0 ? 0 : -LANE.x;
+		return `<svg viewBox="-8 -22 16 44" preserveAspectRatio="none" aria-hidden="true">
+        <rect class="rope" style="stroke-width:0.13" x="-${LANE.x}" y="-${LANE.z}" width="${LANE.x * 2}" height="${LANE.z * 2}"/>
+        <rect class="leg" x="${left}" y="-${LANE.z}" width="${LANE.x}" height="${LANE.z * 2}"/>
+        <rect class="behindSquareLeg" x="${left}" y="-${LANE.z}" width="${LANE.x}" height="${LANE.z - CREASE_Z}"/>
+        <rect class="pitch" x="-1.6" y="-${STUMPS_Z}" width="3.2" height="${2 * STUMPS_Z}"/></svg>`;
+	}
 	const [r, s] = [CIRCLE_R, STUMPS_Z];
 	const leg = side > 0 ? 0 : -VIEW.x;
 	return `<svg viewBox="${-VIEW.x} ${-VIEW.z} ${VIEW.x * 2} ${VIEW.z * 2}" aria-hidden="true">
@@ -70,6 +80,7 @@ export class FieldEditor {
 	private preset?: FieldPreset;
 	private chosen = 0;
 	private closed = false;
+	private readonly view: typeof VIEW;
 	private readonly oval: HTMLElement;
 	private readonly dots: HTMLButtonElement[];
 	private readonly plans: HTMLButtonElement[];
@@ -80,11 +91,12 @@ export class FieldEditor {
 
 	constructor(o: FieldEdit) {
 		this.o = o;
+		this.view = o.alley ? { x: 8, z: 22 } : VIEW;
 		this.spots = o.spots.map((p) => ({ ...p }));
 		this.preset = o.preset;
 		this.dots = this.spots.map((_, i) => this.dot(i));
-		this.oval = h("div", { class: "oval" });
-		this.oval.innerHTML = ground(o.side);
+		this.oval = h("div", { class: o.alley ? "oval alley" : "oval" });
+		this.oval.innerHTML = ground(o.side, o.alley);
 		const label = (text: string, on: number) =>
 			h("small", { class: "half", style: { left: on > 0 ? "2%" : "auto", right: on > 0 ? "auto" : "2%" } }, text);
 		this.oval.append(label("Off", o.side), label("Leg", -o.side), this.mark(o.keeper), ...this.dots);
@@ -99,7 +111,20 @@ export class FieldEditor {
 		});
 		this.oval.addEventListener("pointermove", (e) => this.oval.hasPointerCapture(e.pointerId) && this.drag(e));
 		this.plans = PRESETS.map((p) =>
-			h("button", { type: "button", title: p.note, onclick: () => this.plan(p.id) }, p.label),
+			h(
+				"button",
+				{
+					type: "button",
+					title: o.alley
+						? o
+								.plan(p.id)
+								.map((p) => p.name)
+								.join(", ")
+						: p.note,
+					onclick: () => this.plan(p.id),
+				},
+				p.label,
+			),
 		);
 		this.ok = h("button", { type: "button", class: "btn", onclick: () => this.done() }, "Set field ", key("back"));
 		this.el = h(
@@ -168,8 +193,8 @@ export class FieldEditor {
 	}
 	/** Put the chosen fielder on the nearest grass to this point. */
 	private move(x: number, z: number) {
-		const at = onGrass({ x, z });
-		this.spots[this.chosen] = { ...at, name: placeName(at, this.o.side) };
+		const at = onGrass({ x, z }, this.o.alley);
+		this.spots[this.chosen] = { ...at, name: placeName(at, this.o.side, this.o.alley) };
 		this.preset = undefined;
 		this.draw();
 	}
@@ -177,11 +202,11 @@ export class FieldEditor {
 		const r = this.oval.getBoundingClientRect();
 		const across = (e.clientX - r.left) / r.width;
 		const down = (e.clientY - r.top) / r.height;
-		this.move((1 - 2 * across) * VIEW.x, (1 - 2 * down) * VIEW.z);
+		this.move((1 - 2 * across) * this.view.x, (1 - 2 * down) * this.view.z);
 	}
 
 	private at(p: { x: number; z: number }) {
-		return { left: `${50 - (50 * p.x) / VIEW.x}%`, top: `${50 - (50 * p.z) / VIEW.z}%` };
+		return { left: `${50 - (50 * p.x) / this.view.x}%`, top: `${50 - (50 * p.z) / this.view.z}%` };
 	}
 	private mark(p: { x: number; z: number }) {
 		return h("i", { class: "keeper", style: this.at(p) });
@@ -199,7 +224,8 @@ export class FieldEditor {
 			const p = this.spots[i];
 			if (!by || !p || !b.classList.contains("held")) return;
 			e.preventDefault();
-			this.move(p.x + by[0], p.z + by[1]);
+			const step = this.o.alley ? 1 / 3 : 1;
+			this.move(p.x + by[0] * step, p.z + by[1] * step);
 		});
 		return b;
 	}
@@ -227,14 +253,16 @@ export class FieldEditor {
 			this.plans[i]?.setAttribute("aria-pressed", String(p.id === this.preset));
 		});
 		this.counts.replaceChildren(
-			...(Object.keys(RULES) as FieldRule[]).map((rule) =>
-				h(
-					"p",
-					{ class: broken.has(rule) ? "bad" : "" },
-					h("span", null, RULES[rule]),
-					h("b", null, `${counts[rule].have} of ${counts[rule].max}`),
+			...(Object.keys(RULES) as FieldRule[])
+				.filter((rule) => !this.o.alley || rule !== "outside")
+				.map((rule) =>
+					h(
+						"p",
+						{ class: broken.has(rule) ? "bad" : "" },
+						h("span", null, RULES[rule]),
+						h("b", null, `${counts[rule].have} of ${counts[rule].max}`),
+					),
 				),
-			),
 		);
 		this.who.textContent = names[this.chosen] ?? "";
 		const text = problems[0]?.text ?? "Drag a fielder, or choose one and press where they should go.";

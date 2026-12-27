@@ -16,6 +16,7 @@ import {
 	wheel,
 } from "../sim/analytics.ts";
 import { CIRCLE_R, ROPE_X, ROPE_Z, ropeRatio, STUMPS_HALF_WIDTH, STUMPS_HEIGHT, STUMPS_Z } from "../sim/ballistics.ts";
+import { ALLEY, LANE } from "../sim/boundary.ts";
 import type { Innings, Match } from "../sim/rules.ts";
 import { h } from "./dom.ts";
 
@@ -45,8 +46,8 @@ const ballName = (b: BallTelemetry) => `${b.over}.${b.ball}`;
 
 /** A six is drawn on into the crowd, but stays in the picture. */
 const BEYOND = 1.17;
-const inPicture = (p: Spot): Spot => {
-	const k = BEYOND / Math.sqrt(Math.max(ropeRatio(p), BEYOND ** 2));
+const inPicture = (p: Spot, alley: boolean): Spot => {
+	const k = BEYOND / Math.sqrt(Math.max(alley ? ALLEY.ratio(p) : ropeRatio(p), BEYOND ** 2));
 	return { x: p.x * k, z: p.z * k };
 };
 
@@ -54,9 +55,10 @@ const inPicture = (p: Spot): Spot => {
  * The ground from above in metres, the way the main camera sees it: the striker at the top, and the off side of a
  * right-hander on the left.
  */
-export function wagonWheel(balls: readonly BallTelemetry[], label = "Wagon wheel"): string {
-	const X = (p: Spot) => n2(-p.x);
-	const Y = (p: Spot) => n2(-p.z);
+export function wagonWheel(balls: readonly BallTelemetry[], label = "Wagon wheel", alley = false): string {
+	const zoom = alley ? 3.5 : 1;
+	const X = (p: Spot) => n2(-p.x * zoom);
+	const Y = (p: Spot) => n2(-p.z * zoom);
 	const rays = balls
 		.flatMap((b) => {
 			const kind = runKind(b);
@@ -65,11 +67,18 @@ export function wagonWheel(balls: readonly BallTelemetry[], label = "Wagon wheel
 		// The big hits go on top.
 		.sort((a, b) => a.kind - b.kind)
 		.map(({ b, kind, s }) => {
-			const to = inPicture(kind === 6 ? s.landing : s.end);
+			const to = inPicture(kind === 6 ? s.landing : s.end, alley);
 			const far = kind === 6 ? `, ${Math.round(s.carry)} m` : "";
 			const from = s.contact;
 			return `<g class="r${kind}"><title>${ballName(b)}: ${plural(b.bat, "run")}${far}</title><line x1="${X(from)}" y1="${Y(from)}" x2="${X(to)}" y2="${Y(to)}"/><circle cx="${X(to)}" cy="${Y(to)}" r="${kind >= 4 ? 1.7 : 1.2}"/></g>`;
 		});
+	if (alley)
+		return svg(
+			"-82 -86 164 172",
+			label,
+			"wheel",
+			`<g transform="scale(${zoom})"><rect class="turf" x="-${LANE.x}" y="-${LANE.z}" width="${LANE.x * 2}" height="${LANE.z * 2}"/><rect class="strip-turf" x="-1.8" y="-${STUMPS_Z + 1}" width="3.6" height="${STUMPS_Z * 2 + 2}"/></g>${rays.join("")}`,
+		);
 	const ring = `M${-CIRCLE_R} ${-STUMPS_Z}a${CIRCLE_R} ${CIRCLE_R} 0 0 1 ${CIRCLE_R * 2} 0v${STUMPS_Z * 2}a${CIRCLE_R} ${CIRCLE_R} 0 0 1 ${-CIRCLE_R * 2} 0z`;
 	return svg(
 		"-82 -86 164 172",
@@ -278,11 +287,11 @@ const legend = (rows: { cls: string; name: string; value?: string | number }[]) 
 const RUN_NAME: Record<RunKind, string> = { 1: "Ones", 2: "Twos", 3: "Threes", 4: "Fours", 6: "Sixes" };
 
 /** The wheel with its key: used in the scorecard and on the card for a fifty. */
-export function wagonPanel(balls: readonly BallTelemetry[], label: string): HTMLElement[] {
+export function wagonPanel(balls: readonly BallTelemetry[], label: string, alley = false): HTMLElement[] {
 	const w = wheel(balls);
 	const sides = w.off + w.leg;
 	return [
-		h("figure", null, draw(wagonWheel(balls, `${label}: ${plural(w.runs, "run")} off the bat`))),
+		h("figure", null, draw(wagonWheel(balls, `${label}: ${plural(w.runs, "run")} off the bat`, alley))),
 		h(
 			"div",
 			{ class: "side-note" },
@@ -321,7 +330,7 @@ function chooser(
 }
 
 /** One of the views in the scorecard, for the innings `k` of the match. */
-export function chartView(view: ChartView, a: Analytics, m: Match, k: number): HTMLElement {
+export function chartView(view: ChartView, a: Analytics, m: Match, k: number, alley = false): HTMLElement {
 	const i = m.innings[k] as Innings;
 	const body = h("div", { class: "body charts" });
 	if (view === "worm") {
@@ -348,7 +357,7 @@ export function chartView(view: ChartView, a: Analytics, m: Match, k: number): H
 					id,
 					pick,
 				),
-				h("div", { class: "split" }, ...wagonPanel(balls, who)),
+				h("div", { class: "split" }, ...wagonPanel(balls, who, alley)),
 			);
 		} else {
 			const balls = a.of(k, { bowler: id });

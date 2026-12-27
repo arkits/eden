@@ -317,7 +317,27 @@ export function timingCue(timing: number, spread: number): TimingCue {
 	return timing >= -reach - 0.25 ? "ready" : "wait";
 }
 
-export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: number, c: BatContext): Contact {
+/** A soft ball takes much of the pace off the stroke in the alley.
+ * Apply this once at contact so replays, carry and the wagon wheel all see the same flight. */
+export const STREET_PACE = 0.32;
+export function playShot(
+	rng: Rng,
+	d: Delivery,
+	intent: ShotIntent,
+	timing: number,
+	c: BatContext,
+	street = false,
+): Contact {
+	const stroke = contact(rng, d, intent, timing, c);
+	if (street && stroke.v) {
+		stroke.v.x *= STREET_PACE;
+		stroke.v.y *= STREET_PACE;
+		stroke.v.z *= STREET_PACE;
+	}
+	return stroke;
+}
+
+function contact(rng: Rng, d: Delivery, intent: ShotIntent, timing: number, c: BatContext): Contact {
 	const ball = readBall(d, c.side, c.stance);
 	const shot = chooseShot(intent, ball);
 	const base: Contact = {

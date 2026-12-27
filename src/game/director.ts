@@ -35,6 +35,7 @@ import {
 	resolveMiss,
 	type ShotIntent,
 	type ShotName,
+	STREET_PACE,
 	steer,
 	stride,
 	suitability,
@@ -42,6 +43,7 @@ import {
 	timingCue,
 	timingSpread,
 } from "../sim/batting.ts";
+import { ALLEY } from "../sim/boundary.ts";
 import { conditions, dew, slippery } from "../sim/conditions.ts";
 import {
 	bowl,
@@ -265,7 +267,8 @@ export interface Detail {
 type Miss = "bowled" | "pads" | "keeper" | "stumped" | "playedOn";
 
 /** Hit hard, off the middle or near it. */
-const big = (c: Contact) => c.quality !== "edge" && Math.hypot(c.v?.x ?? 0, c.v?.y ?? 0, c.v?.z ?? 0) > 21;
+const big = (c: Contact, alley: boolean) =>
+	c.quality !== "edge" && Math.hypot(c.v?.x ?? 0, c.v?.y ?? 0, c.v?.z ?? 0) > 21 * (alley ? STREET_PACE : 1);
 
 const V = (p: Vec3) => new THREE.Vector3(p.x, p.y, p.z);
 
@@ -339,6 +342,7 @@ export class Director {
 		if (o.resume) this.midOver = o.resume.midOver;
 		this.analytics = o.resume?.analytics ?? Analytics.restore(this.match);
 		hud.analytics = this.analytics;
+		hud.alley = this.alley;
 		const c = stage.stadium.info.cameras;
 		const [S, N] = c.end_S[2] < 0 ? [c.end_S, c.end_N] : [c.end_N, c.end_S];
 		const [E, W] = c.side_E[0] > 0 ? [c.side_E, c.side_W] : [c.side_W, c.side_E];
@@ -353,6 +357,9 @@ export class Director {
 	/** Camera positions in the stands, S behind the bowler, for whichever end is bowling. */
 	private get gantry() {
 		return this.stage.farEnd ? this.ends.far : this.ends.near;
+	}
+	private get alley() {
+		return this.o.venue === "gully" && !this.stage.inNets;
 	}
 	private get tune() {
 		return DIFFICULTY[this.o.difficulty];
@@ -508,7 +515,7 @@ export class Director {
 		for (let k = 0; k <= 24; k++) {
 			const heading = wanted + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.09;
 			const [x, z] = [Math.sin(heading), Math.cos(heading)];
-			const far = toRope(at, heading);
+			const far = toRope(at, heading, this.alley);
 			// Keep to the side asked for, and far enough off for the background to blur.
 			let cost = k * 0.03 + Math.max(0, 30 - far) * 0.05;
 			for (const p of others) {
@@ -522,11 +529,12 @@ export class Director {
 			}
 			if (cost < least) [best, least] = [heading, cost];
 		}
-		const d = toRope(at, best) - 0.5;
+		const d = toRope(at, best, this.alley) - 0.5;
 		return [at.x + Math.sin(best) * d, 0.9, at.z + Math.cos(best) * d];
 	}
 	/** People in the stands, wherever there are seats in every ground. */
 	private crowdShot(): Shot {
+		if (this.alley) return shots.laneCrowd(this.dice.pick([1, -1]));
 		return shots.crowd(this.dice.pick([35, 55, 125, 145, 215, 235, 305, 325]), this.dice.pick([1, -1]));
 	}
 
@@ -710,7 +718,12 @@ export class Director {
 		const m = this.match;
 		const wk = TEAMS[m.current.bowling].players.find((p) => p.role === "wk") as Player;
 		const others = TEAMS[m.current.bowling].players.filter((p) => p !== wk);
-		const spots = placeField("balanced", 2, 1);
+		const spots = placeField("balanced", 2, 1, false, this.alley);
+		if (this.alley) {
+			others.sort((a, b) => Number(!!b.captain) - Number(!!a.captain));
+			others.length = spots.length + 1;
+			this.stage.selectField([wk.id, ...others.map((p) => p.id)]);
+		}
 		others.forEach((p, k) => {
 			const s = spots[k] ?? { x: 4, z: -16 };
 			const a = this.stage.fielder(p.id);
@@ -908,10 +921,13 @@ export class Director {
 		const side = sideOf(striker);
 		const spin = isSpin(bowler.bowl as NonNullable<Player["bowl"]>);
 		const arm = bowler.bowl?.arm === "L" ? -1 : 1;
-		const spots = this.humanBowls ? this.field(side, spin) : placeField(this.aiPreset, m.maxOutside, side, spin);
+		const spots = this.humanBowls
+			? this.field(side, spin)
+			: placeField(this.aiPreset, m.maxOutside, side, spin, this.alley);
 		const up = keeperUp(bowler.bowl as NonNullable<Player["bowl"]>, m.inPowerplay);
-		const keeperAt = keeperSpot(up, side);
+		const keeperAt = keeperSpot(up, side, this.alley);
 		const fielders = makeFielders(TEAMS[i.bowling].players, bowler.id, spots, keeperAt);
+		if (this.alley) stage.selectField(fielders.map((f) => f.player.id));
 		const wet = dew(m, this.venue);
 		const inningsProg = clamp(i.balls / Math.max(1, i.maxOvers * 6), 0, 1);
 		const matchProg = clamp((m.innings.length - 1 + inningsProg) / 2, 0, 1);
@@ -952,7 +968,7 @@ export class Director {
 		// Far enough across that the hat never hides a short ball on the stumps from the main camera.
 		stage.umpires.main.place(-0.7 * arm, -13.1, 0);
 		stage.umpires.main.play("ump_idle", { fade: 0 });
-		stage.umpires.leg.place(-22 * side, 9.2, (Math.PI / 2) * side);
+		stage.umpires.leg.place((this.alley ? -6.45 : -22) * side, 9.2, (Math.PI / 2) * side);
 		stage.umpires.leg.play("ump_idle", { fade: 0 });
 
 		// Work back from the release point to where the bowler starts.
@@ -963,6 +979,7 @@ export class Director {
 		const at = rootAt(info, info.events.release as number);
 		const from = { x: 0.46 * arm, y: rp[1], z: -STUMPS_Z + releaseReach(spin) };
 		const approach = runUp(bowler);
+		if (this.alley) approach.length = Math.min(6.2, approach.length);
 		// Leaning over moves the hand sideways, by about a metre above the waist for each radian.
 		const startX = from.x - ((rp[0] + at.x) * bowlerActor.width + approach.lean) * arm;
 		const clipZ = from.z - (rp[2] + at.z) * bowlerActor.width;
@@ -1007,13 +1024,13 @@ export class Director {
 	/** Start a few paces deep, to walk in with the bowler. */
 	private station(f: Fielder) {
 		const h = Math.atan2(-f.x, CREASE_Z - f.z);
-		const back = f.z > STUMPS_Z ? 0 : 2.4;
+		const back = f.z > STUMPS_Z ? 0 : this.alley ? 0.65 : 2.4;
 		this.stage.fielder(f.player.id).place(f.x - Math.sin(h) * back, f.z - Math.cos(h) * back, h);
 	}
 	/** The player's field for whoever is on strike: their own, or the plan they chose. */
 	private field(side: 1 | -1, spin: boolean): Position[] {
 		const own = this.ownField?.map((p) => ({ ...p, x: p.x * side }));
-		return own ?? placeField(this.preset, this.match.maxOutside, side, spin);
+		return own ?? placeField(this.preset, this.match.maxOutside, side, spin, this.alley);
 	}
 	/** Send everyone to a different field while the bowler waits. */
 	private moveField(s: BallScene, spots: Position[]) {
@@ -1036,19 +1053,24 @@ export class Director {
 		this.radar(s, false);
 		// High behind the bowler, with the ground to the right of the card.
 		stage.world.setFocus(0, 0, 80);
-		stage.camera.cut(shots.glide([36, 108, -92], [36, 104, -90], [36, 0, -10], [36, 0, -10], 62, 6));
+		stage.camera.cut(
+			this.alley
+				? shots.fixed([6, 36, -2], [6, 0, 0], 65)
+				: shots.glide([36, 108, -92], [36, 104, -90], [36, 0, -10], [36, 0, -10], 62, 6),
+		);
 		return hud.editField({
+			alley: this.alley,
 			spots: s.spots,
 			preset: this.ownField ? undefined : this.preset,
 			names: s.fielders.filter((f) => f.role === "field").map((f) => f.player.name),
 			keeper: s.keeperAt,
 			side: s.side,
-			plan: (p) => placeField(p, m.maxOutside, s.side, s.spin),
+			plan: (p) => placeField(p, m.maxOutside, s.side, s.spin, this.alley),
 			check: (spots) => validateField(spots, m.inPowerplay, m.oneDay, s.side, m.maxOutside),
 			change: (spots, chosen) => {
 				this.moveField(s, spots);
 				// Big enough to find from up here.
-				stage.guides.showCue(spots[chosen], 0xffb42e, 7);
+				stage.guides.showCue(spots[chosen], 0xffb42e, this.alley ? 1.6 : 7);
 			},
 			done: (field) => {
 				if (field?.preset) this.preset = field.preset;
@@ -1084,7 +1106,7 @@ export class Director {
 		const [x, y, z] = this.gantry.S;
 		return [x * arm, y, z];
 	}
-	protected playShotCamera({ side, arm, spin }: BallScene): Shot {
+	protected playShotCamera({ side, arm, spin, bowlerActor }: BallScene): Shot {
 		const push: Push = this.humanBats ? "batting" : spin ? "spin" : "pace";
 		return this.humanBats && this.batCam === "batter"
 			? shots.batter(side)
@@ -1093,6 +1115,7 @@ export class Director {
 					() => this.moment,
 					push,
 					() => this.stage.ball.position,
+					this.alley ? () => bowlerActor.position.z : undefined,
 				);
 	}
 	/** The speed goes up once the stroke is over, so that it gives nothing away to the batter. */
@@ -1221,7 +1244,7 @@ export class Director {
 					if (t > total - 1.1 && a.clip !== "ready") a.play("ready", { fade: 0.4 });
 					continue;
 				}
-				const k = clamp(1 - t / (total * 0.92), 0, 1) * 2.4;
+				const k = clamp(1 - t / (total * 0.92), 0, 1) * (this.alley ? 0.65 : 2.4);
 				const h = a.heading;
 				a.group.position.set(f.x - Math.sin(h) * k, 0, f.z - Math.cos(h) * k);
 				if (k === 0) a.play("ready", { fade: 0.3 });
@@ -1451,7 +1474,9 @@ export class Director {
 		const batters = [s.batActor, s.backing.actor].filter((a) => !a.hidden).map((a) => a.group.position);
 		const fielders = this.stage.inNets ? [s.bowlerActor.position] : s.fielders;
 		this.hud.drawRadar(
-			on ? { fielders, batters, aim, ball, flip: this.humanBats && this.batCam === "batter" } : undefined,
+			on
+				? { alley: this.alley, fielders, batters, aim, ball, flip: this.humanBats && this.batCam === "batter" }
+				: undefined,
 		);
 	}
 
@@ -1493,7 +1518,14 @@ export class Director {
 			const stance = this.stance(s);
 			const { shift, moved } = feet;
 			const rest = shift - moved;
-			contact = playShot(rng, d, intent, timing, { batter: s.striker, side: s.side, window, settled, stance });
+			contact = playShot(
+				rng,
+				d,
+				intent,
+				timing,
+				{ batter: s.striker, side: s.side, window, settled, stance },
+				this.alley,
+			);
 			const a = s.batActor;
 			const info = a.infoOf(contact.shot);
 			const cp0 = info.contactPoint as [number, number, number];
@@ -1533,7 +1565,7 @@ export class Director {
 				speed: (when - swingFrom) / down,
 				stroke: hit ? { height: hitAt.y, line: a.clipLine(hitAt, Math.PI), step } : undefined,
 				until: when,
-				through: hit && big(contact) ? THROUGH[contact.shot] : undefined,
+				through: hit && big(contact, this.alley) ? THROUGH[contact.shot] : undefined,
 				next: "bat_idle",
 			});
 			const root = a.group.position;
@@ -1726,6 +1758,7 @@ export class Director {
 			f.z = p.z;
 		}
 		const play = new Play({
+			boundary: this.alley ? ALLEY : undefined,
 			rng,
 			from: { x: at.x, y: Math.max(at.y, BALL_R + 0.02), z: at.z },
 			v: loose?.v ?? (c.v as Vec3),
@@ -1746,7 +1779,8 @@ export class Director {
 			s.backing,
 			dew(m, this.venue),
 		);
-		const speed = Math.hypot(c.v?.x ?? 0, c.v?.z ?? 0);
+		// Match the sound and feedback to the force of the stroke, before the soft ball absorbs it.
+		const speed = Math.hypot(c.v?.x ?? 0, c.v?.z ?? 0) / (this.alley ? STREET_PACE : 1);
 		const nick = !loose && c.quality === "edge" ? nickAppeal(c) : undefined;
 		if (!loose && c.quality !== "miss" && c.quality !== "leave") {
 			s.batActor.reactToImpact({ quality: c.quality, exitVelocity: c.v as Vec3, incomingKmh: d.kmh, height: at.y });
@@ -1789,11 +1823,15 @@ export class Director {
 		const main = this.mainAt(s.arm);
 		const [cx, cy, cz] = main;
 		// The second camera stands beside the first, and takes over once the ball is on its way.
-		const follow = shots.follow([cx + 3 * s.arm, cy + 1.5, cz], ballAt, framing);
+		const follow = shots.follow(
+			this.alley ? [cx + 1.6 * s.arm, cy - 0.5, -22] : [cx + 3 * s.arm, cy + 1.5, cz],
+			ballAt,
+			framing,
+		);
 		if (behindBatter && land.z <= 6) stage.camera.blend(shots.follow([1.4 * s.side, 4.6, 21], ballAt, framing));
 		else stage.camera.cut(follow, behindBatter ? 0 : 0.3);
 		// The main camera sees the whole ball, unless it is hit straight over it. Those are met at the rope.
-		let overhead = !behindBatter && Math.hypot(land.x - cx, land.z - cz) < 24;
+		let overhead = !behindBatter && Math.hypot(land.x - cx, land.z - cz) < (this.alley ? 9 : 24);
 
 		if (human) {
 			this.onAction = (a) => {
@@ -1815,7 +1853,7 @@ export class Director {
 			if (overhead) {
 				const { x, y, z } = stage.ball.position;
 				const gap = Math.hypot(x - cx, z - cz);
-				if (gap < 32 || (y - cy) / gap > 0.45) {
+				if (gap < (this.alley ? 12 : 32) || (y - cy) / gap > 0.45) {
 					stage.camera.cut(shots.follow(this.ropeSide(land), ballAt, framing));
 					overhead = false;
 				}
@@ -1911,6 +1949,7 @@ export class Director {
 
 	/** A camera in front of the boards, a little way round the rope from where the ball will come down. */
 	private ropeSide(land: Vec3): [number, number, number] {
+		if (this.alley) return [land.x > 0 ? -6 : 6, 3, land.z > 0 ? -8 : 8];
 		const a = Math.atan2(land.z / ROPE_Z, land.x / ROPE_X) + 0.4 * (land.x > 0 ? 1 : -1);
 		return [Math.cos(a) * (ROPE_X + 3), 1.7, Math.sin(a) * (ROPE_Z + 3)];
 	}
@@ -2058,7 +2097,7 @@ export class Director {
 		stage.recorder.stop();
 		this.board("Decision pending");
 		// They have stepped out to the side to see the line for themselves.
-		ump.place(...this.clearest([-6, 6, -9, 9], [-11.5, -8.5]), 0);
+		ump.place(...this.clearest(this.alley ? [-4.8, 4.8] : [-6, 6, -9, 9], [-11.5, -8.5]), 0);
 		ump.play("ump_tv", { fade: 0, from: 0.15, next: "ump_idle" });
 		stage.camera.cut(this.closeUp(ump, { span: 2.1, angle: 0.2 }));
 		hud.lower(s.i.bowling, "Third umpire", `${what}?`, [], 2.4);
@@ -2066,7 +2105,9 @@ export class Director {
 		await this.beat(2.1);
 		await this.replay(s.i.bowling, angles, "Third umpire");
 		// Everyone in the ground is watching the big screen.
-		stage.camera.cut(shots.glide([-14, 4, -8], [-13, 4, -7.4], [79, 14, 53], [79, 14, 53], 15, 3));
+		stage.camera.cut(
+			this.alley ? shots.laneScreen(1) : shots.glide([-14, 4, -8], [-13, 4, -7.4], [79, 14, 53], [79, 14, 53], 15, 3),
+		);
 		await this.beat(0.8);
 		this.board(out ? "Out" : "Not out");
 		await this.beat(1);
@@ -3176,7 +3217,7 @@ export class Director {
 			hud.strip(strip);
 			// Still the way they set off.
 			const off = Math.sin(away) > 0 ? -1 : 1;
-			gone.place(8 * off, 6, (Math.PI / 2) * off);
+			gone.place((this.alley ? 1.65 : 8) * off, 6, (Math.PI / 2) * off);
 			gone.play("bat_dejected", { fade: 0 });
 			stage.camera.cut(this.closeUp(gone, { span: 1.9, angle: 0.35 }));
 			const lower = hud.lower(
@@ -3194,7 +3235,7 @@ export class Director {
 			clock
 				.each((gdt) => {
 					gone.group.position.x += off * gdt * 1.28;
-					return this.skipped || Math.abs(gone.group.position.x) > 20;
+					return this.skipped || Math.abs(gone.group.position.x) > (this.alley ? 6.6 : 20);
 				})
 				.catch(() => {});
 			if (duck) lower.append(duck.element);
@@ -3258,7 +3299,7 @@ export class Director {
 		let least = Number.POSITIVE_INFINITY;
 		for (const way of [1, -1])
 			for (const z of [4, -4, 0, 8, -8, 14, -14])
-				for (const x of [-14 * way, -20 * way])
+				for (const x of this.alley ? [-6.3 * way, -5 * way] : [-14 * way, -20 * way])
 					for (const angle of [0.4, -0.4]) {
 						const [px, , pz] = this.sightline({ x, z }, (Math.PI / 2) * way + angle, width, [a]);
 						// The camera pans with them, so look at both ends of the walk.
@@ -3355,19 +3396,20 @@ export class Director {
 		stage.wickets.bowler.reset();
 		stage.ball.object.visible = false;
 		stage.ballHolder = undefined;
-		const triumph = new Triumph(this.dice, stage.fieldingSide, 6, 0);
+		const middle = this.alley ? 0 : 6;
+		const triumph = new Triumph(this.dice, stage.fieldingSide, middle, 0);
 		let party: { step(dt: number): unknown } = triumph;
 		this.clock.each((gdt) => void party.step(gdt)).catch(() => {});
-		stage.camera.cut(this.fromRope(() => new THREE.Vector3(6, 1.2, 0), Math.PI / 2, 6, stage.fieldingSide, 0.45));
+		stage.camera.cut(this.fromRope(() => new THREE.Vector3(middle, 1.2, 0), Math.PI / 2, 6, stage.fieldingSide, 0.45));
 		hud.skippable(true);
 		await this.beat(6);
 		if (!this.skipped) {
 			const l = m.innings.map((i) => i.batting).find((t) => t !== w) as TeamId;
 			const others = stage.bringOut(l, TEAMS[l].players.slice(0, 6));
-			party = new Farewell(stage.fieldingSide, others, 6, 0);
+			party = new Farewell(stage.fieldingSide, others, middle, 0);
 			const line = [...stage.fieldingSide, ...others];
 			// Down the line, so that every pair of hands can be seen.
-			stage.camera.cut(this.fromRope(() => new THREE.Vector3(6.55, 1.2, 0.6), 0.45, 3.6, line, 0.35));
+			stage.camera.cut(this.fromRope(() => new THREE.Vector3(middle + 0.55, 1.2, 0.6), 0.45, 3.6, line, 0.35));
 			await this.beat(5.5);
 		}
 		this.endSkip();

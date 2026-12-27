@@ -1,6 +1,7 @@
-import { DEG } from "../core/math.ts";
+import { clamp, DEG } from "../core/math.ts";
 import { type Bowling, isSpin } from "../data/teams.ts";
 import { CIRCLE_R, CREASE_Z, ROPE_X, ROPE_Z, STUMPS_Z } from "./ballistics.ts";
+import { LANE } from "./boundary.ts";
 
 /** The fields any captain sets, which are all the computer uses. */
 type Standard = "attack" | "balanced" | "defend";
@@ -264,7 +265,13 @@ const FIELDS = {
 /** Half the pitch, with room for the batters and the bowler to run beside it. */
 const PITCH = { x: 1.9, z: STUMPS_Z + 1.2 };
 /** Keep to grass a fielder may stand on: inside the rope, and off the pitch. */
-export function onGrass({ x, z }: { x: number; z: number }): { x: number; z: number } {
+export function onGrass({ x, z }: { x: number; z: number }, alley = false): { x: number; z: number } {
+	if (alley) {
+		x = clamp(x, -LANE.x + 0.8, LANE.x - 0.8);
+		z = clamp(z, -LANE.z + 1, LANE.z - 1);
+		if (Math.abs(x) < PITCH.x) x = x < 0 ? -PITCH.x : PITCH.x;
+		return { x, z };
+	}
 	const k = Math.sqrt((x / (ROPE_X - 4)) ** 2 + (z / (ROPE_Z - 4)) ** 2);
 	if (k > 1) return { x: x / k, z: z / k };
 	if (Math.abs(x) < PITCH.x && Math.abs(z) < PITCH.z) return { x: x < 0 ? -PITCH.x : PITCH.x, z };
@@ -278,8 +285,43 @@ const inWorld = ({ name, angle, r }: Spot, side: 1 | -1): Position => {
 
 const standard = (p: FieldPreset): p is Standard => p === "attack" || p === "balanced" || p === "defend";
 
-/** Where the nine fielders stand for this kind of bowler. `outside` is how many the laws let out of the circle. */
-export function placeField(preset: FieldPreset, outside: Outside, side: 1 | -1, spin = false): Position[] {
+// Four fielders between the shops. Keep the run-up clear even with two straight riders.
+const laneSpot = (name: string, x: number, z: number) => ({ name, x, z });
+const point = laneSpot("Point", 4.8, 8);
+const cover = laneSpot("Cover", 4.7, 2);
+const midwicket = laneSpot("Midwicket", -4.7, 2);
+const midOff = laneSpot("Mid off", 3, -8);
+const midOn = laneSpot("Mid on", -3, -8);
+const longOff = laneSpot("Long off", 3.7, -16);
+const longOn = laneSpot("Long on", -3.7, -16);
+function alleyField(preset: FieldPreset, spin: boolean, outside: Outside) {
+	const slip = laneSpot("First slip", spin ? 2.1 : 2.9, spin ? 12 : 15);
+	const square = laneSpot("Square leg", -4.6, 8);
+	switch (preset) {
+		case "attack":
+			return [slip, cover, midwicket, midOn];
+		case "balanced":
+			return [point, midwicket, outside === 2 ? midOff : longOff, midOn];
+		case "defend":
+			return [point, square, longOff, longOn];
+		case "slipCordon":
+			return [slip, laneSpot("Second slip", 4.6, spin ? 11.6 : 13.8), laneSpot("Gully", 5, 10), midOn];
+		case "spinTrap":
+			return [slip, laneSpot("Silly point", 2.8, 6.9), laneSpot("Short leg", -2.9, 7), midOff];
+		case "deathRing":
+			return [cover, midwicket, longOff, longOn];
+	}
+}
+
+/** The outfielders for this kind of bowler and phase of the innings. */
+export function placeField(
+	preset: FieldPreset,
+	outside: Outside,
+	side: 1 | -1,
+	spin = false,
+	alley = false,
+): Position[] {
+	if (alley) return alleyField(preset, spin, outside).map((p) => ({ ...p, x: p.x * side }));
 	const kind = spin ? "spin" : "pace";
 	const spots = standard(preset) ? FIELDS[kind][outside][preset] : TACTICS[preset][kind][outside];
 	return spots.map((p) => inWorld(p, side));
@@ -367,7 +409,15 @@ const PLACES: Spot[] = [
 	s("Deep backward square", -115, 60),
 	s("Fine leg", -148, 58),
 ];
-export function placeName({ x, z }: { x: number; z: number }, side: 1 | -1): string {
+export function placeName({ x, z }: { x: number; z: number }, side: 1 | -1, alley = false): string {
+	if (alley) {
+		const off = x * side > 0;
+		if (z > STUMPS_Z) return off ? "Slip" : "Leg slip";
+		if (z > 5) return off ? "Point" : "Square leg";
+		if (z > -4) return off ? "Cover" : "Midwicket";
+		if (z > -12) return off ? "Mid off" : "Mid on";
+		return off ? "Long off" : "Long on";
+	}
 	const gap = (p: Spot) => {
 		const at = inWorld(p, side);
 		// A metre matters more near the bat than on the rope.
@@ -381,8 +431,8 @@ const UP_TO = 132;
 /** Does the keeper stand up to the stumps? Always for spin, and for the slower seamers once the ball is old. */
 export const keeperUp = (b: Bowling, inPowerplay: boolean) =>
 	isSpin(b) || (b.style === "medium" && b.pace <= UP_TO && !inPowerplay);
-export const keeperSpot = (up: boolean, side: 1 | -1) => ({
+export const keeperSpot = (up: boolean, side: 1 | -1, alley = false) => ({
 	name: "Wicketkeeper",
 	x: (up ? 0.18 : 0.45) * side,
-	z: STUMPS_Z + (up ? 1.15 : 13.5),
+	z: STUMPS_Z + (up ? 1.15 : alley ? 6.5 : 13.5),
 });

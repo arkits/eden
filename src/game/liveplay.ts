@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { clamp, damp, dist2d, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import type { Player } from "../data/teams.ts";
 import { type Actor, rootAt } from "../render/players.ts";
-import { CREASE_Z, ropeGap, STUMPS_Z } from "../sim/ballistics.ts";
+import { CREASE_Z, STUMPS_Z } from "../sim/ballistics.ts";
 import { FEET, type Fielder, type Play, type PlayEvent, type Race, type Spill } from "../sim/play.ts";
 import { Follower, type Stage } from "./stage.ts";
 
@@ -50,7 +50,7 @@ interface State {
 }
 
 /** Slow someone enough to pull up inside the rope. `most` is the speed that can be lost in so many metres. */
-function mindRope(v: THREE.Vector3, at: THREE.Vector3, most: (room: number) => number) {
+function mindRope(ropeGap: Play["rope"]["gap"], v: THREE.Vector3, at: THREE.Vector3, most: (room: number) => number) {
 	const out = (v.x * at.x + v.z * at.z) / Math.max(1, Math.hypot(at.x, at.z));
 	const limit = most(Math.max(0, ropeGap(at) - FEET - 0.1));
 	if (out > limit) v.multiplyScalar(limit / out);
@@ -382,7 +382,7 @@ export class LivePlay {
 			heading = toBall;
 		} else if (plan.act === "leap") {
 			clip = "catch_leap_back";
-			heading = fallInside(plan, toBall);
+			heading = fallInside(this.play.rope.gap, plan, toBall);
 		} else if (leaps) {
 			clip = "catch_leap";
 		} else if (plan.act === "catchLow" && !plan.again && plan.height < 0.45 && !keeper) {
@@ -397,6 +397,7 @@ export class LivePlay {
 		// Back from over the rope: they are inside it by now, and turn round to the ball.
 		else if (f.goal && /^(pickup|catch)/.test(plan.act)) {
 			const from = { x: plan.x - Math.sin(heading) * 0.6, z: plan.z - Math.cos(heading) * 0.6 };
+			const ropeGap = this.play.rope.gap;
 			if (ropeGap(from) < ropeGap(plan) && ropeGap(from) < 0.4 && ropeGap(f.goal) > ropeGap(plan))
 				heading = Math.atan2(plan.x - f.goal.x, plan.z - f.goal.z);
 		}
@@ -438,7 +439,7 @@ export class LivePlay {
 		if (!running && moving) {
 			const speed = Math.max(0, v0.length() - v1.length() - T * 3);
 			carry.copy(v0).setLength(speed);
-			mindRope(carry, to, (room) => room * 5);
+			mindRope(this.play.rope.gap, carry, to, (room) => room * 5);
 			v1.add(carry);
 		}
 		const most = T * clamp(v0.length() + 7 * T + (plan.act === "dive" || plan.act === "ropeDive" ? 2.5 : 0), 1.6, 8.6);
@@ -471,7 +472,7 @@ export class LivePlay {
 		f.led = false;
 		if (dt > 0) {
 			const v = p.clone().sub(was).divideScalar(dt).clampLength(0, 7);
-			if (this.inHand === s) mindRope(v, p, (room) => Math.sqrt(12 * room));
+			if (this.inHand === s) mindRope(this.play.rope.gap, v, p, (room) => Math.sqrt(12 * room));
 			f.vx = v.x;
 			f.vz = v.z;
 			f.speed = v.length();
@@ -808,7 +809,7 @@ export const bailsOff = ({ race, runout, t }: Play) =>
 /** Metres a fielder goes backwards in a leap, from the catch to lying flat. */
 const FALL = 1.7;
 /** The way to face for a leap at `at`, turned from `heading` just enough to come down on the right side of the rope. */
-function fallInside(at: { x: number; z: number }, heading: number) {
+function fallInside(ropeGap: Play["rope"]["gap"], at: { x: number; z: number }, heading: number) {
 	const room = (h: number) => ropeGap({ x: at.x - Math.sin(h) * FALL, z: at.z - Math.cos(h) * FALL });
 	const ways = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6].map((by) => heading + by);
 	return ways.find((h) => room(h) > 0.9) ?? ways.reduce((a, b) => (room(b) > room(a) ? b : a));

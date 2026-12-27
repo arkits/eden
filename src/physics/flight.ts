@@ -1,5 +1,6 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { BALL_R, type Ball, ROPE_X, ROPE_Z, ropeRatio, type Sample } from "../sim/ballistics.ts";
+import { BALL_R, type Ball, type Sample } from "../sim/ballistics.ts";
+import { type Boundary, OVAL } from "../sim/boundary.ts";
 import { rapier } from "./rapier.ts";
 
 export const STEP = 1 / 120;
@@ -82,7 +83,7 @@ class Lab {
 let lab: Lab | undefined;
 
 /** Send a struck ball on its way and see where it goes. */
-export function flight(b: Ball, maxT = 9): Flight {
+export function flight(b: Ball, maxT = 9, boundary: Boundary = OVAL): Flight {
 	lab ??= new Lab();
 	const { world, body } = lab;
 	const v = { ...b.v };
@@ -103,8 +104,8 @@ export function flight(b: Ball, maxT = 9): Flight {
 		const t = i * STEP;
 		const speed = Math.hypot(v.x, v.y, v.z);
 		// A ball lobbed back from hands beyond the rope is on its way in.
-		const outward = x * v.x * ROPE_Z ** 2 + z * v.z * ROPE_X ** 2 >= 0;
-		const over = rope === undefined && outward && ropeRatio({ x, z }) >= 1;
+		const outward = boundary.outward({ x, z }, v);
+		const over = rope === undefined && outward && boundary.ratio({ x, z }) >= 1;
 		const still = y < BALL_R + 0.01 && Math.hypot(v.x, v.z) < 0.05 && Math.abs(v.y) < 0.2;
 		if (rope === undefined && (i % 4 === 0 || over || still)) path.push({ t, x, y, z, speed, bounces: count });
 		if (over) rope = t;
@@ -112,7 +113,7 @@ export function flight(b: Ball, maxT = 9): Flight {
 			last = i;
 			break;
 		}
-		const outside = ropeRatio({ x, z }) > 1.05;
+		const outside = boundary.ratio({ x, z }) > 1.05;
 		fly(v, STEP);
 		if (!outside && y + v.y * STEP > BALL_R + 0.02) {
 			// Clear of everything it could touch.

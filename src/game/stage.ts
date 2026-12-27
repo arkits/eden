@@ -54,7 +54,7 @@ export class Stage {
 	readonly ball: BallView;
 	readonly guides = new Guides();
 	/** Physics for whatever is loose: ball, stumps, bails. */
-	readonly arena = new Arena();
+	readonly arena: Arena;
 	readonly camera: CameraRig;
 	readonly umpires: { main: Actor; leg: Actor };
 	recorder: Recorder;
@@ -64,6 +64,7 @@ export class Stage {
 	ballHolder?: Actor;
 	/** 0-1 ambient mood of the crowd. */
 	mood = 0.25;
+	private active?: Set<string>;
 	private fielders = new Map<string, Actor>();
 	private readonly batters = new Map<string, Actor>();
 	private readonly frustum = new THREE.Frustum();
@@ -84,12 +85,14 @@ export class Stage {
 		this.stadium = p.stadium;
 		this.field = p.field;
 		this.venue = p.venue;
+		this.arena = new Arena(p.venue === "gully");
 		this.fx = new FieldEffects(p.world.night);
 		this.kit = p.kit;
 		this.wickets = p.wickets;
 		this.ball = new BallView(p.kit.ball);
 		this.ball.addTo(this.world);
 		this.camera = new CameraRig(this.world);
+		this.camera.street = this.venue === "gully";
 		const { scene } = this.world;
 		scene.add(
 			this.stadium.group,
@@ -119,7 +122,10 @@ export class Stage {
 			scene.add(a.group);
 			return a;
 		};
-		this.umpires = { main: ump(-0.35, -12.9, 0, OFFICIALS.main), leg: ump(-21, 9, Math.PI / 2, OFFICIALS.leg, 5) };
+		this.umpires = {
+			main: ump(-0.35, -12.9, 0, OFFICIALS.main),
+			leg: ump(p.venue === "gully" ? -6.45 : -21, 9, Math.PI / 2, OFFICIALS.leg, 5),
+		};
 		this.recorder = new Recorder([], []);
 	}
 
@@ -156,6 +162,7 @@ export class Stage {
 		this.stadium.group.visible = this.field.group.visible = !on;
 		this.umpires.main.hidden = this.umpires.leg.hidden = on;
 		this.arena.setNets(on);
+		this.camera.street = this.venue === "gully" && !on;
 	}
 
 	get inNets() {
@@ -167,6 +174,7 @@ export class Stage {
 		for (const a of this.fielders.values()) a.dispose();
 		for (const a of this.batters.values()) a.dispose();
 		this.fielders.clear();
+		this.active = undefined;
 		this.batters.clear();
 		this.dropFilmed();
 		// The same names may be back, but not the same bodies.
@@ -183,8 +191,13 @@ export class Stage {
 		if (!a) throw new Error(`${id} is not on the field`);
 		return a;
 	}
+	/** The other squad members stay off camera and out of the replay until their turn to bowl. */
+	selectField(ids: string[]) {
+		this.active = new Set(ids);
+		for (const [id, a] of this.fielders) if (!this.active.has(id)) a.group.visible = false;
+	}
 	get fieldingSide() {
-		return [...this.fielders.values()];
+		return this.active ? Array.from(this.active, (id) => this.fielder(id)) : [...this.fielders.values()];
 	}
 
 	/** Batters at the crease. Anyone else is taken off. */
@@ -224,7 +237,7 @@ export class Stage {
 	/** Everyone in the picture. */
 	get allActors(): Actor[] {
 		if (this.reviewing) return this.filmed;
-		return [...this.fielders.values(), ...this.batters.values(), this.umpires.main, this.umpires.leg];
+		return [...this.fieldingSide, ...this.batters.values(), this.umpires.main, this.umpires.leg];
 	}
 
 	/** Let go of the ball where it is, moving at `v`, and let it bounce off whatever it meets. */
@@ -241,7 +254,7 @@ export class Stage {
 	/** Start recording, rebuilding the buffer if the cast has changed. */
 	record() {
 		const actors = this.allActors;
-		const key = [...this.fielders.keys(), ...this.batters.keys()].join();
+		const key = [...(this.active ?? this.fielders.keys()), ...this.batters.keys()].join();
 		if (key !== this.castKey) {
 			this.castKey = key;
 			this.dropFilmed();
@@ -357,6 +370,7 @@ export class Stage {
 	}
 
 	dispose() {
+		this.active = undefined;
 		for (const a of this.allActors) a.dispose();
 		this.dropFilmed();
 		this.practice?.dispose();

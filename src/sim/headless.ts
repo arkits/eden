@@ -5,6 +5,7 @@ import { aiField, aiPickBowler, aiPlan, aiRunMargin, aiShot, aiTiming, DIFFICULT
 import type { Trace } from "./analytics.ts";
 import { STUMPS_Z } from "./ballistics.ts";
 import { byeChance, type Contact, lbwCheck, offPads, pastKeeper, playShot, resolveMiss } from "./batting.ts";
+import { ALLEY } from "./boundary.ts";
 import { conditions, slippery } from "./conditions.ts";
 import { bowl, type Delivery, isWide } from "./delivery.ts";
 import { keeperSpot, keeperUp, placeField } from "./field.ts";
@@ -73,7 +74,8 @@ export function simulateBall(
 	const kind = bowler.bowl as NonNullable<Player["bowl"]>;
 	const up = keeperUp(kind, m.inPowerplay);
 	const pitch = conditions(m, venue);
-	const spots = placeField(aiField(rng, m), m.maxOutside, side, isSpin(kind));
+	const alley = venue.id === "gully";
+	const spots = placeField(aiField(rng, m), m.maxOutside, side, isSpin(kind), alley);
 	const d = bowl(
 		rng,
 		bowler,
@@ -84,21 +86,29 @@ export function simulateBall(
 	const wide = isWide(d, side);
 	const intent = aiShot(rng, d, m, side, wide, spots);
 	const settled = settledness(m.striker.balls);
-	const c = playShot(rng, d, intent, aiTiming(rng, d, batter, settled, tune, intent.kind === "loft"), {
-		batter,
-		side,
-		window: 1,
-		settled,
-	});
+	const c = playShot(
+		rng,
+		d,
+		intent,
+		aiTiming(rng, d, batter, settled, tune, intent.kind === "loft"),
+		{
+			batter,
+			side,
+			window: 1,
+			settled,
+		},
+		alley,
+	);
 	Object.assign(trace, { delivery: d, contact: c });
 	const extra = d.noball ? "noball" : undefined;
 	const kmh = Math.round(d.kmh);
 
 	if (c.playedOn && m.canBeOut("bowled", extra))
 		return m.record({ runs: 0, kmh, extra, wicket: { how: "bowled", who: "striker" } });
-	const field = () => makeFielders(TEAMS[i.bowling].players, bowler.id, spots, keeperSpot(up, side));
+	const field = () => makeFielders(TEAMS[i.bowling].players, bowler.id, spots, keeperSpot(up, side, alley));
 	const live = (from: Vec3, v: Vec3, off?: Extras, fielders = field(), past?: Fielder) => {
 		const play = new Play({
+			boundary: alley ? ALLEY : undefined,
 			rng,
 			from,
 			v,

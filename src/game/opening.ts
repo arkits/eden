@@ -163,8 +163,11 @@ export class Opening {
 	/** Where people come on to the field: beside one of the big screens, `inside` metres in from the rope. */
 	private gate(inside: number) {
 		const a = this.rng.pick([45, 225]) * DEG;
-		const at = { x: Math.cos(a) * (ROPE_X - inside), z: Math.sin(a) * (ROPE_Z - inside) };
-		const heading = Math.atan2(-Math.cos(a) * ROPE_Z, -Math.sin(a) * ROPE_X);
+		const alley = this.d.venue === "gully";
+		const at = alley
+			? { x: 0, z: Math.sin(a) > 0 ? 17 : -17 }
+			: { x: Math.cos(a) * (ROPE_X - inside), z: Math.sin(a) * (ROPE_Z - inside) };
+		const heading = alley ? (at.z > 0 ? Math.PI : 0) : Math.atan2(-Math.cos(a) * ROPE_Z, -Math.sin(a) * ROPE_X);
 		const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
 		/** Stand someone `right` of the middle of a picture taken from in front, and `back` towards the boards. */
 		const place = (who: Actor, right: number, back: number) =>
@@ -208,6 +211,7 @@ export class Opening {
 	}
 	/** Along the rows of a full stand. */
 	private crowd(seconds: number) {
+		if (this.d.venue === "gully") return this.film(shots.laneCrowd(this.rng.pick([1, -1])), seconds);
 		const mid = this.rng.pick([135, 315]);
 		const turn = this.rng.pick([1, -1]);
 		const [c, s] = [Math.cos(mid * DEG), Math.sin(mid * DEG)];
@@ -220,6 +224,7 @@ export class Opening {
 	}
 	/** Pull back from the big screen. */
 	private screen(seconds: number) {
+		if (this.d.venue === "gully") return this.film(shots.laneScreen(this.rng.pick([1, -1])), seconds);
 		const s = this.rng.pick([1, -1]);
 		return this.film((t) => {
 			const k = glideTo(t, seconds + 0.6);
@@ -233,6 +238,8 @@ export class Opening {
 	}
 	/** Skimming the grass beside the boundary rope. */
 	private rope(seconds: number) {
+		if (this.d.venue === "gully")
+			return this.film(shots.glide([-5.8, 0.42, -9], [-5.8, 0.7, -2], [-3, 2, 9], [-2, 2, 14], 45, seconds), seconds);
 		const from = this.rng.pick([192, 282]);
 		const on = (deg: number, inside: number, y: number) =>
 			v(Math.cos(deg * DEG) * (ROPE_X - inside), y, Math.sin(deg * DEG) * (ROPE_Z - inside));
@@ -284,7 +291,7 @@ export class Opening {
 			});
 		} finally {
 			main.place(-0.35, -12.9, 0);
-			leg.place(-21, 9, Math.PI / 2);
+			leg.place(this.d.venue === "gully" ? -6.45 : -21, 9, Math.PI / 2);
 			main.play("ump_idle", { fade: 0 });
 			// Out of step with each other.
 			leg.play("ump_idle", { fade: 0, from: 5 });
@@ -293,7 +300,7 @@ export class Opening {
 	/** Last words in a ring, arms round shoulders. */
 	private async huddle() {
 		const { stage } = this.d;
-		const [x, z] = [13, 3];
+		const [x, z] = [this.d.venue === "gully" ? 0 : 13, 3];
 		const side = stage.fieldingSide;
 		const { ballHolder } = stage;
 		stage.ballHolder = undefined;

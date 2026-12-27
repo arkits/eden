@@ -1343,6 +1343,11 @@ kbd {
 	touch-action: none;
 	cursor: crosshair;
 }
+@media (min-height: 521px) {
+	.oval.alley {
+		width: min(100%, calc(var(--u) * 29));
+	}
+}
 .oval svg {
 	display: block;
 	width: 100%;

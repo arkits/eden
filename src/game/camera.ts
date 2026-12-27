@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { clamp, DEG, damp, lerp, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import type { World } from "../render/world.ts";
 import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
+import { LANE } from "../sim/boundary.ts";
 
 export interface View {
 	pos: THREE.Vector3;
@@ -25,7 +26,12 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export const lens = (width: number, distance: number) => (2 * Math.atan((width * 9) / 32 / distance)) / DEG;
 
 /** Metres from a point to the rope along a heading. */
-export function toRope(at: { x: number; z: number }, heading: number) {
+export function toRope(at: { x: number; z: number }, heading: number, alley = false) {
+	if (alley) {
+		const distance = (p: number, d: number, edge: number) =>
+			Math.abs(d) < 1e-8 ? Infinity : (Math.sign(d) * edge - p) / d;
+		return Math.max(0, Math.min(distance(at.x, Math.sin(heading), LANE.x), distance(at.z, Math.cos(heading), LANE.z)));
+	}
 	const [x, z] = [Math.sin(heading) / ROPE_X, Math.cos(heading) / ROPE_Z];
 	const [px, pz] = [at.x / ROPE_X, at.z / ROPE_Z];
 	const [a, b, c] = [x * x + z * z, px * x + pz * z, px * px + pz * pz - 1];
@@ -148,9 +154,27 @@ export function mainView(pos: [number, number, number], { toRelease, toBat }: Mo
 	return { pos: p, look: v(0, lerp(0.75, 1.05, down), z), fov: lens(curve(PUSH[push], at), away), stiff: 18 };
 }
 
+/** Move long lenses and orbiting replay cameras in front of the shopfronts.
+ * Keep the subject and projected size fixed as the camera moves up the sightline. */
+export function laneView(view: View): View {
+	const { pos, look, fov } = view;
+	if (Math.abs(pos.x) <= 6.95 && Math.abs(pos.z) <= 25.3) return view;
+	const target = v(clamp(look.x, -6.4, 6.4), look.y, clamp(look.z, -24, 24));
+	const back = pos.clone().sub(target);
+	const limit = (d: number, at: number, edge: number) => (d === 0 ? 1 : (Math.sign(d) * edge - at) / d);
+	const k = Math.min(1, limit(back.x, target.x, 6.95), limit(back.z, target.z, 25.3));
+	return {
+		...view,
+		pos: target.clone().addScaledVector(back, k),
+		look,
+		fov: Math.min(72, (2 * Math.atan(Math.tan((fov * DEG) / 2) / k)) / DEG),
+	};
+}
+
 /** A broadcast gallery: cuts between shots, and operates each one with a little human lag. */
 export class CameraRig {
 	private readonly world: World;
+	street = false;
 	private shot: Shot;
 	private t = 0;
 	private fresh = true;
@@ -212,7 +236,8 @@ export class CameraRig {
 			this.next = undefined;
 		}
 		const cam = this.world.camera;
-		const w = this.shot(this.t, dt);
+		const shot = this.shot(this.t, dt);
+		const w = this.street ? laneView(shot) : shot;
 		const k = this.fresh ? 1e6 : (w.stiff ?? 7);
 		// Focus is pulled from one subject to the next over a third of a second or so.
 		if (this.fresh || !w.focus || !this.focus) this.focus = w.focus?.clone();
@@ -302,16 +327,39 @@ const STANDS = { y: 8, back: 25 };
 const TOP = 0.84;
 
 export const shots = {
+	laneCrowd(side: number): Shot {
+		return shots.glide(
+			[-2 * side, 1.6, 12 * side],
+			[-2 * side, 1.95, 16 * side],
+			[8.6 * side, 1.35, 17 * side],
+			[8.6 * side, 1.35, 21 * side],
+			22,
+			4,
+		);
+	},
+	laneScreen(side: number): Shot {
+		return shots.glide([-2 * side, 5, 1], [-5 * side, 3, 3], [9 * side, 9, 0], [9 * side, 8.6, 0], 27, 4);
+	},
 	/**
 	 * The classic gantry shot from behind the bowler's arm. It tightens as the bowler runs in, then pushes in on the
 	 * striker as the ball arrives. A ball that beats the bat is followed through to the keeper.
 	 */
-	end(pos: [number, number, number], moment: () => Moment, push: Push, ball: At): Shot {
+	end(pos: [number, number, number], moment: () => Moment, push: Push, ball: At, mark?: () => number): Shot {
 		let past = 0;
 		return (_, dt) => {
 			const m = moment();
 			past = m.toBat === 0 ? past + dt : 0;
 			const w = mainView(pos, m, push, past + LAG);
+			// In the alley the bowler starts just a few metres from the camera.
+			// Open up enough to keep both the run-up and the striker in frame.
+			if (mark && m.toBat === undefined) {
+				const near = Math.atan2(w.pos.y, Math.max(1, mark() - w.pos.z));
+				const far = Math.atan2(w.pos.y - 2.3, 9 - w.pos.z);
+				const k = smoothstep(0, 0.7, m.toRelease);
+				w.fov = lerp(w.fov, Math.max(w.fov, ((near - far) / DEG) * 1.45), k);
+				w.look.y = lerp(w.look.y, w.pos.y - (w.look.z - w.pos.z) * Math.tan((near + far) * 0.5), k);
+				w.stiff = 12;
+			}
 			w.look.z += past && clamp(ball().z - 9.5, 0, 14) * 0.5;
 			return w;
 		};

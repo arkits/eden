@@ -77,7 +77,7 @@ export const VENUES: Record<VenueId, Venue> = {
 		name: "Gully",
 		city: "Mumbai",
 		time: "day",
-		blurb: "Street cricket on hot asphalt. Quick bounce and very little turn.",
+		blurb: "A 12 m Mumbai alley. Four outfielders, a soft ball and short boundaries.",
 		bounce: 1.09,
 		pace: 1.04,
 		turn: 0.72,

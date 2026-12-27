@@ -5,6 +5,7 @@ import type { Strip } from "../game/strips.ts";
 import type { Analytics } from "../sim/analytics.ts";
 import { CREASE_Z, ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 import type { Footwork } from "../sim/batting.ts";
+import { LANE } from "../sim/boundary.ts";
 import type { VariationInfo } from "../sim/delivery.ts";
 import type { Sound } from "../sim/reviews.ts";
 import { type BatterCard, type BowlerCard, type Innings, type Match, oversText } from "../sim/rules.ts";
@@ -73,6 +74,7 @@ export class Hud {
 	private cued?: string;
 	/** Every ball of the match being shown, for the charts. */
 	analytics?: Analytics;
+	alley = false;
 
 	constructor(root: HTMLElement, emit: (a: Action) => void, mode: HudMode = "match") {
 		this.root = root;
@@ -276,7 +278,7 @@ export class Hud {
 				"div",
 				{ class: `wagon charts team-${team}` },
 				h("header", null, h("h3", null, "Wagon wheel"), h("p", null, `${b.player.short} ${b.runs} (${b.balls})`)),
-				...wagonPanel(balls, b.player.name),
+				...wagonPanel(balls, b.player.name, this.alley),
 			),
 			seconds,
 		);
@@ -434,6 +436,7 @@ export class Hud {
 	drawRadar(
 		p:
 			| {
+					alley?: boolean;
 					fielders: { x: number; z: number }[];
 					batters: { x: number; z: number }[];
 					ball?: { x: number; z: number };
@@ -447,14 +450,15 @@ export class Hud {
 		const g = this.radar.getContext("2d") as CanvasRenderingContext2D;
 		// Drawn at 340 by 360, on twice as many pixels to stay sharp on the largest setting.
 		g.setTransform(2, 0, 0, 2, 0, 0);
-		const s = 2.2;
+		const s = p.alley ? 7.7 : 2.2;
 		const f = p.flip ? 1 : -1;
 		const X = (x: number) => 170 + x * s * f;
 		const Y = (z: number) => 180 + z * s * f;
 		g.clearRect(0, 0, 340, 360);
 		g.fillStyle = "#07130db8";
 		g.beginPath();
-		g.ellipse(170, 180, ROPE_X * s, ROPE_Z * s, 0, 0, 7);
+		if (p.alley) g.rect(170 - LANE.x * s, 180 - LANE.z * s, 2 * LANE.x * s, 2 * LANE.z * s);
+		else g.ellipse(170, 180, ROPE_X * s, ROPE_Z * s, 0, 0, 7);
 		g.fill();
 		g.strokeStyle = "#f4f1e6";
 		g.lineWidth = 2.5;
@@ -462,16 +466,24 @@ export class Hud {
 		g.strokeStyle = "#f4f1e655";
 		g.lineWidth = 1.5;
 		g.beginPath();
-		g.arc(170, Y(10 * f), 27.4 * s, 0, Math.PI);
-		g.arc(170, Y(-10 * f), 27.4 * s, Math.PI, 0);
-		g.closePath();
-		g.stroke();
+		if (!p.alley) {
+			g.arc(170, Y(10 * f), 27.4 * s, 0, Math.PI);
+			g.arc(170, Y(-10 * f), 27.4 * s, Math.PI, 0);
+			g.closePath();
+			g.stroke();
+		}
 		g.fillStyle = "#c9ad7d";
 		g.fillRect(166, 180 - 10 * s, 8, 20 * s);
 		// The creases, which is where a run ends.
 		g.fillStyle = "#f4f1e6";
 		for (const z of [-CREASE_Z, CREASE_Z]) g.fillRect(162, 180 + z * s - 0.75, 16, 1.5);
 		if (p.aim !== undefined) {
+			if (p.alley) {
+				g.save();
+				g.beginPath();
+				g.rect(170 - LANE.x * s, 180 - LANE.z * s, 2 * LANE.x * s, 2 * LANE.z * s);
+				g.clip();
+			}
 			const sx = X(0);
 			const sy = Y(9);
 			g.fillStyle = "#ffb42e55";
@@ -480,6 +492,7 @@ export class Hud {
 			for (let k = -1; k <= 1; k += 0.25)
 				g.lineTo(X(Math.sin(p.aim + k * 0.16) * 64), Y(9 + Math.cos(p.aim + k * 0.16) * 64));
 			g.fill();
+			if (p.alley) g.restore();
 		}
 		g.fillStyle = "#f4f1e6";
 		for (const q of p.fielders) {
@@ -804,7 +817,7 @@ export class Hud {
 								),
 								key("review"),
 							),
-						view === "card" || !this.analytics ? this.innings(i) : chartView(view, this.analytics, m, k),
+						view === "card" || !this.analytics ? this.innings(i) : chartView(view, this.analytics, m, k, this.alley),
 					),
 				);
 			};

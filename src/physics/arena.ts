@@ -70,7 +70,7 @@ export class Arena {
 	loose = false;
 	onKnock?: Knock;
 
-	constructor() {
+	constructor(street = false) {
 		const { R } = this;
 		this.world = new R.World({ x: 0, y: -9.81, z: 0 });
 		this.world.timestep = STEP;
@@ -85,8 +85,10 @@ export class Arena {
 			"turf",
 		);
 		this.stadium = this.world.createRigidBody(R.RigidBodyDesc.fixed());
-		for (const w of boardWalls(R)) this.solid(w, this.stadium, "boards");
-		for (const w of this.rope()) this.solid(w, this.stadium, "turf");
+		if (!street) {
+			for (const w of boardWalls(R)) this.solid(w, this.stadium, "boards");
+			for (const w of this.rope()) this.solid(w, this.stadium, "turf");
+		}
 		this.ball = this.world.createRigidBody(
 			R.RigidBodyDesc.dynamic().setTranslation(0, -5, 0).setCcdEnabled(true).setAngularDamping(0.6).setEnabled(false),
 		);
