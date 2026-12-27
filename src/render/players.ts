@@ -89,6 +89,16 @@ const TURNS = /^(appeal_turn|bat_turn)$/;
 /** People shake hands with the right and hug right arm over left, whichever hand they bowl with. */
 const RIGHT_HANDED = /^(handshake|hug_front)$/;
 const UP = new THREE.Vector3(0, 1, 0);
+/** A whole player, however they are standing, in their own space. */
+const REACH = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 1.9);
+
+/** Each player has some fifty pieces, for every distance and with or without a hat, and shows about eight at a time. */
+class Piece extends THREE.SkinnedMesh {
+	override updateMatrixWorld(force?: boolean) {
+		// `cull` picks what shows before the frame is drawn, so whatever comes into view is put in place in time.
+		if (this.visible) super.updateMatrixWorld(force);
+	}
+}
 
 interface Part {
 	/** Shape key names in order. */
@@ -590,9 +600,14 @@ export class PlayerKit {
 		const shadows: ActorParts["shadows"] = [];
 
 		const add = (list: THREE.SkinnedMesh[], geometry: THREE.BufferGeometry, material: THREE.Material) => {
-			const m = new THREE.SkinnedMesh(geometry, material);
+			const m = new Piece(geometry, material);
+			// It goes where the player goes.
+			m.matrixAutoUpdate = false;
 			m.bind(skeleton, new THREE.Matrix4());
 			m.frustumCulled = false;
+			// How far off it is decides what is drawn first. Left to measure that itself, three.js moves every point of the
+			// shape by its bones, which held the picture up whenever someone new came out.
+			m.boundingSphere = REACH;
 			m.receiveShadow = true;
 			m.visible = false;
 			model.add(m);
@@ -675,7 +690,6 @@ export class PlayerKit {
 				caster.castShadow = true;
 				caster.receiveShadow = false;
 				caster.frustumCulled = true;
-				caster.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 1.9);
 				shadows.push({ mesh: caster, far: level === 2, hat });
 			}
 		});
