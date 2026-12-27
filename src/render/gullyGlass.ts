@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { clamp, Rng } from "../core/math.ts";
 import type { PlayEvent } from "../sim/play.ts";
+import { CARS } from "./gullyCars.ts";
 
 // Two rows of flats over the shops either side of the clock, mirrored at the other end.
 // The glass in env_gully.py is at 94.41 - 65, just behind the sashes.
@@ -37,7 +38,20 @@ type Boundary = Extract<PlayEvent, { type: "boundary" }>;
 export function windowHit(e: Boundary, roll: number) {
 	if (e.runs !== 6 || e.by || e.overthrow || roll >= 0.5) return;
 	const { p, v } = e;
-	const z = Math.sign(p.z) * GLASS;
+	const end = Math.sign(p.z);
+	const drive = (end * CARS.z - p.z) / v.z;
+	if (drive > 0 && drive < 0.65) {
+		const x = (p.x + v.x * drive) * end;
+		const y = p.y + v.y * drive - 4.905 * drive ** 2;
+		const centre = x < 0 ? CARS.saloon : CARS.taxi;
+		// Keep the ball clear of the bonnet. A shot already skimming the road cannot climb back up.
+		if (p.y >= 1 && y > 0 && Math.hypot(x - centre, y - CARS.y) < 2.2) {
+			const offset = clamp((x - centre) * 0.32, -0.37, 0.37);
+			const target = new THREE.Vector3((centre + offset) * end, CARS.y, end * (CARS.z - 0.009));
+			return { from: new THREE.Vector3().copy(p), target, time: drive, car: true, offset };
+		}
+	}
+	const z = end * GLASS;
 	const time = (z - p.z) / v.z;
 	// The boundary stays live on camera for 1.6 seconds, including the falling glass.
 	if (!(time > 0 && time * STRETCH + SCATTER < 1.6)) return;
@@ -47,7 +61,7 @@ export function windowHit(e: Boundary, roll: number) {
 	const floor = y < 10 ? FLOORS[0] : FLOORS[1];
 	if (!pane || Math.hypot(pane - x, floor - y) > 2.5) return;
 	const target = new THREE.Vector3(pane + clamp((x - pane) * 0.22, -0.31, 0.31), floor - 0.12, z);
-	return { from: new THREE.Vector3().copy(p), target, time };
+	return { from: new THREE.Vector3().copy(p), target, time, car: false, offset: 0 };
 }
 
 /** A punched-out centre, chipped edges and branching hairline fractures, all on one pane. */
@@ -104,11 +118,15 @@ function fracture(rng: Rng) {
 export class GullyGlass {
 	readonly frames = sashes();
 	readonly damage = new THREE.Group();
+	private readonly cracks: THREE.Mesh;
+	private readonly indicators = new THREE.Group();
+	flashes = true;
 	private readonly pieces: THREE.InstancedMesh;
 	private readonly chip = new THREE.Object3D();
 	private readonly speeds: THREE.Vector3[] = [];
 	private hit?: ReturnType<typeof windowHit>;
 	private age = 0;
+	private duration = 0;
 
 	constructor() {
 		const rng = new Rng(462);
@@ -135,8 +153,20 @@ export class GullyGlass {
 			);
 			this.pieces.setColorAt(i, new THREE.Color(rng.pick([0x72a9ba, 0xc0f4ff, 0xffffff, 0xffeed2])));
 		}
-		this.damage.add(fracture(rng), this.pieces);
+		this.cracks = fracture(rng);
+		const lens = new THREE.BoxGeometry(0.176, 0.053, 0.012);
+		const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 1.55, 0.09) });
+		for (const side of [-1, 1]) {
+			const light = new THREE.Mesh(lens, glow);
+			light.position.set(side * CARS.lampX, CARS.lampY - CARS.y, 1.36);
+			this.indicators.add(light);
+		}
+		this.damage.add(this.cracks, this.pieces, this.indicators);
 		this.damage.visible = false;
+	}
+
+	get car() {
+		return this.hit?.car ?? false;
 	}
 
 	reset() {
@@ -147,10 +177,19 @@ export class GullyGlass {
 	start(e: Boundary, roll: number) {
 		this.hit = windowHit(e, roll);
 		if (!this.hit) return;
-		const { target, time } = this.hit;
-		this.age = -time * STRETCH;
+		const { target, time, car } = this.hit;
+		// Give the much shorter run to a windscreen enough time on camera.
+		this.duration = Math.max(car ? 0.48 : 0, time * STRETCH);
+		this.age = -this.duration;
+		this.indicators.position.x = this.hit.offset;
+		this.cracks.rotation.x = car ? -Math.atan(CARS.rake) : 0;
+		this.cracks.scale.setScalar(car ? 0.45 : 1);
 		this.damage.position.copy(target);
 		this.damage.rotation.y = target.z > 0 ? Math.PI : 0;
+		if (car) {
+			const pos = new THREE.Vector3(target.x - Math.sign(target.x) * 1.62, 1.65, Math.sign(target.z) * 19.7);
+			return { pos, look: target.clone().setY(0.88), focus: target, fov: 29 };
+		}
 		// Stand just beside the incoming ball so it stays in shot on the way in.
 		// A flat camera would lose a steep six above the frame until the last instant.
 		const pos = target.clone().lerp(this.hit.from, 0.6);
@@ -171,7 +210,7 @@ export class GullyGlass {
 		this.age += dt;
 		if (before >= 0) return false;
 		// Ease into a brief slow-motion close-up with the ball still in frame.
-		const u = Math.min(1, 1 + this.age / (STRETCH * time));
+		const u = Math.min(1, 1 + this.age / this.duration);
 		const t = time * u * (STRETCH - (STRETCH - 1) * u);
 		ball.lerpVectors(from, target, t / time);
 		ball.y += 4.905 * t * (time - t);
@@ -181,15 +220,26 @@ export class GullyGlass {
 	draw(age = this.age) {
 		if (!this.hit) return;
 		this.damage.visible = age >= 0;
+		const { car, offset } = this.hit;
+		this.indicators.visible = car && this.flashes && ((age >= 0.2 && age < 0.32) || (age >= 0.46 && age < 0.58));
 		this.pieces.visible = age < SCATTER;
 		if (!this.damage.visible || !this.pieces.visible) return;
 		const chip = this.chip;
+		const scale = car ? 0.62 : 1;
 		this.speeds.forEach((v, i) => {
-			chip.position.copy(v).multiplyScalar(age + 0.035);
+			chip.position.copy(v).multiplyScalar((age + 0.035) * scale);
 			chip.position.y -= 4.905 * age ** 2;
+			// Pieces that land on the bonnet skip once before settling.
+			if (car && chip.position.z < 1.3 && Math.abs(chip.position.x - offset) < 0.73) {
+				const drop = CARS.y - 0.99;
+				const vy = v.y * scale;
+				const speed = Math.sqrt(vy ** 2 + 19.62 * (drop + vy * 0.035));
+				const after = age - (vy + speed) / 9.81;
+				if (after > 0) chip.position.y = -drop + Math.max(0, 0.35 * speed * after - 4.905 * after ** 2);
+			}
 			chip.rotation.set(i + v.z * 8 * age, v.x * 6 * age, i * 3 + v.y * 5 * age);
 			const size = (0.035 + (i % 6) * 0.018) * clamp((SCATTER - age) * 5, 0, 1);
-			chip.scale.set(size * 0.6, size, size);
+			chip.scale.set(size * 0.6, size, size).multiplyScalar(scale);
 			chip.updateMatrix();
 			this.pieces.setMatrixAt(i, chip.matrix);
 		});

@@ -4,6 +4,7 @@ import { Rng } from "../core/math.ts";
 import { CREASE_Z, STUMPS_Z } from "../sim/ballistics.ts";
 import { LANE } from "../sim/boundary.ts";
 import { NOISE } from "./glsl.ts";
+import { CARS } from "./gullyCars.ts";
 import { canvas, canvasTexture, normalFromHeight, PITCH_L, PITCH_W } from "./textures.ts";
 
 /** Old limewash. Use the building's own metre-scaled UVs so rain streaks
@@ -222,6 +223,10 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>, night: b
 					// The parked three-wheelers face opposite ways at the two ends.
 					vec2 wheel=vec2(vRoad.x+4.6*sign(vRoad.y),p.y-23.4);
 					ground*=1.0-0.69*(1.0-smoothstep(0.55,1.24,length(wheel/vec2(1.59,0.93))));
+					float laneX=vRoad.x*sign(vRoad.y);
+					float dx=min(abs(laneX-${CARS.taxi}),abs(laneX-(${CARS.saloon})));
+					vec2 car=vec2(dx,p.y-${CARS.z}-0.59);
+					ground*=1.0-0.77*(1.0-smoothstep(0.62,1.18,max(car.x,abs(car.y)*0.46)));
 					if (uStreetNight) {
 						float lamps=length((p-vec2(3.57,27.71))/vec2(2.7,4.5));
 						ground*=vec3(0.83,0.89,1.0)+vec3(1.66,0.62,0.07)*exp(-lamps*lamps);

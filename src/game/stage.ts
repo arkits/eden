@@ -9,6 +9,7 @@ import { BallView } from "../render/ballview.ts";
 import { Field } from "../render/field.ts";
 import { FieldEffects } from "../render/fx.ts";
 import { Guides } from "../render/guides.ts";
+import { parkedCars } from "../render/gullyCars.ts";
 import { GullyGlass } from "../render/gullyGlass.ts";
 import { type Actor, OFFICIALS, PlayerKit } from "../render/players.ts";
 import { PracticeGround } from "../render/practice.ts";
@@ -106,7 +107,7 @@ export class Stage {
 		);
 		if (this.venue === "gully") {
 			this.glass = new GullyGlass();
-			this.stadium.group.add(this.glass.frames);
+			this.stadium.group.add(this.glass.frames, parkedCars());
 			scene.add(this.glass.damage);
 		}
 		TemporalScenePass.backdrop(this.stadium.group);
@@ -369,6 +370,7 @@ export class Stage {
 	/** Player preferences: no strobing or shaking picture, and a frame rate to hold. */
 	comfort(flashes: boolean, fps: number) {
 		this.stadium.strobe = flashes;
+		if (this.glass) this.glass.flashes = flashes;
 		this.camera.steady = !flashes;
 		this.world.targetFps = fps ? Math.min(60, fps) : 60;
 	}

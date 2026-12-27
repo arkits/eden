@@ -314,7 +314,7 @@ export class AudioDesk {
 		this.knock(s.thump, s.seconds, s.gain * 0.7);
 	}
 	/** A hard snap followed by overlapping, high-pitched tinkles as the pieces scatter. */
-	glassBreak() {
+	glassBreak(car = false) {
 		const { ctx } = this;
 		if (!ctx) return;
 		this.knock(320, 0.09, 0.45);
@@ -331,6 +331,22 @@ export class AudioDesk {
 			ring.start(start);
 			ring.stop(end);
 		}
+		// A startled double chirp from the parked car.
+		if (car)
+			for (const delay of [0.2, 0.46]) {
+				const start = ctx.currentTime + delay;
+				const alarm = ctx.createOscillator();
+				alarm.type = "triangle";
+				alarm.frequency.setValueAtTime(850, start);
+				alarm.frequency.exponentialRampToValueAtTime(1560, start + 0.085);
+				const gain = ctx.createGain();
+				gain.gain.setValueAtTime(0, start);
+				gain.gain.linearRampToValueAtTime(0.13, start + 0.012);
+				gain.gain.setTargetAtTime(0, start + 0.085, 0.018);
+				alarm.connect(gain).connect(this.buses.sfx);
+				alarm.start(start);
+				alarm.stop(start + 0.18);
+			}
 	}
 	/** The bowler lets go of the ball. `kmh` is their usual pace. */
 	exertion(kmh: number, effort: number) {

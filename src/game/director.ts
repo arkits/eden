@@ -1898,7 +1898,7 @@ export class Director {
 				stage.recorder.mark("glass", 1 / RATE);
 				stage.ball.object.visible = false;
 				stage.camera.shake(0.25);
-				audio.glassBreak();
+				audio.glassBreak(stage.glass.car);
 			}
 			const p = stage.ball.position;
 			stage.world.setFocus(clamp(p.x, -74, 74), clamp(p.z, -76, 76), 16);
