@@ -17,24 +17,34 @@ function asphalt(anisotropy: number) {
 		pixels.data[i + 3] = 255;
 	}
 	g.putImageData(pixels, 0, 0);
-	for (let i = 0; i < 15; i++) {
-		const x = rng.range(0, n),
-			y = rng.range(0, n);
-		const d = rng.range(0, 2 * Math.PI);
+	// Missing chips, then larger ragged fissures with crumbling edges.
+	for (let i = 0; i < 12500; i++) {
+		g.fillStyle = rng.chance(0.6) ? "#180f0a64" : "#f3eed75e";
+		const r = rng.range(0.6, 2.9);
 		g.beginPath();
-		g.moveTo(x, y);
-		let a = x,
-			b = y;
-		const count = rng.range(8, 40);
-		for (let j = 0; j < count; j++) {
-			a += Math.cos(d) * 9 + rng.gauss() * 5;
-			b += Math.sin(d) * 9 + rng.gauss() * 5;
-			g.lineTo(a, b);
-		}
-		g.strokeStyle = "rgba(28,24,22,.42)";
-		g.lineWidth = rng.range(0.65, 2.1);
-		g.stroke();
+		g.ellipse(rng.next() * n, rng.next() * n, r, r * 0.62, rng.next() * Math.PI, 0, 2 * Math.PI);
+		g.fill();
 	}
+	function crack(x: number, y: number, direction: number, steps: number, width: number) {
+		const path = new Path2D();
+		path.moveTo(x, y);
+		for (let i = 0; i < steps; i++) {
+			direction += rng.gauss() * 0.28;
+			x += Math.cos(direction) * 6 + rng.gauss() * 2.9;
+			y += Math.sin(direction) * 6 + rng.gauss() * 2.9;
+			path.lineTo(x, y);
+			if (width > 1.7 && rng.chance(0.1)) crack(x, y, direction + (rng.chance(0.5) ? 1 : -1), 12, 1.2);
+			if (x < 4 || y < 4 || x > n - 4 || y > n - 4) break;
+		}
+		g.strokeStyle = "#3a251b56";
+		g.lineWidth = width * 3.3;
+		g.stroke(path);
+		g.strokeStyle = "#211714b0";
+		g.lineWidth = width;
+		g.stroke(path);
+	}
+	for (let i = 0; i < 24; i++)
+		crack(rng.next() * n, rng.next() * n, rng.next() * 2 * Math.PI, rng.range(18, 65), rng.range(1, 3.2));
 	const map = canvasTexture(tile, false, true);
 	const normalMap = canvasTexture(normalFromHeight(tile, 0.82), false, true);
 	map.anisotropy = normalMap.anisotropy = anisotropy;
@@ -49,18 +59,36 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 	const rng = new Rng(931);
 	ctx.scale(sheet.width / PITCH_W, sheet.height / PITCH_L);
 	ctx.translate(PITCH_W / 2, PITCH_L / 2);
+	// Draw over each line in short, uneven passes, leaving powder on either side.
 	const chalk = (x: number, z: number, dx: number, dz: number, wide = false) => {
-		for (let j = 0; j < 14; j++) {
-			ctx.beginPath();
-			const offset = rng.gauss() * 0.014;
-			for (let i = 0; i <= 48; i++) {
-				const off = offset + rng.gauss() * 0.004;
-				ctx.lineTo(x + (dx * i) / 48 + (dz ? off : 0), z + (dz * i) / 48 + (dx ? off : 0));
+		ctx.save();
+		ctx.translate(x, z);
+		ctx.rotate(Math.atan2(dz, dx));
+		const length = Math.hypot(dx, dz);
+		ctx.lineCap = "round";
+		ctx.fillStyle = ctx.strokeStyle = wide ? "#f8b339" : "#fff4d7";
+		for (let pass = 0; pass < 4; pass++) {
+			let start = rng.range(-0.055, 0.04);
+			const offset = pass === 0 ? 0 : rng.gauss() * 0.023;
+			while (start < length) {
+				const end = Math.min(start + rng.range(0.24, 0.9), length + rng.range(0, 0.048));
+				ctx.beginPath();
+				let drift = 0;
+				for (let u = start; u <= end; u += 0.014) {
+					drift = 0.88 * drift + rng.gauss() * 0.004;
+					ctx.lineTo(u, offset + drift + (pass ? 0.021 * Math.sin(u * 7 + pass) : 0));
+				}
+				ctx.globalAlpha = pass === 0 ? 0.92 : rng.range(0.22, 0.57);
+				ctx.lineWidth = pass === 0 ? 0.049 : rng.range(0.013, 0.044);
+				ctx.stroke();
+				start = end + rng.range(0.005, 0.08);
 			}
-			ctx.lineWidth = 0.014;
-			ctx.strokeStyle = wide ? "rgba(239,177,55,.48)" : "rgba(255,250,229,.58)";
-			ctx.stroke();
 		}
+		for (let k = 0; k < length * 180; k++) {
+			ctx.globalAlpha = rng.range(0.15, 0.72);
+			ctx.fillRect(rng.next() * length, rng.gauss() * 0.05, rng.range(0.004, 0.026), 0.008);
+		}
+		ctx.restore();
 	};
 	for (const e of [-1, 1]) {
 		chalk(-1.82, e * CREASE_Z, 3.64, 0);
@@ -68,6 +96,29 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 		for (const side of [-1, 1]) {
 			chalk(side * 1.32, e * CREASE_Z, 0, e * 2.56);
 			chalk(side * 0.89, e * 8.89, 0, e * 0.61, true);
+		}
+	}
+	// Scuffed rubber and bat taps rub out parts of the crease and drag the chalk.
+	for (const end of [-1, 1]) {
+		for (let k = 0; k < 230; k++) {
+			ctx.save();
+			const across = rng.gauss() * 0.53;
+			ctx.translate(across, end * (CREASE_Z + rng.gauss() * 0.47));
+			ctx.rotate(rng.range(-0.8, 0.8));
+			ctx.fillStyle = rng.chance(0.8) ? "#3b281d" : "#e3c590";
+			ctx.globalCompositeOperation = "destination-out";
+			ctx.globalAlpha = rng.range(0.11, 0.33);
+			ctx.fillRect(-0.045, -0.075, 0.09, 0.15);
+			ctx.globalCompositeOperation = "source-over";
+			ctx.globalAlpha = rng.range(0.05, 0.19);
+			for (let i = 0; i < 6; i++)
+				ctx.fillRect(
+					-0.045 + rng.next() * 0.08,
+					-0.07 + rng.gauss() * 0.018,
+					rng.range(0.005, 0.025),
+					rng.range(0.06, 0.2),
+				);
+			ctx.restore();
 		}
 	}
 	ctx.resetTransform();
@@ -98,13 +149,23 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 					float grit=texture2D(map,mat2(0.8,0.6,-0.6,0.8)*vRoad*0.39).g;
 					float dust=eFbm(vRoad*0.52);
 					float wear=eNoise(vRoad*0.143);
+					float pits=eFbm(vRoad*4.6+7.4);
+					float eroded=0.53*dust+0.35*pits+0.12*grit;
+					float gritPatch=smoothstep(0.47,0.6,eroded);
 					// Resealed rectangles with ragged edges and dark tyre paths.
 					vec2 cell=vRoad/vec2(3.25,5.65)+0.5;
 					vec2 jitter=vec2(eHash(floor(cell)+6.0),eHash(floor(cell)-13.0));
 					vec2 edge=abs(fract(cell)-0.5+(jitter-0.5)*0.29)/(0.34+0.51*jitter.yx);
 					float repair=step(0.84,eHash(floor(cell)))*(1.0-smoothstep(0.41,0.44,max(edge.x,edge.y)+0.07*grit+0.09*(dust-0.48)));
-					float tyres=exp(-pow(abs(abs(p.x-3.46)-0.79)*2.7,2.0));
-					vec3 road=vec3(0.103,0.108,0.116)*(0.57+0.59*dust+0.33*wear-0.19*repair-0.18*tyres);
+					float tyres=exp(-pow(abs(abs(p.x-3.46)-0.79+0.38*(wear-0.5))*2.7,2.0));
+					// Dust collecting in the pitted tarmac and the two patches worn bare by shoes.
+					float feet=1.0-smoothstep(0.34,1.4,length((p-vec2(0.0,8.7))*vec2(1.2,0.78))+1.7*(eroded-0.47));
+					vec3 tar=vec3(0.106,0.098,0.089);
+					vec3 sand=vec3(0.31,0.217,0.131);
+					vec3 road=mix(tar,sand,clamp(0.12+0.44*gritPatch+feet*0.49,0.0,1.0));
+					road*=0.42+0.65*dust+0.42*pits+0.25*wear-0.29*repair-0.2*tyres;
+					// Worn lip around old resurfacing jobs.
+					road*=1.0-0.34*repair*(1.0-repair)*4.0;
 					// Cast-iron drain covers, set flush in the road.
 					vec2 drain=vec2(vRoad.x-5.3,mod(vRoad.y+5.0,26.0)-13.0);
 					float r=length(drain);
@@ -113,20 +174,21 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 					iron+=0.039*smoothstep(0.33,0.35,r)-0.04*smoothstep(0.35,0.37,r);
 					road=mix(road,vec3(iron)*(1.0-0.51*step(0.38,r)),1.0-smoothstep(0.4,0.41+px.x,r));
 					// Hand-drawn chalk boundary. The road darkens under the shops and
-                    // collects sand and dust along the broken edges of the pavement.
-                    vec2 line=p-vec2(${LANE.x.toFixed(1)},${LANE.z.toFixed(1)});
-                    float d=line.y;
-                    float aa=max(fwidth(d),0.005);
-                    float paint=step(line.x,0.0)*(1.0-smoothstep(0.012,0.046+aa,abs(d+0.026*(grit-0.5))))*min(1.0,0.07/aa);
-                    float shoulder=smoothstep(4.5,7.3,p.x+1.6*(dust-0.47)+0.82*(grit-0.5));
-                    vec3 earth=mix(vec3(0.14,0.092,0.062),vec3(0.39,0.262,0.16),dust*0.6+0.4*wear);
-                    vec3 ground=mix(road,earth,shoulder*0.8);
-                    ground*=1.0-0.38*smoothstep(6.25,7.25,p.x);
-                    ground=mix(ground,vec3(0.93,0.83,0.66),paint*smoothstep(0.21,0.74,0.55*grit+0.45*dust));
-                    vec2 uv=vec2(0.5)+vRoad/vec2(${PITCH_W},-${PITCH_L.toFixed(1)});
+					// collects sand and dust along the broken edges of the pavement.
+					vec2 line=p-vec2(${LANE.x.toFixed(1)},${LANE.z.toFixed(1)});
+					float d=line.y;
+					float aa=max(fwidth(d),0.005);
+					float paint=step(line.x,0.0)*(1.0-smoothstep(0.012,0.046+aa,abs(d+0.026*(grit-0.5))))*min(1.0,0.07/aa);
+					float shoulder=smoothstep(3.8,6.2,p.x+3.6*(eroded-0.47)+0.82*(grit-0.5));
+					vec3 earth=mix(vec3(0.14,0.092,0.062),vec3(0.39,0.262,0.16),dust*0.6+0.4*wear);
+					vec3 ground=mix(road,earth,shoulder*0.8);
+					ground*=1.0-0.46*smoothstep(5.35,6.1,p.x);
+					ground*=1.0-0.36*smoothstep(0.54,0.7,pits+0.2*(grit-0.5));
+					ground=mix(ground,vec3(0.93,0.83,0.66),paint*smoothstep(0.21,0.74,0.55*grit+0.45*dust));
+					vec2 uv=vec2(0.5)+vRoad/vec2(${PITCH_W},-${PITCH_L.toFixed(1)});
 					vec4 chalk=texture2D(uChalk,uv);
-					if(all(lessThan(abs(uv-0.5),vec2(0.5)))) ground=mix(ground,chalk.rgb,chalk.a);
-					diffuseColor.rgb=ground*grain*(0.55+0.9*grit);`,
+					if(all(lessThan(abs(uv-0.5),vec2(0.5)))) ground=mix(ground,chalk.rgb,chalk.a*smoothstep(0.1,0.51,0.6*pits+0.4*grit));
+					diffuseColor.rgb=ground*grain*(0.43+1.14*grit);`,
 			)
 			.replace(
 				"#include <roughnessmap_fragment>",
@@ -137,10 +199,43 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 	return { mat, surface: { map: marks, ctx, width: sheet.width, height: sheet.height, dirty: false, stamps: 0 } };
 }
 
+/** Wind pushes fallen leaves into little drifts against the brickwork. */
+function leafDrifts() {
+	const rng = new Rng(831);
+	const blade = new THREE.BufferGeometry();
+	blade.setAttribute(
+		"position",
+		new THREE.Float32BufferAttribute([0, 0.1, -0.52, -0.21, 0.07, -0.08, 0, 0, 0, 0.21, 0.09, -0.08, 0, 0.16, 0.5], 3),
+	);
+	blade.setIndex([0, 1, 2, 0, 2, 3, 1, 4, 2, 2, 4, 3]);
+	blade.computeVertexNormals();
+	const leaves = new THREE.InstancedMesh(
+		blade,
+		new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 }),
+		720,
+	);
+	const matrix = new THREE.Matrix4(),
+		colour = new THREE.Color(),
+		scale = new THREE.Vector3();
+	const tones = ["#86562e", "#a26330", "#9a7637", "#715335", "#b58b47", "#777437"];
+	for (let i = 0; i < leaves.count; i++) {
+		const side = i % 2 ? 1 : -1;
+		const z = Math.floor(i / 60) * 3.2 - 17.6 + side * 0.87 + rng.gauss() * 0.74;
+		const size = rng.range(0.055, 0.16);
+		matrix.makeRotationY(rng.next() * Math.PI * 2).scale(scale.set(size, size, size));
+		matrix.setPosition(side * (LANE.x - 0.05 - Math.abs(rng.gauss()) * 0.36), rng.range(0.002, 0.008), z);
+		leaves.setMatrixAt(i, matrix);
+		leaves.setColorAt(i, colour.set(rng.pick(tones)));
+	}
+	leaves.receiveShadow = true;
+	return leaves;
+}
+
 /** Low brick walls topped with fine wire. Only draw the mesh from the lane
  * so a camera just behind it can still follow play through the fence. */
 export function sideWalls() {
 	const group = new THREE.Group();
+	group.add(leafDrifts());
 	const length = 2 * LANE.z;
 	const rng = new Rng(613);
 	const [brick, g] = canvas(1024, 128);
