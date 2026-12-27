@@ -1058,6 +1058,25 @@ it("turns both ways with both gloves together and the blade off the ground", () 
 	}
 });
 
+it.each(["L", "R"])("keeps the bat horizontal in both gloves through a %s-handed torso twist", (hand) => {
+	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+	const fingers = ["L", "R"].map((s) => a.bones[names.indexOf(`middle_03_${s}`)]);
+	a.play("bat_twist", { fade: 0 });
+	for (let i = 0; i < 60 * info.bat_twist.duration; i++) {
+		a.update(1 / 60);
+		const knob = bat.getWorldPosition(new THREE.Vector3());
+		const toe = bat.localToWorld(new THREE.Vector3(0, 0.86, 0));
+		expect(Math.abs(toe.y - knob.y)).toBeLessThan(0.005);
+		for (const finger of fingers) {
+			const p = bat.worldToLocal(finger.getWorldPosition(new THREE.Vector3()));
+			expect(Math.hypot(p.x, p.z)).toBeLessThan(0.045);
+			expect(p.y).toBeGreaterThan(0.03);
+			expect(p.y).toBeLessThan(0.23);
+		}
+	}
+});
+
 it("braces the throwing elbow through the hold and gathers low on both sides in the catching drill", () => {
 	const stretch = recorded("field_shoulder");
 	for (const i of [52, 63, 74]) {

@@ -107,7 +107,7 @@ export function life(clips) {
 		glancing(batIdle),
 		rehearse(clips),
 		sideBend(idle, clips.get("bat_walk")),
-		batTurns(batIdle),
+		batTurns(idle, clips.get("bat_walk")),
 		shoulderStretch(idle, running),
 		catchingDrill(idle),
 		wipe(idle, loose),
@@ -428,41 +428,89 @@ function sideBend(idle, walk) {
 	return smoothWarmupArms(clip);
 }
 
-/** Lift the blade out in front, then turn both ways from the waist. Move both wrists
- * in one frame around the handle so the bottom glove stays wrapped around it. */
-function batTurns(idle) {
+/** Both gloves over the handle, blade level. The weight transfer leads the chest
+ * and the hands follow through as the shoulders start back the other way. */
+function batTurns(idle, walk) {
 	const clip = during("bat_twist", idle, 4.5);
-	const turn = curve([
-		// Chest yaw, lift, weight.
-		[0, 0, 0, 0],
-		[0.65, 0.18, 0.69, 0.027],
-		[1.36, 0.87, 1, 0.054],
-		[1.68, 0.78, 0.96, 0.035],
-		[2.27, -0.31, 0.83, -0.05],
-		[2.81, -0.74, 0.98, -0.055],
-		[3.62, 0.12, 0.65, 0.018],
-		[4.36, 0, 0, 0],
+	// Round the changes of direction before solving the arms so that the
+	// hands and blade stay together even as the hips lead into the next turn.
+	const rounded = (keys) => {
+		const sample = path(keys);
+		return (t) => {
+			const result = vec();
+			for (let i = -4; i <= 4; i++) result.add(sample(t + i / clip.fps));
+			return result.multiplyScalar(1 / 9).toArray();
+		};
+	};
+	const twist = rounded([
+		// Yaw, weight over the left foot, knee bend.
+		[0, 0, 0, 0.018],
+		[0.37, -0.08, 0.01, 0.043],
+		[1.36, 0.78, 0.056, 0.022],
+		[2.07, 0.06, -0.011, 0.052],
+		[2.82, -0.79, -0.058, 0.025],
+		[3.6, -0.1, 0.01, 0.041],
+		[4.42, 0, 0, 0.018],
+	]);
+	const hands = rounded([
+		// Height above the hips, distance forward, roll around the handle.
+		[0, 0.17, 0.332, 0.08],
+		[0.91, 0.263, 0.397, -0.13],
+		[1.6, 0.284, 0.364, -0.05],
+		[2.28, 0.219, 0.413, 0.08],
+		[3.02, 0.27, 0.373, -0.12],
+		[3.86, 0.2, 0.393, 0.01],
+		[4.5, 0.17, 0.332, 0.08],
 	]);
 	shiftHips(clip, (t) => {
-		const [, lift, weight] = turn(t);
-		return vec(weight, -0.03 * lift, 0);
+		const [, weight, sink] = twist(t + 0.16);
+		return vec(weight, -sink, 0);
 	});
+
+	// Curl both gloves as in the walking grip, but with the handle straight
+	// across the palms so the two index fingers meet without crossing.
+	const carry = walk.frames[0].clone();
+	const across = REST[B.pinky_01_L].clone().sub(REST[B.index_01_L]).normalize();
+	carry.q[B.index_01_L].premultiply(about(across, 0.28));
+	carry.q[B.pinky_01_L].premultiply(about(across, -0.31));
+	const mirror = (q) => quat().set(q.x, -q.y, -q.z, q.w);
+	const left = fingersOf("L");
+	const right = fingersOf("R");
+	const grip = about(Y, -0.055).multiply(facing("L", Z, vec(0, -1, 0)));
+	const socket = vec(0.055, -0.045, 0.085).applyQuaternion(grip.clone().invert());
+	const face = grip
+		.clone()
+		.invert()
+		.multiply(about(Z, Math.PI / 2));
 	return clip.each((b, t) => {
-		const [yaw, lift] = turn(t);
-		const pivot = b.at("hand_L");
-		const raise = about(X, -0.62 * lift).multiply(about(Z, -0.45 * lift));
-		for (const side of ["L", "R"]) {
-			const hand = `hand_${side}`;
-			const wrist = b.at(hand).sub(pivot).applyQuaternion(raise).add(pivot);
-			wrist.addScaledVector(vec(0.09, 0.2, 0.095), lift);
+		const [yaw] = twist(t);
+		const pelvis = 0.24 * twist(t + 0.14)[0];
+		const feet = ["L", "R"].map((s) => [b.at(`foot_${s}`), b.R[B[`foot_${s}`]].clone()]);
+		b.turn(["hips"], about(Y, pelvis));
+		for (const [i, s] of ["L", "R"].entries()) b.reach(`leg_${s}`, feet[i][0], { rotation: feet[i][1], keep: true });
+		b.turn(TRUNK, about(Y, yaw - pelvis));
+		b.turn(["neck", "head"], about(Y, 0.69 * twist(t + 0.11)[0] - yaw));
+
+		const [height, forward, roll] = hands(t);
+		const turn = about(Y, 1.06 * twist(t - 0.09)[0]);
+		const centre = b.at("hips").add(vec(0, height, forward).applyQuaternion(turn));
+		const glove = about(X, roll).multiply(grip);
+		for (const [i, f] of left.entries()) {
+			b.q[f].copy(carry.q[f]);
+			b.q[right[i]].copy(mirror(carry.q[f]));
+		}
+		b.o[B.socket_bat].copy(socket);
+		b.q[B.socket_bat].copy(face);
+		for (const [side, sign] of [
+			["L", 1],
+			["R", -1],
+		]) {
+			const wrist = centre.clone().add(vec(sign * 0.07, 0, 0).applyQuaternion(turn));
 			b.reach(`arm_${side}`, wrist, {
-				rotation: raise.clone().multiply(b.R[B[hand]]),
-				pole: vec(side === "L" ? 1 : -1, -1, -0.5),
-				lean: lift,
+				rotation: turn.clone().multiply(side === "L" ? glove : mirror(glove)),
+				pole: vec(sign * 0.53, -1, -0.38).applyAxisAngle(Y, yaw),
 			});
 		}
-		b.turn(TRUNK, about(Y, yaw));
-		b.turn(["neck", "head"], about(Y, 0.68 * turn(t + 0.16)[0] - yaw));
 	});
 }
 

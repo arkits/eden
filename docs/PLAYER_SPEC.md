@@ -332,8 +332,9 @@ without the motion model. It takes a few seconds.
   round the field, `bowl_wipe` wipes brow then trousers with the left hand. `talk` loops, and its left hand can carry a bat.
   `bowl_warmup` opens the shoulders and crosses the free arm above the ball hand as the bowler starts their first over.
   Two optional opening shots also supply shorter cutaways between deliveries. In `batWarmup`, `bat_stretch` carries
-  the bat low in the walking grip while the free glove reaches overhead. `bat_twist` turns each way with both gloves on
-  the handle. In `fieldWarmup`, `field_shoulder` braces the throwing elbow across the chest and `field_crouch` practises
+  the bat low in the walking grip while the free glove reaches overhead. In `bat_twist`, the hips lead the shoulders
+  into each turn and both gloves keep the bat horizontal in front of the body.
+  In `fieldWarmup`, `field_shoulder` braces the throwing elbow across the chest and `field_crouch` practises
   two low catches from a wide stance. These are cut into place, with the feet planted throughout each clip.
   The end-of-over pair `bat_talk` and `bat_listen` carry their bats low. One turns from the field and gestures with the free glove, and the other nods.
   `bat_rehearse` is the exception: a straight drive at half speed that starts in the stance and ends in `bat_idle`.
