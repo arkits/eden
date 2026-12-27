@@ -150,7 +150,7 @@ for (const city of ["marine", "shalimar", "lords", "mcg", "newlands", "gully"]) 
 	const required = {
 		Screen_1: "Screen",
 		Screen_2: "Screen",
-		...(street ? { Precast: "Precast" } : { Boards_Inner: "Boards", SightScreen_N: "Sight", SightScreen_S: "Sight" }),
+		...(street ? { Precast: "Precast", LahoriBrick: "LahoriBrick" } : { Boards_Inner: "Boards", SightScreen_N: "Sight", SightScreen_S: "Sight" }),
 		Lamps: "Lamps",
 		Glass: "Glass",
 		Flags: "Flags",
