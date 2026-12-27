@@ -25,7 +25,7 @@ async function serviceWorker(dir: string) {
 		.filter((f) => f.isFile())
 		.map((f) => `${f.parentPath}/${f.name}`.replaceAll("\\", "/").slice(dir.length))
 		// Models and sounds are stored as they are used. The rest of these are never asked for by the game.
-		.filter((f) => !(f in assets) && !/\.(map|woff)$|^\/(og\.jpg|sw\.js)$/.test(f))
+		.filter((f) => !(f in assets) && !/\.(map|woff)$|^\/(og\.jpg|robots\.txt|sitemap\.xml|sw\.js)$/.test(f))
 		.sort();
 	const hash = createHash("sha256");
 	for (const f of shell) hash.update(f).update(readFileSync(dir + f));

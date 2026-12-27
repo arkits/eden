@@ -40,6 +40,8 @@ import { touchControls } from "./ui/touch.ts";
 const q = new URLSearchParams(location.search);
 /** Test hooks: ?turbo=20 runs that many steps per frame without drawing most of them. */
 const turbo = Number(q.get("turbo") ?? 0);
+/** What search results show, which is more than fits on a window of its own. */
+const TITLE = desktop ? "Eden Cricket Sim" : document.title;
 /** Tells the browser scripts in `tools` how far the game has got. The title is for the player. */
 const phase = (to: "title" | "ready" | "finished") => {
 	document.documentElement.dataset.phase = to;
@@ -178,7 +180,7 @@ class App {
 			desktop?.presence("#Status_Menu");
 			const hooks = { input: this.input, apply: this.apply };
 			const chosen = titleScreen(this.ui, this.settings, this.career, hooks, back);
-			document.title = "Eden Cricket Sim";
+			document.title = TITLE;
 			phase("title");
 			void keepOffline();
 			const start = await chosen;

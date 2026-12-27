@@ -2,9 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Eden Cricket Sim</title>
+    <title>Eden Cricket Sim: free 3D cricket game in your browser</title>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="description" content="Choose from six teams and five grounds for a T20 or 50-over match in your browser, with TV-style presentation." />
+    <meta name="description" content="Play free 3D cricket in your browser. Pick from six teams and five grounds, play T20 or 50-over matches, chase scenarios or win the Championship Cup." />
+    <link rel="canonical" href="https://eden.kindaworks.net/" />
     <meta name="theme-color" content="#07130d" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple.png" />
@@ -12,11 +13,43 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Eden" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta property="og:title" content="EDEN CRICKET SIM" />
-    <meta property="og:description" content="Choose from six teams and five grounds for a T20 or 50-over match in your browser." />
-    <meta property="og:image" content="https://eden.kindaworks.net/og.jpg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Eden Cricket Sim" />
+    <meta property="og:locale" content="en_GB" />
     <meta property="og:url" content="https://eden.kindaworks.net/" />
+    <meta property="og:title" content="Eden Cricket Sim: free 3D cricket game in your browser" />
+    <meta property="og:description" content="Play free 3D cricket in your browser. Pick from six teams and five grounds, play T20 or 50-over matches, chase scenarios or win the Championship Cup." />
+    <meta property="og:image" content="https://eden.kindaworks.net/og.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A batter in blue hits the ball over the leg side in a floodlit stadium, beside the words Eden Cricket Sim" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Eden Cricket Sim: free 3D cricket game in your browser" />
+    <meta name="twitter:description" content="Play free 3D cricket in your browser. Pick from six teams and five grounds, play T20 or 50-over matches, chase scenarios or win the Championship Cup." />
+    <meta name="twitter:image" content="https://eden.kindaworks.net/og.jpg" />
+    <meta name="twitter:image:alt" content="A batter in blue hits the ball over the leg side in a floodlit stadium, beside the words Eden Cricket Sim" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": ["VideoGame", "WebApplication"],
+        "name": "Eden Cricket Sim",
+        "alternateName": "Eden",
+        "url": "https://eden.kindaworks.net/",
+        "description": "Play free 3D cricket in your browser. Pick from six teams and five grounds, play T20 or 50-over matches, chase scenarios or win the Championship Cup.",
+        "image": "https://eden.kindaworks.net/og.jpg",
+        "genre": ["Sports", "Cricket", "Simulation"],
+        "gamePlatform": ["Web browser", "Android", "iOS"],
+        "operatingSystem": "Any",
+        "applicationCategory": "GameApplication",
+        "browserRequirements": "Requires JavaScript and WebGL 2",
+        "playMode": "SinglePlayer",
+        "inLanguage": "en",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "sameAs": "https://github.com/arkits/eden"
+      }
+    </script>
     <style>
       /* The start screen is part of the page, so it shows before any of the game has arrived. */
       #boot {
@@ -140,6 +173,19 @@
           animation: none;
         }
       }
+      .about {
+        position: fixed;
+        inset: 0;
+        z-index: 11;
+        overflow: auto;
+        padding: 24px max(24px, 50vw - 340px);
+        background: #07130d;
+        color: #f4f1e6;
+        font: 18px / 1.5 "Barlow Condensed", "Arial Narrow", sans-serif;
+      }
+      .about a {
+        color: #ffb42e;
+      }
     </style>
   </head>
   <body>
@@ -153,8 +199,26 @@
         </svg>
       </div>
       <div class="name" aria-hidden="true"><!-- assets/logo.svg --></div>
-      <div class="over"><i></i><i></i><i></i><i></i><i></i><i></i><span></span><noscript>Eden needs JavaScript.</noscript></div>
+      <div class="over"><i></i><i></i><i></i><i></i><i></i><i></i><span></span></div>
     </div>
+    <!-- For search engines and link previews that do not run the game, as well as for people without JavaScript. -->
+    <noscript>
+      <main class="about">
+        <h1>Eden Cricket Sim</h1>
+        <p><strong>Eden needs JavaScript. Switch it on and reload the page to play.</strong></p>
+        <p>Eden is a free 3D cricket game for the browser, presented like a TV broadcast. There is nothing to install and no account to make.</p>
+        <ul>
+          <li>Play as India, Pakistan, Australia, England, South Africa or New Zealand</li>
+          <li>T20 and 50-over one-day matches, or short games of 2, 5 and 10 overs</li>
+          <li>Five grounds with their own pitch conditions, by day or under lights</li>
+          <li>Scenarios to rescue or defend, the Championship Cup, and practice nets</li>
+          <li>Powerplays, free hits, reviews with ball tracking, and super overs</li>
+          <li>Keyboard, controller and touch controls, on computers, phones and tablets</li>
+          <li>Installs as an app and plays offline</li>
+        </ul>
+        <p><a href="https://github.com/arkits/eden">Source on GitHub</a></p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
