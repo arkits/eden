@@ -3,6 +3,7 @@ import { clamp, damp, wrapAngle } from "../core/math.ts";
 import { type Player, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import type { TimeOfDay, VenueId } from "../data/venues.ts";
 import { Arena } from "../physics/arena.ts";
+import { rehearse } from "../physics/flight.ts";
 import { loadPhysics } from "../physics/rapier.ts";
 import type { Loader } from "../render/assets.ts";
 import { BallView } from "../render/ballview.ts";
@@ -154,7 +155,7 @@ export class Stage {
 			PlayerKit.load(loader, sides),
 			Wicket.pair(loader, venue === "gully"),
 			loadTurf(loader),
-			loadPhysics(),
+			loadPhysics().then(rehearse),
 		]);
 		const field = new Field(venue, quality, turf, stadium.boards, world.night, stadium.streetBrick);
 		world.light(stadium, field.group);

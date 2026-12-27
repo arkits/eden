@@ -1,5 +1,5 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { BALL_R, type Ball, type Sample } from "../sim/ballistics.ts";
+import { BALL_R, type Ball, newBall, type Sample } from "../sim/ballistics.ts";
 import { ALLEY, type Boundary, LANE, OVAL, WALL_RESTITUTION } from "../sim/boundary.ts";
 import { rapier } from "./rapier.ts";
 
@@ -175,6 +175,15 @@ export function flight(b: Ball, maxT = 9, boundary: Boundary = OVAL): Flight {
 		track.set([p.x, Math.max(p.y, BALL_R), p.z], (i + 1) * 3);
 	}
 	return { path, track: track.subarray(0, (last + 1) * 3), bounces, rope };
+}
+
+/**
+ * The first flight of all sets the ground up and has the browser compile the engine's code. That held the match up for
+ * 35 ms, and a phone for longer, just as the bat met the ball. Send one off while the match loads instead: it bounces,
+ * rolls and goes over the rope, so that it needs everything a real one does.
+ */
+export function rehearse() {
+	if (!lab) flight(newBall({ x: 0, y: 1, z: 0 }, { x: 34, y: 6, z: 3 }));
 }
 
 /** Where the ball is `t` seconds into its flight. */
