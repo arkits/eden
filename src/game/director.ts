@@ -844,6 +844,26 @@ export class Director {
 	}
 
 	private overShot(which: OverShot): Shot {
+		if (which === "partnership") {
+			const speaker = this.stage.batter(this.match.striker.player.id);
+			const listener = this.stage.batter(this.match.nonStriker.player.id);
+			const [x, z] = this.clearest([0, 1.6, -1.6], [0, -3, 3], speaker, listener);
+			// Mirror the pair with the speaker so the turn always ends facing the listener.
+			const side = speaker.lefty ? -1 : 1;
+			speaker.place(x - side * 0.58, z, side * 0.8);
+			listener.place(x + side * 0.58, z, -side * 1.46);
+			speaker.play("bat_talk", { fade: 0 });
+			listener.play("bat_listen", { fade: 0 });
+			this.stage.world.setFocus(x, z, 5);
+			return shots.glide(
+				[x - side * 0.28, 0.54, z + 3.6],
+				[x + side * 0.15, 0.62, z + 3.4],
+				[x, 1.25, z],
+				[x, 1.25, z],
+				25,
+				3.2,
+			);
+		}
 		const [x, y, z] = this.gantry.E;
 		if (which === "side")
 			return shots.glide([x * 0.9, y + 4, z - 18], [x * 0.9, y + 3, z + 10], [0, 1, -4], [0, 1, 4], 34, 5);

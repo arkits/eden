@@ -98,6 +98,8 @@ export function life(clips) {
 	const batIdle = clips.get("bat_idle");
 	const loose = grips(idle);
 	return [
+		partnership(idle, clips.get("bat_walk"), true),
+		partnership(idle, clips.get("bat_walk"), false),
 		gloves(batIdle, loose),
 		helmet(batIdle, loose),
 		glancing(batIdle),
@@ -129,6 +131,81 @@ function rehearse(clips) {
 	step(clip, "L", { begin: 1.3, from: 2.55, to: 2.92, like: 3.4 });
 	step(clip, "R", { from: 0.9, to: 1.15, like: 1.25, free: 1.25, lift: 0.03 });
 	return clearTurf(clip);
+}
+
+/** Between overs, one batter turns from looking out at the field to make a point. The other listens,
+ * then nods. Each keeps the walking grip, with the bat hanging outside the pad. */
+function partnership(idle, walk, speaking) {
+	const clip = during(speaking ? "bat_talk" : "bat_listen", idle, 3.4);
+	const carry = walk.frames[0];
+	const left = [...fingersOf("L"), B.socket_bat];
+	shiftHips(
+		clip,
+		path(
+			speaking
+				? [
+						[0, 0, 0, 0],
+						[1, -0.035, -0.01, 0],
+						[1.95, 0.04, -0.018, 0.02],
+						[3.4, 0.018, -0.006, 0],
+					]
+				: [
+						[0, 0, 0, 0],
+						[1.65, 0.025, -0.012, 0],
+						[2.8, -0.015, -0.008, 0],
+						[3.4, 0, 0, 0],
+					],
+		),
+	);
+	glance(
+		clip,
+		speaking
+			? [
+					[0, -0.8, -0.04, -0.5],
+					[0.85, -0.97, -0.08, -0.55],
+					[1.2, -0.82, -0.03, -0.54],
+					[1.65, 0.62, 0.09, -0.08],
+					[2.05, 0.76, 0.01, 0.49],
+					[2.35, 0.67, 0.08, 0.43],
+					[3.4, 0.74, 0, 0.39],
+				]
+			: [
+					[0, 0, 0, 0],
+					[0.85, 0.08, -0.06, 0.04],
+					[1.8, 0, 0.02, 0],
+					[2.35, -0.03, -0.04, -0.05],
+					[2.63, 0, 0.16, -0.04],
+					[2.91, 0, -0.02, 0],
+					[3.4, 0, 0.02, 0],
+				],
+	);
+	clip.each((b) => {
+		for (const i of left) b.q[i].copy(carry.q[i]);
+		b.o[B.socket_bat].copy(carry.o[B.socket_bat]);
+		const turn = b.R[B.chest];
+		const wrist = b.at("upperarm_L").add(vec(0.155, -0.48, 0.035).applyQuaternion(turn));
+		b.reach("arm_L", wrist, {
+			rotation: quat().slerp(turn, 0.45).multiply(carry.R[B.hand_L]),
+			pole: vec(0.25, 0, -1).applyQuaternion(turn),
+		});
+	});
+	if (!speaking) return clip;
+	const glove = (up, forward) =>
+		at("chest", {
+			wrist: [-0.18, up, forward],
+			fingers: [0.42, -0.14, 0.9],
+			palm: [0.84, 0.34, -0.35],
+			elbow: [-0.52, -1, -0.3],
+		});
+	return gesture(clip, "R", [
+		[-0.1, glove(-0.17, 0.29)],
+		[0.83, glove(-0.12, 0.33)],
+		[1.57, null],
+		[2.23, glove(-0.02, 0.4)],
+		[2.53, glove(-0.1, 0.35)],
+		[2.79, glove(-0.06, 0.37)],
+		[3.38, null],
+	]);
 }
 
 /** A word in the middle: beats of the right hand, a point to the field and a few nods. The left arm hangs so that it can

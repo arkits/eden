@@ -771,6 +771,31 @@ it.each(["bat_gloves", "bat_helmet", "bat_look", "bowl_wipe", "talk"])("goes fro
 	}
 });
 
+it("turns to the partner before gesturing, with both bats low and clear of the turf", () => {
+	const speaker = recorded("bat_talk");
+	const listener = recorded("bat_listen");
+	const look = (a: typeof speaker) => a.point("head", new THREE.Vector3(0, 0, 1)).sub(a.point("head"));
+	for (const clip of [speaker, listener]) {
+		for (let i = 0; i <= 96; i++) {
+			clip.frame(i);
+			const toe = clip.point("socket_bat", new THREE.Vector3(0, 0.86, 0));
+			expect(toe.y).toBeGreaterThan(0.03);
+			expect(toe.y).toBeLessThan(0.3);
+		}
+	}
+	speaker.frame(24);
+	expect(look(speaker).x).toBeLessThan(-0.6);
+	speaker.frame(51);
+	expect(look(speaker).x).toBeGreaterThan(0.5);
+	const low = speaker.point("hand_R");
+	speaker.frame(67);
+	expect(speaker.point("hand_R").y - low.y).toBeGreaterThan(0.24);
+	listener.frame(79);
+	expect(look(listener).y).toBeLessThan(-0.15);
+	listener.frame(90);
+	expect(look(listener).y).toBeGreaterThan(-0.07);
+});
+
 it("puts the hand on the strap, the helmet and the brow", () => {
 	const gloves = recorded("bat_gloves");
 	gloves.frame(33);

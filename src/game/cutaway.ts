@@ -32,8 +32,10 @@ export function pickBusy(rng: Rng, who: Cutaway): { clip: string; from: number }
 }
 
 /** Pictures of the ground at the end of an over. The low one has a batter's view of nothing, so not for a player batting. */
-export type OverShot = "side" | "stumps" | "corner" | "low";
+export type OverShot = "partnership" | "side" | "stumps" | "corner" | "low";
 export function pickOverShot(rng: Rng, batting: boolean, last?: OverShot): OverShot {
-	const all: OverShot[] = batting ? ["side", "stumps", "corner"] : ["side", "stumps", "corner", "low"];
+	if (!last) return "partnership";
+	const all: OverShot[] = ["partnership", "side", "stumps", "corner"];
+	if (!batting) all.push("low");
 	return rng.pick(all.filter((s) => s !== last));
 }

@@ -328,6 +328,7 @@ without the motion model. It takes a few seconds.
 - New clips for the time between balls (`touch/life.mjs`), all on the spot. They start and end in the idle, so they can cut
   or fade to it anywhere. `bat_gloves` tugs the strap of the top glove, `bat_helmet` settles the helmet, `bat_look` looks
   round the field, `bowl_wipe` wipes brow then trousers with the left hand. `talk` loops, and its left hand can carry a bat.
+  The end-of-over pair `bat_talk` and `bat_listen` carry their bats low. One turns from the field and gestures with the free glove, and the other nods.
   `bat_rehearse` is the exception: a straight drive at half speed that starts in the stance and ends in `bat_idle`.
 - More catches (`touch/field.mjs`). `catch_leap` jumps back for a ball over the head, takes it in the right hand and rolls
   over backwards; its jump is in the clip, unlike `catch_high`. `catch_scoop` drops forward on both knees to take the ball
