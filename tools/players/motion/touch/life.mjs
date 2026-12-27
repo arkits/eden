@@ -411,45 +411,80 @@ function warmup(idle, running) {
 	]);
 	glance(clip, [
 		[0, 0, 0, 0],
-		[0.46, -0.18, 0.34, 0],
-		[0.86, -0.14, 0.24, 0],
-		[1.42, -0.24, 0.37, 0],
-		[2.12, 0.04, -0.035, 0],
+		[0.54, -0.16, 0.28, 0],
+		[1.32, -0.28, 0.405, 0],
+		[2.18, 0.025, -0.02, 0],
 		[2.68, 0, 0, 0],
 	]);
-	// Sweep from the side towards the front, inclination below horizontal, reach in metres.
-	// The free arm folds high over the chest. The heavier ball hand trails and swings underneath.
-	const free = curve([
-		[0, 30, 78, 0.51],
-		[0.32, 12, 37, 0.468],
-		[0.59, -20, 5, 0.51],
-		[0.84, 7, 12, 0.496],
-		[1.04, 68, 18, 0.47],
-		[1.27, 134, 6, 0.432],
-		[1.43, 147, 1, 0.395],
-		[1.74, 63, 14, 0.461],
-		[2.025, -16, 14, 0.495],
-		[2.2, -5, 28, 0.508],
-		[2.5, 35, 69, 0.492],
-		[2.78, 12, 78, 0.51],
-	]);
-	const held = curve([
-		[0, 25, 79, 0.51],
-		[0.38, 15, 42, 0.48],
-		[0.7, -22, 15, 0.514],
-		[1.04, 34, 31, 0.496],
-		[1.25, 104, 34, 0.485],
-		[1.45, 143, 25, 0.439],
-		[1.69, 87, 34, 0.479],
-		[1.92, 7, 22, 0.508],
-		[2.13, -18, 10, 0.512],
-		[2.36, 6, 37, 0.506],
-		[2.61, 48, 65, 0.471],
-		[2.82, 26, 78, 0.51],
-	]);
+	// The arm keeps rising or falling as the horizontal swing reverses. The elbow
+	// bends a beat later, letting the wrists follow a loop through each turn.
+	// Each track is [seconds, degrees] except for shoulder-to-wrist reach in metres.
+	const free = {
+		sweep: curve([
+			[0, 32],
+			[0.59, -21],
+			[1.37, 149],
+			[2.04, -18],
+			[2.59, 49],
+			[2.83, 22],
+		]),
+		down: curve([
+			[0, 79],
+			[0.34, 39],
+			[0.72, 2],
+			[1, 10],
+			[1.27, -3],
+			[1.78, 21],
+			[1.96, 19],
+			[2.58, 77],
+			[2.83, 78],
+		]),
+		reach: curve([
+			[0, 0.51],
+			[0.27, 0.455],
+			[0.68, 0.516],
+			[1.04, 0.48],
+			[1.46, 0.378],
+			[1.99, 0.502],
+			[2.34, 0.513],
+			[2.67, 0.484],
+			[2.83, 0.51],
+		]),
+	};
+	const held = {
+		sweep: curve([
+			[0, 27],
+			[0.755, -24],
+			[1.49, 146],
+			[2.11, -21],
+			[2.65, 51],
+			[2.83, 26],
+		]),
+		down: curve([
+			[0, 79],
+			[0.38, 46],
+			[0.62, 17],
+			[1.05, 36],
+			[1.35, 26],
+			[1.6, 39],
+			[2, 7],
+			[2.29, 26],
+			[2.77, 79],
+		]),
+		reach: curve([
+			[0, 0.51],
+			[0.36, 0.472],
+			[0.76, 0.516],
+			[1.26, 0.484],
+			[1.53, 0.418],
+			[2.2, 0.515],
+			[2.57, 0.463],
+			[2.83, 0.51],
+		]),
+	};
 	const rad = Math.PI / 180;
 	const digits = { L: fingersOf("L"), R: fingersOf("R") };
-	return clip.each((b, t) => {
+	clip.each((b, t) => {
 		const w = ease(t / 0.33) * ease((clip.info.duration - t) / 0.32);
 		if (!w) return;
 		const [yaw, lean, tilt] = trunk(t);
@@ -461,8 +496,11 @@ function warmup(idle, running) {
 			["L", 1, free],
 			["R", -1, held],
 		]) {
-			const [sweep, down, length] = swing(t);
-			const [lead, dip] = swing(t + 0.09);
+			const [sweep] = swing.sweep(t);
+			const [down] = swing.down(t);
+			const [length] = swing.reach(t);
+			const [lead] = swing.sweep(t + 0.09);
+			const [dip] = swing.down(t + 0.09);
 			// Retract and lift the collarbone before opening, then wrap it round the rib cage.
 			const wrap = ease((lead + 15) / 145);
 			const lift = ease((78 - dip) / 85);
@@ -494,6 +532,30 @@ function warmup(idle, running) {
 			for (const [i, f] of digits[side].entries()) b.q[f].slerp(running[side][i], w * curl);
 		}
 	});
+	return smoothWarmupArms(clip);
+}
+
+/** Smooth the solved elbow planes in local space to preserve bone lengths and grip.
+ * The [1, 2, 1] filter adds half a frame squared of variance per pass. Keep the two idle poses fixed. */
+function smoothWarmupArms(clip) {
+	const passes = Math.round(2 * (0.105 * clip.fps) ** 2);
+	const midpoint = quat();
+	for (const side of ["L", "R"]) {
+		for (const joint of ["clavicle", "upperarm", "forearm", "hand"]) {
+			const i = B[`${joint}_${side}`];
+			const track = clip.frames.map((b) => b.q[i]);
+			const before = track.map((q) => q.clone());
+			for (let pass = 0; pass < passes; pass++) {
+				for (let j = 0; j < track.length; j++) before[j].copy(track[j]);
+				for (let j = 1; j < track.length - 1; j++) {
+					midpoint.slerpQuaternions(before[j - 1], before[j + 1], 0.5);
+					track[j].slerp(midpoint, 0.5);
+				}
+			}
+		}
+	}
+	for (const b of clip.frames) b.solve();
+	return clip;
 }
 
 /** Wipe the brow with the back of the wrist and dry the hand on the trousers. The ball hand is free throughout. */

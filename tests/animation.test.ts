@@ -956,6 +956,26 @@ it("shifts weight into the warm-up and folds the free elbow as the ball arm foll
 	expect(Math.abs(point("hand_L").y - point("forearm_L").y)).toBeLessThan(0.12);
 });
 
+it("carries both wrists through the warm-up turns without stopping or snapping back", () => {
+	const { frame, point } = recorded("bowl_warmup");
+	for (const hand of ["hand_L", "hand_R"]) {
+		// The camera joins at 0.25 s and cuts away at 2.65 s. Sample the visible swing at 30 Hz.
+		frame(8);
+		let last = point(hand);
+		let velocity: THREE.Vector3 | undefined;
+		for (let i = 9; i <= 79; i++) {
+			frame(i);
+			const wrist = point(hand);
+			const next = wrist.clone().sub(last).multiplyScalar(30);
+			const at = `${hand} at frame ${i}`;
+			expect(next.length(), at).toBeGreaterThan(0.18);
+			if (velocity) expect(next.distanceTo(velocity) * 30, at).toBeLessThan(23);
+			last = wrist;
+			velocity = next;
+		}
+	}
+});
+
 it("puts the hand on the strap, the helmet and the brow", () => {
 	const gloves = recorded("bat_gloves");
 	gloves.frame(33);
