@@ -118,7 +118,7 @@ All six grounds support day and night matches. Grounds 3–5 adapt real venues t
 6. **`gully`** - Gully, Mumbai. A 12 × 40 m asphalt alley surrounds the full pitch. The ball rebounds off the side walls at x = ±6 m. Only the chalk lines at z = ±20 m score boundaries.
    Keep the architecture outside x = ±7 m or z = ±21 m. Shutters behind the wickets serve as sight screens.
    The two benches face each other across the street. Neighbours watch from shop steps, balconies and
-   rooftops. This layout uses about 39k triangles and 251 spectator positions. After caching the shared textures, run
+   rooftops. This layout uses about 40k triangles and 251 spectator positions. After caching the shared textures, run
    `blender -b --factory-startup --python-exit-code 1 -P tools/blender/env_gully.py` from the project root.
    The shop signs use Pillow with DejaVu Sans Bold and Noto Sans Devanagari Bold.
 
@@ -159,6 +159,8 @@ Shared props in `public/models/props/`:
 - `stumps.glb`: nodes `Stump_1..3` (origin at each stump's base, 0.71 m tall, on the crease line along X, 0.2286 m
   overall width) and `Bail_1..2`; LED-style zing bails and stumps with a separate `M_StumpLED` material, which flashes red
   while a bail is out of its groove.
+- `gully-stumps.glb` uses the same five moving pieces, pivots and light material, with orange painted timber and a
+  stationary `WicketBase` at ground level. Both wicket sets are built by `tools/blender/env_props.py`.
 - `sidelines.glb`: equipment beyond the rope, one node each: `Camera` (on a tripod), `Lens` (a photographer's, on a
   monopod), `Cart` (drinks), `Cone`, `Speaker`, `Case`, `Cover` (rolled up) and `Steps`. Origin on the ground, facing +Z,
   coloured by `COLOR_0`, under 9,000 triangles in all. The game places them and joins them into one mesh.

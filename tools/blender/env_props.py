@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from math import cos, sin, sqrt, tau
+from random import Random
 
 from env_mesh import PUBLIC, Scene
 
@@ -118,6 +119,81 @@ def wicket():
             last = end
             rad = r2
     s.export("stumps", prop("stumps"))
+
+
+def street_wicket():
+    """Portable set on a rubber foot. Same pivot points as the match stumps."""
+    s = Scene()
+    wood = s.material("M_PaintedWood", rough=0.77)
+    led = s.material("M_StumpLED", "ff6f46", 0.37)
+    rng = Random(421)
+    # The foot stays on the street when a stump flies out. Rounded corners,
+    # a lip around each socket and a darker, worn strip along the bottom.
+    s.node = "WicketBase"
+
+    def outline(y, inset):
+        return [
+            (sx * 0.114 + (0.035 - inset) * sin(a), y, sz * 0.034 + (0.035 - inset) * cos(a))
+            for k, (sx, sz) in enumerate([(1, 1), (1, -1), (-1, -1), (-1, 1)])
+            for a in [(k + j / 6) * tau / 4 for j in range(7)]
+        ]
+
+    last = outline(0, 0.003)
+    for y, inset, tone in [
+        (0.006, 0, "613029"), (0.011, 0, "842c1e"), (0.013, 0.002, "e14a2c"),
+        (0.041, 0.006, "bb3521"), (0.048, 0.011, "da4930"), (0.05, 0.017, "e75739"),
+    ]:
+        ring = outline(y, inset)
+        for i in range(len(ring)):
+            s.quad(wood, last[i - 1], last[i], ring[i], ring[i - 1], tone)
+        last = ring
+    s.face(wood, last, "c94228")
+    for i, x in enumerate([-0.0955, 0, 0.0955]):
+        s.node = "WicketBase"
+        s.lathe(wood, (x, 0, 0), [(0.05, 0.031), (0.057, 0.027), (0.057, 0.02), (0.05, 0.019)], "9f3021", 32)
+        s.rod(wood, (x, 0.05, 0), (x, 0.051, 0), 0.02, "481f16", 32, True)
+        s.node = f"Stump_{i + 1}"
+        s.pivots[s.node] = [x, 0, 0]
+        # Paint rubbed through to the timber in long streaks, especially
+        # around the toe and the top where the bails rest.
+        orange = ["f78c24", "ee7919", "ffa331"][i]
+        r = 0.0188
+        s.rod(wood, (x, 0, 0), (x, 0.064, 0), r, "9c481e", 32, True)
+        s.rod(wood, (x, 0.064, 0), (x, 0.675, 0), r, orange, 32, smooth=True)
+        s.rod(led, (x, 0.675, 0), (x, 0.682, 0), r, 1.0, 32, smooth=True)
+        s.lathe(wood, (x, 0, 0), [(0.682, r), (0.703, r), (0.708, 0.017), (0.71, 0.014)], orange, 32)
+        s.rod(wood, (x, 0.709, 0), (x, 0.71, 0), 0.014, "e0a358", 32, True)
+
+        def chip(angle, h):
+            return (x + 0.019 * sin(angle), h, 0.019 * cos(angle))
+
+        for j in range(195):
+            a = rng.random() * tau
+            y = rng.uniform(0.067, 0.66)
+            width = rng.uniform(0.025, 0.21)
+            length = min(0.674 - y, rng.uniform(0.005, 0.064) if j % 3 else 0.004)
+            colour = rng.choice(["c55b17", "eeaf58", "aa501e", "ffbf59", "f9a936"])
+            if j % 11 == 0 or y < 0.11:
+                colour = rng.choice(["713c24", "a45421", "e5ad6d"])
+            s.face(wood, [chip(a, y), chip(a + width, y + length * 0.34), chip(a + width / 2, y + length)], colour)
+        # One split has been bound with old cotton string.
+        if i == 0:
+            for j in range(9):
+                y = 0.485 + 0.003 * j
+                s.rod(wood, (x, y, 0), (x, y + 0.0028, 0), 0.0201, rng.choice(["d4b889", "edce94", "be9966"]), 24)
+
+    for i, x in enumerate([-0.04775, 0.04775]):
+        s.node = f"Bail_{i + 1}"
+        s.pivots[s.node] = [x, 0.715, 0]
+        for left, right, radius, tone in [
+            (-0.05475 if i == 0 else -0.04755, -0.03, 0.005, "98622e"),
+            (-0.03, -0.023, 0.008, "d5994c"),
+            (-0.023, -0.015, 0.008, None),
+            (-0.015, 0.03, 0.008, "e3ae61"),
+            (0.03, 0.04755 if i == 0 else 0.05475, 0.005, "98622e"),
+        ]:
+            s.rod(wood if tone else led, (x + left, 0.715, 0), (x + right, 0.715, 0), radius, tone or 1.0, 24, True)
+    s.export("gully-stumps", prop("gully-stumps"))
 
 
 BLACK = "20262c"
@@ -296,4 +372,5 @@ def sidelines():
 
 if __name__ == "__main__":
     wicket()
+    street_wicket()
     sidelines()

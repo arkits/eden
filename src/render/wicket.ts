@@ -43,12 +43,17 @@ export class Wicket {
 			});
 			this.parts.push(o);
 		}
+		const base = m.getObjectByName("WicketBase") as THREE.Mesh | undefined;
+		if (base) {
+			base.castShadow = base.receiveShadow = true;
+			this.group.attach(base);
+		}
 		this.home = this.parts.slice(3).map((b) => b.position.clone());
 		this.group.position.z = end * STUMPS_Z;
 	}
 
-	static async pair(loader: Loader) {
-		const g = await loader.model("/models/props/stumps.glb");
+	static async pair(loader: Loader, street = false) {
+		const g = await loader.model(street ? "/models/props/gully-stumps.glb" : "/models/props/stumps.glb");
 		return { striker: new Wicket(g.scene, 1), bowler: new Wicket(g.scene, -1) };
 	}
 

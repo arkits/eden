@@ -254,10 +254,17 @@ for (const city of ["marine", "shalimar", "lords", "mcg", "newlands", "gully"]) 
 	assert(!missing.length, JSON.stringify([missing.length, ...missing.slice(0, 3)]));
 	console.log(`  ${count} spectator positions, ${lights.length} light banks, clear camera rays`);
 }
-for (const name of ["stumps", "sidelines"]) {
+for (const name of ["stumps", "gully-stumps", "sidelines"]) {
 	const { groups, tris } = await load(base + "props/" + name + ".glb");
-	if (name === "sidelines") assert(tris < 9000);
-	if (name !== "stumps") continue;
+	if (name === "sidelines") {
+		assert(tris < 9000);
+		continue;
+	}
+	if (name === "gully-stumps") {
+		const foot = groups.get("WicketBase");
+		assert(foot);
+		near(Math.min(...foot.parts.flatMap((p) => p.points.map((v) => v.y))), 0);
+	}
 	for (const n of ["Stump_1", "Stump_2", "Stump_3", "Bail_1", "Bail_2"]) {
 		const g = groups.get(n);
 		assert(g && g.parts.some((p) => p.material === "M_StumpLED"));
@@ -269,7 +276,9 @@ for (const name of ["stumps", "sidelines"]) {
 		near(x, (Number(n.at(-1)) - 2) * 0.0955, 0.0001);
 		near(Math.max(...p.map((v) => v.y)), 0.71, 0.0001);
 		near(Math.min(...p.map((v) => v.y)), 0, 0.0001);
-		near(Math.max(...p.map((v) => v.x)) - x, 0.0188, 0.0001);
+		// Measure the wood clear of the raised paint and string on the street set.
+		const shaft = name === "gully-stumps" ? p.filter((v) => v.y < 0.065) : p;
+		near(Math.max(...shaft.map((v) => v.x)) - x, 0.0188, 0.0001);
 	}
 }
 console.log("Environment checks passed.");
