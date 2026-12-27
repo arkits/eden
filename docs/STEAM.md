@@ -54,7 +54,7 @@ Linux needs that argument because Steam runs games in a container where Chromium
 | `MacAppSupport`     | `Eden/save`         | `*.json` | macOS   |
 | `LinuxHome`         | `.config/Eden/save` | `*.json` | Linux   |
 
-To share saves between systems, make one cross-platform rule from the Windows row and add root overrides for the other two. This covers the career and the match in progress. Settings stay on each machine.
+To share saves between systems, make one cross-platform rule from the Windows row and add root overrides for the other two. This covers the career, scenario medals, the cup and the match in progress. Settings stay on each machine.
 
 **Rich presence.** Upload `desktop/steam/partner/rich-presence.vdf`. Friends then see, for example, "IND 84/2 (9.3 of 20) at Marine Bay Stadium". [Valve's test page](https://steamcommunity.com/dev/testrichpresence) shows what an account is sending.
 

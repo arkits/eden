@@ -38,13 +38,15 @@ export interface Stat {
 	value: string | number;
 }
 
+/** What is being played. A challenge cannot be saved part of the way through, and practice has no score to simulate. */
+export type HudMode = "match" | "challenge" | "nets";
 export type PauseChoice = "resume" | "over" | "innings" | "card" | "settings" | "help" | "quit";
 
 /** On-screen graphics during a match. */
 export class Hud {
 	readonly root: HTMLElement;
 	private readonly layer = h("div", { class: "hud" });
-	private readonly bug = h("div", { class: "bug" });
+	protected readonly bug = h("div", { class: "bug" });
 	private readonly tags = h("div", { class: "tags" });
 	private readonly slots = new Map<string, HTMLElement>();
 	private readonly timers = new Map<string, number>();
@@ -54,11 +56,13 @@ export class Hud {
 		"aria-live": "polite",
 		style: { position: "absolute", width: "1px", height: "1px", overflow: "hidden", opacity: "0" },
 	});
-	private readonly emit: (a: Action) => void;
+	protected readonly emit: (a: Action) => void;
+	private readonly mode: HudMode;
 
-	constructor(root: HTMLElement, emit: (a: Action) => void) {
+	constructor(root: HTMLElement, emit: (a: Action) => void, mode: HudMode = "match") {
 		this.root = root;
 		this.emit = emit;
+		this.mode = mode;
 		this.radar.hidden = true;
 		this.layer.append(this.bug, this.tags, this.radar);
 		root.append(
@@ -67,7 +71,8 @@ export class Hud {
 			h(
 				"div",
 				{ class: "topbar" },
-				h("button", { onclick: () => emit("sim"), title: "Simulate the rest of the over" }, "Sim over"),
+				mode !== "nets" &&
+					h("button", { onclick: () => emit("sim"), title: "Simulate the rest of the over" }, "Sim over"),
 				h("button", { onclick: () => emit("camera"), title: "Change batting camera" }, "Camera"),
 				h("button", { onclick: () => emit("pause"), title: "Pause" }, "Pause"),
 			),
@@ -75,7 +80,7 @@ export class Hud {
 	}
 
 	/** Put something in a named slot, replacing what was there. */
-	private show(name: string, el: HTMLElement | undefined, seconds?: number) {
+	protected show(name: string, el: HTMLElement | undefined, seconds?: number) {
 		clearTimeout(this.timers.get(name));
 		this.slots.get(name)?.remove();
 		this.slots.delete(name);
@@ -682,6 +687,7 @@ export class Hud {
 	}
 
 	pause(): Promise<PauseChoice> {
+		const nets = this.mode === "nets";
 		return this.ask("", (done) =>
 			h(
 				"div",
@@ -694,12 +700,16 @@ export class Hud {
 						"div",
 						{ class: "btns stack" },
 						h("button", { class: "btn", "data-back": "", onclick: () => done("resume") }, "Resume"),
-						h("button", { class: "btn quiet", onclick: () => done("card") }, "Scorecard"),
+						!nets && h("button", { class: "btn quiet", onclick: () => done("card") }, "Scorecard"),
 						h("button", { class: "btn quiet", onclick: () => done("settings") }, "Settings"),
 						h("button", { class: "btn quiet", onclick: () => done("help") }, "How to play"),
-						h("button", { class: "btn quiet", onclick: () => done("over") }, "Simulate this over"),
-						h("button", { class: "btn quiet", onclick: () => done("innings") }, "Simulate to end of innings"),
-						h("button", { class: "btn quiet", onclick: () => done("quit") }, "Save and leave"),
+						!nets && h("button", { class: "btn quiet", onclick: () => done("over") }, "Simulate this over"),
+						!nets && h("button", { class: "btn quiet", onclick: () => done("innings") }, "Simulate to end of innings"),
+						h(
+							"button",
+							{ class: "btn quiet", onclick: () => done("quit") },
+							this.mode === "match" ? "Save and leave" : nets ? "Leave the nets" : "Give up and leave",
+						),
 					),
 				),
 				padBar("Resume"),

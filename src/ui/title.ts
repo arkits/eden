@@ -1,20 +1,18 @@
 import logo from "../../assets/logo.svg?raw";
 import { TEAMS, type TeamId } from "../data/teams.ts";
-import { type TimeOfDay, VENUES, type VenueId } from "../data/venues.ts";
+import { type TimeOfDay, VENUES } from "../data/venues.ts";
 import type { Bind } from "../game/input.ts";
 import { desktop, load } from "../platform.ts";
 import { ACHIEVEMENTS, type Career } from "../profile.ts";
 import type { SavedMatch } from "../sim/savegame.ts";
 import { carousel } from "./carousel.ts";
 import { h } from "./dom.ts";
+import { type Child, type Destination, face, groundPicture, modeScreens, picture, point, type Start } from "./modes.ts";
 import { key, padBar } from "./prompts.ts";
 import { options, type Settings, type SettingsHooks, saveSettings, settingsScreen } from "./settings.ts";
 
 const REPO = "https://github.com/arkits/eden";
 
-const picture = (id: string) => `/menu/${id}.webp`;
-const groundPicture = (venue: VenueId, time: TimeOfDay) =>
-	picture(time === VENUES[venue].time ? venue : `${venue}-${time}`);
 /** The mark from GitHub's own icon set. */
 const GITHUB =
 	'<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>';
@@ -23,23 +21,14 @@ const stroke = (d: string) =>
 	`${SPEAKER}<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`;
 const SOUND_ON = stroke("M10.4 5.4a3.7 3.7 0 0 1 0 5.2M12.8 3a7 7 0 0 1 0 10");
 const SOUND_OFF = stroke("M10.6 5.7l4.6 4.6M15.2 5.7l-4.6 4.6");
-/** Draw an icon in a button, and name it for screen readers and the tooltip. */
-const face = (el: HTMLElement, paths: string, label: string) => {
-	el.innerHTML = `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">${paths}</svg>`;
-	el.title = label;
-	el.setAttribute("aria-label", label);
-	return el;
-};
-
-type Child = HTMLElement | string | false | undefined;
-
-/** Main menu and match set-up. Resolves when the player starts a match, with a save if they chose to go on with one. */
+/** Main menu and match set-up. Resolves with what the player chose to play. `open` goes straight to one of the other modes. */
 export function titleScreen(
 	root: HTMLElement,
 	s: Settings,
 	career: Career,
 	hooks: SettingsHooks,
-): Promise<SavedMatch | undefined> {
+	open?: Destination,
+): Promise<Start> {
 	return new Promise((resolve) => {
 		const saved = load<SavedMatch>("match");
 		const set =
@@ -50,10 +39,11 @@ export function titleScreen(
 			};
 		const el = h("main", { class: "title" });
 		root.append(el);
-		const start = (from?: SavedMatch) => {
+		const begin = (what: Start) => {
 			el.remove();
-			resolve(from);
+			resolve(what);
 		};
+		const start = (from?: SavedMatch) => begin({ mode: "match", from });
 		const show = (cls: string, focus: string, ...body: Child[]) => {
 			el.className = `title ${cls}`;
 			el.replaceChildren(h("div", { class: "in" }, ...body));
@@ -77,10 +67,15 @@ export function titleScreen(
 		});
 		const drawSound = () => face(sound, s.sound ? SOUND_ON : SOUND_OFF, s.sound ? "Turn sound off" : "Turn sound on");
 		drawSound();
-		const main = (at = 0) => {
+		const main = (at?: string) => {
 			const earned = Object.keys(career.profile.earned).length;
 			const item = (label: string, go: () => void, note?: string) =>
-				h("button", { type: "button", onclick: go, onpointerenter: point }, label, note && h("small", null, note));
+				h(
+					"button",
+					{ type: "button", "data-id": label, onclick: go, onpointerenter: point },
+					label,
+					note && h("small", null, note),
+				);
 			const resume = (from: SavedMatch) => {
 				const b = item("Continue match", () => start(from), `${VENUES[from.venue].name}. ${from.summary}`);
 				b.classList.add("resume");
@@ -88,13 +83,16 @@ export function titleScreen(
 			};
 			show(
 				"main",
-				`.menu button:nth-child(${at + 1})`,
+				at ? `[data-id="${at}"]` : ".menu button",
 				name,
 				h(
 					"nav",
 					{ class: "menu", "aria-label": "Main menu" },
 					saved && resume(saved),
 					item("New match", team),
+					item("Scenarios", modes.scenarios, modes.medals()),
+					item("Tournament", modes.tournament, modes.cup()),
+					item("Practice nets", modes.nets),
 					// Sound can be switched there as well.
 					item("Settings", () => void settingsScreen(root, s, hooks).then(drawSound)),
 					item("How to play", () => void howTo(root)),
@@ -173,7 +171,7 @@ export function titleScreen(
 			step(
 				"Choose your team",
 				`[data-id="${s.spectate ? "watch" : s.team}"]`,
-				() => main(saved ? 1 : 0),
+				() => main("New match"),
 				teams((id) => selectTeam(id, false)),
 				h(
 					"button",
@@ -306,15 +304,13 @@ export function titleScreen(
 			);
 		};
 
-		main();
+		const modes = modeScreens({ settings: s, set, step, begin, teams, home: main });
+		if (open) modes.open(open);
+		else main();
 		// So the pictures are there when the menus that use them open.
 		for (const id of [...Object.keys(TEAMS), ...Object.keys(VENUES)]) new Image().src = picture(id);
 	});
 }
-
-/** The mouse moves the same highlight as the keys and the controller, so only one thing is ever lit. */
-const point = (e: PointerEvent) =>
-	e.pointerType === "mouse" && (e.currentTarget as HTMLElement).focus({ preventScroll: true });
 
 /** A read-only screen with one button to close it. */
 function sheet(root: HTMLElement, title: string, ...body: (HTMLElement | string)[]): Promise<void> {
