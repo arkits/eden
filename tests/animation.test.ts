@@ -900,6 +900,27 @@ it("opens the shoulders twice and crosses the free arm above the ball between sw
 	}
 });
 
+it("shifts weight into the warm-up and folds the free elbow as the ball arm follows", () => {
+	const { frame, point } = recorded("bowl_warmup");
+	const shoulders = () => point("upperarm_L").sub(point("upperarm_R"));
+	const reach = () => point("hand_L").distanceTo(point("upperarm_L"));
+	frame(18);
+	const open = shoulders();
+	const hips = point("hips");
+	const extended = reach();
+	// The free wrist is already turning back while the ball is still moving behind the bowler.
+	const free = point("hand_L");
+	const ball = point("hand_R");
+	frame(23);
+	expect(point("hand_L").z - free.z).toBeGreaterThan(0.1);
+	expect(point("hand_R").z - ball.z).toBeLessThan(-0.04);
+	frame(42);
+	expect(point("hips").x - hips.x).toBeGreaterThan(0.04);
+	expect(shoulders().angleTo(open)).toBeGreaterThan(0.25);
+	expect(extended - reach()).toBeGreaterThan(0.08);
+	expect(Math.abs(point("hand_L").y - point("forearm_L").y)).toBeLessThan(0.12);
+});
+
 it("puts the hand on the strap, the helmet and the brow", () => {
 	const gloves = recorded("bat_gloves");
 	gloves.frame(33);

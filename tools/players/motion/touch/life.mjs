@@ -5,6 +5,7 @@ import { clearTurf, shiftHips, step, TRUNK } from "./moves.mjs";
 
 const X = vec(1, 0, 0);
 const Y = vec(0, 1, 0);
+const Z = vec(0, 0, 1);
 const v = (a) => vec(...a);
 const HANDS = Object.fromEntries(
 	["L", "R"].map((s) => {
@@ -105,7 +106,7 @@ export function life(clips) {
 		glancing(batIdle),
 		rehearse(clips),
 		wipe(idle, loose),
-		warmup(idle, grips(clips.get("bowl_run")).R),
+		warmup(idle, grips(clips.get("bowl_run"))),
 		talk(idle, clips.get("bat_walk"), grips(clips.get("clap")).R),
 	];
 }
@@ -384,51 +385,113 @@ function glancing(idle) {
 	]);
 }
 
-/** Loosen the shoulders at the top of the run. Swing in arcs, with the empty hand passing
- * over the ball hand. The chest opens on each backswing and the gaze comes up last. */
-function warmup(idle, ball) {
+/** A shoulder swing at the mark. Load the back leg, round over the ball, then let the arms
+ * fall out of the second, smaller backswing. The feet stay where the bowler marked the run. */
+function warmup(idle, running) {
 	const clip = during("bowl_warmup", idle, idle.info.duration);
+	shiftHips(
+		clip,
+		path([
+			[0.25, 0, 0, 0],
+			[0.63, -0.035, -0.006, -0.014],
+			[1.23, 0.048, -0.038, 0.027],
+			[1.84, -0.024, -0.008, -0.012],
+			[2.39, -0.012, -0.021, 0.012],
+			[2.65, 0, 0, 0],
+		]),
+	);
+	// The chest leads the change of direction. The eyes come back to the batter before the arms drop.
+	const trunk = curve([
+		[0, 0, 0, 0],
+		[0.52, 0.14, -0.07, 0.035],
+		[1.26, -0.31, 0.15, 0.08],
+		[1.88, 0.09, -0.045, -0.04],
+		[2.41, -0.045, 0.045, 0.015],
+		[2.76, 0, 0, 0],
+	]);
 	glance(clip, [
 		[0, 0, 0, 0],
-		[0.62, -0.05, 0.28, -0.06],
-		[1.4, 0.04, 0.19, 0.07],
-		[2.07, -0.02, 0.29, -0.04],
-		[2.72, 0, 0, 0],
+		[0.46, -0.18, 0.34, 0],
+		[0.86, -0.14, 0.24, 0],
+		[1.42, -0.24, 0.37, 0],
+		[2.12, 0.04, -0.035, 0],
+		[2.68, 0, 0, 0],
 	]);
-	// Sweep from the side towards the front, inclination below horizontal, reach.
-	const swing = curve([
-		[0, 42, 72, 0.5],
-		[0.36, 26, 26, 0.515],
-		[0.65, -18, 10, 0.522],
-		[1.04, 40, 32, 0.51],
-		[1.4, 123, 16, 0.497],
-		[1.74, 48, 30, 0.51],
-		[2.08, -15, 13, 0.52],
-		[2.46, 24, 45, 0.51],
-		[2.82, 39, 74, 0.5],
+	// Sweep from the side towards the front, inclination below horizontal, reach in metres.
+	// The free arm folds high over the chest. The heavier ball hand trails and swings underneath.
+	const free = curve([
+		[0, 30, 78, 0.51],
+		[0.32, 12, 37, 0.468],
+		[0.59, -20, 5, 0.51],
+		[0.84, 7, 12, 0.496],
+		[1.04, 68, 18, 0.47],
+		[1.27, 134, 6, 0.432],
+		[1.43, 147, 1, 0.395],
+		[1.74, 63, 14, 0.461],
+		[2.025, -16, 14, 0.495],
+		[2.2, -5, 28, 0.508],
+		[2.5, 35, 69, 0.492],
+		[2.78, 12, 78, 0.51],
+	]);
+	const held = curve([
+		[0, 25, 79, 0.51],
+		[0.38, 15, 42, 0.48],
+		[0.7, -22, 15, 0.514],
+		[1.04, 34, 31, 0.496],
+		[1.25, 104, 34, 0.485],
+		[1.45, 143, 25, 0.439],
+		[1.69, 87, 34, 0.479],
+		[1.92, 7, 22, 0.508],
+		[2.13, -18, 10, 0.512],
+		[2.36, 6, 37, 0.506],
+		[2.61, 48, 65, 0.471],
+		[2.82, 26, 78, 0.51],
 	]);
 	const rad = Math.PI / 180;
-	const ballFingers = fingersOf("R");
+	const digits = { L: fingersOf("L"), R: fingersOf("R") };
 	return clip.each((b, t) => {
-		const w = ease(t / 0.46) * ease((clip.info.duration - t) / 0.5);
+		const w = ease(t / 0.33) * ease((clip.info.duration - t) / 0.32);
 		if (!w) return;
-		for (const [i, f] of ballFingers.entries()) b.q[f].slerp(ball[i], w);
-		for (const [side, sign] of [
-			["L", 1],
-			["R", -1],
+		const [yaw, lean, tilt] = trunk(t);
+		const turn = about(Y, yaw);
+		const roll = turn.clone().multiply(about(X, lean)).multiply(about(Z, tilt));
+		b.turn(TRUNK, roll);
+		b.turn(["neck", "head"], roll.invert());
+		for (const [side, sign, swing] of [
+			["L", 1, free],
+			["R", -1, held],
 		]) {
-			const [sweep, down, length] = swing(t - sign * 0.018);
-			const cross = ease((sweep - 55) / 65);
-			const pitch = (down - sign * cross * 12) * rad;
-			const out = vec(sign * Math.cos(sweep * rad), 0, Math.sin(sweep * rad));
-			const arm = out.clone().multiplyScalar(Math.cos(pitch)).setY(-Math.sin(pitch));
+			const [sweep, down, length] = swing(t);
+			const [lead, dip] = swing(t + 0.09);
+			// Retract and lift the collarbone before opening, then wrap it round the rib cage.
+			const wrap = ease((lead + 15) / 145);
+			const lift = ease((78 - dip) / 85);
+			b.turn(
+				[`clavicle_${side}`],
+				about(Y, sign * (0.17 - 0.54 * wrap) * w).multiply(about(Z, sign * 0.31 * lift * w)),
+			);
+			const out = vec(sign * Math.cos(sweep * rad), 0, Math.sin(sweep * rad)).applyQuaternion(turn);
+			const arm = out
+				.clone()
+				.multiplyScalar(Math.cos(down * rad))
+				.setY(-Math.sin(down * rad));
 			const shoulder = b.at(`upperarm_${side}`);
-			const wrist = b.at(`hand_${side}`).lerp(shoulder.addScaledVector(arm, length), w);
-			const pole = vec(sign * 0.45, -1, -0.55);
-			const fingers = arm.clone().addScaledVector(Y, -0.16);
-			const palm = vec(-sign * 0.25, -1, 0.12);
-			const rotation = b.R[B[`hand_${side}`]].clone().slerp(facing(side, fingers, palm), w);
-			b.reach(`arm_${side}`, wrist, { rotation, pole, lean: w });
+			const hand = `hand_${side}`;
+			const wrist = b.at(hand).lerp(shoulder.addScaledVector(arm, length), w);
+			// Bring the free elbow forward as the arm folds, keeping the forearm across the chest.
+			const fold = side === "L" ? ease((sweep - 30) / 125) : 0;
+			const pole = vec(sign * 0.48, -0.45 - wrap + fold, -1 + 0.8 * wrap + fold).applyQuaternion(turn);
+			const rest = b.R[B[hand]].clone();
+			b.reach(`arm_${side}`, wrist, { pole, lean: w });
+			// Let the wrist follow the forearm, with a little more give in the empty hand.
+			const fingers = wrist
+				.sub(b.at(`forearm_${side}`))
+				.normalize()
+				.addScaledVector(Y, side === "L" ? -0.24 : -0.1);
+			const palm = vec(-sign * Math.sin(sweep * rad), -1.2 + wrap, Math.cos(sweep * rad)).applyQuaternion(turn);
+			b.set(hand, rest.slerp(facing(side, fingers, palm), w));
+			const curl = side === "L" ? 0.53 + 0.37 * fold : 1;
+			for (const [i, f] of digits[side].entries()) b.q[f].slerp(running[side][i], w * curl);
 		}
 	});
 }
