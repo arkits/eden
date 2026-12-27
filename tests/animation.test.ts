@@ -2965,7 +2965,7 @@ it.each([
 function fielding(
 	v: [number, number, number],
 	team: Player[],
-	see: (play: Play, a: Actor | undefined) => boolean,
+	see: (play: Play, a: Actor | undefined, cast: Map<string, Actor>) => boolean,
 	{ hz = 60, seed = 10, field = "attack" as "attack" | "defend", autoRun = undefined as number | undefined } = {},
 ) {
 	const bowler = team.find((p) => p.bowl?.style === "legspin") as Player;
@@ -2991,9 +2991,103 @@ function fielding(
 		live.update(1 / hz);
 		for (const a of cast.values()) a.update(1 / hz);
 		who = play.holder ?? play.thrown?.by ?? who;
-		if (see(play, who && cast.get(who.player.id))) break;
+		if (see(play, who && cast.get(who.player.id), cast)) break;
 	}
 }
+
+/** Check the boots between recorded frames too, as seen on the slow-motion replay. */
+function checkShuffle(a: Actor, replay: Recorder) {
+	const feet = ["toe_L", "toe_R"].map((name) => a.bones[names.indexOf(name)]);
+	const sample = (u: number) => {
+		replay.pose(u * replay.duration);
+		return feet.map((foot) => foot.getWorldPosition(new THREE.Vector3()));
+	};
+	const start = sample(0);
+	const end = sample(1);
+	const early = sample(0.27);
+	const late = sample(0.73);
+	const lead = early[0].y > early[1].y ? 0 : 1;
+	const back = 1 - lead;
+	expect(early[lead].y).toBeGreaterThan(0.065);
+	expect(late[back].y).toBeGreaterThan(0.065);
+	expect(early[back].distanceTo(start[back])).toBeLessThan(0.015);
+	expect(late[lead].distanceTo(end[lead])).toBeLessThan(0.015);
+}
+
+it.each([
+	["keeper", [-19.67, 0.31, -0.16], 4],
+	["bowler", [-4.5, -0.72, 9.17], 20],
+] as const)("steps into the return throw to the %s in slow motion", (role, v, seed) => {
+	let replay: Recorder | undefined;
+	let target: THREE.Vector3 | undefined;
+	fielding(
+		[...v],
+		players,
+		(play, _, cast) => {
+			const f = play.fielders.find((f) => f.role === role) as Fielder;
+			const a = cast.get(f.player.id) as Actor;
+			if (play.thrown && a.clip === "keep_take") {
+				if (!replay) {
+					replay = new Recorder([a], []);
+					replay.start();
+					target = new THREE.Vector3().copy(play.thrown.to);
+				}
+				replay.capture(1 / 60);
+			} else if (replay) {
+				expect(play.holder).toBe(f);
+				expect(a.handPosition().distanceTo(target as THREE.Vector3)).toBeLessThan(0.04);
+				replay.capture(1 / 60);
+				checkShuffle(a, replay);
+				return true;
+			}
+			return false;
+		},
+		{ seed, autoRun: -0.3 },
+	);
+	expect(replay?.duration).toBeGreaterThan(0.4);
+});
+
+it("brakes at the catch and stays over the feet to break the wicket", () => {
+	let target: THREE.Vector3 | undefined;
+	let at: THREE.Vector3 | undefined;
+	let pivoted = false;
+	fielding(
+		[9.86, 1.7, -6.65],
+		players,
+		(play, a) => {
+			if (play.thrown?.end === 1) target = new THREE.Vector3().copy(play.thrown.to);
+			if (a?.clip !== "keep_stump") return false;
+			if (!at) {
+				expect(a.handPosition().distanceTo(target as THREE.Vector3)).toBeLessThan(0.04);
+				at = a.group.position.clone();
+			}
+			expect(a.group.position.distanceTo(at)).toBeLessThan(0.01);
+			pivoted = a.time >= info.keep_stump.events.break;
+			return pivoted;
+		},
+		{ seed: 19, autoRun: -0.3 },
+	);
+	expect(pivoted).toBe(true);
+});
+
+it.each([-0.55, 0.55])("steps behind a delivery %d m across when standing back", (wide) => {
+	const a = actor("keeper", players.find((p) => p.role === "wk") as Player);
+	const spot = keeperSpot(false, 1);
+	a.place(spot.x, spot.z, Math.PI);
+	a.play("keep_crouch", { fade: 0 });
+	a.update(1 / 60);
+	const path = Array.from({ length: 400 }, (_, i) => ({ x: spot.x + wide, y: 0.8, z: spot.z - 15 + i / 16 }));
+	const take = new KeeperTake(a, path, 0);
+	const replay = new Recorder([a], []);
+	replay.start();
+	for (let i = 0; i <= Math.ceil(take.arrive * 60); i++) {
+		take.step(i / 60);
+		a.update(1 / 60);
+		replay.capture(1 / 60);
+	}
+	expect(a.handPosition().distanceTo(path[Math.round(take.arrive * 480)] as THREE.Vector3)).toBeLessThan(0.04);
+	checkShuffle(a, replay);
+});
 
 it.each(ACTIONS)("lets a bowler see %s through once the ball is hit", (clip) => {
 	const bowler = players.find((p) => p.bowl) as Player;

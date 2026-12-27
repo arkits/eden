@@ -23,6 +23,7 @@ export class KeeperTake {
 	private readonly keeper: Actor;
 	private readonly began: number;
 	private readonly grab: number;
+	private readonly from: number;
 	/** What the clip leaves for the feet to make up. */
 	private readonly shuffle: THREE.Vector3;
 	private slid = 0;
@@ -41,8 +42,8 @@ export class KeeperTake {
 			const dive = clip.startsWith("keep_take_");
 			const moves = dive || clip.startsWith("keep_leg_");
 			const info = keeper.infoOf(clip);
-			const carry = moves ? rootAt(info, grab).sub(rootAt(info, from)) : new THREE.Vector3();
-			reach.add(carry);
+			const carry = (time: number) => (moves ? rootAt(info, time).sub(rootAt(info, from)) : new THREE.Vector3());
+			reach.add(carry(grab));
 			const point = new THREE.Vector3().copy(path[at] as Vec3);
 			const shuffle = point.clone().sub(keeper.toWorld(reach.toArray())).setY(0);
 			return { clip, grab, arrive, lead, from, dive, moves, point, shuffle, carry };
@@ -61,12 +62,22 @@ export class KeeperTake {
 		if (y < 1.22 && Math.abs(across) > 0.9) nearer(`keep_take_${hand}`);
 		const { clip, grab, from, lead, dive, moves, point } = take;
 		this.grab = grab;
+		this.from = from;
 		this.arrive = take.arrive;
 		this.dive = dive;
 		this.shuffle = take.shuffle.clampLength(0, 1.6);
-		keeper.play(clip, { from, fade: Math.min(0.15, lead / 2), travel: moves, receive: { point, grab } });
+		// Close to the bat the gloves can take the ball before the trailing boot comes down.
+		const until = Math.max(grab, from + 0.2);
+		const to = keeper.toWorld(take.carry(until).toArray()).add(this.shuffle);
+		keeper.play(clip, {
+			from,
+			fade: Math.min(0.15, lead / 2),
+			travel: moves,
+			receive: { point, grab },
+			steps: dive ? undefined : { to, heading: keeper.heading, until },
+		});
 		if (!dive) return;
-		const velocity = keeper.toWorld(take.carry.toArray(), keeper.heading, { x: 0, z: 0 });
+		const velocity = keeper.toWorld(take.carry(grab).toArray(), keeper.heading, { x: 0, z: 0 });
 		keeper.reactToDive({
 			velocity: velocity.add(this.shuffle).setY(0).divideScalar(lead),
 			heading: keeper.heading,
@@ -79,9 +90,12 @@ export class KeeperTake {
 
 	/** Move to ball time `t`, in step with the ball. */
 	step(t: number) {
-		const k = smoothstep(this.began, this.arrive, t);
+		const u = t >= this.arrive ? 1 : clamp((t - this.began) / (this.arrive - this.began), 0, 1);
+		const k = smoothstep(0, 1, u);
 		this.keeper.group.position.addScaledVector(this.shuffle, k - this.slid);
 		this.slid = k;
-		this.keeper.sync(clamp(this.grab + t - this.arrive, 0, this.grab));
+		this.keeper.sync(
+			this.dive ? clamp(this.grab + t - this.arrive, 0, this.grab) : this.from + (this.grab - this.from) * u,
+		);
 	}
 }

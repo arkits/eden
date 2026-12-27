@@ -317,10 +317,23 @@ export class LivePlay {
 					// Round to the stumps, with the bails off when the simulation says so.
 					const wait = at - this.play.t;
 					const { f, actor } = taker;
-					if (taker.act) this.release(taker, 0, actor.group.position);
+					const point = taker.act?.point;
+					if (taker.act) {
+						// The approach has already braked. Don't resume the run's old velocity on the pivot.
+						this.release(taker, 0, actor.group.position);
+						f.vx = f.vz = f.speed = 0;
+					}
 					f.heading = Math.atan2(-f.x, e.end * STUMPS_Z - f.z);
 					const off = actor.infoOf("keep_stump").events.break as number;
-					actor.play("keep_stump", { from: Math.max(0, off - wait), fade: 0.12, travel: false, next: "ready" });
+					const from = Math.max(0, off - wait);
+					actor.play("keep_stump", {
+						from,
+						fade: 0.12,
+						travel: false,
+						next: "ready",
+						receive: point && { point, grab: from },
+						steps: { to: actor.group.position, heading: f.heading, until: off + 0.1 },
+					});
 				}
 			}
 		} else if (e.type === "parry") {
@@ -466,10 +479,20 @@ export class LivePlay {
 		);
 		const from = Math.max(0, grab - T * rate);
 		const point = new THREE.Vector3(plan.x, plan.height, plan.z);
-		actor.play(clip, { from, fade: Math.min(0.16, T * 0.52), travel: false, receive: { point, grab } });
 		const v1 = turned(rootAt(info, grab + 0.05).sub(rootAt(info, grab - 0.05))).multiplyScalar(10 * rate);
 		const v0 = new THREE.Vector3(f.vx, 0, f.vz);
 		if (plan.again && f.drawn) v0.set(f.drawn.vx, 0, f.drawn.vz);
+		const most = T * clamp(v0.length() + 7 * T + (plan.act === "dive" || plan.act === "ropeDive" ? 2.5 : 0), 1.6, 8.6);
+		const gap = to.clone().sub(pos);
+		if (gap.length() > most) to.copy(pos).addScaledVector(gap.normalize(), most);
+		const standing = /^(keep_take|catch_low|catch_high|pickup_still)$/.test(clip);
+		actor.play(clip, {
+			from,
+			fade: Math.min(0.16, T * 0.52),
+			travel: false,
+			receive: { point, grab },
+			steps: standing && !again ? { to, heading, until: grab } : undefined,
+		});
 		if (DOWN.test(clip)) {
 			actor.reactToDive?.({
 				velocity: v0,
@@ -489,9 +512,6 @@ export class LivePlay {
 			mindRope(this.play.rope.gap, carry, to, (room) => room * 5);
 			v1.add(carry);
 		}
-		const most = T * clamp(v0.length() + 7 * T + (plan.act === "dive" || plan.act === "ropeDive" ? 2.5 : 0), 1.6, 8.6);
-		const gap = to.clone().sub(pos);
-		if (gap.length() > most) to.copy(pos).addScaledVector(gap.normalize(), most);
 		s.act = {
 			clip,
 			grab,

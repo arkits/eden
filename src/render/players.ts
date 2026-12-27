@@ -16,6 +16,7 @@ import {
 	type ClipInfo,
 	contactAt,
 	Footing,
+	type Footsteps,
 	Inertia,
 	type Laying,
 	Legs,
@@ -803,6 +804,8 @@ export interface PlayOptions {
 	delivery?: BowlingDeliveryOptions;
 	/** World position of a planned catch and its time within the clip. */
 	receive?: { point: THREE.Vector3; grab: number };
+	/** Where a standing player needs to set their feet, and by what clip time. */
+	steps?: { to: THREE.Vector3; heading: number; until: number };
 	/** Look at a specific point instead of tracking the ball. */
 	focus?: THREE.Vector3;
 	/** Trunk leaning to the actor's left, in radians, or to the right for a left-hander. */
@@ -880,6 +883,7 @@ export class Actor {
 	private readonly wear: { dirt: THREE.IUniform<number>; sweat: THREE.IUniform<number> };
 	private readonly pose: Pose;
 	private readonly feet = new Footing();
+	private steps?: Footsteps;
 	/** How far through a step across they are, from 0 to 1, and which way along the clip's X. */
 	private readonly crab = { phase: 0, way: 1, moving: false };
 	private readonly reaction = new ReactionController();
@@ -1071,6 +1075,21 @@ export class Actor {
 		this.speed = o.speed ?? 1;
 		this.after = 0;
 		this.options = { travel: !info.loop, ...o };
+		this.steps = undefined;
+		if (o.steps && o.steps.until > from) {
+			const { to, heading, until } = o.steps;
+			const { legs } = this.kit;
+			const start = legs.footprints(this.pose, this.group.position, this.heading, this.width);
+			const landing = new Pose(this.bones.length);
+			motion.sample(until, landing);
+			if (this.flips(name)) mirror(landing, this.kit.rig);
+			const end = legs.footprints(landing, to, heading, this.width);
+			// Open towards the ball, or finish the stride already in the air.
+			const across = v1.copy(to).sub(this.group.position).applyAxisAngle(UP, -heading).x;
+			const lift = start[0].at.y - start[1].at.y;
+			const lead = (Math.abs(lift) > 0.06 ? lift : across) > 0 ? 0 : 1;
+			this.steps = { start, end, lead, from, until };
+		}
 		this.embrace.held.fill(0);
 		this.embrace.on = 0;
 		// After a cut they are all there already.
@@ -1417,6 +1436,12 @@ export class Actor {
 			this.reaction.apply(pose, this.kit.rig, at, this.lefty);
 		}
 		this.sidestep(dt);
+		// Set the feet before a high catch adds its jump to the whole body.
+		const steps = this.steps && this.time < this.steps.until ? this.steps : undefined;
+		if (steps) {
+			this.kit.legs.stepTo(pose, steps, this.time, this.group.position, this.heading, this.width);
+			this.inertia.rememberOnly(pose, this.kit.legs.bones);
+		}
 		this.contacts(dt);
 		if (shake && shake.weight > 0) {
 			v2.copy(shake.along).applyAxisAngle(UP, -this.heading);
@@ -1424,7 +1449,9 @@ export class Actor {
 			this.inertia.remember(pose);
 		}
 		if (this.options.beside) this.huddle(this.options.beside, dt);
-		if (
+		if (steps) {
+			this.feet.reset();
+		} else if (
 			STRIDES.test(this.clip) ||
 			/^(pickup_run|catch_run|run_stop|turn_left|turn_right|throw_over|throw_under|throw_turn|pickup_still|gather_.*)$/.test(
 				this.clip,

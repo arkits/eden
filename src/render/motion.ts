@@ -602,6 +602,21 @@ export class Footing {
 	}
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
+
+interface Footprint {
+	at: THREE.Vector3;
+	rotation: THREE.Quaternion;
+}
+
+export interface Footsteps {
+	start: Footprint[];
+	end: Footprint[];
+	lead: number;
+	from: number;
+	until: number;
+}
+
 export class Legs {
 	private readonly rig: Rig;
 	/** The bones that moving a foot turns. */
@@ -611,6 +626,7 @@ export class Legs {
 	private readonly toe = V();
 	private readonly soles: THREE.Vector3[];
 	private readonly body = R();
+	private readonly facing = R();
 	private readonly delta = V();
 
 	constructor(rig: Rig) {
@@ -633,6 +649,40 @@ export class Legs {
 	lowest(p: Pose) {
 		this.read(p);
 		return Math.min(this.sides[0].end.y, this.sides[1].end.y);
+	}
+
+	/** The two boots in ground coordinates. Keep vertical distances in rig units. */
+	footprints(p: Pose, position: THREE.Vector3, heading: number, width: number): Footprint[] {
+		this.read(p);
+		this.facing.setFromAxisAngle(UP, heading);
+		return this.sides.map((leg) => {
+			const at = leg.end.clone().applyQuaternion(this.facing);
+			at.x = position.x + width * at.x;
+			at.z = position.z + width * at.z;
+			return { at, rotation: leg.rotation.clone().premultiply(this.facing) };
+		});
+	}
+
+	/** Step into a catch. Each boot stays on its own mark before lift-off and after landing,
+	 * even as the body turns towards the throw. A longer shuffle needs a short flight phase. */
+	stepTo(p: Pose, steps: Footsteps, time: number, position: THREE.Vector3, heading: number, width: number) {
+		const { start, end, lead, from, until } = steps;
+		const phase = (time - from) / (until - from);
+		this.read(p);
+		this.facing.setFromAxisAngle(UP, -heading);
+		for (const [i, leg] of this.sides.entries()) {
+			const a = start[i],
+				b = end[i];
+			const distance = a.at.distanceTo(b.at);
+			const swing = 0.5 + 0.22 * smoothstep(0.35, 1, distance);
+			const t = i === lead ? smoothstep(0, swing, phase) : smoothstep(1 - swing, 1, phase);
+			const d = this.delta.lerpVectors(a.at, b.at, t);
+			d.y += Math.min(0.095, distance * 0.18) * Math.sin(Math.PI * t);
+			d.x = (d.x - position.x) / width;
+			d.z = (d.z - position.z) / width;
+			leg.rotation.slerpQuaternions(a.rotation, b.rotation, t).premultiply(this.facing);
+			leg.move(p, d.applyQuaternion(this.facing).sub(leg.end));
+		}
 	}
 
 	/** Lock the ball of the foot, allowing the heel to roll up. A short

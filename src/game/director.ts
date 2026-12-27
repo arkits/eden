@@ -2361,7 +2361,12 @@ export class Director {
 		if (asks || how === "stumped") {
 			// Straight from the gloves to the bails: the clip opens with a gather they have already made.
 			const off = keeper.infoOf("keep_stump").events.break as number;
-			keeper.play("keep_stump", { from: off - STUMPING, fade: 0.1, travel: false });
+			keeper.play("keep_stump", {
+				from: off - STUMPING,
+				fade: 0.1,
+				travel: false,
+				steps: { to: keeper.group.position, heading: keeper.heading, until: off + 0.1 },
+			});
 			await clock.each((gdt) => {
 				drag(gdt);
 				return keeper.clip !== "keep_stump" || keeper.time >= off;
@@ -2447,6 +2452,7 @@ export class Director {
 		if (!held(from)) return false;
 		const [p, q] = [from.position, to.position];
 		const line = Math.atan2(q.x - p.x, q.z - p.z);
+		to.pivot(wrapAngle(line + Math.PI - to.heading));
 		const face = (dt: number) => {
 			for (const [a, h] of [
 				[from, line],
@@ -2473,7 +2479,13 @@ export class Director {
 			t = Math.min(time, t + dt);
 			face(dt);
 			if (to.clip !== "keep_take" && time - t <= grab)
-				to.play("keep_take", { from: grab - (time - t), travel: false, receive: { point, grab }, next: "idle" });
+				to.play("keep_take", {
+					from: grab - (time - t),
+					travel: false,
+					receive: { point, grab },
+					next: "idle",
+					steps: { to: to.group.position, heading: line + Math.PI, until: grab },
+				});
 			const u = t / time;
 			stage.ball.position.lerpVectors(start, point, u);
 			stage.ball.position.y += drop * u * (1 - u);
