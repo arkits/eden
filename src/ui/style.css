@@ -1939,6 +1939,59 @@ kbd {
 	background: var(--ink-3);
 }
 
+/* Shown while a phone or tablet is upright. See sideways.ts. */
+.sideways {
+	position: fixed;
+	inset: 0;
+	/* Above the start screen, which is above everything else. */
+	z-index: 11;
+	display: grid;
+	place-content: center;
+	justify-items: center;
+	gap: 18px;
+	padding: 32px;
+	background: var(--ink);
+	font-size: 19px;
+	text-align: center;
+	color: var(--mute);
+}
+.sideways h2 {
+	font-weight: 800;
+	font-size: 38px;
+	line-height: 1;
+	color: var(--ivory);
+}
+.sideways p {
+	max-width: 17em;
+}
+.sideways .btn {
+	font-size: 24px;
+	padding: 12px 28px;
+}
+.sideways .link {
+	min-height: 44px;
+	padding: 0 12px;
+}
+.sideways i {
+	width: 62px;
+	height: 112px;
+	margin-bottom: 14px;
+	border: 5px solid var(--ivory);
+	border-bottom-width: 14px;
+	border-radius: 12px;
+	animation: sideways 2.8s var(--ease) infinite;
+}
+@keyframes sideways {
+	0%,
+	25% {
+		transform: none;
+	}
+	60%,
+	100% {
+		transform: rotate(-90deg);
+	}
+}
+
 /* Practice nets: a read-out where the score would be */
 .bug.readout > div {
 	min-width: calc(var(--u) * 11);
@@ -2717,6 +2770,10 @@ kbd.face {
 	}
 	.slide {
 		transition: none;
+	}
+	.sideways i {
+		transform: rotate(-90deg);
+		animation: none;
 	}
 }
 @media (max-width: 760px) {

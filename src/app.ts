@@ -34,6 +34,7 @@ import { moveMenu } from "./ui/nav.ts";
 import { NetsHud } from "./ui/nets.ts";
 import { usePrompts } from "./ui/prompts.ts";
 import { loadSettings, MAP_SCALE, type Settings, saveSettings, settingsScreen } from "./ui/settings.ts";
+import { playSideways } from "./ui/sideways.ts";
 import { howTo, titleScreen } from "./ui/title.ts";
 import { touchControls } from "./ui/touch.ts";
 
@@ -116,6 +117,11 @@ class App {
 			if (!desktop?.steam) this.hud?.award(a);
 		};
 		this.apply();
+		if (this.input.touch)
+			playSideways(
+				() => this.settings.fullscreen,
+				() => void this.pause(),
+			);
 		if (!desktop) return;
 		wake();
 		desktop.onOverlay((open) => open && void this.pause());

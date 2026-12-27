@@ -7,6 +7,7 @@ import type { QualityName } from "../render/quality.ts";
 import type { Difficulty } from "../sim/ai.ts";
 import { h } from "./dom.ts";
 import { key, padBar, refreshPrompts } from "./prompts.ts";
+import { canFill, leaveFull } from "./sideways.ts";
 
 export type MapSize = "small" | "medium" | "large";
 /** How many times the smallest size the map of the field is. */
@@ -204,17 +205,19 @@ export function settingsScreen(root: HTMLElement, s: Settings, o: SettingsHooks)
 				onOff("Send crash reports and match statistics to the developer", "reports"),
 			],
 			Picture: () => [
-				desktop &&
+				(desktop || (o.input.touch && canFill)) &&
 					options(
 						"Display",
 						[
 							{ value: true, label: "Full screen" },
-							{ value: false, label: "Window" },
+							{ value: false, label: desktop ? "Window" : "In the browser" },
 						],
-						desktop.fullscreen(),
+						desktop ? desktop.fullscreen() : s.fullscreen,
 						(v) => {
 							desktop?.setFullscreen(v);
 							pick("fullscreen")(v);
+							// Going the other way needs nothing here: any tap fills the screen. See sideways.ts.
+							if (!desktop && !v) leaveFull();
 						},
 					),
 				o.inMatch

@@ -14,6 +14,8 @@ for (const [name, o] of Object.entries({
 })) {
 	const page = await (await browser.newContext(o)).newPage();
 	page.on("pageerror", (e) => console.log("[pageerror]", e.stack?.slice(0, 900)));
+	const upright = page.getByRole("button", { name: "Play upright" });
+	await page.addLocatorHandler(upright, () => upright.click());
 	await page.goto(`${url}?debug=1`);
 	await page.waitForTimeout(600);
 	await page.screenshot({ path: `${out}/${name}_load.png` });

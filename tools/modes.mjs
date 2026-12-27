@@ -33,6 +33,8 @@ for (const [name, o] of Object.entries({
 				.catch(() => {});
 		}
 	};
+	const upright = page.getByRole("button", { name: "Play upright" });
+	await page.addLocatorHandler(upright, () => upright.click());
 	await page.goto(`${url}?debug=1`);
 	await page.waitForSelector(".title", { timeout: 90_000 });
 	await shot("menu", 1200);
@@ -42,12 +44,12 @@ for (const [name, o] of Object.entries({
 	await tap("Yarra Park thriller");
 	await shot("briefing");
 	await tap("Play");
-	await page.waitForFunction(() => document.title === "ready", undefined, { timeout: 90_000 });
+	await page.waitForFunction(() => document.documentElement.dataset.phase === "ready", undefined, { timeout: 90_000 });
 	await skip(3);
 	await shot("scenario_play", 2500);
 	await leave("Give up and leave");
 	await tap("Play");
-	await page.waitForFunction(() => document.title === "ready", undefined, { timeout: 90_000 });
+	await page.waitForFunction(() => document.documentElement.dataset.phase === "ready", undefined, { timeout: 90_000 });
 	// Leave the rest to the computer, for the scorecard and the verdict.
 	for (let k = 0; k < 60 && !(await page.getByRole("button", { name: "Continue" }).count()); k++) {
 		await page.evaluate(() => window.eden.input.emit("sim"));
@@ -101,9 +103,11 @@ for (const [name, o] of Object.entries({
 	await tap("Play match");
 	// The toss, if the player wins it.
 	const bat = page.getByRole("button", { name: "Bat first" });
-	await page.waitForFunction(() => document.title === "ready" || document.body.textContent.includes("Bat first"));
+	await page.waitForFunction(
+		() => document.documentElement.dataset.phase === "ready" || document.body.textContent.includes("Bat first"),
+	);
 	if (await bat.count()) await bat.click();
-	await page.waitForFunction(() => document.title === "ready", undefined, { timeout: 90_000 });
+	await page.waitForFunction(() => document.documentElement.dataset.phase === "ready", undefined, { timeout: 90_000 });
 	// An over, to have something to come back to.
 	await page.evaluate(() => window.eden.input.emit("sim"));
 	await skip(8);
@@ -113,7 +117,7 @@ for (const [name, o] of Object.entries({
 	await leave("Save and leave");
 	await shot("cup_resume");
 	await tap("Continue match");
-	await page.waitForFunction(() => document.title === "ready", undefined, { timeout: 90_000 });
+	await page.waitForFunction(() => document.documentElement.dataset.phase === "ready", undefined, { timeout: 90_000 });
 	await shot("cup_continued", 1500);
 	await leave("Save and leave");
 	await tap("Back");
@@ -121,7 +125,7 @@ for (const [name, o] of Object.entries({
 	await tap("Practice nets");
 	await shot("nets_menu");
 	await tap("Start batting");
-	await page.waitForFunction(() => document.title === "ready", undefined, { timeout: 90_000 });
+	await page.waitForFunction(() => document.documentElement.dataset.phase === "ready", undefined, { timeout: 90_000 });
 	await shot("nets_ready", 2500);
 	// Swing as soon as the ring turns green.
 	await page.evaluate(() => {

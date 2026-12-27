@@ -20,6 +20,7 @@ A cricket game for the browser and desktop, presented like a TV broadcast. Pick 
 - TV cameras, slow-motion replays, two commentators and a reacting crowd
 - A career record, 25 achievements, and matches you can leave and pick up later
 - Full controller support, and Steam features on desktop
+- Fills the screen and turns sideways on phones, where the browser allows it
 - Installs from the browser as an app and plays offline
 
 The players, kits, sponsors and in-game ground names are fictional. All five grounds use the same boundary dimensions.
