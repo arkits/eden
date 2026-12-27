@@ -26,7 +26,7 @@ const SFX = {
 	appeal: 2,
 	whoosh: 2,
 } as const; // prettier-ignore
-const SINGLE = ["pad", "applause"] as const;
+const SINGLE = ["pad", "applause", "quack"] as const;
 export type Sfx = keyof typeof SFX | (typeof SINGLE)[number];
 export type Music = "theme" | "intro" | "sting_six" | "sting_four" | "sting_wicket" | "sting_win" | "tension";
 
@@ -288,7 +288,9 @@ export class AudioDesk {
 		const n = (SFX as Record<string, number>)[name];
 		const file = n ? `sfx/${name}_${this.take(name, n)}.mp3` : `sfx/${name}.mp3`;
 		const bus: Bus = /roar|cheer|ooh|appla/.test(name) ? "crowd" : "sfx";
-		void this.start(file, bus, gain, { rate: 0.96 + Math.random() * 0.08, pan });
+		const rate = name === "quack" ? 1 : 0.96 + Math.random() * 0.08;
+		const sound = this.start(file, bus, gain, { rate, pan });
+		return () => void sound.then((s) => s?.node.stop());
 	}
 
 	/** Bat on ball. `gain` is for a nick so faint that nobody can be sure of it. */

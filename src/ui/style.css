@@ -429,6 +429,38 @@ button {
 	font-weight: 800;
 }
 
+.lower .duck {
+	position: absolute;
+	left: 0;
+	bottom: 100%;
+	width: min(31vh, 42vw);
+	overflow: visible;
+	transform: translateX(100vw);
+	filter: drop-shadow(0 2px 2px #0005);
+}
+
+/* Keep the whole walk above the score on short screens. */
+@media (max-height: 620px) {
+	.lower:has(.duck) {
+		bottom: calc(var(--u) * 10);
+	}
+}
+@media (max-height: 620px) and (max-width: 760px) {
+	.lower:has(.duck) {
+		bottom: calc(var(--u) * 16);
+	}
+}
+@media (max-height: 520px) and (min-width: 540px) {
+	.lower:has(.duck) {
+		display: flex;
+	}
+	.lower:has(.duck) header {
+		flex: 1;
+		flex-direction: column;
+		gap: 0;
+	}
+}
+
 /* A line of numbers in the corner */
 .strip {
 	position: absolute;

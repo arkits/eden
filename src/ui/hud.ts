@@ -208,17 +208,15 @@ export class Hud {
 		);
 	}
 	lower(team: TeamId, title: string, sub: string, stats: Stat[] = [], seconds = 5) {
-		this.show(
-			"lower",
-			h(
-				"div",
-				{ class: `lower team-${team}` },
-				h("header", null, h("h3", null, title), h("p", null, sub)),
-				stats.length > 0 &&
-					h("div", { class: "stats" }, ...stats.map((s) => h("div", null, h("b", null, s.value), s.label))),
-			),
-			seconds,
+		const el = h(
+			"div",
+			{ class: `lower team-${team}` },
+			h("header", null, h("h3", null, title), h("p", null, sub)),
+			stats.length > 0 &&
+				h("div", { class: "stats" }, ...stats.map((s) => h("div", null, h("b", null, s.value), s.label))),
 		);
+		this.show("lower", el, seconds);
+		return el;
 	}
 	batterCard(team: TeamId, b: BatterCard, seconds = 4.5) {
 		this.lower(

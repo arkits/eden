@@ -87,6 +87,7 @@ import {
 	type RecordOutcome,
 } from "../sim/rules.ts";
 import { FLIGHT_RATE, flightPath } from "../sim/stats.ts";
+import { duckWalk } from "../ui/duck.ts";
 import type { FieldEditor } from "../ui/fieldEditor.ts";
 import { type Hud, howOut, reviewsLeft } from "../ui/hud.ts";
 import { Backlift } from "./backlift.ts";
@@ -3118,7 +3119,7 @@ export class Director {
 			gone.place(8 * off, 6, (Math.PI / 2) * off);
 			gone.play("bat_dejected", { fade: 0 });
 			stage.camera.cut(this.closeUp(gone, { span: 1.9, angle: 0.35 }));
-			hud.lower(
+			const lower = hud.lower(
 				s.i.batting,
 				card.player.name,
 				howOut(card),
@@ -3128,7 +3129,7 @@ export class Director {
 					{ label: "Fours", value: card.fours },
 					{ label: "Sixes", value: card.sixes },
 				],
-				3.8,
+				0, // Cleared on the cut, even if the walk is paused or skipped.
 			); // prettier-ignore
 			clock
 				.each((gdt) => {
@@ -3136,7 +3137,22 @@ export class Director {
 					return this.skipped || Math.abs(gone.group.position.x) > 20;
 				})
 				.catch(() => {});
-			await this.beat(3.4);
+			const duck = card.runs === 0 ? duckWalk(lower) : undefined;
+			const duration = 3.4;
+			const quackAt = 1.05;
+			let elapsed = 0;
+			let stopQuack: (() => void) | undefined;
+			try {
+				await this.until((dt) => {
+					if (this.skipped) return true;
+					if (duck && elapsed < quackAt && elapsed + dt >= quackAt) stopQuack = audio.sfx("quack", 0.48);
+					elapsed += dt;
+					duck?.(elapsed / duration, elapsed - quackAt);
+					return elapsed >= duration;
+				});
+			} finally {
+				stopQuack?.();
+			}
 		}
 		hud.clearLower();
 		const i = m.current;

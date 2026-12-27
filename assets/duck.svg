@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 218 176" role="img" aria-label="Out for a duck" class="duck"
+	fill="#ffda39" stroke="#211a2c" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">
+	<ellipse cx="111" cy="169" rx="76" ry="5" fill="#161123" opacity=".25" stroke="none"/>
+	<!-- Two enormous flippers, drawn relative to the ankle. -->
+	<g class="far" fill="#f47721">
+		<path d="M115 122V155" stroke-width="11"/>
+		<path d="M115 122V155" stroke="#f47721" stroke-width="4"/>
+		<g transform="translate(115 155)">
+			<path d="M-3 -3Q-18 -10 -24 -5Q-35 -5 -36 2Q-43 8 -32 10H1Q9 9 4 0Z"/>
+		</g>
+	</g>
+	<g class="near" fill="#ff9927">
+		<path d="M93 122V157" stroke-width="11"/>
+		<path d="M93 122V157" stroke="#ff9927" stroke-width="4"/>
+		<g transform="translate(93 157)">
+			<path d="M-3 -3Q-18 -10 -24 -5Q-35 -5 -36 2Q-43 8 -32 10H1Q9 9 4 0Z"/>
+			<path d="M-35 2L-29 1M-24 -5L-20 -4" fill="none" stroke-width="2.5"/>
+		</g>
+	</g>
+	<g class="body">
+		<path d="M81 71Q46 99 66 125C81 145 137 149 153 111Q166 107 168 90L151 96L156 83Q143 93 133 90L102 72Z"/>
+		<path d="M65 117Q86 139 122 123L143 122Q107 158 68 124Z" fill="#f7aa20" stroke="none"/>
+		<path d="M67 109Q68 102 74 98" fill="none" stroke="#fff5a3" stroke-width="5"/>
+		<!-- The bat trails from under the wing. -->
+		<g class="bat" transform="rotate(29 113 111)">
+			<rect x="103" y="106" width="45" height="10" rx="4" fill="#365088"/>
+			<path d="M126 107L123 115M133 107L130 115" stroke="#91c9ec" stroke-width="2.5"/>
+			<path d="M138 106L145 100H211Q216 110 211 122H145L138 116Z" fill="#ffe5ab"/>
+			<path d="M146 117H210" stroke="#d19a5b" stroke-width="5"/>
+			<path d="M148 103L155 111L148 119H158L165 111L158 103Z" stroke="none" fill="#f34b38"/>
+			<path d="M172 106H196M190 111H204" stroke="#deae70" stroke-width="2"/>
+		</g>
+		<path d="M96 95C90 112 103 126 123 118L117 113Q129 114 132 106L124 103L129 98Q116 88 104 92"/>
+		<path d="M102 101Q106 107 113 107" fill="none" stroke="#eb9b17" stroke-width="3"/>
+		<g class="head">
+			<path d="M98 91C132 75 114 22 77 28C37 30 33 82 66 90Q77 94 85 92"/>
+			<path d="M50 53Q60 39 109 58L107 44L67 33Z" stroke="none" fill="#f6a71a"/>
+			<ellipse cx="89" cy="74" rx="10" ry="5" stroke="none" fill="#ff9941"/>
+			<!-- Red cricket cap, complete with the score. -->
+			<g class="cap">
+				<ellipse cx="85" cy="16" rx="7" ry="5" fill="#ff5842"/>
+				<path d="M47 44C53 5 119 3 120 52L115 57Q84 43 47 44Z" fill="#ff4738"/>
+				<path d="M85 19Q103 29 98 48L116 53Q116 23 85 19" fill="#cd2333" stroke="none"/>
+				<path d="M47 40Q9 39 18 49Q25 55 60 46L92 49Q76 40 47 40Z" fill="#ff6046"/>
+				<ellipse cx="72" cy="31" rx="5" ry="7" stroke="#fffae9" fill="none" transform="rotate(10 72 31)"/>
+			</g>
+			<g class="eye">
+				<path d="M57 61Q58 78 72 69Q75 66 74 59Z" fill="#fffdfa" stroke-width="3"/>
+				<ellipse cx="63" cy="65" rx="4.5" ry="5.5" fill="#211a2c" stroke="none"/>
+				<path d="M55 61Q65 61 76 58M59 54L69 51" fill="none" stroke-width="3.5"/>
+			</g>
+			<!-- Hinged bill and two little bursts of indignation. -->
+			<path class="mouth" d="M28 80L61 74L35 79Z" fill="#952b3c"/>
+			<path class="jaw" d="M60 75Q52 92 29 87Q20 85 24 79Z" fill="#ff8120"/>
+			<path d="M61 77Q47 67 43 70Q35 78 24 75C11 74 14 86 29 85Q44 85 61 77Z" fill="#ff9c22"/>
+			<path d="M42 76L45 75" stroke-width="2.8"/>
+			<path class="call" d="M6 67L-3 60M3 81L-10 81M6 95L-3 102" stroke="#fff9e6" stroke-width="5" opacity="0"/>
+		</g>
+	</g>
+</svg>
