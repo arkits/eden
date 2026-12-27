@@ -3447,7 +3447,7 @@ export class Director {
 		audio.setTension(this.o.venue, 0);
 		this.endSkip();
 		void audio.music("sting_win");
-		audio.say(about("win", w), 4);
+		audio.say(about("win", w) ?? "victory", 4);
 		this.cheer(w, 14);
 		audio.sfx("roar", 1);
 		stage.stadium.flash(TEAMS[w].primary);

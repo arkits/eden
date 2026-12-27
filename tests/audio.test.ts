@@ -15,13 +15,15 @@ describe("sound files", () => {
 		const said = ALL_LINES.flatMap((l) => [...takes(l, "his"), ...takes(l, "hers")]).map((t) => t.file);
 		expect(files.filter((f) => f.startsWith("vo/")).sort()).toEqual(said.sort());
 	});
-	it("lets both commentators cover every ground, and every side that has been recorded", () => {
-		// The countries added later and the IPL sides are waiting for their lines.
+	it("lets both commentators cover every ground, innings start and boundary", () => {
+		// The original six also have a dedicated introduction for every pairing.
 		const ids: TeamId[] = ["ind", "pak", "aus", "eng", "sa", "nz"];
 		const needed = [
+			"victory",
 			...Object.keys(VENUES).flatMap((v) => [`intro_${v}_day`, `intro_${v}_night`]),
 			...ids.flatMap((a) => ids.filter((b) => b !== a).map((b) => versus([a, b]))),
-			...ids.flatMap((t) => ["first", "chase", "runs", "blow", "win"].map((k) => `${k}_${t}`)),
+			...ids.flatMap((t) => ["blow", "win"].map((k) => `${k}_${t}`)),
+			...Object.keys(TEAMS).flatMap((t) => ["first", "chase", "runs"].map((k) => `${k}_${t}`)),
 		] as (typeof ALL_LINES)[number][];
 		for (const l of needed) for (const v of ["his", "hers"] as const) expect(takes(l, v), `${l}, ${v}`).not.toEqual([]);
 	});
@@ -29,6 +31,7 @@ describe("sound files", () => {
 		for (const id of Object.keys(TEAMS) as TeamId[])
 			for (const what of ["first", "chase", "runs", "blow", "win"] as const) {
 				const line = about(what, id);
+				if (what !== "win") expect(line).toBe(`${what}_${id}`);
 				if (line) expect(takes(line, "his"), line).not.toEqual([]);
 			}
 		expect(about("win", "ind")).toBe("win_ind");
@@ -41,6 +44,9 @@ describe("sound files", () => {
 		expect(lines).toEqual(expect.arrayContaining(["six", "after_six", "intro_mcg_day", "versus_aus_nz", "win_nz"]));
 		expect(lines).not.toContain("intro_lords_day");
 		expect(lines).not.toContain("versus_aus_ind");
+		const league = linesFor("marine", ["csk", "mi"]);
+		expect(league).toEqual(expect.arrayContaining(["first_csk", "chase_mi", "blow_csk", "runs_mi", "victory"]));
+		expect(league).not.toContain("first_sl");
 	});
 	it.runIf(ffmpeg)("has something to hear in every file", { timeout: 60_000 }, async () => {
 		const run = promisify(execFile);
