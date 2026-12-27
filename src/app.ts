@@ -390,7 +390,11 @@ class App {
 		if (open && !open.querySelector(".review")) return;
 		d.clock.paused = true;
 		for (;;) {
-			const a = await hud.pause();
+			const a = await hud.pause(d.replayable);
+			if (a === "replay") {
+				await d.review();
+				continue;
+			}
 			if (a === "card") {
 				await hud.scorecard(d.match, { button: "Back" });
 				continue;

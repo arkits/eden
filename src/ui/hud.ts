@@ -47,7 +47,7 @@ export interface Stat {
 	value: string | number;
 }
 
-export type PauseChoice = "resume" | "over" | "innings" | "card" | "settings" | "help" | "quit";
+export type PauseChoice = "resume" | "replay" | "over" | "innings" | "card" | "settings" | "help" | "quit";
 
 /** On-screen graphics during a match. */
 export class Hud {
@@ -760,7 +760,8 @@ export class Hud {
 		});
 	}
 
-	pause(): Promise<PauseChoice> {
+	/** `replay` is whether there is anything to look back at. */
+	pause(replay = false): Promise<PauseChoice> {
 		return this.ask("", (done) =>
 			h(
 				"div",
@@ -773,6 +774,7 @@ export class Hud {
 						"div",
 						{ class: "btns stack" },
 						h("button", { class: "btn", "data-back": "", onclick: () => done("resume") }, "Resume"),
+						replay && h("button", { class: "btn quiet", onclick: () => done("replay") }, "Instant Replay"),
 						h("button", { class: "btn quiet", onclick: () => done("card") }, "Scorecard"),
 						h("button", { class: "btn quiet", onclick: () => done("settings") }, "Settings"),
 						h("button", { class: "btn quiet", onclick: () => done("help") }, "How to play"),

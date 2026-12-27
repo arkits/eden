@@ -185,6 +185,18 @@ export class CameraRig {
 	blend(shot: Shot, hold = 0) {
 		this.next = { shot, at: this.t + hold, cut: false };
 	}
+	/** Remember this picture and whatever was coming next. Call what this returns to carry on from there. */
+	keep(): () => void {
+		const { shot, t, fresh, fov, focus, shakeLevel, clock, next } = this;
+		const cam = this.world.camera;
+		const [at, turned, look] = [cam.position.clone(), cam.quaternion.clone(), this.look.clone()];
+		return () => {
+			Object.assign(this, { shot, t, fresh, fov, focus, shakeLevel, clock, next });
+			this.look.copy(look);
+			cam.position.copy(at);
+			cam.quaternion.copy(turned);
+		};
+	}
 	shake(level: number) {
 		if (this.steady) return;
 		this.shakeLevel = Math.max(this.shakeLevel, level);

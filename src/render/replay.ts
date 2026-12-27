@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import type { Actor } from "./players.ts";
 
-const RATE = 60;
+/** Frames kept for each second of game time. */
+export const RATE = 60;
 /** Seconds of run-up kept before the ball is released. */
 const LEAD = 1;
 

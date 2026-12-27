@@ -69,6 +69,11 @@ export class Stage {
 	private readonly m4 = new THREE.Matrix4();
 	private time = 0;
 	private castKey = "";
+	/** Everyone in the recording. Whoever has gone off since is kept until the next one starts. */
+	private filmed: Actor[] = [];
+	private gone: Actor[] = [];
+	private filmedFar = false;
+	private reviewing = false;
 	private readonly loader: Loader;
 
 	private constructor(p: Pick<Stage, "world" | "stadium" | "field" | "kit" | "wickets" | "venue">, loader: Loader) {
@@ -144,6 +149,7 @@ export class Stage {
 		for (const a of this.batters.values()) a.dispose();
 		this.fielders.clear();
 		this.batters.clear();
+		this.dropFilmed();
 		// The same names may be back, but not the same bodies.
 		this.castKey = "";
 		TEAMS[team].players.forEach((p, i) => {
@@ -166,7 +172,11 @@ export class Stage {
 	setBatters(team: TeamId, pair: Player[]) {
 		for (const [id, a] of this.batters) {
 			if (pair.some((p) => p.id === id)) continue;
-			a.dispose();
+			// The player may yet want to see how they got out.
+			if (this.filmed.includes(a)) {
+				a.group.visible = false;
+				this.gone.push(a);
+			} else a.dispose();
 			this.batters.delete(id);
 		}
 		for (const p of pair) {
@@ -192,7 +202,9 @@ export class Stage {
 		if (!a) throw new Error(`${id} is not batting`);
 		return a;
 	}
+	/** Everyone in the picture. */
 	get allActors(): Actor[] {
+		if (this.reviewing) return this.filmed;
 		return [...this.fielders.values(), ...this.batters.values(), this.umpires.main, this.umpires.leg];
 	}
 
@@ -213,13 +225,38 @@ export class Stage {
 		const key = [...this.fielders.keys(), ...this.batters.keys()].join();
 		if (key !== this.castKey) {
 			this.castKey = key;
+			this.dropFilmed();
+			this.filmed = actors;
 			this.recorder = new Recorder(actors, [
 				this.ball.object,
 				...this.wickets.striker.parts,
 				...this.wickets.bowler.parts,
 			]);
 		}
+		this.filmedFar = this.farEnd;
 		this.recorder.start();
+	}
+	private dropFilmed() {
+		for (const a of this.gone) a.dispose();
+		this.gone = [];
+		this.filmed = [];
+	}
+	/** There is a recording, and everyone in it is still to hand. */
+	get replayable() {
+		return this.filmed.length > 0 && this.recorder.duration > 0;
+	}
+	/** Swap whoever is out there now for those in the recording, at the end it was made. Call what this returns to swap back. */
+	bringBack(): () => void {
+		const { farEnd } = this;
+		const swap = (on: boolean) => {
+			const before = this.allActors;
+			this.reviewing = on;
+			// Drawing the next frame brings back whoever belongs in it.
+			for (const a of [...before, ...this.allActors]) a.group.visible = false;
+			this.setEnd(on ? this.filmedFar : farEnd);
+		};
+		swap(true);
+		return () => swap(false);
 	}
 
 	/** Advance animation. `gdt` is game time, `dt` real time. */
@@ -300,6 +337,7 @@ export class Stage {
 
 	dispose() {
 		for (const a of this.allActors) a.dispose();
+		this.dropFilmed();
 		this.fx.dispose();
 		this.arena.dispose();
 		this.world.dispose();
