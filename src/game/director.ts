@@ -2831,7 +2831,7 @@ export class Director {
 			return;
 		}
 		// The cut hides the join, so open on the first movement.
-		const from = clip === "bat_leap" ? 0.3 : 0.1;
+		const from = 0.1;
 		a.play(clip, { fade: 0, from, next: "bat_idle" });
 		this.stage.camera.cut(
 			// Leave room above the helmet for the bat.

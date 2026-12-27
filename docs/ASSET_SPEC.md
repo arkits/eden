@@ -69,7 +69,7 @@ Clips (exact names):
   `switch_hit` (jumps round first), `defend_front`, `defend_back`, `late_cut`, `leave`, `bat_run` (loop, sprint carrying bat),
   `bat_slide` (reaches bat in), `bat_run_in` (low at full stretch, bat slid over the crease), `bat_turn` (low half turn
   for the next run, `rootRotation`), `bat_backup` (non-striker leans out with the bat grounded, then walks), `bat_idle` (loop, relaxed, non-striker leaning on bat),
-  `bat_fifty` (raises bat), `bat_roar`, `bat_leap` (after a six), `bat_pump` (fist pump), `bat_walk` (loop),
+  `bat_fifty` (raises bat), `bat_roar`, `bat_leap` (unused), `bat_pump` (fist pump), `bat_walk` (loop),
   `bat_punch` (glove punch with the other batter, `touch` + `touchPoint`), `bat_dejected` (loop, walks off head down), `bat_bowled` (looks back).
   The three clips between the wickets have a `ground` event and `groundPoint`, the toe of the bat on the grass.
   Every shot has a `contact` event and `contactPoint`, contact 0.30-0.45 s after the clip starts.

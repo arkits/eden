@@ -4,7 +4,7 @@ import type { BallResult, Match } from "../sim/rules.ts";
 /** What a boundary means to the batting side. */
 export type Occasion = "won" | "big" | "routine" | "flat" | "lost";
 /** `bat_walk` is no gesture at all: a stroll down the pitch, bat in hand. */
-export type Solo = "bat_leap" | "bat_roar" | "bat_pump" | "bat_dejected" | "bat_walk";
+export type Solo = "bat_roar" | "bat_pump" | "bat_dejected" | "bat_walk";
 /** `bat_punch` is the glove punch with the other batter. */
 export type Gesture = Solo | "bat_punch";
 
@@ -32,10 +32,10 @@ export function occasion(m: Match, r: BallResult): Occasion {
 
 /** Repeats are weights. */
 const GESTURES: Record<"big" | "routine", Record<4 | 6, Gesture[]>> = {
-	big: { 4: ["bat_pump", "bat_roar"], 6: ["bat_leap", "bat_leap", "bat_roar"] },
+	big: { 4: ["bat_pump", "bat_roar"], 6: ["bat_roar", "bat_pump"] },
 	routine: {
 		4: ["bat_walk", "bat_walk", "bat_pump", "bat_punch"],
-		6: ["bat_walk", "bat_walk", "bat_walk", "bat_pump", "bat_roar", "bat_leap"],
+		6: ["bat_walk", "bat_walk", "bat_walk", "bat_pump", "bat_roar"],
 	},
 };
 /** How often the partner comes down to punch gloves afterwards. */
@@ -69,12 +69,9 @@ export function celebration(
 	return partner && rng.chance(PARTNER[when][boundary]) ? [first, "bat_punch"] : [first];
 }
 
-/** The two batters after the winning run, again without repeating what was just seen. */
+/** Give the striker a fresh gesture and the partner the other one. */
 export function winners(last: Gesture[] = []): [Solo, Solo] {
-	const [one = "bat_leap", two = "bat_roar"] = (["bat_leap", "bat_roar", "bat_pump"] as const).filter(
-		(g) => !last.includes(g),
-	);
-	return [one, two];
+	return last.includes("bat_roar") ? ["bat_pump", "bat_roar"] : ["bat_roar", "bat_pump"];
 }
 
 /** How the fielding side takes a wicket: a clap and a walk in, a round of greetings, or everyone sprinting after someone. */

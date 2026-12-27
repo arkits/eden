@@ -439,7 +439,7 @@ The game loads only the packed clips and their motion tables.
 - The glove punch is a handshake, 141_23, with the fist closed and the bob removed. The performer hurries in at 2.3 m/s,
   so `paced` slows the approach to a walk. The `touch` event marks where the fist reaches furthest, so the gloves never
   pass through each other.
-- The leap takes its legs from 142_09. `boundary.json` times the arms: it holds the wrist and elbow height of a
+- The unused leap takes its legs from 142_09. `boundary.json` times the arms: it holds the wrist and elbow height of a
   batter celebrating at 95.4–98.4 s of a public-domain DVIDS video, who throws the bat up in about a third of a second
   and holds it there for 1.6 s. `python boundary.py measure` followed by `npx biome format --write` refreshes it.
 - `clap.py` places the arms for `clap` and `idle_3`, the slow clap between balls, over the generated body. The right hand
@@ -448,7 +448,7 @@ The game loads only the packed clips and their motion tables.
   gesture follows itself, and routine boundaries leave at least an over between celebrations, with most perfect fours
   passing without one. A perfect shot always gets one in a tight finish, on a third boundary in a row, off the last ball of
   an innings or in a super over. Nobody celebrates when the chase is out of reach. Both batters celebrate the winning run,
-  however it was scored.
+  however it was scored. One roars and the other pumps a fist. The striker takes a different gesture from the last boundary.
 - `src/game/rejoice.ts` moves the fielding side after a wicket and at the end of a match. Two team-mates meet the hero one
   after the other, a pair meets behind, and the rest gather or clap from where they are.
   How much the wicket matters picks both what the hero does and how people greet: a pat on the back for a tail-ender, a hug

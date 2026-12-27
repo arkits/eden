@@ -105,14 +105,19 @@ describe("choosing a celebration", () => {
 			shown++;
 		}
 		expect(shown).toBeGreaterThan(1000);
-		for (const g of ["bat_leap", "bat_roar", "bat_pump"] as const) {
+	});
+	it("keeps the jump out of sixes and wins and gives the striker a fresh gesture", () => {
+		for (const when of ["routine", "big"] as const) expect(seen(many(when, 6))).not.toContain("bat_leap");
+		expect(winners()).toEqual(["bat_roar", "bat_pump"]);
+		for (const g of ["bat_roar", "bat_pump"] as const) {
 			const [one, two] = winners([g]);
-			expect(new Set([g, one, two]).size).toBe(3);
+			expect(one).not.toBe(g);
+			expect(new Set([one, two])).toEqual(new Set(["bat_roar", "bat_pump"]));
 		}
 	});
 	it("leaves a milestone to its own salute", () => {
 		expect(share(many("routine", 4, { milestone: true }))).toBe(0);
-		expect(seen(many("big", 6, { milestone: true }))).toEqual(new Set(["bat_leap", "bat_roar"]));
+		expect(seen(many("big", 6, { milestone: true }))).toEqual(new Set(["bat_roar", "bat_pump"]));
 	});
 	it("uses clips that ship, at a pace people move", () => {
 		const clips = JSON.parse(readFileSync("public/models/players/anims.json", "utf8"));
