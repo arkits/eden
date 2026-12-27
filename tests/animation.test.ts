@@ -753,23 +753,26 @@ it("hits the slog sweep from one knee and finishes high", () => {
 	expect(point("socket_bat", new THREE.Vector3(0, 0.86, 0)).y).toBeGreaterThan(point("head").y + 0.3);
 });
 
-it.each(["bat_gloves", "bat_helmet", "bat_look", "bowl_wipe", "talk"])("goes from and back to the idle in %s", (n) => {
-	const { frame, point } = recorded(n);
-	const idle = recorded(n.startsWith("bat") ? "bat_idle" : "idle");
-	idle.frame(0);
-	const last = Math.round(info[n].duration * 30);
-	const feet = ["toe_L", "toe_R"];
-	for (let i = 0; i <= last; i += 5) {
-		frame(i);
-		for (const f of feet) expect(point(f).distanceTo(idle.point(f)), `${f} at ${i}`).toBeLessThan(0.02);
-	}
-	const joints = ["hips", "head", "forearm_R", "hand_R", "middle_02_R"];
-	if (n !== "talk") joints.push("forearm_L", "hand_L", "middle_02_L");
-	for (const i of [0, last]) {
-		frame(i);
-		for (const j of joints) expect(point(j).distanceTo(idle.point(j)), `${j} at ${i}`).toBeLessThan(0.05);
-	}
-});
+it.each(["bat_gloves", "bat_helmet", "bat_look", "bowl_wipe", "bowl_warmup", "talk"])(
+	"goes from and back to the idle in %s",
+	(n) => {
+		const { frame, point } = recorded(n);
+		const idle = recorded(n.startsWith("bat") ? "bat_idle" : "idle");
+		idle.frame(0);
+		const last = Math.round(info[n].duration * 30);
+		const feet = ["toe_L", "toe_R"];
+		for (let i = 0; i <= last; i += 5) {
+			frame(i);
+			for (const f of feet) expect(point(f).distanceTo(idle.point(f)), `${f} at ${i}`).toBeLessThan(0.02);
+		}
+		const joints = ["hips", "head", "forearm_R", "hand_R", "middle_02_R"];
+		if (n !== "talk") joints.push("forearm_L", "hand_L", "middle_02_L");
+		for (const i of [0, last]) {
+			frame(i);
+			for (const j of joints) expect(point(j).distanceTo(idle.point(j)), `${j} at ${i}`).toBeLessThan(0.05);
+		}
+	},
+);
 
 it("turns to the partner before gesturing, with both bats low and clear of the turf", () => {
 	const speaker = recorded("bat_talk");
@@ -794,6 +797,24 @@ it("turns to the partner before gesturing, with both bats low and clear of the t
 	expect(look(listener).y).toBeLessThan(-0.15);
 	listener.frame(90);
 	expect(look(listener).y).toBeGreaterThan(-0.07);
+});
+
+it("opens the shoulders twice and crosses the free arm above the ball between swings", () => {
+	const { frame, point } = recorded("bowl_warmup");
+	for (const i of [19, 63]) {
+		frame(i);
+		expect(point("hand_L").x - point("hand_R").x).toBeGreaterThan(1.25);
+		for (const side of ["L", "R"]) {
+			expect(point(`hand_${side}`).z).toBeLessThan(point(`upperarm_${side}`).z);
+		}
+	}
+	frame(42);
+	expect(point("hand_L").x).toBeLessThan(point("hand_R").x);
+	expect(point("hand_L").y - point("hand_R").y).toBeGreaterThan(0.15);
+	for (let i = 0; i < info.bowl_warmup.rootMotion.length; i++) {
+		frame(i);
+		expect(point("socket_ball").distanceTo(point("hand_L"))).toBeGreaterThan(0.14);
+	}
 });
 
 it("puts the hand on the strap, the helmet and the brow", () => {

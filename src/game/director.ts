@@ -734,7 +734,7 @@ export class Director {
 				await this.newOver();
 				if (this.simTo) continue;
 			}
-			const out = await this.ball();
+			const out = await this.ball(newOver);
 			if (!out) continue; // Interrupted by "simulate".
 			newOver = out.overComplete;
 			this.endSkip();
@@ -1093,12 +1093,36 @@ export class Director {
 		if (this.scene === s && stage.replayAt === undefined) hud.speed(d.kmh, d.variation.label);
 	}
 
-	protected async ball(): Promise<RecordOutcome | undefined> {
+	protected async ball(newOver = false): Promise<RecordOutcome | undefined> {
 		const { stage, hud, clock, match: m } = this;
-		const bowler = (m.bowlerCard as BowlerCard).player;
+		const card = m.bowlerCard as BowlerCard;
+		const bowler = card.player;
 		const s = this.setScene(bowler);
 		clock.scale = 1;
 		this.mood();
+		// The name and bowling style are already on screen. Start at the mark with the ball in hand.
+		if (newOver && card.balls === 0) {
+			const b = s.bowlerActor;
+			const { x, z } = b.position;
+			b.play("bowl_warmup", { fade: 0, from: 0.25 });
+			stage.world.setFocus(x, z, 5);
+			stage.camera.cut(
+				shots.glide(
+					[x + 2.8 * s.arm, 2.9, z + 3.6],
+					[x + 2.3 * s.arm, 2.65, z + 3.5],
+					[x, 1.23, z],
+					[x, 1.23, z],
+					19.5,
+					2.4,
+				),
+			);
+			hud.skippable(true);
+			await this.beat(2.4);
+			b.play("idle", { fade: this.skipped ? 0 : 0.18 });
+			this.endSkip();
+			stage.world.setFocus(0, 4, 21);
+			if (this.simTo) return undefined;
+		}
 		this.ballsSeen++;
 		let cam = this.batCam;
 		// Aiming the ball needs a closer look at the pitch than the run-up does.

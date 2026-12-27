@@ -105,6 +105,7 @@ export function life(clips) {
 		glancing(batIdle),
 		rehearse(clips),
 		wipe(idle, loose),
+		warmup(idle, grips(clips.get("bowl_run")).R),
 		talk(idle, clips.get("bat_walk"), grips(clips.get("clap")).R),
 	];
 }
@@ -381,6 +382,55 @@ function glancing(idle) {
 		[4.1, -0.85, 0, -0.18],
 		[4.9, 0, 0, 0],
 	]);
+}
+
+/** Loosen the shoulders at the top of the run. Swing in arcs, with the empty hand passing
+ * over the ball hand. The chest opens on each backswing and the gaze comes up last. */
+function warmup(idle, ball) {
+	const clip = during("bowl_warmup", idle, idle.info.duration);
+	glance(clip, [
+		[0, 0, 0, 0],
+		[0.62, -0.05, 0.28, -0.06],
+		[1.4, 0.04, 0.19, 0.07],
+		[2.07, -0.02, 0.29, -0.04],
+		[2.72, 0, 0, 0],
+	]);
+	// Sweep from the side towards the front, inclination below horizontal, reach.
+	const swing = curve([
+		[0, 42, 72, 0.5],
+		[0.36, 26, 26, 0.515],
+		[0.65, -18, 10, 0.522],
+		[1.04, 40, 32, 0.51],
+		[1.4, 123, 16, 0.497],
+		[1.74, 48, 30, 0.51],
+		[2.08, -15, 13, 0.52],
+		[2.46, 24, 45, 0.51],
+		[2.82, 39, 74, 0.5],
+	]);
+	const rad = Math.PI / 180;
+	const ballFingers = fingersOf("R");
+	return clip.each((b, t) => {
+		const w = ease(t / 0.46) * ease((clip.info.duration - t) / 0.5);
+		if (!w) return;
+		for (const [i, f] of ballFingers.entries()) b.q[f].slerp(ball[i], w);
+		for (const [side, sign] of [
+			["L", 1],
+			["R", -1],
+		]) {
+			const [sweep, down, length] = swing(t - sign * 0.018);
+			const cross = ease((sweep - 55) / 65);
+			const pitch = (down - sign * cross * 12) * rad;
+			const out = vec(sign * Math.cos(sweep * rad), 0, Math.sin(sweep * rad));
+			const arm = out.clone().multiplyScalar(Math.cos(pitch)).setY(-Math.sin(pitch));
+			const shoulder = b.at(`upperarm_${side}`);
+			const wrist = b.at(`hand_${side}`).lerp(shoulder.addScaledVector(arm, length), w);
+			const pole = vec(sign * 0.45, -1, -0.55);
+			const fingers = arm.clone().addScaledVector(Y, -0.16);
+			const palm = vec(-sign * 0.25, -1, 0.12);
+			const rotation = b.R[B[`hand_${side}`]].clone().slerp(facing(side, fingers, palm), w);
+			b.reach(`arm_${side}`, wrist, { rotation, pole, lean: w });
+		}
+	});
 }
 
 /** Wipe the brow with the back of the wrist and dry the hand on the trousers. The ball hand is free throughout. */
