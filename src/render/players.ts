@@ -6,6 +6,7 @@ import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import { BatBlur } from "./batblur.ts";
 import { BowlingController, type BowlingDeliveryOptions } from "./bowling.ts";
+import { fullArms, fullFace, heavyBuild, sculpt } from "./build.ts";
 import { LifeController, type LifeRole } from "./life.ts";
 import {
 	Arms,
@@ -351,8 +352,8 @@ export class PlayerKit {
 	}
 
 	/** A mesh with some shape keys settled and the unused ones dropped. */
-	private part(name: string, settle: string[] = [], live: readonly string[] = []): Part[] {
-		const key = `${name}|${settle}|${live.length}`;
+	private part(name: string, settle: string[] = [], live: readonly string[] = [], heavy = false): Part[] {
+		const key = `${name}|${settle}|${live.length}|${heavy}`;
 		const done = this.baked.get(key);
 		if (done) return done;
 		const out = (this.parts.get(name) ?? []).map(({ geometry, source, keys: names }) => {
@@ -372,6 +373,11 @@ export class PlayerKit {
 					to[i * 3 + 2] = from.getZ(i) + delta.getZ(i);
 				}
 				g.setAttribute("position", new THREE.BufferAttribute(to, 3));
+			}
+			if (heavy) {
+				if (name.startsWith("Arms")) sculpt(g, fullArms);
+				else if (name.startsWith("Shirt")) sculpt(g, (v) => fullArms(heavyBuild(v)));
+				else sculpt(g, heavyBuild);
 			}
 			// Farther levels of detail leave out the shapes too small to see.
 			const keys = live.filter((l) => names.includes(l));
@@ -398,6 +404,7 @@ export class PlayerKit {
 		const lod = /_LOD\d$/.exec(name)?.[0] ?? "";
 		// Hats differ in shape, so each cuts its own copy.
 		const fresh = this.part(name, hat ? ["hat"] : [], live).map((p) => ({ ...p, geometry: shallow(p.geometry) }));
+		if (name.startsWith("Head_H")) for (const p of fresh) sculpt(p.geometry, fullFace);
 		const out = hat ? this.tuck(fresh, hat + lod) : fresh;
 		this.baked.set(key, out);
 		return out;
@@ -516,6 +523,8 @@ export class PlayerKit {
 		const model = new THREE.Group();
 		model.add(root);
 		const own: (THREE.Material | THREE.Texture)[] = [];
+		// The grey-haired official at the bowler’s end.
+		const heavy = costume === "umpire" && face === "H";
 		const batting = costume === "batter";
 		const gloved = batting || costume === "keeper";
 		const wear = WEAR[costume];
@@ -558,6 +567,7 @@ export class PlayerKit {
 						gloved ? (n === "Arms" ? ["gloved"] : n === "Trousers" ? ["padded"] : []) : [],
 						// Pads hide the calves.
 						(FLESH[n] as string[]).filter((k) => !gloved || !k.startsWith("calf")),
+						heavy,
 					),
 				),
 				...this.outfit(["Shoes"], lod),
@@ -591,6 +601,7 @@ export class PlayerKit {
 			costume,
 			side,
 			player,
+			heavy,
 			details,
 			shadows,
 			own,
@@ -742,6 +753,7 @@ interface ActorParts {
 	costume: Costume;
 	side: Side;
 	player?: Player;
+	heavy?: boolean;
 	details: Detail[];
 	/** Stand-ins which cast the shadow: a nearer and a farther one. */
 	shadows: { mesh: THREE.SkinnedMesh; far: boolean; hat: boolean }[];
@@ -865,7 +877,7 @@ export class Actor {
 		this.width = this.stature * build;
 		model.scale.set(this.width, this.stature, this.width);
 		// Bowlers and fielders run lean; a few carry a little extra. Heavier men are broader too.
-		const fat = clamp((build - 1) / 0.03 + ((((seed >>> 13) % 101) / 101) * 2 - 1) * 0.35, -0.8, 1);
+		const fat = parts.heavy ? 1 : clamp((build - 1) / 0.03 + ((((seed >>> 13) % 101) / 101) * 2 - 1) * 0.35, -0.8, 1);
 		this.muscles = new Muscles(kit.rig, fat, parts.costume === "batter" || parts.costume === "keeper");
 		this.flesh = parts.details.flatMap((d) => fleshy(d.always));
 		this.life = (seed % 1000) / 100;

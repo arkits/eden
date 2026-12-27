@@ -85,7 +85,7 @@ const studio = {
 		watch?: [number, number, number],
 	) {
 		const player = side === "ump" ? undefined : TEAMS[side].players[index];
-		const a = kit.create(costume, side, player, side === "ump" ? (index ? "F" : "H") : undefined);
+		const a = kit.create(costume, side, player, side === "ump" ? (index ? "E" : "H") : undefined);
 		if (costume === "batter") a.giveBat();
 		world.scene.add(a.group);
 		a.place(x, z, heading);
