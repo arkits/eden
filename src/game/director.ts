@@ -2871,7 +2871,7 @@ export class Director {
 			if (fresh) {
 				const a = stage.batter(fresh.player.id);
 				a.place(-14, 4, Math.PI / 2);
-				a.play("walk", { fade: 0 });
+				a.play("bat_walk", { fade: 0 });
 				stage.camera.cut(this.closeUp(a, { span: 2.1, angle: 0.4 }));
 				hud.lower(
 					i.batting,
@@ -2882,7 +2882,7 @@ export class Director {
 				);
 				clock
 					.each((gdt) => {
-						if (a.clip !== "walk") return true;
+						if (a.clip !== "bat_walk") return true;
 						a.group.position.x += gdt * 1.55;
 						return this.skipped;
 					})
