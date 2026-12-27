@@ -10,9 +10,10 @@ Incorporates empirical bowling kinematics extracted from public-domain match foo
 (`raf.mp4[1455:1504]` stored in `~/.cache/eden-motion/cricket_corpus.npz`) together with
 `bowl_fast`, `bowl_spin`, `bowl_run`, and `bowl_follow_idle` from `tools/out/motion/anims.{glb,json}`.
 
-Quantizes all weights row-wise to symmetric INT8 (~55 KB) and packs them into
-`public/models/players/neural.bin` under `manifest.bowling` while preserving existing
-Phase 2 (DeepPhase+MANN), Phase 3 (AMP), and Phase 4 (VQ-VAE+Transformer) sections.
+The targets come from the formulas in `synthesize_bowling_dataset`. The footage only sets a few of their sizes, and
+all the YouTube ones sit at the ends of their allowed ranges, so they say nothing about one style against another.
+
+Packs the weights into `neural.bin` as the section `bowling`.
 
 Usage:
   python tools/players/motion/bowling.py train
@@ -20,10 +21,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import pathlib
-import struct
 import sys
 import time
 
@@ -37,9 +36,9 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 
 import deepphase
+import ednn
 from rigmath import BI, Q
 
-PUBLIC_NEURAL = ROOT / "public/models/players/neural.bin"
 OUT_MOTION = ROOT / "tools/out/motion"
 CORPUS_PATH = pathlib.Path.home() / ".cache/eden-motion/cricket_corpus.npz"
 YT_CORPUS_PATH = pathlib.Path.home() / ".cache/eden-motion/yt_corpus.npz"
@@ -264,6 +263,24 @@ def synthesize_bowling_dataset(emp: dict[str, np.ndarray], n_samples: int = 14_0
     return X, Y
 
 
+class ExpertLinear(nn.Module):
+    """Mode-adaptive linear layer blending K expert weight banks via gating weights `omega [B, K]`."""
+
+    def __init__(self, in_features: int, out_features: int, experts: int = EXPERTS):
+        super().__init__()
+        self.in_features = in_features
+        self.out_features = out_features
+        self.experts = experts
+        bound = 1.0 / math.sqrt(in_features)
+        self.weight = nn.Parameter(torch.empty(experts, out_features, in_features).uniform_(-bound, bound))
+        self.bias = nn.Parameter(torch.zeros(experts, out_features))
+
+    def forward(self, x: torch.Tensor, omega: torch.Tensor) -> torch.Tensor:
+        # Equivalent to (sum_k omega_k W_k) x + sum_k omega_k b_k without materializing [B, O, I]
+        out_k = torch.einsum("bi,koi->bko", x, self.weight) + self.bias.unsqueeze(0)
+        return (out_k * omega.unsqueeze(-1)).sum(dim=1)
+
+
 class BowlingMANN(nn.Module):
     """4-Expert Mode-Adaptive Neural Network for bowling style & delivery variation."""
 
@@ -271,9 +288,9 @@ class BowlingMANN(nn.Module):
         super().__init__()
         self.g1 = nn.Linear(IN_DIM, GATE_HIDDEN)
         self.g2 = nn.Linear(GATE_HIDDEN, EXPERTS)
-        self.l1 = deepphase.ExpertLinear(IN_DIM, HIDDEN, EXPERTS)
-        self.l2 = deepphase.ExpertLinear(HIDDEN, HIDDEN, EXPERTS)
-        self.l3 = deepphase.ExpertLinear(HIDDEN, N_DOF, EXPERTS)
+        self.l1 = ExpertLinear(IN_DIM, HIDDEN, EXPERTS)
+        self.l2 = ExpertLinear(HIDDEN, HIDDEN, EXPERTS)
+        self.l3 = ExpertLinear(HIDDEN, N_DOF, EXPERTS)
 
     def forward(self, x: torch.Tensor, max_delta: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         w = F.softmax(self.g2(F.elu(self.g1(x))), dim=-1)
@@ -343,69 +360,9 @@ def train_bowling(dev: torch.device, epochs: int = 110) -> tuple[BowlingMANN, di
     return model, dict(in_mean=in_mean, in_std=in_std)
 
 
-def pack_bowling_into_neural_bin(
-    model: BowlingMANN,
-    stats: dict,
-    neural_path: pathlib.Path = PUBLIC_NEURAL,
-) -> pathlib.Path:
-    """Append or replace the quantized `bowling` MANN section inside `public/models/players/neural.bin`."""
-    if not neural_path.exists():
-        raise FileNotFoundError(f"Missing {neural_path}; run `deepphase.py train` first.")
-
-    raw = neural_path.read_bytes()
-    if raw[:4] != b"EDNN":
-        raise ValueError(f"Invalid magic header in {neural_path}")
-    version, json_len = struct.unpack_from("<II", raw, 4)
-    manifest = json.loads(raw[12 : 12 + json_len].decode("utf-8"))
-
-    pre_bowl_f32 = int(manifest.get("preBowlF32Count", manifest["f32Count"]))
-    pre_bowl_i8 = int(manifest.get("preBowlI8Count", manifest["i8Count"]))
-    f32_start = 12 + json_len
-    i8_start = f32_start + int(manifest["f32Count"]) * 4
-
-    f32_buf = bytearray(raw[f32_start : f32_start + pre_bowl_f32 * 4])
-    i8_buf = bytearray(raw[i8_start : i8_start + pre_bowl_i8])
-
-    def put_f32(arr: np.ndarray) -> int:
-        a = np.ascontiguousarray(arr, dtype="<f4")
-        off = len(f32_buf) // 4
-        f32_buf.extend(a.tobytes())
-        return off
-
-    def put_quant_linear(weight: np.ndarray, bias: np.ndarray) -> dict:
-        rows, cols = weight.shape
-        max_abs = np.max(np.abs(weight), axis=1)
-        scale = np.where(max_abs > 1e-8, max_abs / 127.0, 1.0).astype(np.float32)
-        q = np.clip(np.round(weight / scale[:, None]), -127, 127).astype(np.int8)
-        w_off = len(i8_buf)
-        i8_buf.extend(q.tobytes())
-        return dict(
-            rows=int(rows),
-            cols=int(cols),
-            wOffset=int(w_off),
-            scaleOffset=put_f32(scale),
-            biasOffset=put_f32(bias),
-        )
-
-    gate_layers = [
-        put_quant_linear(model.g1.weight.detach().numpy(), model.g1.bias.detach().numpy()),
-        put_quant_linear(model.g2.weight.detach().numpy(), model.g2.bias.detach().numpy()),
-    ]
-    expert_layers = []
-    for layer in (model.l1, model.l2, model.l3):
-        w_np = layer.weight.detach().numpy()
-        b_np = layer.bias.detach().numpy()
-        expert_layers.append(
-            dict(
-                rows=int(layer.out_features),
-                cols=int(layer.in_features),
-                experts=[put_quant_linear(w_np[k], b_np[k]) for k in range(layer.experts)],
-            )
-        )
-
-    manifest["preBowlF32Count"] = pre_bowl_f32
-    manifest["preBowlI8Count"] = pre_bowl_i8
-    manifest["bowling"] = dict(
+def pack_bowling(model: BowlingMANN, stats: dict, path: pathlib.Path):
+    t = ednn.Tensors()
+    spec = dict(
         styles=list(BOWL_STYLES),
         dofs=list(BOWL_DOFS),
         maxDelta=MAX_BOWL.tolist(),
@@ -414,42 +371,24 @@ def pack_bowling_into_neural_bin(
         hiddenDim=HIDDEN,
         outDim=N_DOF,
         experts=EXPERTS,
-        inMean=put_f32(stats["in_mean"]),
-        inStd=put_f32(stats["in_std"]),
-        gate=gate_layers,
-        layers=expert_layers,
+        inMean=t.floats(stats["in_mean"]),
+        inStd=t.floats(stats["in_std"]),
+        gate=[t.linear(model.g1), t.linear(model.g2)],
+        layers=[t.experts(model.l1), t.experts(model.l2), t.experts(model.l3)],
     )
-
-    while len(i8_buf) % 4:
-        i8_buf.append(0)
-    manifest["f32Count"] = len(f32_buf) // 4
-    manifest["i8Count"] = len(i8_buf)
-
-    js = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
-    js += b" " * ((-len(js)) % 4)
-    header = b"EDNN" + struct.pack("<II", version, len(js))
-    neural_path.write_bytes(header + js + bytes(f32_buf) + bytes(i8_buf))
-
-    added_kb = ((len(f32_buf) - pre_bowl_f32 * 4) + (len(i8_buf) - pre_bowl_i8)) / 1024.0
-    total_mb = neural_path.stat().st_size / 1e6
-    print(
-        f"\nPacked Bowling Style + Variation MANN into {neural_path} "
-        f"(+{added_kb:.1f} KB tensors | total {total_mb:.2f} MB)",
-        flush=True,
-    )
-    return neural_path
+    ednn.write("bowling", spec, t, path)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Train Bowling Style & Variation MANN controller.")
     parser.add_argument("cmd", choices=("train",), default="train", nargs="?")
     parser.add_argument("--epochs", type=int, default=110)
-    parser.add_argument("--out", type=pathlib.Path, default=PUBLIC_NEURAL)
+    parser.add_argument("--out", type=pathlib.Path, default=ednn.PATH)
     args = parser.parse_args()
 
     dev = deepphase.pick_device()
     model, stats = train_bowling(dev, epochs=args.epochs)
-    pack_bowling_into_neural_bin(model, stats, args.out)
+    pack_bowling(model, stats, args.out)
 
 
 if __name__ == "__main__":

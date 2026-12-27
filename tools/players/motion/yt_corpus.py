@@ -9,7 +9,7 @@ Pipeline:
    visibility (shoulders, hips, knees, ankles, wrists) and low frame-to-frame hip jump.
 4. Solves 68-bone spacetime IK onto Eden's `rig.json` via `extract.solve_spacetime_ik`
    and saves anonymized 3D trajectories + per-style aggregate statistics into
-   `~/.cache/eden-motion/yt_corpus.npz` for `deepphase.py`, `bowling.py`, `amp.py`, and `vqvae.py`.
+   `~/.cache/eden-motion/yt_corpus.npz` for `bowling.py` and `amp.py`.
 
 Usage:
   python tools/players/motion/yt_corpus.py [--dir tools/.cache/cricket/yt]

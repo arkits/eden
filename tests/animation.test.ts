@@ -33,7 +33,6 @@ const rig = rigOf(joints(gltf.scene));
 const neuralBytes = readFileSync("public/models/players/neural.bin");
 const neural = NeuralMotion.parse(
 	neuralBytes.buffer.slice(neuralBytes.byteOffset, neuralBytes.byteOffset + neuralBytes.byteLength),
-	rig,
 );
 const kit: PlayerKit = Object.assign(Object.create(PlayerKit.prototype), {
 	rig,

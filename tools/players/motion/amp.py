@@ -9,8 +9,7 @@ AMP discriminators over differentiable semi-implicit Euler PD physics rollouts:
      protective head tuck, and trailing-leg whip on `dive_L/R`, `keep_take_L/R`, `slide_stop`,
      `catch_leap`, `catch_scoop`, and `catch_prone_hold`.
 
-Quantizes both trained AMP policies row-wise to symmetric INT8 (~35 KB total) and packs them
-into `public/models/players/neural.bin` ("EDNN" container, `manifest.amp`).
+Packs both policies into `neural.bin` as the section `amp`.
 
 Usage:
   python tools/players/motion/amp.py train
@@ -18,10 +17,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import pathlib
-import struct
 import sys
 import time
 
@@ -35,9 +32,9 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 
 import deepphase
+import ednn
 from rigmath import BI, Q
 
-PUBLIC_NEURAL = ROOT / "public/models/players/neural.bin"
 OUT_MOTION = ROOT / "tools/out/motion"
 YT_CORPUS_PATH = pathlib.Path.home() / ".cache/eden-motion/yt_corpus.npz"
 
@@ -698,106 +695,35 @@ def train_amp_domain(
     return policy, stats
 
 
-def pack_amp_into_neural_bin(
-    bat_pack: tuple[AmpPolicy, dict],
-    dive_pack: tuple[AmpPolicy, dict],
-    neural_path: pathlib.Path = PUBLIC_NEURAL,
-) -> pathlib.Path:
-    """Append or replace the quantized `amp` section inside `public/models/players/neural.bin`."""
-    if not neural_path.exists():
-        raise FileNotFoundError(f"Missing {neural_path}; run `deepphase.py train` first.")
+def pack_amp(bat_pack: tuple[AmpPolicy, dict], dive_pack: tuple[AmpPolicy, dict], path: pathlib.Path):
+    t = ednn.Tensors()
 
-    raw = neural_path.read_bytes()
-    magic = raw[:4]
-    if magic != b"EDNN":
-        raise ValueError(f"Invalid magic header in {neural_path}: {magic!r}")
-    version, json_len = struct.unpack_from("<II", raw, 4)
-    manifest = json.loads(raw[12 : 12 + json_len].decode("utf-8"))
-
-    # Preserve the base Phase 2 f32/i8 slices (trimming any previous AMP tail if re-running).
-    base_f32_count = int(manifest.get("baseF32Count", manifest["f32Count"]))
-    base_i8_count = int(manifest.get("baseI8Count", manifest["i8Count"]))
-    f32_start = 12 + json_len
-    i8_start = f32_start + int(manifest["f32Count"]) * 4
-
-    f32_buf = bytearray(raw[f32_start : f32_start + base_f32_count * 4])
-    i8_buf = bytearray(raw[i8_start : i8_start + base_i8_count])
-
-    def put_f32(arr: np.ndarray) -> int:
-        a = np.ascontiguousarray(arr, dtype="<f4")
-        off = len(f32_buf) // 4
-        f32_buf.extend(a.tobytes())
-        return off
-
-    def put_quant_linear(weight: np.ndarray, bias: np.ndarray) -> dict:
-        rows, cols = weight.shape
-        max_abs = np.max(np.abs(weight), axis=1)
-        scale = np.where(max_abs > 1e-8, max_abs / 127.0, 1.0).astype(np.float32)
-        q = np.clip(np.round(weight / scale[:, None]), -127, 127).astype(np.int8)
-        w_off = len(i8_buf)
-        i8_buf.extend(q.tobytes())
-        return dict(
-            rows=int(rows),
-            cols=int(cols),
-            wOffset=int(w_off),
-            scaleOffset=put_f32(scale),
-            biasOffset=put_f32(bias),
-        )
-
-    def pack_policy(pol: AmpPolicy, stats: dict) -> dict:
-        layers = [
-            put_quant_linear(pol.l1.weight.detach().numpy(), pol.l1.bias.detach().numpy()),
-            put_quant_linear(pol.l2.weight.detach().numpy(), pol.l2.bias.detach().numpy()),
-            put_quant_linear(pol.l3.weight.detach().numpy(), pol.l3.bias.detach().numpy()),
-        ]
+    def policy(pol: AmpPolicy, stats: dict) -> dict:
         return dict(
             inDim=int(pol.in_dim),
             hiddenDim=int(pol.hidden),
             outDim=int(pol.out_dim),
-            inMean=put_f32(stats["obs_mean"]),
-            inStd=put_f32(stats["obs_std"]),
-            layers=layers,
+            inMean=t.floats(stats["obs_mean"]),
+            inStd=t.floats(stats["obs_std"]),
+            layers=[t.linear(pol.l1), t.linear(pol.l2), t.linear(pol.l3)],
         )
 
-    bat_pol, bat_stats = bat_pack
-    dive_pol, dive_stats = dive_pack
-
-    manifest["baseF32Count"] = base_f32_count
-    manifest["baseI8Count"] = base_i8_count
-    manifest["amp"] = dict(
+    spec = dict(
         dofs=list(AMP_DOFS),
         kp=PD_KP.tolist(),
         kd=PD_KD.tolist(),
         maxDelta=MAX_DELTA.tolist(),
-        batting=pack_policy(bat_pol, bat_stats),
-        diving=pack_policy(dive_pol, dive_stats),
+        batting=policy(*bat_pack),
+        diving=policy(*dive_pack),
     )
-
-    while len(i8_buf) % 4:
-        i8_buf.append(0)
-    manifest["f32Count"] = len(f32_buf) // 4
-    manifest["i8Count"] = len(i8_buf)
-
-    js = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
-    js += b" " * ((-len(js)) % 4)
-    header = b"EDNN" + struct.pack("<II", version, len(js))
-    neural_path.write_bytes(header + js + bytes(f32_buf) + bytes(i8_buf))
-
-    added_kb = ((len(f32_buf) - base_f32_count * 4) + (len(i8_buf) - base_i8_count)) / 1024.0
-    total_mb = neural_path.stat().st_size / 1e6
-    print(
-        f"\nPacked AMP batting + diving policies into {neural_path} "
-        f"(+{added_kb:.1f} KB tensors | total {total_mb:.2f} MB)",
-        flush=True,
-    )
-    return neural_path
+    ednn.write("amp", spec, t, path)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Train AMP physics policies for batting impacts and diving catches.")
     parser.add_argument("cmd", choices=("train",), default="train", nargs="?")
     parser.add_argument("--steps", type=int, default=700)
-    parser.add_argument("--out", type=pathlib.Path, default=PUBLIC_NEURAL)
+    parser.add_argument("--out", type=pathlib.Path, default=ednn.PATH)
     args = parser.parse_args()
 
     if not (OUT_MOTION / "anims.glb").exists():
@@ -813,7 +739,7 @@ def main():
     bat_pack = train_amp_domain("batting", bat_ref, dev, steps=args.steps)
     dive_pack = train_amp_domain("diving", dive_ref, dev, steps=args.steps)
 
-    pack_amp_into_neural_bin(bat_pack, dive_pack, args.out)
+    pack_amp(bat_pack, dive_pack, args.out)
 
 
 if __name__ == "__main__":

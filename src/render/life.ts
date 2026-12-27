@@ -24,10 +24,15 @@ const PROFILES: Record<string, ClipProfile> = {
 };
 
 const N_DOF = 12;
-const PATCH_FRAMES = 8;
+const HOP_FRAMES = 8;
+const PATCH_FRAMES = 2 * HOP_FRAMES;
 const MAX_VOCAB = 128;
 const MAX_CTX = 8;
 const TOP_K = 8;
+/** How a token is drawn. `sample_stream` in tools/players/motion/vqvae.py does the same, so keep the two alike. */
+const TEMPERATURE = 1.5;
+const REPEAT = 0.8;
+const MISMATCH = 20;
 
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const qA = new THREE.Quaternion();
@@ -35,13 +40,11 @@ const qB = new THREE.Quaternion();
 const eTmp = new THREE.Euler(0, 0, 0, "XYZ");
 
 /**
- * Phase 4 Motion VQ-VAE + Causal Micro-Transformer On-Field Life Controller.
+ * The small movements of someone who is waiting: shifting weight, breathing, looking about.
  *
- * Autoregressively samples 0.267 s discrete motion tokens conditioned on `(role, mood)` and
- * cross-fades decoded 12-DOF upper-body/weight-shift residual patches onto idling, waiting,
- * crouched, and umpiring actors so no two players loop in sync.
- *
- * Strictly zero-allocation per frame; calls the Micro-Transformer at ~3.75 Hz only while active.
+ * A transformer picks a motion token every 0.267 s from those before it, the role and the mood of the match.
+ * Each token lasts for two such steps and fades in and out over its neighbors, so there is never a seam.
+ * They are layered over the idle clips, and no two players ever fall in step.
  */
 export class LifeController {
 	private readonly role: LifeRole;
@@ -94,42 +97,36 @@ export class LifeController {
 			const startTok = cfg.roleStarts[this.role] ?? 0;
 			this.history[0] = startTok;
 			this.histLen = 1;
-			neural.decodeLifePatch(startTok, this.curPatch);
-			// Warm-start with a couple of unique role-conditioned tokens so actors diverge immediately.
+			neural.decodeLifePatch(startTok, this.nextPatch);
+			// Everyone in a role sets out from the same token. A step or two on they have parted.
 			const warm = 1 + (this.nextU32() % 3);
 			for (let w = 0; w < warm; w++) this.advanceToken(mood, neural);
-			this.frameCursor = this.nextFloat() * cfg.patchFrames;
+			this.frameCursor = this.nextFloat() * HOP_FRAMES;
 			this.initialized = true;
 		}
 
 		// Subtle tempo modulation: tense match mood slightly livens alertness cadence.
 		const rate = cfg.fps * (0.9 + 0.25 * clamp(mood, 0, 1));
 		this.frameCursor += Math.max(0, dt) * rate;
-		while (this.frameCursor >= cfg.patchFrames) {
-			this.frameCursor -= cfg.patchFrames;
-			this.curPatch.set(this.nextPatch);
+		while (this.frameCursor >= HOP_FRAMES) {
+			this.frameCursor -= HOP_FRAMES;
 			this.advanceToken(mood, neural);
 		}
 
-		// Linear frame interpolation inside `curPatch`, with a 2-frame cosine cross-fade into `nextPatch`
-		// at the end of each 0.267 s patch so token boundaries are C^1-smooth.
-		const pf = cfg.patchFrames;
-		const f = clamp(this.frameCursor, 0, pf - 1e-4);
-		const i0 = Math.floor(f);
-		const i1 = Math.min(pf - 1, i0 + 1);
-		const alpha = f - i0;
-		const b0 = i0 * N_DOF;
-		const b1 = i1 * N_DOF;
-
-		const fadeStart = pf - 2;
-		const fadeT = f > fadeStart ? (f - fadeStart) / 2 : 0;
-		const blend = fadeT > 0 ? 0.5 - 0.5 * Math.cos(Math.PI * fadeT) : 0;
+		// The second half of one token under the first half of the next. The two weights add up to one.
+		const f = this.frameCursor;
+		const i0 = Math.min(HOP_FRAMES - 1, Math.floor(f));
+		const k = f - i0;
+		const on = Math.sin((Math.PI * f) / PATCH_FRAMES) ** 2;
+		const out0 = (HOP_FRAMES + i0) * N_DOF;
+		const out1 = Math.min(PATCH_FRAMES - 1, HOP_FRAMES + i0 + 1) * N_DOF;
+		const in0 = i0 * N_DOF;
 		const scale = this.envelope * (profile?.gain ?? 0.6) * (0.85 + 0.3 * clamp(mood, 0, 1));
-
+		const { curPatch: a, nextPatch: b } = this;
 		for (let d = 0; d < N_DOF; d++) {
-			const curV = (this.curPatch[b0 + d] as number) * (1 - alpha) + (this.curPatch[b1 + d] as number) * alpha;
-			const val = blend > 0 ? curV * (1 - blend) + (this.nextPatch[d] as number) * blend : curV;
-			this.dof[d] = val * scale;
+			const from = (a[out0 + d] as number) * (1 - k) + (a[out1 + d] as number) * k;
+			const to = (b[in0 + d] as number) * (1 - k) + (b[in0 + N_DOF + d] as number) * k;
+			this.dof[d] = (from * (1 - on) + to * on) * scale;
 		}
 	}
 
@@ -180,25 +177,19 @@ export class LifeController {
 		}
 	}
 
-	/** Sample the next discrete token from the Causal Micro-Transformer and decode into `nextPatch`. */
+	/** Draw the next token. The one fading in becomes the one fading out. */
 	private advanceToken(mood: number, neural: NeuralMotion) {
 		const cfg = neural.life;
 		if (!cfg) return;
 		if (!neural.predictLifeLogits(this.history, this.histLen, this.role, mood, this.logits)) return;
 
-		// Recency penalty across the last 4 tokens + warm temperature so the Micro-Transformer
-		// stays on the learned cricket manifold without collapsing into a short idle loop.
-		const temp = 1.35 + 0.25 * clamp(mood, 0, 1);
-
-		// Find top-K logits with zero heap allocations.
+		// Keep the best few. A token that starts far from where the last one is going would show as a lurch.
 		this.topProb.fill(Number.NEGATIVE_INFINITY);
 		this.topIdx.fill(0);
-		const histStart = Math.max(0, this.histLen - 4);
+		const last = this.history[this.histLen - 1] as number;
 		for (let v = 0; v < cfg.vocab; v++) {
-			let l = (this.logits[v] as number) / temp;
-			for (let h = histStart; h < this.histLen; h++) {
-				if (v === (this.history[h] as number)) l -= h === this.histLen - 1 ? 1.35 : 0.65;
-			}
+			const l =
+				(this.logits[v] as number) / TEMPERATURE - MISMATCH * neural.lifeGap(last, v) - (v === last ? REPEAT : 0);
 			if (l <= (this.topProb[TOP_K - 1] as number)) continue;
 			let pos = TOP_K - 1;
 			while (pos > 0 && l > (this.topProb[pos - 1] as number)) {
@@ -236,6 +227,7 @@ export class LifeController {
 			this.history[cfg.ctxLen - 1] = chosen;
 		}
 		this.tokensGenerated++;
+		this.curPatch.set(this.nextPatch);
 		neural.decodeLifePatch(chosen, this.nextPatch);
 	}
 

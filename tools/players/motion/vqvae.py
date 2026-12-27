@@ -1,16 +1,15 @@
-"""Phase 4: Motion VQ-VAE + Causal Micro-Transformer for non-looping on-field life.
+"""Motion VQ-VAE + causal micro-transformer: the small, never-looping movements of people who are waiting.
 
 Trains:
-  1. A 1D-Conv Motion VQ-VAE (EMA codebook, K=128 discrete tokens, 8-frame = 0.267 s patches at
-     30 Hz) on upper-body & weight-shift residual kinematics across all on-field idle, ready,
-     stance, crouch, umpire, and between-ball habit clips in `tools/out/motion/anims.{glb,json}`.
-  2. A 2-layer Causal Micro-Transformer (d_model=48, 4 heads, context=8 tokens = 2.13 s)
-     conditioned on player role (`fielder`, `batter`, `keeper`, `umpire`) and match mood `[0, 1]`
-     that autoregressively generates continuous, non-repeating streams of cricket life tokens.
+  1. A VQ-VAE with 128 tokens on the upper-body and weight-shift movements in the idle, ready, stance,
+     crouch and umpire clips. A token is 16 frames (0.533 s at 30 Hz) and a new one starts every 8. Each
+     fades in and out as sin^2, and any two neighbors add up to one, so a stream of tokens has no seams.
+  2. A 2-layer causal transformer (d_model=48, 4 heads, context of 8 tokens) that gives the odds of the
+     next token from those before it, the role (fielder, batter, keeper, umpire) and the match mood.
 
-Quantizes the decoded codebook waveforms and Causal Micro-Transformer weights to symmetric INT8
-(~70 KB total) and packs them into `public/models/players/neural.bin` (`manifest.life`) while
-preserving existing Phase 2 (DeepPhase+MANN) and Phase 3 (AMP) sections.
+It packs the decoded tokens and the transformer into `neural.bin` as the section `life`.
+`sample_stream` draws tokens as src/render/life.ts does, and the trainer prints how the result moves next
+to the clips. Tracks from yt_corpus.npz are not used: single-camera poses jump by up to 300 degrees a frame.
 
 Usage:
   python tools/players/motion/vqvae.py train
@@ -18,10 +17,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import pathlib
-import struct
 import sys
 import time
 
@@ -35,11 +32,10 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 
 import deepphase
+import ednn
 from rigmath import BI, Q
 
-PUBLIC_NEURAL = ROOT / "public/models/players/neural.bin"
 OUT_MOTION = ROOT / "tools/out/motion"
-YT_CORPUS_PATH = pathlib.Path.home() / ".cache/eden-motion/yt_corpus.npz"
 
 # 12 foot-safe upper-body & weight-shift residual DOFs (radians, except hips_y in metres).
 LIFE_DOFS = (
@@ -62,9 +58,12 @@ MAX_LIFE = np.array(
     dtype=np.float32,
 )
 
-PATCH_FRAMES = 8       # 0.267 s per discrete token at 30 Hz
-WIN_PATCHES = 4        # 32 frames = 1.07 s VQ-VAE training window
-WIN_FRAMES = PATCH_FRAMES * WIN_PATCHES
+HOP_FRAMES = 8         # a new token every 0.267 s
+PATCH_FRAMES = 16      # each lasts for two hops
+WIN_PATCHES = 6
+WIN_FRAMES = HOP_FRAMES * (WIN_PATCHES + 1)
+# How much a token counts at each of its frames. src/render/life.ts uses the same curve.
+FADE = np.sin(np.pi * np.arange(PATCH_FRAMES) / PATCH_FRAMES).astype(np.float32) ** 2
 CODEBOOK_SIZE = 128
 LATENT_DIM = 32
 TARGET_FPS = 30.0
@@ -123,7 +122,8 @@ def extract_12dof_residual(local_m: np.ndarray, hips_y: np.ndarray) -> np.ndarra
 
     # Remove per-clip static posture mean so tokens represent pure relative living motion.
     res = raw - raw.mean(axis=0, keepdims=True)
-    return np.clip(res, -MAX_LIFE[None, :], MAX_LIFE[None, :])
+    # Ease into the limit. A hard stop there would be a jolt in itself.
+    return MAX_LIFE * np.tanh(res / MAX_LIFE)
 
 
 def build_life_dataset(clips_30: dict) -> tuple[list[dict], np.ndarray]:
@@ -155,28 +155,8 @@ def build_life_dataset(clips_30: dict) -> tuple[list[dict], np.ndarray]:
             for s in range(0, len(norm_seq) - WIN_FRAMES + 1, 2):
                 windows.append(norm_seq[s : s + WIN_FRAMES])
 
-    # Augment VQ-VAE & Transformer with subtle waiting/pre-delivery residual patches from YouTube footage.
-    yt_added = 0
-    if YT_CORPUS_PATH.exists():
-        yt = np.load(YT_CORPUS_PATH, allow_pickle=True)
-        for key_loc, key_off, role_id, mood in (
-            ("bat_local", "bat_off", 1, 0.65),
-            ("bowl_local", "bowl_off", 0, 0.55),
-        ):
-            if key_loc not in yt:
-                continue
-            for loc, off in zip(yt[key_loc], yt[key_off]):
-                res = extract_12dof_residual(loc, off[:, 0, 1]) * 0.65
-                if len(res) < WIN_FRAMES:
-                    continue
-                norm_seq = np.clip(res / MAX_LIFE[None, :], -1.0, 1.0)
-                tracks.append(dict(clip=f"yt_{key_loc}", role=role_id, mood=mood, seq=norm_seq))
-                for s in range(0, len(norm_seq) - WIN_FRAMES + 1, 4):
-                    windows.append(norm_seq[s : s + WIN_FRAMES])
-                yt_added += 1
-
     win_arr = np.stack(windows).astype(np.float32)
-    print(f"[vqvae] Built {len(tracks)} role tracks (+{yt_added} YT), {len(win_arr):,} 32-frame windows", flush=True)
+    print(f"[vqvae] Built {len(tracks)} role tracks, {len(win_arr):,} windows of {WIN_FRAMES} frames", flush=True)
     return tracks, win_arr
 
 
@@ -232,42 +212,35 @@ class EMAQuantizer(nn.Module):
 
 
 class MotionVQVAE(nn.Module):
-    """1D-Conv VQ-VAE tokenizing 8-frame (0.267 s) residual motion patches into 128 discrete codes."""
+    """Tokenizes overlapping 16-frame patches of residual motion into 128 discrete codes."""
 
     def __init__(self, in_dim: int = N_DOF, latent_dim: int = LATENT_DIM, n_codes: int = CODEBOOK_SIZE):
         super().__init__()
-        self.enc = nn.Sequential(
-            nn.Conv1d(in_dim, 64, kernel_size=4, stride=2, padding=1),
-            nn.ELU(),
-            nn.Conv1d(64, 64, kernel_size=4, stride=2, padding=1),
-            nn.ELU(),
-            nn.Conv1d(64, latent_dim, kernel_size=4, stride=2, padding=1),
-        )
+        size = PATCH_FRAMES * in_dim
+        self.enc = nn.Sequential(nn.Linear(size, 160), nn.ELU(), nn.Linear(160, 96), nn.ELU(), nn.Linear(96, latent_dim))
         self.quant = EMAQuantizer(n_codes=n_codes, dim=latent_dim)
-        # Per-patch decoder (1 latent token -> 8 frames x 12 DOFs) so browser decoding is a pure 12 KB lookup!
-        self.dec = nn.Sequential(
-            nn.Linear(latent_dim, 96),
-            nn.ELU(),
-            nn.Linear(96, 128),
-            nn.ELU(),
-            nn.Linear(128, PATCH_FRAMES * in_dim),
-        )
+        # One token at a time, so that the browser only has to look its patch up.
+        self.dec = nn.Sequential(nn.Linear(latent_dim, 96), nn.ELU(), nn.Linear(96, 160), nn.ELU(), nn.Linear(160, size))
+        self.register_buffer("fade", torch.from_numpy(FADE)[:, None])
+
+    def latents(self, x: torch.Tensor) -> torch.Tensor:
+        # (B, HOP * (L + 1), D) -> (B, L, latent_dim)
+        return self.enc(x.unfold(1, PATCH_FRAMES, HOP_FRAMES).transpose(2, 3).flatten(2))
 
     def encode(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        # x: (B, T, D) where T is a multiple of PATCH_FRAMES
-        h = self.enc(x.transpose(1, 2)).transpose(1, 2)  # (B, T/8, latent_dim)
-        return self.quant(h)
+        return self.quant(self.latents(x))
 
-    def decode_latents(self, z: torch.Tensor) -> torch.Tensor:
-        # z: (B, L, latent_dim) -> (B, L * PATCH_FRAMES, N_DOF)
-        B, L, _ = z.shape
-        out = self.dec(z).view(B, L * PATCH_FRAMES, N_DOF)
-        return torch.tanh(out)
+    def patches(self, z: torch.Tensor) -> torch.Tensor:
+        return torch.tanh(self.dec(z)).view(*z.shape[:2], PATCH_FRAMES, N_DOF)
+
+    def overlap(self, patches: torch.Tensor) -> torch.Tensor:
+        """(B, L, 16, D) -> (B, HOP * (L - 1), D): the stretch that two patches cover."""
+        p = patches * self.fade
+        return (p[:, :-1, HOP_FRAMES:] + p[:, 1:, :HOP_FRAMES]).flatten(1, 2)
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         z_st, codes, vq_loss = self.encode(x)
-        recon = self.decode_latents(z_st)
-        return recon, codes, vq_loss
+        return self.overlap(self.patches(z_st)), codes, vq_loss
 
 
 def train_vqvae(windows: np.ndarray, dev: torch.device, epochs: int = 120) -> MotionVQVAE:
@@ -282,7 +255,7 @@ def train_vqvae(windows: np.ndarray, dev: torch.device, epochs: int = 120) -> Mo
 
     # Initialize codebook with k-means++ / random encoder outputs on first batch
     with torch.no_grad():
-        h0 = model.enc(x_all[: min(512, n)].transpose(1, 2)).transpose(1, 2).reshape(-1, LATENT_DIM)
+        h0 = model.latents(x_all[torch.randperm(n, device=dev)[:512]]).reshape(-1, LATENT_DIM)
         pick = torch.randperm(len(h0), device=dev)[:CODEBOOK_SIZE]
         model.quant.embed.copy_(h0[pick])
         model.quant.embed_avg.copy_(h0[pick])
@@ -298,12 +271,11 @@ def train_vqvae(windows: np.ndarray, dev: torch.device, epochs: int = 120) -> Mo
         for i in range(0, n, bs):
             xb = x_all[perm[i : i + bs]]
             recon, codes, vq_loss = model(xb)
-            rec_loss = F.mse_loss(recon, xb)
-            vel_loss = F.mse_loss(recon[:, 1:] - recon[:, :-1], xb[:, 1:] - xb[:, :-1])
-            # Encourage smooth patch boundaries so consecutive tokens cross-fade seamlessly
-            b_idx = torch.arange(PATCH_FRAMES, WIN_FRAMES, PATCH_FRAMES, device=dev)
-            bnd_loss = F.mse_loss(recon[:, b_idx] - recon[:, b_idx - 1], xb[:, b_idx] - xb[:, b_idx - 1])
-            loss = rec_loss + 0.5 * vel_loss + 0.5 * bnd_loss + vq_loss
+            real = xb[:, HOP_FRAMES:-HOP_FRAMES]
+            rec_loss = F.mse_loss(recon, real)
+            vel_loss = F.mse_loss(recon.diff(dim=1), real.diff(dim=1))
+            acc_loss = F.mse_loss(recon.diff(n=2, dim=1), real.diff(n=2, dim=1))
+            loss = rec_loss + 2.0 * vel_loss + 2.0 * acc_loss + vq_loss
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 2.0)
@@ -385,13 +357,13 @@ def tokenize_tracks(vqvae: MotionVQVAE, tracks: list[dict], dev: torch.device) -
     with torch.no_grad():
         for tr in tracks:
             seq = tr["seq"]
-            # Trim to multiple of PATCH_FRAMES and tokenize across multiple phase offsets (0, 2, 4, 6)
-            for off in (0, 2, 4, 6):
+            # Tokens may start on any frame of a clip.
+            for off in range(HOP_FRAMES):
                 sub = seq[off:]
-                L = len(sub) // PATCH_FRAMES
+                L = len(sub) // HOP_FRAMES - 1
                 if L < CTX_LEN + 1:
                     continue
-                x = torch.tensor(sub[: L * PATCH_FRAMES], dtype=torch.float32, device=dev).unsqueeze(0)
+                x = torch.tensor(sub[: (L + 1) * HOP_FRAMES], dtype=torch.float32, device=dev).unsqueeze(0)
                 _, codes, _ = vqvae.encode(x)
                 c_np = codes[0].cpu().numpy().astype(np.int64)
                 role = tr["role"]
@@ -478,96 +450,60 @@ def train_transformer(
     return model
 
 
-def pack_life_into_neural_bin(
-    vqvae: MotionVQVAE,
-    gpt: CausalMotionTransformer,
-    role_starts: np.ndarray,
-    neural_path: pathlib.Path = PUBLIC_NEURAL,
-) -> pathlib.Path:
-    """Append or replace the quantized `life` VQ-VAE + Transformer section inside `neural.bin`."""
-    if not neural_path.exists():
-        raise FileNotFoundError(f"Missing {neural_path}; run `deepphase.py train` first.")
+# How src/render/life.ts draws the next token. Keep the two the same.
+TOP_K = 8
+TEMPERATURE = 1.5  # at 1 they walk round the same few seconds of a clip
+REPEAT = 0.8   # taken off the token just played
+MISMATCH = 20.0  # per squared difference from the token it fades out of, as a share of each limit
 
-    raw = neural_path.read_bytes()
-    if raw[:4] != b"EDNN":
-        raise ValueError(f"Invalid magic header in {neural_path}")
-    version, json_len = struct.unpack_from("<II", raw, 4)
-    manifest = json.loads(raw[12 : 12 + json_len].decode("utf-8"))
 
-    # Preserve Phase 2 + Phase 3 buffers (stripping any prior `life` tail for idempotent re-packing).
-    pre_life_f32 = int(manifest.get("preLifeF32Count", manifest["f32Count"]))
-    pre_life_i8 = int(manifest.get("preLifeI8Count", manifest["i8Count"]))
-    f32_start = 12 + json_len
-    i8_start = f32_start + int(manifest["f32Count"]) * 4
-
-    f32_buf = bytearray(raw[f32_start : f32_start + pre_life_f32 * 4])
-    i8_buf = bytearray(raw[i8_start : i8_start + pre_life_i8])
-
-    def put_f32(arr: np.ndarray) -> int:
-        a = np.ascontiguousarray(arr, dtype="<f4")
-        off = len(f32_buf) // 4
-        f32_buf.extend(a.tobytes())
-        return off
-
-    def put_quant_linear(weight: np.ndarray, bias: np.ndarray) -> dict:
-        rows, cols = weight.shape
-        max_abs = np.max(np.abs(weight), axis=1)
-        scale = np.where(max_abs > 1e-8, max_abs / 127.0, 1.0).astype(np.float32)
-        q = np.clip(np.round(weight / scale[:, None]), -127, 127).astype(np.int8)
-        w_off = len(i8_buf)
-        i8_buf.extend(q.tobytes())
-        return dict(
-            rows=int(rows),
-            cols=int(cols),
-            wOffset=int(w_off),
-            scaleOffset=put_f32(scale),
-            biasOffset=put_f32(bias),
-        )
-
-    def put_quant_matrix(mat: np.ndarray) -> dict:
-        rows, cols = mat.shape
-        max_abs = np.max(np.abs(mat), axis=1)
-        scale = np.where(max_abs > 1e-8, max_abs / 127.0, 1.0).astype(np.float32)
-        q = np.clip(np.round(mat / scale[:, None]), -127, 127).astype(np.int8)
-        w_off = len(i8_buf)
-        i8_buf.extend(q.tobytes())
-        return dict(rows=int(rows), cols=int(cols), wOffset=int(w_off), scaleOffset=put_f32(scale))
-
-    def put_ln(ln: nn.LayerNorm) -> dict:
-        return dict(
-            gammaOffset=put_f32(ln.weight.detach().numpy()),
-            betaOffset=put_f32(ln.bias.detach().numpy()),
-        )
-
-    # Decode all 128 VQ-VAE codebook entries once into physical (radians/metres) 8x12 patches,
-    # then quantize each 96-element patch row-wise to symmetric INT8 (~12 KB total!).
-    vqvae.cpu().eval()
+def sample_stream(gpt: CausalMotionTransformer, patches: np.ndarray, start: int, role: int, mood: float, n: int, seed: int) -> np.ndarray:
+    """`n` tokens as the game would play them: (frames, 12), each DOF as a share of its limit."""
+    rng = np.random.default_rng(seed)
+    cond = torch.zeros(1, N_ROLES + 1)
+    cond[0, role], cond[0, N_ROLES] = 1.0, mood
+    toks = [start]
     with torch.no_grad():
-        code_latents = vqvae.quant.embed.unsqueeze(1)  # (128, 1, 32)
-        patches_norm = vqvae.decode_latents(code_latents).numpy()  # (128, 8, 12)
-        patches_phys = (patches_norm * MAX_LIFE[None, None, :]).reshape(CODEBOOK_SIZE, PATCH_FRAMES * N_DOF)
+        for _ in range(n):
+            lg = gpt(torch.tensor([toks[-CTX_LEN:]]), cond)[0, -1].numpy() / TEMPERATURE
+            lg[toks[-1]] -= REPEAT
+            lg -= MISMATCH * ((patches[toks[-1], HOP_FRAMES:] - patches[:, :HOP_FRAMES]) ** 2).mean(axis=(1, 2))
+            top = np.argsort(-lg)[:TOP_K]
+            p = np.exp(lg[top] - lg[top[0]])
+            toks.append(int(rng.choice(top, p=p / p.sum())))
+    f = patches[toks] * FADE[:, None]
+    return (f[:-1, HOP_FRAMES:] + f[1:, :HOP_FRAMES]).reshape(-1, N_DOF)
 
-    blocks_spec = []
-    for blk in gpt.blocks:
-        blocks_spec.append(
-            dict(
-                ln1=put_ln(blk.ln1),
-                qkv=put_quant_linear(blk.qkv.weight.detach().numpy(), blk.qkv.bias.detach().numpy()),
-                proj=put_quant_linear(blk.proj.weight.detach().numpy(), blk.proj.bias.detach().numpy()),
-                ln2=put_ln(blk.ln2),
-                fc1=put_quant_linear(blk.fc1.weight.detach().numpy(), blk.fc1.bias.detach().numpy()),
-                fc2=put_quant_linear(blk.fc2.weight.detach().numpy(), blk.fc2.bias.detach().numpy()),
-            )
-        )
 
-    manifest["preLifeF32Count"] = pre_life_f32
-    manifest["preLifeI8Count"] = pre_life_i8
-    manifest["life"] = dict(
+def report(gpt: CausalMotionTransformer, patches: np.ndarray, tracks: list[dict], starts: np.ndarray):
+    """Speeds and jolts of what the model makes up, next to the clips it learned from."""
+
+    def stats(seqs: list[np.ndarray]) -> str:
+        x = [q * MAX_LIFE for q in seqs]
+        v = np.concatenate([np.linalg.norm(np.diff(q[:, :11], axis=0), axis=1) for q in x]) * TARGET_FPS
+        a = np.concatenate([np.linalg.norm(np.diff(q[:, :11], n=2, axis=0), axis=1) for q in x]) * TARGET_FPS**2
+        size = np.concatenate([np.linalg.norm(q[:, :11], axis=1) for q in x])
+        return f"size {size.mean():.3f} rad, speed {v.mean():.3f} (95%: {np.percentile(v, 95):.2f}), jolt {a.mean():.2f} (95%: {np.percentile(a, 95):.1f})"
+
+    for role, name in enumerate(("fielder", "batter", "keeper", "umpire")):
+        mine = [t for t in tracks if t["role"] == role]
+        made = [sample_stream(gpt, patches, int(starts[role]), role, float(np.mean([t["mood"] for t in mine])), 200, k) for k in range(4)]
+        print(f"[life] {name:8s} clips: {stats([t['seq'] for t in mine])}\n{'':16s} made:  {stats(made)}", flush=True)
+
+
+def pack_life(vqvae: MotionVQVAE, gpt: CausalMotionTransformer, role_starts: np.ndarray, patches: np.ndarray, path: pathlib.Path):
+    t = ednn.Tensors()
+    blocks = [
+        dict(ln1=t.norm(b.ln1), qkv=t.linear(b.qkv), proj=t.linear(b.proj), ln2=t.norm(b.ln2), fc1=t.linear(b.fc1), fc2=t.linear(b.fc2))
+        for b in gpt.blocks
+    ]
+    spec = dict(
         dofs=list(LIFE_DOFS),
         maxDelta=MAX_LIFE.tolist(),
         vocab=CODEBOOK_SIZE,
         patchFrames=PATCH_FRAMES,
-        fps=float(TARGET_FPS),
+        hopFrames=HOP_FRAMES,
+        fps=TARGET_FPS,
         dModel=D_MODEL,
         nHeads=N_HEADS,
         nLayers=N_LAYERS,
@@ -575,33 +511,15 @@ def pack_life_into_neural_bin(
         ctxLen=CTX_LEN,
         nRoles=N_ROLES,
         roleStarts=role_starts.tolist(),
-        codebook=put_quant_matrix(patches_phys),
-        tokEmb=put_quant_matrix(gpt.tok_emb.weight.detach().numpy()),
-        posEmbOffset=put_f32(gpt.pos_emb.detach().numpy().reshape(-1)),
-        condProj=put_quant_linear(gpt.cond_proj.weight.detach().numpy(), gpt.cond_proj.bias.detach().numpy()),
-        blocks=blocks_spec,
-        lnF=put_ln(gpt.ln_f),
-        head=put_quant_linear(gpt.head.weight.detach().numpy(), gpt.head.bias.detach().numpy()),
+        codebook=t.matrix((patches * MAX_LIFE).reshape(CODEBOOK_SIZE, -1)),
+        tokEmb=t.matrix(gpt.tok_emb.weight.detach().numpy()),
+        posEmbOffset=t.floats(gpt.pos_emb.detach().numpy()),
+        condProj=t.linear(gpt.cond_proj),
+        blocks=blocks,
+        lnF=t.norm(gpt.ln_f),
+        head=t.linear(gpt.head),
     )
-
-    while len(i8_buf) % 4:
-        i8_buf.append(0)
-    manifest["f32Count"] = len(f32_buf) // 4
-    manifest["i8Count"] = len(i8_buf)
-
-    js = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
-    js += b" " * ((-len(js)) % 4)
-    header = b"EDNN" + struct.pack("<II", version, len(js))
-    neural_path.write_bytes(header + js + bytes(f32_buf) + bytes(i8_buf))
-
-    added_kb = ((len(f32_buf) - pre_life_f32 * 4) + (len(i8_buf) - pre_life_i8)) / 1024.0
-    total_mb = neural_path.stat().st_size / 1e6
-    print(
-        f"\nPacked Motion VQ-VAE + Causal Micro-Transformer into {neural_path} "
-        f"(+{added_kb:.1f} KB tensors | total {total_mb:.2f} MB)",
-        flush=True,
-    )
-    return neural_path
+    ednn.write("life", spec, t, path)
 
 
 def main():
@@ -609,7 +527,7 @@ def main():
     parser.add_argument("cmd", choices=("train",), default="train", nargs="?")
     parser.add_argument("--vq-epochs", type=int, default=120)
     parser.add_argument("--gpt-epochs", type=int, default=120)
-    parser.add_argument("--out", type=pathlib.Path, default=PUBLIC_NEURAL)
+    parser.add_argument("--out", type=pathlib.Path, default=ednn.PATH)
     args = parser.parse_args()
 
     if not (OUT_MOTION / "anims.glb").exists():
@@ -626,7 +544,11 @@ def main():
     ctx_arr, cond_arr, tgt_arr, role_starts = tokenize_tracks(vqvae, tracks, dev)
     gpt = train_transformer(ctx_arr, cond_arr, tgt_arr, dev, epochs=args.gpt_epochs)
 
-    pack_life_into_neural_bin(vqvae, gpt, role_starts, args.out)
+    vqvae.cpu()
+    with torch.no_grad():
+        patches = vqvae.patches(vqvae.quant.embed[:, None])[:, 0].numpy()
+    report(gpt, patches, tracks, role_starts)
+    pack_life(vqvae, gpt, role_starts, patches, args.out)
 
 
 if __name__ == "__main__":

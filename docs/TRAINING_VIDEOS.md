@@ -6,7 +6,7 @@ All downloaded videos live only in the git-ignored local cache (`tools/.cache/cr
 
 ## YouTube slow-motion & coaching videos (`tools/players/motion/yt_corpus.py`)
 
-Cached locally in `tools/.cache/cricket/yt/` and extracted into `~/.cache/eden-motion/yt_corpus.npz` for DeepPhase + MANN (`deepphase.py`), Bowling Style MANN (`bowling.py`), AMP physics discriminators (`amp.py`), and Motion VQ-VAE (`vqvae.py`).
+Cached locally in `tools/.cache/cricket/yt/` and extracted into `~/.cache/eden-motion/yt_corpus.npz` for Bowling Style MANN (`bowling.py`) and AMP physics discriminators (`amp.py`).
 
 ### Batting
 

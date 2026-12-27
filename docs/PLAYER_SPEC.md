@@ -182,21 +182,20 @@ To rebuild the corpus, retrain the conditional Flow-Matching model, and bake the
    `refine`, `recovery` and `shoulder.settle` across all 112 variant clips, and writes `tools/out/motion/anims.{glb,json}`.
 5. `node tools/players/install.mjs anims` packs the Meshopt-compressed `anims.glb` and `anims.json` into `public/models/players/`.
 
-### Real-time DeepPhase, Mode-Adaptive Neural Controller, AMP Physics, VQ-VAE Life, and Bowling Styles (`neural.bin`)
+### The networks in `neural.bin`
 
-To smooth discrete clip transitions, synthesize continuous variable-plane coordination, differentiate bowling styles
-and variations, drive physically grounded impact reactions, and eliminate repetitive idle loops at run time, Eden ships
-a row-wise INT8-quantized neural bundle at `public/models/players/neural.bin` (~1.0 MB), evaluated with zero heap
-allocations in `src/render/neural.ts`, `src/render/bowling.ts`, `src/render/personality.ts`, `src/render/reaction.ts`,
-and `src/render/life.ts`:
+`public/models/players/neural.bin` (about 190 KB, INT8) holds four small networks. `src/render/neural.ts` runs them
+and allocates nothing per frame. `tools/players/motion/ednn.py` writes the file. Each trainer replaces its own section
+and leaves the others' weights alone, so they can run in any order.
 
-- **Batting domain (`bat_stance` -> `bat_trigger` -> 15 strokes x `3x3` line/height grids -> `bat_idle`)**: blends
-  four mode-adaptive expert banks gated by a 12D continuous DeepPhase manifold, stroke timing clock, shot class, and
-  continuous 3D delivery contact coordinates.
-- **Fielding domain (`ready` / `walk` / `jog` / `sprint` / `run_stop` -> `pickup_*` / `catch_*` / `dive_*` / `slide_stop` -> `throw_*`)**:
-  aligns gait changes via DeepPhase manifold matching (`NeuralMotion.matchPhase`) and blends mode-adaptive transition
-  poses across locomotion-to-gather-to-throw boundaries before `Legs.plant` and `Arms.receive` lock contacts.
-- **Bowling style & variation domain (`BowlingController` in `src/render/bowling.ts`)**: a 4-expert Mode-Adaptive
+- **Gait phases (`NeuralMotion.matchPhase`)**: a DeepPhase autoencoder gives every frame of `walk`, `jog` and `sprint` a
+  12D phase. A player who changes gait enters the next one at the closest phase, on the same foot. Limbs are then within
+  about 1 cm and 0.1 m/s of the best match there is.
+- There is no network for the poses themselves. A mode-adaptive one (MANN) used to be blended in at each change of clip.
+  It had learned to give back the clip it was blended with, so its errors were all it added: in 18 changes of clip out of
+  18 the head, hands and feet jolted more with it than without, by 7% on average. `Inertia` does that job alone. A new
+  one has to beat it on such a measurement, and needs real footage of players going from one action to the next.
+- **Bowling styles and variations (`BowlingController` in `src/render/bowling.ts`)**: a 4-expert Mode-Adaptive
   Network (`tools/players/motion/bowling.py`) trained with empirical delivery kinematics extracted from
   `raf.mp4[1455:1504]` (`extract.py corpus`) over 16 bowling DOFs. Differentiates all 5 bowling styles (`fast`,
   `medium`, `offspin`, `legspin`, `orthodox`), delivery variations (`slower`, `bouncer`, `yorker`, `googly`, `cutter`,
@@ -214,20 +213,22 @@ and `src/render/life.ts`:
   before `Arms.grip` locks both gloves to the handle. On diving and sliding fielders, `Actor.reactToDive` cushions turf
   impact proportionally to landing velocity with ribcage roll absorption and a protective chin tuck before `Arms.receive`
   locks the catching pocket above the grass.
-- **Motion VQ-VAE + Causal Micro-Transformer (`LifeController` in `src/render/life.ts`)**: a 128-token 1D-Conv VQ-VAE
-  (8-frame = 0.267 s patches at 30 Hz) paired with a 2-layer Causal Micro-Transformer (`d_model=48`, 4 heads, 8-token
-  context) trained in `tools/players/motion/vqvae.py` and conditioned on player role (`fielder`, `batter`, `keeper`,
-  `umpire`) and live `Stage.mood`. Autoregressively streams unique, `C^1`-cross-faded 12-DOF weight-shift, breathing,
-  and scan micro-motions onto idling and waiting players before `gaze()` and `contacts()`, preserving planted feet,
-  folded umpire hands, keeper glove clearance, and sub-5 mm bat grip.
+- **Waiting (`LifeController` in `src/render/life.ts`)**: a VQ-VAE with 128 motion tokens and a 2-layer causal
+  transformer (`d_model=48`, 4 heads, 8 tokens of context), trained in `tools/players/motion/vqvae.py`. They add small
+  shifts of weight, breaths and glances to people who are standing about, by role and by `Stage.mood`. A token lasts 16
+  frames at 30 Hz and a new one starts every 8, fading over the last as sin^2, so the joints move as evenly where tokens
+  meet as elsewhere. `tests/neural.test.ts` checks this. Tokens that would start far from where the last one is going
+  are marked down. The trainer prints the speed and jolt of what the model makes up next to those of the clips.
+- The AMP policies and the bowling network are fitted to formulas in their trainers, and hardly to film. The bodies in
+  `yt_corpus.npz` jump by 48 to 333 degrees from one frame to the next, so the life model does not use them.
 
 To retrain and export `public/models/players/neural.bin` after updating `anims.glb` or adding footage:
 
 1. `node tools/players/install.mjs unpack`
 2. `python tools/players/motion/extract.py corpus [--footage-dir path/to/mp4s]`
 3. (Optional) Download slow-motion cricket coaching clips into git-ignored `tools/.cache/cricket/yt/` and run
-   `python tools/players/motion/yt_corpus.py` to build `~/.cache/eden-motion/yt_corpus.npz` (consumed automatically
-   by all four trainers below).
+   `python tools/players/motion/yt_corpus.py` to build `~/.cache/eden-motion/yt_corpus.npz` (read by `amp.py` and
+   `bowling.py`).
 4. `python tools/players/motion/deepphase.py train`
 5. `python tools/players/motion/amp.py train`
 6. `python tools/players/motion/vqvae.py train`
@@ -296,7 +297,7 @@ without the motion model. It takes a few seconds.
   to reach and tells each player who is `beside` them. After every pose `src/render/players.ts` lays the left hand over the
   shoulders of one neighbor and the right hand on the small of the other's back.
 - `scoop`, `ramp`, `reverse_sweep` and `switch_hit` have no variants. The game moves the batter and the hands to the ball
-  instead, and the neural controller leaves them alone.
+  instead.
 
 ### Markerless cricket capture
 

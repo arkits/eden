@@ -5,7 +5,7 @@ import { TEAMS } from "../src/data/teams.ts";
 import { BowlingController } from "../src/render/bowling.ts";
 import { LifeController } from "../src/render/life.ts";
 import { type ClipInfo, Pose, rigOf } from "../src/render/motion.ts";
-import { NeuralMotion, rot6dToQuat } from "../src/render/neural.ts";
+import { NeuralMotion } from "../src/render/neural.ts";
 import { applyPersonality, personalityOf } from "../src/render/personality.ts";
 import { ReactionController } from "../src/render/reaction.ts";
 
@@ -31,208 +31,36 @@ const clips = JSON.parse(readFileSync("public/models/players/anims.json", "utf8"
 const rawBytes = readFileSync("public/models/players/neural.bin");
 const neural = NeuralMotion.parse(
 	rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.byteLength),
-	rig,
 );
 
-describe("DeepPhase + MANN neural motion controller", () => {
-	it("orthonormalizes 6D continuous rotations into exact unit quaternions matching Three.js", () => {
-		const m = new THREE.Matrix4();
-		const qRef = new THREE.Quaternion();
-		const qOut = new Float32Array(4);
-		const d6 = new Float32Array(6);
-		for (const euler of [
-			new THREE.Euler(0.4, -0.7, 0.25),
-			new THREE.Euler(-1.4, 2.2, -0.9),
-			new THREE.Euler(Math.PI * 0.95, 0.1, -0.2),
-		]) {
-			qRef.setFromEuler(euler);
-			m.makeRotationFromQuaternion(qRef);
-			const e = m.elements;
-			// Columns 0 and 1 of rotation matrix
-			d6.set([e[0] as number, e[1] as number, e[2] as number, e[4] as number, e[5] as number, e[6] as number]);
-			rot6dToQuat(d6, 0, qOut, 0);
-			const qGot = new THREE.Quaternion().fromArray(qOut);
-			expect(qGot.length()).toBeCloseTo(1, 5);
-			expect(Math.abs(qGot.dot(qRef))).toBeCloseTo(1, 5);
-		}
+describe("Gait phases", () => {
+	it("stays small", () => {
+		expect(rawBytes.byteLength).toBeLessThan(2.5e5);
 	});
 
-	it("loads all batting and fielding domains from compact quantized neural.bin", () => {
-		expect(rawBytes.byteLength).toBeLessThan(1.5e6);
-		expect(neural.phaseDim).toBe(12);
-		expect(neural.battingClips).toContain("bat_stance");
-		expect(neural.battingClips).toContain("bat_trigger");
-		expect(neural.battingClips).toContain("drive_cover");
-		expect(neural.battingClips).toContain("slog_sweep");
-		expect(neural.fieldingClips).toContain("sprint");
-		expect(neural.fieldingClips).toContain("pickup_run");
-		expect(neural.fieldingClips).toContain("throw_over");
-	});
-
-	it("aligns gait cycles across walk, jog, and sprint via DeepPhase manifold matching", () => {
+	it("enters the next gait on the same foot", () => {
+		const phase = (clip: string, t: number) => {
+			const out = new Float32Array(neural.phaseDim);
+			expect(neural.samplePhase(clip, t, out)).toBe(true);
+			return out;
+		};
+		const apart = (a: Float32Array, b: Float32Array) => Math.hypot(...a.map((v, i) => v - (b[i] as number)));
 		for (const [from, to] of [
 			["walk", "jog"],
 			["jog", "sprint"],
 			["sprint", "jog"],
 		] as const) {
-			const t0 = 0.25;
-			const matched = neural.matchPhase("fielding", from, t0, to);
-			expect(matched, `${from} -> ${to}`).toBeDefined();
-			expect(matched as number).toBeGreaterThanOrEqual(0);
-			expect(matched as number).toBeLessThanOrEqual((clips[to] as ClipInfo).duration + 0.05);
-		}
-	});
-
-	it("predicts valid variable-plane batting poses with active expert specialization", () => {
-		const prev = new Pose(rig.names.length);
-		const out = new Pose(rig.names.length);
-		const seenExperts = new Float32Array(4);
-
-		// Verify continuous (line, height) sensitivity on drive_cover at contact (t = 0.40s).
-		const bs = (clips.drive_cover as ClipInfo).blendSpace;
-		expect(bs).toBeDefined();
-		if (!bs) return;
-
-		const runAt = (lineX: number, heightY: number) => {
-			// Prime prevPose with a realistic batting crouch height so pose-history is in-distribution.
-			prev.hips.set([0, 0.78, 0]);
-			const res = neural.predictBatting(
-				{
-					clip: "drive_cover",
-					time: 0.4,
-					duration: (clips.drive_cover as ClipInfo).duration,
-					lineX,
-					heightY,
-					depthZ: 0.21,
-					activeStroke: 1,
-					prevPose: prev,
-				},
-				out,
-			);
-			expect(res).toBeDefined();
-			if (!res) throw new Error("missing prediction");
-			const wSum = res.experts.reduce((a, b) => a + b, 0);
-			expect(wSum).toBeCloseTo(1, 4);
-			for (let k = 0; k < 4; k++) seenExperts[k] = Math.max(seenExperts[k] as number, res.experts[k] as number);
-			for (const b of neural.activeIndices) {
-				const i = b * 4;
-				const len = Math.hypot(
-					out.q[i] as number,
-					out.q[i + 1] as number,
-					out.q[i + 2] as number,
-					out.q[i + 3] as number,
-				);
-				expect(Number.isFinite(len)).toBe(true);
-				expect(len).toBeCloseTo(1, 4);
+			const { duration } = clips[to] as ClipInfo;
+			for (const t of [0, 0.15, 0.3, 0.45]) {
+				const matched = neural.matchPhase(from, t, to) as number;
+				expect(matched).toBeGreaterThanOrEqual(0);
+				expect(matched).toBeLessThanOrEqual(duration + 0.05);
+				// Half a cycle on is the other foot.
+				const here = phase(from, t);
+				expect(apart(here, phase(to, matched))).toBeLessThan(apart(here, phase(to, matched + duration / 2)));
 			}
-			return { hipsY: out.hips[1] as number, q: out.q.slice() };
-		};
-
-		const lowWide = runAt(bs.lines[0], bs.heights[0]);
-		const highTight = runAt(bs.lines[2], bs.heights[2]);
-		// Pelvis rises on higher bounce vs lower half-volley, and bone rotations adapt across line x height.
-		expect(highTight.hipsY).toBeGreaterThan(lowWide.hipsY + 0.01);
-		// Active bone rotations adapt smoothly across line x height (measure max geodesic angle change in degrees).
-		let maxDeg = 0;
-		for (const b of neural.activeIndices) {
-			const i = b * 4;
-			const dot = Math.abs(
-				(lowWide.q[i] as number) * (highTight.q[i] as number) +
-					(lowWide.q[i + 1] as number) * (highTight.q[i + 1] as number) +
-					(lowWide.q[i + 2] as number) * (highTight.q[i + 2] as number) +
-					(lowWide.q[i + 3] as number) * (highTight.q[i + 3] as number),
-			);
-			maxDeg = Math.max(maxDeg, THREE.MathUtils.radToDeg(2 * Math.acos(Math.min(1, dot))));
 		}
-		expect(maxDeg).toBeGreaterThan(6);
-
-		// Also run stance, trigger, cut, and slog_sweep to confirm multi-expert routing.
-		for (const clip of ["bat_stance", "bat_trigger", "cut", "slog_sweep"] as const) {
-			const res = neural.predictBatting(
-				{
-					clip,
-					time: 0.3,
-					duration: (clips[clip] as ClipInfo).duration,
-					lineX: -0.5,
-					heightY: 0.7,
-					depthZ: 0.3,
-					activeStroke: clip.startsWith("bat_") ? 0 : 1,
-					prevPose: out,
-				},
-				out,
-			);
-			if (res)
-				for (let k = 0; k < 4; k++) seenExperts[k] = Math.max(seenExperts[k] as number, res.experts[k] as number);
-		}
-		const activeExperts = [...seenExperts].filter((v) => v > 0.1).length;
-		expect(activeExperts).toBeGreaterThanOrEqual(3);
-	});
-
-	it("predicts coordinated fielding poses across locomotion -> gather -> throw within real-time budget", () => {
-		const prev = new Pose(rig.names.length);
-		const out = new Pose(rig.names.length);
-
-		const speeds: Record<string, number> = {};
-		prev.hips.set([0, 0.92, 0]);
-		for (const [clip, spd, t, throwing] of [
-			["idle", 0, 0.5, 0],
-			["walk", 1.5, 0.3, 0],
-			["jog", 3.5, 0.3, 0],
-			["sprint", 7.0, 0.25, 0],
-			["pickup_run", 4.5, 0.5, 0],
-			["throw_over", 0.5, 0.4, 1],
-		] as const) {
-			const info = clips[clip] as ClipInfo;
-			const res = neural.predictFielding(
-				{
-					clip,
-					time: t,
-					duration: info.duration,
-					loop: info.loop,
-					speed: spd,
-					targetX: 0,
-					targetY: clip === "pickup_run" ? 0.1 : 1.0,
-					targetZ: 0.5,
-					dtToEvent: 0.1,
-					isThrowing: throwing,
-					prevPose: prev,
-				},
-				out,
-			);
-			expect(res, clip).toBeDefined();
-			if (!res) continue;
-			expect(res.contactL).toBeGreaterThanOrEqual(0);
-			expect(res.contactL).toBeLessThanOrEqual(1);
-			expect(res.contactR).toBeGreaterThanOrEqual(0);
-			expect(res.contactR).toBeLessThanOrEqual(1);
-			speeds[clip] = Math.hypot(res.rootVx, res.rootVz);
-			prev.copy(out);
-		}
-		expect(speeds.sprint as number).toBeGreaterThan((speeds.walk as number) + 2);
-		expect(speeds.walk as number).toBeGreaterThan((speeds.idle as number) + 0.5);
-
-		// Latency benchmark: 200 sequential inferences must average well under 1.5 ms/step even in cold Node.
-		const t0 = performance.now();
-		for (let i = 0; i < 200; i++) {
-			neural.predictFielding(
-				{
-					clip: "pickup_run",
-					time: (i % 40) / 60,
-					duration: (clips.pickup_run as ClipInfo).duration,
-					loop: false,
-					speed: 5.0,
-					targetX: 0.1,
-					targetY: 0.12,
-					targetZ: 0.45,
-					dtToEvent: 0.2,
-					isThrowing: 0,
-					prevPose: prev,
-				},
-				out,
-			);
-		}
-		const msPerStep = (performance.now() - t0) / 200;
-		expect(msPerStep).toBeLessThan(1.5);
+		expect(neural.matchPhase("walk", 0, "bat_run")).toBeUndefined();
 	});
 });
 
@@ -365,7 +193,7 @@ describe("Phase 4 Motion VQ-VAE + Causal Micro-Transformer on-field life", () =>
 		expect(life).toBeDefined();
 		if (!life) return;
 		expect(life.vocab).toBe(128);
-		expect(life.patchFrames).toBe(8);
+		expect(life.patchFrames).toBe(2 * life.hopFrames);
 		expect(life.dofs).toHaveLength(12);
 		expect(life.ctxLen).toBe(8);
 		expect(life.roleStarts).toHaveLength(4);
@@ -407,6 +235,44 @@ describe("Phase 4 Motion VQ-VAE + Causal Micro-Transformer on-field life", () =>
 		expect((performance.now() - t0) / 100).toBeLessThan(0.8);
 	});
 
+	it("moves as evenly where tokens meet as anywhere else, and no more jerkily than the clips", () => {
+		for (const [role, clip] of [
+			[0, "idle"],
+			[0, "ready"],
+			[1, "bat_stance"],
+			[2, "keep_crouch"],
+			[3, "ump_idle"],
+		] as const) {
+			// Speed by place in the 16 frames, at 60 a second, from one token to the next.
+			const speed = new Float64Array(16);
+			let jolt = 0;
+			let frames = 0;
+			for (let seed = 0; seed < 2; seed++) {
+				const life = new LifeController(role, 100 + seed * 37);
+				let last = life.dof.slice();
+				let step = life.dof.slice();
+				let tokens = 0;
+				let since = 0;
+				for (let f = 0; f < 60 * 50; f++) {
+					life.step(1 / 60, clip, 0.35, neural);
+					since = life.tokensGenerated === tokens ? since + 1 : 0;
+					tokens = life.tokensGenerated;
+					const now = life.dof.map((v, d) => v - (last[d] as number));
+					if (f > 120) {
+						speed[Math.min(15, since)] += Math.hypot(...now.subarray(0, 11));
+						jolt += Math.hypot(...now.map((v, d) => v - (step[d] as number)).subarray(0, 11)) * 3600;
+						frames++;
+					}
+					step = now;
+					last = life.dof.slice();
+				}
+			}
+			const mid = [...speed.subarray(0, 15)].sort((a, b) => a - b);
+			expect((mid[14] as number) / (mid[7] as number), clip).toBeLessThan(1.6);
+			expect(jolt / frames, clip).toBeLessThan(8);
+		}
+	});
+
 	it("generates smooth, unique, non-looping idle streams across actors and fades out on active clips", () => {
 		const a = new LifeController(0, 101);
 		const b = new LifeController(0, 202);
@@ -444,10 +310,13 @@ describe("Phase 4 Motion VQ-VAE + Causal Micro-Transformer on-field life", () =>
 		// Consecutive 4-second windows on the same actor do not repeat identically (non-looping).
 		const wLen = 240 * 3;
 		let loopDiff = 0;
+		let size = 0;
 		for (let i = 0; i < wLen; i++) {
 			loopDiff += Math.abs((traceA[wLen + i] as number) - (traceA[2 * wLen + i] as number));
+			size += Math.abs(traceA[wLen + i] as number);
 		}
-		expect(loopDiff / wLen).toBeGreaterThan(0.004);
+		// As far from each other as each is from standing still. A loop would come out near zero.
+		expect(loopDiff / size).toBeGreaterThan(0.7);
 
 		// Switching to an active sprint clip smoothly fades the idle life layer back to zero.
 		for (let f = 0; f < 90; f++) a.step(1 / 60, "sprint", 0.5, neural);
