@@ -17,6 +17,16 @@ export const ankleOver = (side, part, mark, rotation) => {
 	return mark.clone().sub(vec(side === "L" ? p.x : -p.x, p.y, p.z).applyQuaternion(rotation));
 };
 
+/** Rotate the collarbone in the chest plane. Keep the arm's world orientation until
+ * the wrist is placed relative to the new shoulder socket. */
+export function liftShoulder(b, side, radians) {
+	const arm = `upperarm_${side}`;
+	const rest = b.R[B[arm]].clone();
+	const forward = vec(0, 0, 1).applyQuaternion(b.R[B.chest]);
+	b.turn([`clavicle_${side}`], about(forward, side === "L" ? radians : -radians));
+	b.set(arm, rest);
+}
+
 const { l1, l2 } = limbOf("leg_L");
 const LEG = (l1 + l2) * 0.985;
 /** Bring the hips close enough for the legs to reach the ankles that `wanted` gives for each frame, { L, R }. The help

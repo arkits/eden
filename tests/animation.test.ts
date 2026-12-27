@@ -1801,6 +1801,44 @@ it("keeps the standing appeal planted until both hands drop", () => {
 	expect(point("hand_R").y).toBeLessThan(point("hips").y);
 });
 
+it.each(["appeal", "appeal_turn"])("opens both palms, gathers the fingers and reaches again in %s", (name) => {
+	const { frame, point } = recorded(name);
+	for (const side of ["L", "R"]) {
+		const hand = (i: number) => {
+			frame(i);
+			const wrist = point(`hand_${side}`);
+			const along = point(`middle_01_${side}`).sub(wrist).normalize();
+			const palm = point(`pinky_01_${side}`)
+				.sub(point(`index_01_${side}`))
+				.cross(along)
+				.normalize();
+			if (side === "R") palm.negate();
+			const yaw = info[name].rootRotation?.[i]?.[1] ?? 0;
+			const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+			const straight = (finger: string) =>
+				point(`${finger}_03_${side}`)
+					.sub(point(`${finger}_01_${side}`))
+					.normalize()
+					.dot(along);
+			return {
+				reach: wrist.distanceTo(point(`upperarm_${side}`)),
+				facing: palm.dot(forward),
+				ring: straight("ring"),
+				open: Math.min(...["index", "middle", "ring", "pinky"].map(straight)),
+				bend: wrist.sub(point(`forearm_${side}`)).angleTo(along),
+			};
+		};
+		const recoil = hand(name === "appeal_turn" ? 30 : 33);
+		for (const call of [hand(18), hand(42)]) {
+			expect(call.reach - recoil.reach).toBeGreaterThan(0.03);
+			expect(call.facing).toBeGreaterThan(0.45);
+			expect(call.open).toBeGreaterThan(0.8);
+			expect(call.ring - recoil.ring).toBeGreaterThan(0.055);
+			expect(call.bend).toBeLessThan(Math.PI / 7);
+		}
+	}
+});
+
 it("pulls the fist down between pumps and raises both arms at the jump apex", () => {
 	const fist = recorded("celebrate_fist");
 	fist.frame(49);

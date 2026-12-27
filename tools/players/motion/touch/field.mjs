@@ -1,7 +1,7 @@
-// More ways to take a catch.
+// Catches and appeals.
 import { about, B, Body, Clip, curve, ease, fingersOf, lerp, mix, REST, vec, window } from "./body.mjs";
 import { at, facing, gesture, grips } from "./life.mjs";
-import { ankleOver, BALL, look, sole, TRUNK } from "./moves.mjs";
+import { ankleOver, BALL, liftShoulder, look, sole, TRUNK } from "./moves.mjs";
 
 /** Where the ball sits in the right hand, or between both. */
 export function pocket(b, both) {
@@ -23,7 +23,73 @@ function linger(clip, name, { a, b, c, d, rate }) {
 }
 
 export function field(clips) {
-	return [proneHold(clips), scoop(clips), leap(clips)];
+	return [proneHold(clips), scoop(clips), leap(clips), appeal(clips, "appeal"), appeal(clips, "appeal_turn")];
+}
+
+/** Turn the palms to the umpire on the shout, draw breath, then press the
+ * question again. The bowler's second reach comes just after landing. */
+function appeal(clips, name) {
+	const clip = clips.get(name).clone();
+	const relaxed = grips(clip);
+	const flat = grips(clips.get("ump_six"), 1);
+	const fist = grips(clips.get("celebrate_fist"), 1);
+	const turning = name === "appeal_turn";
+	// Time, distance drawn back at the elbow, forward rotation of the palm, finger curl.
+	const ask = curve([
+		[0, 0, 0, 0.32],
+		[0.19, 0, 0.14, 0.19],
+		[0.48, -0.003, 0.75, 0.068],
+		[0.72, 0.009, 0.68, 0.09],
+		[turning ? 0.94 : 1.04, 0.06, 0.42, 0.21],
+		[turning ? 1.22 : 1.37, -0.005, 0.8, 0.064],
+		[1.78, 0.012, 0.73, 0.095],
+		[2.19, 0.008, 0.66, 0.07],
+		[2.54, 0.023, 0.45, 0.16],
+		[2.92, 0, 0.12, 0.28],
+	]);
+	// Follow the hands from the ribs, keeping the eyes on the decision.
+	clip.each((b, t) => {
+		const lean = 0.11 * ask(t)[1] * window(t, 0.14, 0.52, 2.4, 2.94);
+		b.turn(TRUNK, about(X, lean));
+		b.turn(["neck", "head"], about(X, -lean));
+	});
+	for (const [side, sign] of sides) {
+		const hand = `hand_${side}`;
+		const digits = fingersOf(side);
+		const lag = side === "L" ? 0.067 : 0;
+		clip.each((b, t) => {
+			const u = t - lag;
+			const weight = window(u, 0.09, 0.42, 2.51, 3.02);
+			const [draw, roll] = ask(u);
+			if (weight) {
+				liftShoulder(b, side, (side === "L" ? 0.44 : 0.19) * weight);
+				const shoulder = b.at(`upperarm_${side}`);
+				const line = b.at(hand).sub(shoulder);
+				const reach = line.length() - draw * weight;
+				// Let the elbows fold outwards on the recoil, keeping the
+				// captured uneven sweep of the arms and the turn of the chest.
+				line.x += sign * weight * (0.055 - 0.6 * draw);
+				line.z += weight * (0.054 - draw);
+				b.reach(`arm_${side}`, shoulder.add(line.setLength(reach)), { keep: true });
+				const forearm = b
+					.at(hand)
+					.sub(b.at(`forearm_${side}`))
+					.normalize();
+				const along = forearm.add(vec(0.25 * sign, 0.1, -0.31 * roll));
+				const palm = vec(sign * (roll - 1.05), 0.38, roll);
+				b.set(hand, b.R[B[hand]].clone().slerp(facing(side, along, palm), weight));
+			}
+			// Stagger the knuckles and leave more curl in the smaller fingers.
+			for (const [i, bone] of digits.entries()) {
+				const finger = Math.floor(i / 3);
+				const time = u - 0.013 * finger;
+				const curl = ask(time)[2] * (0.65 + finger * 0.16);
+				const q = flat[side][i].clone().slerp(fist[side][i], curl);
+				b.q[bone].slerpQuaternions(relaxed[side][i], q, window(time, 0, 0.24, 2.64, 3.11));
+			}
+		});
+	}
+	return clip;
 }
 
 /** The dive to the right, but the catcher stays down and holds the ball up for all to see. */

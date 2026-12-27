@@ -1,7 +1,7 @@
 // The moments in the ECB compilation (8nEWoUpnUss) are visual references. Times below are in game seconds.
 import { about, B, basis, curve, ease, fingersOf, path, REST, vec, window } from "./body.mjs";
 import { at, during, facing, gesture, grips } from "./life.mjs";
-import { look, shiftHips, step, TRUNK } from "./moves.mjs";
+import { liftShoulder, look, shiftHips, step, TRUNK } from "./moves.mjs";
 
 const X = vec(1, 0, 0);
 const Y = vec(0, 1, 0);
@@ -30,16 +30,6 @@ function stand(idle, name, seconds, across, ahead, hips, body, eyes) {
 		// With the feet wider than in the idle the resting hands need room outside the thighs.
 		for (const [side, s] of sides) b.turn([`upperarm_${side}`], about(Z, s * 0.16));
 	});
-}
-
-/** Rotate the collarbone in the chest plane. Keep the arm's world orientation until
- * the wrist is placed relative to the new shoulder socket. */
-function liftShoulder(b, side, radians) {
-	const arm = `upperarm_${side}`;
-	const rest = b.R[B[arm]].clone();
-	const forward = Z.clone().applyQuaternion(b.R[B.chest]);
-	b.turn([`clavicle_${side}`], about(forward, side === "L" ? radians : -radians));
-	b.set(arm, rest);
 }
 
 /** Follow a wrist arc relative to the shoulder. The elbow trails and the hand follows the forearm
