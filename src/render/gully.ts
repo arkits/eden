@@ -115,9 +115,9 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 					// Hand-drawn chalk boundary. The road darkens under the shops and
                     // collects sand and dust along the broken edges of the pavement.
                     vec2 line=p-vec2(${LANE.x.toFixed(1)},${LANE.z.toFixed(1)});
-                    float d=max(line.x,line.y);
+                    float d=line.y;
                     float aa=max(fwidth(d),0.005);
-                    float paint=(1.0-smoothstep(0.012,0.046+aa,abs(d+0.026*(grit-0.5))))*min(1.0,0.07/aa);
+                    float paint=step(line.x,0.0)*(1.0-smoothstep(0.012,0.046+aa,abs(d+0.026*(grit-0.5))))*min(1.0,0.07/aa);
                     float shoulder=smoothstep(4.5,7.3,p.x+1.6*(dust-0.47)+0.82*(grit-0.5));
                     vec3 earth=mix(vec3(0.14,0.092,0.062),vec3(0.39,0.262,0.16),dust*0.6+0.4*wear);
                     vec3 ground=mix(road,earth,shoulder*0.8);
@@ -135,4 +135,75 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 			);
 	};
 	return { mat, surface: { map: marks, ctx, width: sheet.width, height: sheet.height, dirty: false, stamps: 0 } };
+}
+
+/** Low brick walls topped with fine wire. Only draw the mesh from the lane
+ * so a camera just behind it can still follow play through the fence. */
+export function sideWalls() {
+	const group = new THREE.Group();
+	const length = 2 * LANE.z;
+	const rng = new Rng(613);
+	const [brick, g] = canvas(1024, 128);
+	g.fillStyle = "#a88a73";
+	g.fillRect(0, 0, brick.width, brick.height);
+	for (let row = 0; row < 7; row++) {
+		for (let i = -1; i < 20; i++) {
+			const x = (i + (row % 2) * 0.5) * 51.2;
+			g.fillStyle = `hsl(${rng.range(11, 25)} ${rng.range(26, 46)}% ${rng.range(35, 50)}%)`;
+			g.fillRect(x + 1, row * 18.3 + 1, 49, 16.5);
+		}
+	}
+	const wash = g.createLinearGradient(0, 0, 0, 128);
+	wash.addColorStop(0, "#26140777");
+	wash.addColorStop(0.24, "#fff1d51a");
+	wash.addColorStop(0.68, "#f5e6bd0a");
+	wash.addColorStop(1, "#241e18a0");
+	g.fillStyle = wash;
+	g.fillRect(0, 0, brick.width, brick.height);
+	for (let i = 0; i < 18000; i++) {
+		g.fillStyle = rng.chance(0.5) ? "#f4d6ae33" : "#220e082b";
+		g.fillRect(rng.range(0, 1024), rng.range(0, 128), rng.range(1, 5), rng.range(1, 3));
+	}
+	const map = canvasTexture(brick, true, true);
+	map.repeat.x = length / 5;
+	const wall = new THREE.Mesh(new THREE.BoxGeometry(length, 0.64, 0.18), new THREE.MeshStandardMaterial({ map }));
+	const cap = new THREE.Mesh(
+		new THREE.BoxGeometry(length, 0.075, 0.21),
+		new THREE.MeshStandardMaterial({ color: 0xcdbda5 }),
+	);
+	wall.castShadow = wall.receiveShadow = cap.castShadow = cap.receiveShadow = true;
+
+	const [wire, ctx] = canvas(512, 512);
+	ctx.strokeStyle = "#233432";
+	ctx.lineWidth = 1.4;
+	for (let i = -512; i < 1024; i += 32) {
+		ctx.moveTo(i, 0);
+		ctx.lineTo(i + 512, 512);
+		ctx.moveTo(i, 0);
+		ctx.lineTo(i - 512, 512);
+	}
+	ctx.stroke();
+	const mesh = canvasTexture(wire, true, true);
+	mesh.repeat.set(length / 2, 2);
+	const fence = new THREE.Mesh(
+		new THREE.PlaneGeometry(length, 4),
+		new THREE.MeshBasicMaterial({ map: mesh, transparent: true, opacity: 0.64, depthWrite: false }),
+	);
+	const pole = new THREE.Mesh(
+		new THREE.CylinderGeometry(0.028, 0.028, 4.1, 8),
+		new THREE.MeshStandardMaterial({ color: 0x395d59 }),
+	);
+	for (const side of [-1, 1]) {
+		const row = new THREE.Group();
+		row.rotation.y = (-side * Math.PI) / 2;
+		row.position.x = side * (LANE.x + 0.09);
+		row.add(
+			wall.clone().translateY(0.32),
+			cap.clone().translateY(0.6775),
+			fence.clone().translateY(2.715).translateZ(0.06),
+		);
+		for (let x = -LANE.z; x <= LANE.z; x += 5) row.add(pole.clone().translateX(x).translateY(2.765).translateZ(0.03));
+		group.add(row);
+	}
+	return group;
 }

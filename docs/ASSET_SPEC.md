@@ -115,7 +115,7 @@ All six grounds support day and night matches. Grounds 3–5 adapt real venues t
 5. **`newlands`** - Table Mountain Oval, Cape Town. Low stands, lawn terraces and broadleaf trees
    frame a view of Table Mountain and Devil’s Peak.
 
-6. **`gully`** - Gully, Mumbai. A 12 × 40 m chalk rectangle surrounds the full pitch on asphalt.
+6. **`gully`** - Gully, Mumbai. A 12 × 40 m asphalt alley surrounds the full pitch. The ball rebounds off the side walls at x = ±6 m. Only the chalk lines at z = ±20 m score boundaries.
    Keep the architecture outside x = ±7 m or z = ±21 m. Shutters behind the wickets serve as sight screens.
    The two benches face each other across the street. Neighbours watch from shop steps, balconies and
    rooftops. This layout uses about 39k triangles and 251 spectator positions. After caching the shared textures, run

@@ -3,7 +3,7 @@ import { Rng } from "../core/math.ts";
 import type { VenueId } from "../data/venues.ts";
 import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 import { NOISE, TURF } from "./glsl.ts";
-import { street } from "./gully.ts";
+import { sideWalls, street } from "./gully.ts";
 import type { Quality } from "./quality.ts";
 import { ADS, canvas, canvasTexture, PITCH_L, PITCH_W, pitchTextures, SOIL, type TurfTextures } from "./textures.ts";
 
@@ -82,7 +82,7 @@ export class Field {
 			this.pitchSurface = surface;
 			const road = new THREE.Mesh(new THREE.PlaneGeometry(96, 108).rotateX(-Math.PI / 2), mat);
 			road.receiveShadow = true;
-			this.group.add(road, this.litter(true));
+			this.group.add(road, sideWalls(), this.litter(true));
 			return;
 		}
 		this.uniforms.uMow.value = venue === "marine" || venue === "lords" || venue === "mcg" ? 1 : 0;
