@@ -16,6 +16,7 @@ import { ADS, canvas, canvasTexture } from "./textures.ts";
 import { type TreeSpot, Trees } from "./trees.ts";
 
 export interface StadiumInfo {
+	lampPower?: number;
 	lights: { pos: [number, number, number] }[];
 	cameras: Record<"end_N" | "end_S" | "side_E" | "side_W", [number, number, number]> & {
 		beauty: [[number, number, number], [number, number, number]];
@@ -277,7 +278,7 @@ export class Stadium {
 		this.addHaze(city.material, { ...haze, amount: haze.amount * 1.7 });
 		for (const m of edge.materials) this.addHaze(m, haze);
 		this.group.add(scene, crowd.group, this.trees.group, edge.group, city);
-		if (quality.name !== "low") this.pyro = new Pyro();
+		if (quality.name !== "low") this.pyro = new Pyro(venue === "gully");
 	}
 
 	static async load(

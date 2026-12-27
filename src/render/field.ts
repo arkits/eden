@@ -80,9 +80,9 @@ export class Field {
 		if (venue === "gully") {
 			const { mat, surface } = street(quality.anisotropy, this.uniforms.uDew);
 			this.pitchSurface = surface;
-			const road = new THREE.Mesh(ellipseDisc(72.6, 76.6, 160), mat);
+			const road = new THREE.Mesh(new THREE.PlaneGeometry(96, 108).rotateX(-Math.PI / 2), mat);
 			road.receiveShadow = true;
-			this.group.add(road, this.rope(), this.circle(), this.litter());
+			this.group.add(road, this.litter(true));
 			return;
 		}
 		this.uniforms.uMow.value = venue === "marine" || venue === "lords" || venue === "mcg" ? 1 : 0;
@@ -310,7 +310,7 @@ export class Field {
 		return m;
 	}
 	/** Scraps of paper and tape blown in from the stands. More of them lie out by the rope. */
-	private litter() {
+	private litter(street = false) {
 		const rng = new Rng(311);
 		const count = 64;
 		const g = new THREE.PlaneGeometry(1, 1, 2, 1).rotateX(-Math.PI / 2);
@@ -329,7 +329,8 @@ export class Field {
 			const r = 0.42 + 0.6 * Math.sqrt(rng.next());
 			const size = rng.range(0.03, 0.08);
 			M.makeRotationY(rng.next() * Math.PI).scale(new THREE.Vector3(size, size, size * rng.range(0.5, 1)));
-			M.setPosition(Math.cos(a) * r * 70, 0.012, Math.sin(a) * r * 74);
+			if (street) M.setPosition((i % 2 ? 1 : -1) * r * 6.9, 0.012, rng.range(-22, 22));
+			else M.setPosition(Math.cos(a) * r * 70, 0.012, Math.sin(a) * r * 74);
 			m.setMatrixAt(i, M);
 			m.setColorAt(i, c.set(rng.pick(["#d8d6cc", "#bfbdb2", "#e4e3dc", "#a89878", "#8fa3ad"])));
 		}

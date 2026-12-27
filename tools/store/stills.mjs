@@ -86,7 +86,7 @@ const SCENES = {
 	"menu/nz": squad("nz", 1),
 	"menu/lords": { venue: "lords", who: [], cam: [[-11, 8, 19], [0, 10, -63], 37], size: [1200, 900] },
 	"menu/mcg": { venue: "mcg", who: [], cam: [[-36, 12, 48], [-9, 22, -25], 57], size: [1200, 900] },
-	"menu/gully": { venue: "gully", who: [], cam: [[1.4, 1.18, -15.7], [-0.18, 1.26, -8.6], 34], size: [1200, 900] },
+	"menu/gully": { venue: "gully", who: [], cam: [[1.7, 1.42, -15.9], [-0.26, 1.65, -7.5], 39], size: [1200, 900] },
 	"menu/newlands": { venue: "newlands", who: [], cam: [[30, 9, 16], [-61, 14, 1], 46], size: [1200, 900] },
 	"menu/marine": { venue: "marine", who: [], cam: [[-30, 9, 58], [6, 9, -30], 52], size: [1200, 900] },
 	"menu/shalimar": { venue: "shalimar", who: [], cam: [[-34, 11, 56], [4, 8, -30], 52], size: [1200, 900] },

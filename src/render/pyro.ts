@@ -13,7 +13,7 @@ export class Pyro {
 	readonly object: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
 	private readonly age = { value: LIFE };
 
-	constructor() {
+	constructor(street = false) {
 		const m = new THREE.ShaderMaterial({
 			name: "Flame jets",
 			transparent: true,
@@ -65,7 +65,13 @@ export class Pyro {
 		const M = new THREE.Matrix4();
 		for (const [i, deg] of JETS.entries()) {
 			const a = THREE.MathUtils.degToRad(deg);
-			this.object.setMatrixAt(i, M.makeTranslation(Math.sin(a) * (BOARDS.x + 1.6), 0, Math.cos(a) * (BOARDS.z + 1.6)));
+			// On the picture-house marquee at either end of the lane.
+			if (street) this.object.setMatrixAt(i, M.makeTranslation(((i % 5) - 2) * 3.45, 11.7, i < 5 ? 26.5 : -26.5));
+			else
+				this.object.setMatrixAt(
+					i,
+					M.makeTranslation(Math.sin(a) * (BOARDS.x + 1.6), 0, Math.cos(a) * (BOARDS.z + 1.6)),
+				);
 		}
 		this.object.name = "Flame jets";
 		this.object.frustumCulled = false;

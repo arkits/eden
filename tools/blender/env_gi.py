@@ -59,7 +59,7 @@ def lighting(scene, meta, night):
         lamp.rotation_euler = (-p).to_track_quat("-Z", "Y").to_euler()
         lamp.data.shape = "DISK"
         lamp.data.size = 10 if tower else 4
-        lamp.data.energy = 540000 / towers if tower else 10500
+        lamp.data.energy = (540000 / towers if tower else 10500) * meta.get("lampPower", 1)
         lamp.data.color = (0.86, 0.93, 1)
         if not tower:
             # Accent luminaires on the back of each low rig wash the curved

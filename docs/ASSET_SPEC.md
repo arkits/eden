@@ -22,7 +22,7 @@ runtime (`src/**`). Player models come from `tools/players/**`. Names, axes and 
 
 - Origin = centre of the pitch, ground level. The pitch runs along **Z**.
 - Striker's stumps at z = +10.06. Bowler's stumps at z = -10.06.
-- Field is an ellipse: boundary rope semi-axes **x = 68, z = 72**. Nothing in a stadium model may be
+- Except at Gully, the field is an ellipse: boundary rope semi-axes **x = 68, z = 72**. Nothing in a stadium model may be
   inside semi-axes x = 72, z = 76, except what is listed as on-field.
 
 ## Players: `public/models/players/`
@@ -115,10 +115,10 @@ All six grounds support day and night matches. Grounds 3–5 adapt real venues t
 5. **`newlands`** - Table Mountain Oval, Cape Town. Low stands, lawn terraces and broadleaf trees
    frame a view of Table Mountain and Devil’s Peak.
 
-6. **`gully`** - Gully, Mumbai. A chalked asphalt lane runs through a market square. Shutters behind the
-   wickets serve as sight screens, and painted traffic barriers follow the 72/76 m board ellipse.
-   Spectators sit on shop steps, balconies and rooftops. This layout uses about 175k triangles and
-   1,500 spectator positions. After caching the shared textures, run
+6. **`gully`** - Gully, Mumbai. A 12 × 40 m chalk rectangle surrounds the full pitch on asphalt.
+   Keep the architecture outside x = ±7 m or z = ±21 m. Shutters behind the wickets serve as sight screens.
+   The two benches face each other across the street. Neighbours watch from shop steps, balconies and
+   rooftops. This layout uses about 39k triangles and 251 spectator positions. After caching the shared textures, run
    `blender -b --factory-startup --python-exit-code 1 -P tools/blender/env_gully.py` from the project root.
    The shop signs use Pillow with DejaVu Sans Bold and Noto Sans Devanagari Bold.
 

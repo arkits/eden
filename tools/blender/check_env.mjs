@@ -146,7 +146,7 @@ for (const city of ["marine", "shalimar", "lords", "mcg", "newlands", "gully"]) 
 	const path = base + "stadiums/" + city + "/";
 	const { groups, materials, calls, tris, size } = await load(path + "stadium.glb");
 	checkLighting(groups);
-	assert(materials <= 40 && calls <= 80 && tris >= (street ? 150000 : 300000) && tris <= 450000 && size <= 12000000);
+	assert(materials <= 40 && calls <= 80 && tris >= (street ? 35000 : 300000) && tris <= 450000 && size <= 12000000);
 	const required = {
 		Screen_1: "Screen",
 		Screen_2: "Screen",
@@ -206,12 +206,13 @@ for (const city of ["marine", "shalimar", "lords", "mcg", "newlands", "gully"]) 
 	const key = (x, z) => x * 1000 + z;
 	const seats = await readFile(path + "seats.bin");
 	const count = seats.length / 16;
-	assert(Number.isInteger(count) && (street ? count >= 1000 && count <= 2500 : count >= 18000 && count <= 28000));
+	assert(Number.isInteger(count) && (street ? count >= 200 && count <= 400 : count >= 18000 && count <= 28000));
 	const rows = [];
 	for (let i = 0; i < count; i++) {
 		const [x, y, z, yaw] = [0, 4, 8, 12].map((j) => seats.readFloatLE(i * 16 + j));
 		assert(finite([x, y, z]) && Number.isFinite(yaw));
-		assert((-Math.sin(yaw) * x - Math.cos(yaw) * z) / Math.hypot(x, z) > 0.99);
+		if(street) assert(Math.abs(x)>7 && -Math.sin(yaw)*x>7 || Math.abs(z)>21 && -Math.cos(yaw)*z>21);
+		else assert((-Math.sin(yaw) * x - Math.cos(yaw) * z) / Math.hypot(x, z) > 0.99);
 		const row = { x, y, z, pan: false, terrace: false };
 		rows.push(row);
 		const k = key(Math.floor(x), Math.floor(z));
@@ -225,7 +226,11 @@ for (const city of ["marine", "shalimar", "lords", "mcg", "newlands", "gully"]) 
 				const a = points[idx[j]],
 					b = points[idx[j + 1]],
 					c = points[idx[j + 2]];
-				assert(outside(a, b, c), name + " intersects 72/76 ellipse " + a.toArray());
+				if(street){
+                    // Even diagonals must sit entirely beyond a kerb or an end of the street.
+                    const points=[a,b,c];
+                    assert(points.every(p=>p.x>7)||points.every(p=>p.x< -7)||points.every(p=>p.z>21)||points.every(p=>p.z< -21),name+" inside lane "+a.toArray());
+                } else assert(outside(a, b, c), name + " intersects 72/76 ellipse " + a.toArray());
 				for (const [ray, max] of rays) {
 					assert(
 						!ray.intersectTriangle(a, b, c, false, hit) || hit.distanceTo(ray.origin) > max,

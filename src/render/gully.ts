@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { Rng } from "../core/math.ts";
 import { CREASE_Z, STUMPS_Z } from "../sim/ballistics.ts";
+import { LANE } from "../sim/boundary.ts";
 import { NOISE } from "./glsl.ts";
 import { canvas, canvasTexture, normalFromHeight, PITCH_L, PITCH_W } from "./textures.ts";
 
@@ -40,7 +41,7 @@ function asphalt(anisotropy: number) {
 	return { map, normalMap };
 }
 
-/** One continuous road through a dusty market square. Scuffs and chalk share a transparent
+/** Weathered asphalt between the kerbs. Scuffs and chalk share a transparent
  * canvas so the asphalt shows through all the way from one wicket to the other. */
 export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 	const { map, normalMap } = asphalt(anisotropy);
@@ -111,17 +112,18 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 					float iron=0.045+0.018*lattice*(1.0-smoothstep(0.006,0.023,max(px.x,px.y)));
 					iron+=0.039*smoothstep(0.33,0.35,r)-0.04*smoothstep(0.35,0.37,r);
 					road=mix(road,vec3(iron)*(1.0-0.51*step(0.38,r)),1.0-smoothstep(0.4,0.41+px.x,r));
-					// Faded white lines and pedestrian crossings, well clear of the crease.
-					float side=(1.0-smoothstep(0.038,0.065+px.x,abs(p.x-6.3)))*min(1.0,0.11/px.x);
-					float dash=(1.0-smoothstep(0.04,0.06+px.x,abs(p.x-3.44)))*step(2.1,mod(p.y+1.0,5.0))*smoothstep(12.0,16.0,p.y);
-					float stripes=step(abs(p.y-48.0),1.6)*step(p.x,5.92)*step(0.43,fract(p.x));
-					float paint=max(side,max(dash,stripes))*smoothstep(0.38,0.81,0.35*dust+0.43*grit+0.22*wear);
-					road=mix(road,vec3(0.64,0.61,0.52),paint*0.8);
-					vec3 earth=mix(vec3(0.12,0.076,0.046),vec3(0.374,0.257,0.145),dust*0.6+0.4*wear);
-					float shoulder=smoothstep(6.67,7.08,p.x+0.74*(dust-0.47)+0.61*(grit-0.5));
-					vec3 ground=mix(road,earth,shoulder);
-					ground*=1.0-0.28*(1.0-smoothstep(0.0,0.54,abs(p.x-6.64+0.21*dust)));
-					vec2 uv=vec2(0.5)+vRoad/vec2(${PITCH_W},-${PITCH_L.toFixed(1)});
+					// Hand-drawn chalk boundary. The road darkens under the shops and
+                    // collects sand and dust along the broken edges of the pavement.
+                    vec2 line=p-vec2(${LANE.x.toFixed(1)},${LANE.z.toFixed(1)});
+                    float d=max(line.x,line.y);
+                    float aa=max(fwidth(d),0.005);
+                    float paint=(1.0-smoothstep(0.012,0.046+aa,abs(d+0.026*(grit-0.5))))*min(1.0,0.07/aa);
+                    float shoulder=smoothstep(4.5,7.3,p.x+1.6*(dust-0.47)+0.82*(grit-0.5));
+                    vec3 earth=mix(vec3(0.14,0.092,0.062),vec3(0.39,0.262,0.16),dust*0.6+0.4*wear);
+                    vec3 ground=mix(road,earth,shoulder*0.8);
+                    ground*=1.0-0.38*smoothstep(6.25,7.25,p.x);
+                    ground=mix(ground,vec3(0.93,0.83,0.66),paint*smoothstep(0.21,0.74,0.55*grit+0.45*dust));
+                    vec2 uv=vec2(0.5)+vRoad/vec2(${PITCH_W},-${PITCH_L.toFixed(1)});
 					vec4 chalk=texture2D(uChalk,uv);
 					if(all(lessThan(abs(uv-0.5),vec2(0.5)))) ground=mix(ground,chalk.rgb,chalk.a);
 					diffuseColor.rgb=ground*grain*(0.55+0.9*grit);`,

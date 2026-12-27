@@ -4,6 +4,7 @@ import { BOARDS } from "../src/physics/flight.ts";
 import { JETS } from "../src/render/pyro.ts";
 import { type Item, type Person, PLATFORMS, sidelines } from "../src/render/sidelines.ts";
 import { ROPE_X, ROPE_Z } from "../src/sim/ballistics.ts";
+import { ALLEY } from "../src/sim/boundary.ts";
 
 /** Metres outside an ellipse, near enough this close to it. */
 const beyond = (p: { x: number; z: number }, rx: number, rz: number) =>
@@ -12,21 +13,29 @@ const beyond = (p: { x: number; z: number }, rx: number, rz: number) =>
 for (const venue of Object.keys(VENUES) as VenueId[])
 	test(`${venue}: nobody beyond the rope is in the way`, () => {
 		const { items, people } = sidelines(venue);
-		for (const p of [...items, ...people]) {
-			// Room for a fielder to slide over the rope.
-			expect(beyond(p, ROPE_X, ROPE_Z)).toBeGreaterThan(3);
-			// The sight screens and the end cameras stay clear.
-			if (Math.abs(p.z) > 60) expect(Math.abs(p.x)).toBeGreaterThan(14);
+		if (venue === "gully") {
+			for (const p of [...items, ...people]) {
+				expect(ALLEY.gap(p)).toBeLessThan(-1.4);
+				expect(Math.abs(p.z)).toBeLessThan(20);
+			}
+		} else {
+			for (const p of [...items, ...people]) {
+				// Room for a fielder to slide over the rope.
+				expect(beyond(p, ROPE_X, ROPE_Z)).toBeGreaterThan(3);
+				// The sight screens and the end cameras stay clear.
+				if (Math.abs(p.z) > 60) expect(Math.abs(p.x)).toBeGreaterThan(14);
+			}
+			// Only seated ball kids come in front of the boards.
+			for (const p of items) expect(beyond(p, ROPE_X + 4, ROPE_Z + 4)).toBeGreaterThan(0.4);
+			for (const p of people.filter((p) => p.job !== "kid"))
+				expect(beyond(p, ROPE_X + 4, ROPE_Z + 4)).toBeGreaterThan(0.4);
 		}
-		// Only seated ball kids come in front of the boards.
-		for (const p of items) expect(beyond(p, ROPE_X + 4, ROPE_Z + 4)).toBeGreaterThan(0.4);
-		for (const p of people.filter((p) => p.job !== "kid"))
-			expect(beyond(p, ROPE_X + 4, ROPE_Z + 4)).toBeGreaterThan(0.4);
 		for (const p of people.filter((p) => p.job === "kid")) expect(p.clip).toBe("ground_sit");
 		// Both teams have substitutes, and they face the cricket.
 		for (const team of [0, 1]) {
 			const bench = people.filter((p) => p.team === team && p.covered);
-			expect(bench.length).toBeGreaterThan(9);
+			if (venue === "gully") expect(bench).toHaveLength(9);
+			else expect(bench.length).toBeGreaterThan(9);
 			for (const p of bench) expect(Math.sin(p.yaw) * p.x + Math.cos(p.yaw) * p.z).toBeLessThan(0);
 		}
 	});

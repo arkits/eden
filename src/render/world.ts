@@ -210,12 +210,14 @@ export class World {
 		const s = new THREE.Vector3(...stadium.info.sun).normalize();
 		const dome = sky(this.venue, this.night, s);
 		if (this.night) {
-			this.environment = pm.fromScene(this.nightStudio(lamps), 0.02);
+			// Use the same lamp power as the indirect light baked into the facades.
+			const power = stadium.info.lampPower ?? 1;
+			this.environment = pm.fromScene(this.nightStudio(lamps, power), 0.02);
 			this.scene.environmentIntensity = 0.62;
 
 			// Keep the same total intensity across four and six tower grounds.
 			this.towers.push(...lamps.filter((p) => p.y >= 35));
-			for (const p of this.towers) this.floodlit += (5.28 * p.y) / p.length() / this.towers.length;
+			for (const p of this.towers) this.floodlit += (power * 5.28 * p.y) / p.length() / this.towers.length;
 			this.towers.forEach((p, i) => {
 				const casts = i < this.quality.shadowLights;
 				this.key(p.clone().normalize(), new THREE.Color(1, 0.985, 0.95), 0, casts);
@@ -276,7 +278,7 @@ export class World {
 	}
 
 	/** A miniature stadium used only to light reflections. */
-	private nightStudio(lamps: THREE.Vector3[]) {
+	private nightStudio(lamps: THREE.Vector3[], power: number) {
 		const s = new THREE.Scene();
 		const add = (g: THREE.BufferGeometry, c: THREE.Color, side: THREE.Side = THREE.DoubleSide) => {
 			const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: c, side }));
@@ -293,7 +295,7 @@ export class World {
 			const high = p.y > 35;
 			const m = add(
 				new THREE.PlaneGeometry(high ? 15 : 9, high ? 10 : 3),
-				new THREE.Color(1, 0.98, 0.93).multiplyScalar(high ? 70 : 34),
+				new THREE.Color(1, 0.98, 0.93).multiplyScalar((high ? 70 : 34) * power),
 			);
 			m.position.copy(p);
 			m.lookAt(0, 0, 0);

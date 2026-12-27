@@ -153,7 +153,7 @@ for (const city of ["shalimar", "marine", "lords", "mcg", "newlands", "gully"]) 
 			if (promenade) assert(X > 82.4 && Math.abs(Z) < 0.3 * X);
 			else if (city === "gully") {
 				// Roadside canopies overhang the pavement. The four banks stand on rooftops.
-				assert((X / 68) ** 2 + (Z / 72) ** 2 > 1);
+				assert(Math.abs(X) > 6 || (y * k + p[1] > 2.4 && Math.abs(X) > 1.8), `tree in lane ${[X, y * k + p[1], Z]}`);
 				for (const { pos } of towers) assert(y * k + p[1] < pos[1] - 4.1);
 				continue;
 			} else if (city === "shalimar") assert(radius > 107.1 && radius < 145);

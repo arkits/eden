@@ -66,6 +66,30 @@ export function sidelines(venue: VenueId): { items: Item[]; people: Person[] } {
 	const rng = new Rng([...venue].reduce((n, c) => n * 31 + c.charCodeAt(0), 7) >>> 0);
 	const items: Item[] = [];
 	const people: Person[] = [];
+	if (venue === "gully") {
+		for (const { team } of DUGOUTS) {
+			const side = team === 0 ? 1 : -1;
+			const yaw = (-side * Math.PI) / 2;
+			for (let j = -4; j <= 4; j++)
+				people.push({
+					job: "substitute",
+					clip: rng.pick(["sit_idle", "sit_lean", "sit_talk", "sit_fold", "sit_drink"]),
+					team,
+					covered: true,
+					x: side * 8.72,
+					y: 0.76,
+					z: j * 0.67,
+					yaw,
+				});
+			for (const z of [-9.7, 10.2]) {
+				people.push({ job: "kid", clip: "ground_sit", x: side * 7.7, y: 0.13, z, yaw });
+				items.push({ piece: "Cone", x: side * 7.5, y: 0.13, z: z + 1, yaw });
+			}
+			people.push({ job: "crew", clip: "stand_easy", x: side * 7.9, y: 0.13, z: side * 4, yaw });
+			items.push({ piece: "Case", x: side * 8.3, y: 0.13, z: side * 5.2, yaw });
+		}
+		return { items, people };
+	}
 	const item = (piece: Piece, deg: number, out: number, turn = 0) => {
 		const { x, z } = ring(deg, out);
 		items.push({ piece, x, y: 0, z, yaw: inwards(x, z) + turn });
@@ -253,6 +277,14 @@ export class Sidelines {
 		}
 
 		this.dugouts = DUGOUTS.map(({ bearing, team }) => {
+			if (venue === "gully") {
+				const side = team === 0 ? 1 : -1;
+				return {
+					team: teams[team],
+					at: new THREE.Vector3(side * 8.72, 1.45, 0),
+					from: new THREE.Vector3(-side * 2, 1.6, 1.3),
+				};
+			}
 			const out = new THREE.Vector3(Math.sin(bearing * DEG), 0, Math.cos(bearing * DEG));
 			return {
 				team: teams[team],

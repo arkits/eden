@@ -30,17 +30,6 @@ rng = Random(804)
 pick = rng.choice
 trees = []
 
-# Maximum horizontal reach of the shared models over all three levels of detail.
-# The branches can shade the pavement but must stay outside the playing ellipse.
-reach = {"neem_A": 11, "neem_B": 13.4, "banyan_B": 14.9, "raintree_A": 14.8, "coconut": 8.3}
-
-
-def street_scale(kind, position, k):
-    x, _, z = position
-    radius = (x * x + z * z) ** 0.5
-    rope = ((68 * x) ** 2 + (72 * z) ** 2) ** 0.5 / radius
-    return round(min(k, (radius - rope - 0.5) / reach[kind]), 3)
-
 
 def bench(x, y, z, count, color):
     # Seat coordinates refer to the top of the parapet or shop step.
@@ -78,8 +67,8 @@ def shop(x, z):
 
 
 def apartments(i):
-    z = rng.uniform(90, 95)
-    floors = rng.randint(4, 9)
+    z = rng.uniform(10.7, 11.9)
+    floors = rng.randint(3, 6)
     top = 4.4 + floors * 3.15
     tint, trim = pick(plaster), pick([ivory, "a35840", "478787", "eab547"])
     # Divide the facade into bays so the indirect light can vary between storeys.
@@ -154,13 +143,13 @@ def apartments(i):
             rod(
                 paint, (x, top + 0.4 + k * 0.45, z + 4), (x, top + 0.49 + k * 0.45, z + 4), 1.24, "343a3d", 14
             )
-    if i in (4, 12, 20, 28):
+    if i in (0, 2, 3, 5):
         for x in [-2, 2]:
             rod(metal, (x, top, z + 1), (x, 38, z + 1), 0.16)
         env.bank(0, 38, z, 8, 4)
-    if i in (8, 24):
-        box(paint, (0, 12, z - 2.3), (13, 7, 0.5), dark)
-        panel("M_Screen", 0, 12, z - 2.57, 12.45, 6.23, uv=env.UV, node="Screen_" + str(1 if i == 8 else 2))
+    if i in (1, 4):
+        box(paint, (0, 9, z - 2.3), (6.7, 3.6, 0.5), dark)
+        panel("M_Screen", 0, 9, z - 2.57, 6.42, 3.21, uv=env.UV, node="Screen_" + str(1 if i == 1 else 2))
     if i % 4 == 3:
         env.flag(-6, top, z + 2, 5, 3.1)
 
@@ -189,13 +178,13 @@ def auto(x, z):
     box(paint, (x + 0.49, 0.87, z), (0.53, 0.29, 1.27), "77362b")
 
 
-def wires(i):
+def wires():
     # Utility wires and looped festival bunting from pole to pole.
-    z = 82
-    x = z * env.T
+    z = 8.24
+    x = 9.04
     rod(wall, (-x, 0, z), (-x, 10.3, z), 0.14, "ada28f", 8, r2=0.09)
-    rod(metal, (-x, 8.9, z), (-x, 9.2, z - 2.12), 0.056)
-    box("M_LightStrip", (-x, 9.12, z - 2.1), (0.34, 0.14, 0.88), "ffcc79")
+    rod(metal, (-x, 8.9, z), (-x, 9.2, z - 0.68), 0.056)
+    box("M_LightStrip", (-x, 9.12, z - 0.68), (0.34, 0.14, 0.61), "ffcc79")
     for k, (y, sag) in enumerate([(9.95, 0.72), (9.67, 1.04), (8.6, 2)]):
 
         def point(t):
@@ -237,12 +226,12 @@ def cinema(end):
 
 def backstreet(i):
     # A second, offset row closes the view down the gaps between buildings.
-    s.at((i + 0.5) * env.A)
+    s.at((i + 0.5) * tau / 14)
     t = Random(i + 41)
     floors = t.randint(4, 10)
     height = floors * 3.06
     tone = t.choice(plaster)
-    z = t.uniform(114, 121)
+    z = t.uniform(42, 47)
     box(wall, (0, height / 2, z + 5), (23.9, height, 10), tone)
     for f in range(floors):
         y = 1.45 + f * 3.06
@@ -254,82 +243,137 @@ def backstreet(i):
     box(wall, (4, height + 1.3, z + 4), (9, 2.6, 6), tone)
 
 
-def market():
-    # Low municipal barricades follow the collision wall exactly.
-    for j in range(384):
+def cycle(x, z, colour):
+    # A roadster propped up on its stand by the shutters.
+    for u in [x - 0.54, x + 0.54]:
+        for k in range(18):
 
-        def rim(k, y, r=0):
-            a = k * tau / 384
-            return ((72.035 + r) * sin(a), y, (76.035 + r) * cos(a))
+            def rim(j):
+                t = j * tau / 18
+                return (u + 0.35 * sin(t), 0.5 + 0.35 * cos(t), z)
 
-        for bottom, top, c in [(0, 0.17, dark), (0.17, 0.73, "ddc697"), (0.73, 0.9, mango)]:
-            s.quad(
-                wall, rim(j, bottom), rim(j, top), rim(j + 1, top), rim(j + 1, bottom), c if j % 2 else dark
-            )
-        s.quad(wall, rim(j, 0.9), rim(j, 0.9, 0.29), rim(j + 1, 0.9, 0.29), rim(j + 1, 0.9), ivory)
-        s.quad(wall, rim(j, 0.9, 0.29), rim(j, 0, 0.29), rim(j + 1, 0, 0.29), rim(j + 1, 0.9, 0.29), dark)
-        s.quad(env.paving, rim(j, -0.02), rim(j, -0.02, 54), rim(j + 1, -0.02, 54), rim(j + 1, -0.02))
-    for i in range(32):
+            rod(paint, rim(k), rim(k + 1), 0.027, "202027", 6)
+            rod(metal, (u, 0.5, z), rim(k), 0.006, 3)
+    rear = (x - 0.54, 0.5, z)
+    seat = (x - 0.22, 1.02, z)
+    crank = (x - 0.09, 0.47, z)
+    bars = (x + 0.4, 1.02, z)
+    for u, v in [
+        (rear, seat),
+        (seat, crank),
+        (rear, crank),
+        (seat, bars),
+        (crank, bars),
+        (bars, (x + 0.54, 0.5, z)),
+    ]:
+        rod(paint, u, v, 0.024, colour, 6)
+    box(paint, seat, (0.27, 0.09, 0.19), "322724")
+    rod(metal, bars, (x + 0.4, 1.22, z), 0.024, 6)
+    rod(metal, (x + 0.4, 1.22, z - 0.33), (x + 0.4, 1.22, z + 0.33), 0.022, 6)
+    box(paint, (x - 0.59, 0.91, z), (0.47, 0.055, 0.21), dark)
+
+
+def lane():
+    # The kerbs leave an extra metre for a slide beyond the chalk. Broken paving,
+    # shop steps and two teams on opposite stoops, right among the spectators.
+    for i in range(14):
         backstreet(i)
-        s.at(i * env.A)
-        wires(i)
-        if i in (0, 16):
-            # A dark roller door behind each wicket. The lane continues above and beyond.
-            box(paint, (0, 2.94, 84), (12.5, 5.9, 0.4), "1b282c")
-            for j in range(32):
-                panel(paint, 0, 0.1 + j * 0.18, 83.78, 12.3, 0.149, "263135")
-            box(paint, (0, 6, 84), (13, 0.28, 1.23), env.deep)
-            for x in [-6.18, 6.18]:
-                box(paint, (x, 3, 83.78), (0.22, 6, 0.35), mango)
-            cinema(i // 16)
-            continue
-        apartments(i)
-        # A low stoop on the pavement, the front row for the neighbourhood.
-        bench(2.15 if i in (15, 31) else -0.6, 0.445, 82.93, 9 if i in (15, 31) else 14, "bd9273")
-        if i % 3:
-            auto(-4.5, 85.53)
-        if i % 4 in [0, 1]:
-            env.accent = pick(cloth)
-            env.parasol(1, 0, 86)
-            box(paint, (1, 0.58, 85.53), (2.46, 0.98, 0.91), env.accent)
-            for k in range(15):
-                s.ell(
-                    paint,
-                    (rng.uniform(0, 2), 1.16, rng.uniform(85.24, 85.9)),
-                    (0.15, 0.15, 0.15),
-                    pick(["f49627", "d44829", "89ad49"]),
-                    6,
-                    3,
-                )
-        for x, kind in [(5.9, pick(["neem_A", "banyan_B", "raintree_A", "neem_B"])), (-6.9, "coconut")]:
-            if x < 0 and i % 3:
-                continue
-            if i in (15, 31) and x > 0:
-                x = -1.9
-            p = s.pt((x, -0.09, 83.8))
-            trees.append(
-                dict(
-                    s=kind,
-                    p=[round(v, 3) for v in p],
-                    yaw=round(rng.uniform(0, tau), 3),
-                    k=street_scale(kind, p, rng.uniform(0.75, 1.12)),
-                    tint=[1, 1, 0.89],
-                )
+    for end, side in enumerate([1, -1]):
+        s.at(end * tau / 2, z=-side * 65)
+        cinema(end)
+        s.at(end * tau / 2)
+        box(paint, (0, 2.9, 28.33), (7.1, 5.8, 0.4), "182329")
+        for j in range(32):
+            panel(paint, 0, 0.1 + j * 0.18, 28.11, 6.91, 0.15, "293438")
+        box(paint, (0, 5.9, 28), (7.5, 0.28, 1.23), env.deep)
+        for q in [-1, 1]:
+            box(paint, (q * 3.58, 2.88, 28.02), (0.19, 5.8, 0.29), mango)
+            shop(q * 6.42, 29.46)
+            bench(q * 6.15, 0.45, 26.5, 6, "bd9273")
+        auto(-4.6, 23.4)
+        # A string of pennants across each mouth of the lane.
+        s.at(end * tau / 2, z=side * 18.4)
+        wires()
+        s.at(side * tau / 4)
+        for k in range(54):
+            box(
+                env.paving, (k - 26.5, 0.03, 10.15), (0.986, 0.19, 5.78), pick(["b69b84", "c8b492", "bfae92"])
             )
-    env.accent = mango
-    env.dressing()
+            box(wall, (k - 26.5, 0.07, 7.25), (0.994, 0.21, 0.28), "c2ae84" if k % 4 < 2 else "514b43")
+        # The dressed bench seats line up with substitutes in sidelines.ts.
+        box(wall, (0, 0.35, 8.72), (6, 0.7, 0.72), "be8663")
+        box(wall, (0, 0.72, 8.72), (6.13, 0.08, 0.8), ivory)
+        for j in [-1, 0, 1]:
+            s.at(side * tau / 4, z=j * side * 17.6)
+            apartments(end * 3 + j + 1)
+            if j:
+                bench(-2.25, 0.58, 8.68, 8, "ba7962")
+                if j == -1:
+                    s.at(side * tau / 4, y=0.125, z=j * side * 17.6)
+                    auto(3.56, 8.47)
+                else:
+                    cycle(2.15, 8.02, "ba2e23")
+                    cycle(3.65, 8.65, "266568")
+            else:
+                env.accent = pick(cloth)
+                env.parasol(5.6, 0.13, 9)
+                box(paint, (5.6, 0.68, 8.54), (2.46, 0.98, 0.91), env.accent)
+                for k in range(28):
+                    s.ell(
+                        paint,
+                        (rng.uniform(4.58, 6.62), 1.26, rng.uniform(8.2, 8.88)),
+                        (0.15, 0.15, 0.15),
+                        pick(["f49627", "d44829", "89ad49"]),
+                        6,
+                        3,
+                    )
+            # Orient low branches over the pavement, leaving headroom for a dive at the line.
+            kind, yaw, scale = [
+                ("banyan_B", 4.42, 0.366),
+                ("neem_A", 0.2, 0.457),
+                ("raintree_A", 3.53, 0.429),
+                ("banyan_B", 1.28, 0.366),
+                ("neem_B", 0.2, 0.378),
+                ("neem_B", 1.89, 0.369),
+            ][end * 3 + j + 1]
+            p = s.pt((-6.9 if j != 1 else 6.1, 0.04, 9.15))
+            trees.append(dict(s=kind, p=[round(v, 2) for v in p], yaw=yaw, k=scale, tint=[1, 1, 0.89]))
+        # The washing line runs between balconies above the rickshaws.
+        s.at(side * tau / 4, z=side * 16.5)
+
+        def sag(x):
+            return 7.0 + 0.018 * x * x
+
+        for k in range(-7, 7):
+            rod(paint, (k, sag(k), 8.32), (k + 1, sag(k + 1), 8.32), 0.014, dark, 4)
+            if k not in (-6, -3, 1, 5):
+                u, v = k + 0.08, k + 0.94
+                h = 0.83 if k % 3 else 1.43
+                s.quad(
+                    "M_Canopy",
+                    (u, sag(u), 8.32),
+                    (v, sag(v), 8.32),
+                    (v, sag(v) - h, 8.21),
+                    (u, sag(u) - h, 8.23),
+                    cloth[k],
+                )
+                panel(paint, k + 0.51, sag(k + 0.5) - h + 0.1, 8.19, 0.86, 0.044, ivory)
+        s.at(side * tau / 4, z=side * 0.8)
+        wires()
 
 
-market()
+lane()
 meta = dict(
     lights=env.lights,
-    sun=[0.81, 0.39, -0.38],
+    # Rooftop banks are much closer than stadium towers.
+    lampPower=0.32,
+    sun=[0.32, 0.89, -0.34],
     cameras=dict(
-        end_N=[-0.8, 10.5, -81],
-        end_S=[0.8, 10.5, 81],
-        side_E=[70.2, 9.1, 2.3],
-        side_W=[-70.2, 9.1, -2.3],
-        beauty=[[-23, 18, 60], [4, 6, -40]],
+        end_N=[-0.8, 5.4, -25],
+        end_S=[0.8, 5.4, 25],
+        side_E=[6.9, 4.1, 2.3],
+        side_W=[-6.9, 4.1, -2.3],
+        beauty=[[-2.6, 5.6, 19], [2, 2.2, -9]],
     ),
 )
 path = PUBLIC / "stadiums/gully"
