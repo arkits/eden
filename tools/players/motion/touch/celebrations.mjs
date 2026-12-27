@@ -32,6 +32,16 @@ function stand(idle, name, seconds, across, ahead, hips, body, eyes) {
 	});
 }
 
+/** Rotate the collarbone in the chest plane. Keep the arm's world orientation until
+ * the wrist is placed relative to the new shoulder socket. */
+function liftShoulder(b, side, radians) {
+	const arm = `upperarm_${side}`;
+	const rest = b.R[B[arm]].clone();
+	const forward = Z.clone().applyQuaternion(b.R[B.chest]);
+	b.turn([`clavicle_${side}`], about(forward, side === "L" ? radians : -radians));
+	b.set(arm, rest);
+}
+
 /** Follow a wrist arc relative to the shoulder. The elbow trails and the hand follows the forearm
  * unless the glove is steering a bat. */
 function sweep(clip, side, keys, { start, end, grip, palm, pole, steer }) {
@@ -282,8 +292,8 @@ function spread(idle, carry, fist) {
 	);
 }
 
-// 4:55. The wrist describes a smaller arc than the toe. Unwind in the opposite direction
-// on the return so the forearm never has to turn through a full revolution.
+// One acknowledgement to the stands. Look up first, bring the blade upright beside the
+// helmet, then extend it towards the crowd. Keep it there through the breath and nod.
 function sword(idle, carry) {
 	const clip = stand(
 		idle,
@@ -294,63 +304,52 @@ function sword(idle, carry) {
 		[
 			[0, 0, 0, 0],
 			[0.15, -0.04, -0.04, 0],
-			[0.57, 0.035, -0.046, 0.08],
-			[1.3, -0.02, -0.034, 0.054],
-			[2, 0.042, -0.04, 0.09],
-			[2.78, 0.015, -0.034, 0.05],
+			[0.54, 0.038, -0.055, 0.08],
+			[1.18, 0.056, -0.026, 0.087],
+			[2.83, 0.044, -0.032, 0.072],
 			[4.2, 0.01, -0.026, 0.044],
 		],
 		[
-			[0, 0, 0, 0],
-			[0.55, -0.09, 0.15, 0],
-			[1.24, 0.02, -0.48, 0.04],
-			[1.9, -0.04, 0.19, -0.03],
-			[2.6, 0, -0.32, 0.035],
-			[3.25, -0.1, 0.17, 0],
+			[0, 0.04, 0, 0],
+			[0.49, 0.015, -0.14, 0.02],
+			[1.26, -0.12, -0.27, 0.045],
+			[2.86, -0.1, -0.23, 0.037],
 			[4.2, 0, 0, 0],
 		],
 		[
-			[0, 0, -0.15, 1],
-			[0.55, 0.13, 0.08, 1],
-			[1.22, -0.25, 0, 1],
-			[2, 0.15, 0.06, 1],
-			[2.62, -0.18, 0, 1],
-			[3.46, 0.47, 0.12, 1],
-			[4.2, 0, 0, 1],
+			[0, 0, -0.17, 1],
+			[0.67, 0.43, 0.23, 1],
+			[1.38, 0.53, 0.32, 1],
+			[2.24, 0.48, 0.24, 1],
+			[2.59, 0.48, 0.11, 1],
+			[2.97, 0.46, 0.21, 1],
+			[4.2, 0.07, -0.04, 1],
 		],
 	);
+	clip.each((b, t) => liftShoulder(b, "L", 0.56 * window(t, 0.19, 1.28, 3, 4.14)));
 	return blade(
 		clip,
 		carry,
 		[
 			[0, 0.12, -0.34, 0.28],
-			[0.53, 0.19, 0.025, 0.38],
-			[0.89, 0.03, -0.045, 0.49],
-			[1.23, -0.27, -0.11, 0.39],
-			[1.57, -0.06, 0.04, 0.4],
-			[1.92, 0.23, -0.065, 0.38],
-			[2.2, 0.07, 0.025, 0.45],
-			[2.56, -0.24, -0.09, 0.395],
-			[2.91, 0.04, 0.015, 0.42],
-			[3.35, 0.31, 0.125, 0.31],
-			[3.68, 0.31, 0.1, 0.31],
+			[0.45, 0.09, -0.14, 0.35],
+			[0.78, 0.14, 0.074, 0.373],
+			[1.29, 0.332, 0.261, 0.29],
+			[1.64, 0.341, 0.244, 0.29],
+			[2.91, 0.338, 0.23, 0.303],
+			[3.54, 0.197, 0.051, 0.372],
 			[4.2, 0.11, -0.34, 0.285],
 		],
 		path([
 			[0, 0.54, -0.34, 0.76],
-			[0.54, 0.24, 1, 0.11],
-			[0.93, -0.85, 0.05, 0.51],
-			[1.24, -0.51, -0.84, 0.19],
-			[1.56, -0.98, 0.11, 0.18],
-			[1.91, 0.37, 1, 0.12],
-			[2.22, -0.93, 0.12, 0.36],
-			[2.57, -0.55, -0.84, 0.12],
-			[2.9, -0.91, 0.21, 0.35],
-			[3.38, 0.04, 1, 0.09],
-			[3.68, 0.08, 1, 0.09],
-			[4.2, 0.6, -0.38, 0.68],
+			[0.38, 0.32, 0.45, 0.75],
+			[0.82, 0.115, 1, 0.06],
+			[1.42, 0.206, 1, 0.202],
+			[2.95, 0.216, 1, 0.22],
+			[3.55, 0.28, 0.88, 0.45],
+			[4.2, 0.56, -0.36, 0.73],
 		]),
-		() => vec(0.68, -1, -0.36),
+		() => vec(0.76, -0.61, -0.63),
 	);
 }
 

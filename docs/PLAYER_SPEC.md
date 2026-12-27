@@ -457,7 +457,7 @@ The game loads only the packed clips and their motion tables.
 - `touch/celebrations.mjs` uses the [ECB highlights](https://www.youtube.com/watch?v=8nEWoUpnUss) as a visual reference.
   The low palms (0:22), high V (6:45), wave across the face (5:12) and shush (6:57) share a planted right boot.
   The camera waits for the solo gesture before cutting to the greeting. A player carrying the ball keeps that hand free.
-  The batter opens both arms (1:55 and 4:33), swings the blade in two arcs (4:55) or drops it (2:59).
+  The batter opens both arms (1:55 and 4:33), holds the blade skyward towards the stands or drops it (2:59).
   The bat falls under gravity after the glove opens. Its flight and bounce are stored relative to the moving wrist so
   they mirror with the batter. No footage ships with the clips.
 - `src/game/rejoice.ts` moves the fielding side after a wicket and at the end of a match. Two team-mates meet the hero one

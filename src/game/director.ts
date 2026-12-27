@@ -3304,7 +3304,7 @@ export class Director {
 		audio.say(n === 50 ? "fifty" : "hundred", 3);
 		audio.sfx("applause", 1);
 		this.cheer(s.i.batting, 6);
-		stage.camera.cut(this.closeUp(a, { span: 2.6, angle: salute === "bat_sword" ? 0.55 * s.side : 0.3, drop: 0.2 }));
+		stage.camera.cut(this.closeUp(a, { span: 2.6, angle: salute === "bat_sword" ? -0.38 * s.side : 0.3, drop: 0.2 }));
 		hud.batterCard(s.i.batting, card, 4.4);
 		hud.wagon(s.i.batting, card, 4.4);
 		await this.beat(4.2);

@@ -646,6 +646,22 @@ it("keeps the shushing finger against the lips and waves a hand clear of the fac
 	}
 });
 
+it("raises the sword salute once and holds it high towards the crowd", () => {
+	const { frame, point } = recorded("bat_sword");
+	const toe = () => point("socket_bat", new THREE.Vector3(0, 0.86, 0));
+	frame(42);
+	const held = toe();
+	for (let i = 42; i <= 88; i++) {
+		frame(i);
+		const tip = toe();
+		const blade = tip.clone().sub(point("socket_bat")).normalize();
+		expect(blade.y).toBeGreaterThan(0.93);
+		expect(blade.z).toBeGreaterThan(0.15);
+		expect(tip.y - point("head").y).toBeGreaterThan(0.75);
+		expect(tip.distanceTo(held)).toBeLessThan(0.08);
+	}
+});
+
 it.each(["R", "L"])("keeps the bat in the top glove until it falls freely on the winning hit (%s)", (hand) => {
 	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
 	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
