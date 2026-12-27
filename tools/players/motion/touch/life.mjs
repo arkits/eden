@@ -428,7 +428,7 @@ function sideBend(idle, walk) {
 	return smoothWarmupArms(clip);
 }
 
-/** Both gloves over the handle, blade level. The weight transfer leads the chest
+/** One glove on the handle, the other over the toe of the level blade. The weight transfer leads the chest
  * and the hands follow through as the shoulders start back the other way. */
 function batTurns(idle, walk) {
 	const clip = during("bat_twist", idle, 4.5);
@@ -467,8 +467,8 @@ function batTurns(idle, walk) {
 		return vec(weight, -sink, 0);
 	});
 
-	// Curl both gloves as in the walking grip, but with the handle straight
-	// across the palms so the two index fingers meet without crossing.
+	// Grip the handle with the top hand. The other glove cups the wider
+	// blade near the toe, with the fingers draped over its front edge.
 	const carry = walk.frames[0].clone();
 	const across = REST[B.pinky_01_L].clone().sub(REST[B.index_01_L]).normalize();
 	carry.q[B.index_01_L].premultiply(about(across, 0.28));
@@ -477,7 +477,7 @@ function batTurns(idle, walk) {
 	const left = fingersOf("L");
 	const right = fingersOf("R");
 	const grip = about(Y, -0.055).multiply(facing("L", Z, vec(0, -1, 0)));
-	const socket = vec(0.055, -0.045, 0.085).applyQuaternion(grip.clone().invert());
+	const socket = vec(0.095, -0.045, 0.085).applyQuaternion(grip.clone().invert());
 	const face = grip
 		.clone()
 		.invert()
@@ -494,10 +494,11 @@ function batTurns(idle, walk) {
 		const [height, forward, roll] = hands(t);
 		const turn = about(Y, 1.06 * twist(t - 0.09)[0]);
 		const centre = b.at("hips").add(vec(0, height, forward).applyQuaternion(turn));
-		const glove = about(X, roll).multiply(grip);
+		const hold = turn.clone().multiply(about(X, roll));
 		for (const [i, f] of left.entries()) {
 			b.q[f].copy(carry.q[f]);
 			b.q[right[i]].copy(mirror(carry.q[f]));
+			if (f !== B.thumb_01_L && f !== B.thumb_02_L && f !== B.thumb_03_L) b.q[right[i]].slerp(quat(), 0.21);
 		}
 		b.o[B.socket_bat].copy(socket);
 		b.q[B.socket_bat].copy(face);
@@ -505,10 +506,11 @@ function batTurns(idle, walk) {
 			["L", 1],
 			["R", -1],
 		]) {
-			const wrist = centre.clone().add(vec(sign * 0.07, 0, 0).applyQuaternion(turn));
+			const offset = side === "L" ? vec(0.34, 0, 0) : vec(-0.34, 0.043, -0.005);
+			const wrist = centre.clone().add(offset.applyQuaternion(hold));
 			b.reach(`arm_${side}`, wrist, {
-				rotation: turn.clone().multiply(side === "L" ? glove : mirror(glove)),
-				pole: vec(sign * 0.53, -1, -0.38).applyAxisAngle(Y, yaw),
+				rotation: hold.clone().multiply(side === "L" ? grip : mirror(grip)),
+				pole: vec(sign * 0.24, -1, -0.38).applyAxisAngle(Y, yaw),
 			});
 		}
 	});

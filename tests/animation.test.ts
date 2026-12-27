@@ -1042,38 +1042,41 @@ it.each(["L", "R"])("keeps the bat clear and the free glove over the helmet in a
 	}
 });
 
-it("turns both ways with both gloves together and the blade off the ground", () => {
+it("turns both ways with the gloves spread across the bat and the blade off the ground", () => {
 	const { frame, point } = recorded("bat_twist");
 	for (const [i, sign] of [
 		[41, 1],
 		[84, -1],
 	]) {
 		frame(i);
-		expect(point("hand_L").x * sign).toBeGreaterThan(0.2);
+		const centre = point("hand_L").lerp(point("hand_R"), 0.5);
+		expect(centre.x * sign).toBeGreaterThan(0.2);
 		expect(point("socket_bat", new THREE.Vector3(0, 0.86, 0)).y).toBeGreaterThan(0.55);
 	}
 	for (let i = 0; i < info.bat_twist.rootMotion.length; i++) {
 		frame(i);
-		expect(point("hand_L").distanceTo(point("hand_R"))).toBeCloseTo(0.14, 2);
+		expect(point("hand_L").distanceTo(point("hand_R"))).toBeCloseTo(0.68, 2);
 	}
 });
 
 it.each(["L", "R"])("keeps the bat horizontal in both gloves through a %s-handed torso twist", (hand) => {
 	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
 	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
-	const fingers = ["L", "R"].map((s) => a.bones[names.indexOf(`middle_03_${s}`)]);
+	const finger = (side: string) => a.bones[names.indexOf(`middle_03_${side}`)];
+	const handle = finger(hand === "R" ? "L" : "R");
+	const blade = finger(hand);
 	a.play("bat_twist", { fade: 0 });
 	for (let i = 0; i < 60 * info.bat_twist.duration; i++) {
 		a.update(1 / 60);
 		const knob = bat.getWorldPosition(new THREE.Vector3());
 		const toe = bat.localToWorld(new THREE.Vector3(0, 0.86, 0));
 		expect(Math.abs(toe.y - knob.y)).toBeLessThan(0.005);
-		for (const finger of fingers) {
-			const p = bat.worldToLocal(finger.getWorldPosition(new THREE.Vector3()));
-			expect(Math.hypot(p.x, p.z)).toBeLessThan(0.045);
-			expect(p.y).toBeGreaterThan(0.03);
-			expect(p.y).toBeLessThan(0.23);
-		}
+		const grip = bat.worldToLocal(handle.getWorldPosition(new THREE.Vector3()));
+		const end = bat.worldToLocal(blade.getWorldPosition(new THREE.Vector3()));
+		expect(Math.hypot(grip.x, grip.z)).toBeLessThan(0.045);
+		expect(grip.y).toBeCloseTo(0.11, 2);
+		expect(Math.hypot(end.x, end.z)).toBeLessThan(0.06);
+		expect(end.y).toBeCloseTo(0.76, 2);
 	}
 });
 
