@@ -102,7 +102,17 @@ import {
 	shots,
 	toRope,
 } from "./camera.ts";
-import { celebration, type Delight, delight, type Gesture, joy, occasion, type Solo, winners } from "./celebration.ts";
+import {
+	celebration,
+	type Delight,
+	delight,
+	type Gesture,
+	joy,
+	occasion,
+	type Solo,
+	winners,
+	winningHit,
+} from "./celebration.ts";
 import { Clock } from "./clock.ts";
 import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from "./cutaway.ts";
 import { Feet } from "./footwork.ts";
@@ -2756,7 +2766,7 @@ export class Director {
 				// The replay only needs the shot. Leave the celebration out of its limited recording.
 				stage.recorder.stop();
 				hud.batterCard(s.i.batting, strikerCard, 3);
-				if (when === "won") await this.victory(s);
+				if (when === "won") await this.victory(s, !r.byes);
 				else {
 					const ball = m.innings.reduce((n, i) => n + i.log.length, 0);
 					const gestures = celebration(this.rng, when, six ? 6 : 4, {
@@ -2887,7 +2897,7 @@ export class Director {
 	}
 
 	/** The winning runs: both batters let go together, then meet in the middle. */
-	private async victory(s: BallScene) {
+	private async victory(s: BallScene, boundary = false) {
 		const { stage, hud } = this;
 		stage.recorder.stop();
 		hud.skippable(true);
@@ -2898,11 +2908,12 @@ export class Director {
 		s.batActor.place(x - 0.95, z, Math.PI);
 		partner.place(x + 0.95, z - 0.9, Math.PI);
 		const last = this.savoured?.gestures;
-		const [one, two] = winners(last);
-		s.batActor.play(one, { fade: 0, from: 0.3, next: "bat_idle" });
+		const [one, two] = boundary ? winningHit(this.dice, last) : winners(last);
+		const dropping = one === "bat_drop";
+		s.batActor.play(one, { fade: 0, from: dropping ? 0 : 0.3, next: dropping ? undefined : "bat_idle" });
 		partner.play(two, { fade: 0, from: 0.1, next: "bat_idle" });
 		const mid = new THREE.Vector3(x, 1.75, z - 0.5);
-		stage.camera.cut(this.fromRope(() => mid, Math.PI + 0.2, 3, [s.batActor, partner], 0.35));
+		stage.camera.cut(this.fromRope(() => mid, Math.PI + 0.2, 3, [s.batActor, partner], dropping ? 0.6 : 0.35));
 		await this.beat(2.5);
 		if (!last?.includes("bat_punch")) await this.punchGloves(s);
 	}
@@ -3114,7 +3125,7 @@ export class Director {
 		const stood = [gone, ...[s.batActor, stage.batter(s.nonStriker.id)].filter((a) => a !== gone), stage.umpires.main];
 		// A send-off is given from the other end, not into somebody's face.
 		const apart = hero === s.bowlerActor && hero.group.position.distanceTo(gone.group.position) > 5;
-		this.delighted = delight(this.dice, kind, this.delighted, !apart);
+		this.delighted = delight(this.dice, kind, this.delighted, { sendoff: apart, holding: stage.ballHolder === hero });
 		const party = new Rejoicing(this.dice, stage.fieldingSide, hero, s.bowlerActor, kind, this.delighted, stood);
 		const { away } = party;
 		// If the scene is skipped before this has taken a step, the next ball must not find it still going.
@@ -3124,12 +3135,16 @@ export class Director {
 		this.trudge(gone, away, over);
 		await this.beat(0.25);
 		// The taker on the run with everyone after them, the bowler, the stands, then the batter.
+		const close = this.delighted === "wave" || this.delighted === "hush";
 		stage.camera.cut(
 			DOWN.test(hero.clip) && !hero.done
 				? this.closeUp(hero, { span: 3, angle: 0.5, drop: -0.35, heading: away })
-				: this.closeUp(hero, { span: 2.6, angle: 0.3, drop: 0.55, heading: away }),
+				: close
+					? this.closeUp(hero, { span: 1.35, angle: 0.17, drop: 0.3, heading: away })
+					: this.closeUp(hero, { span: 2.6, angle: 0.3, drop: 0.55, heading: away }),
 		);
 		await this.beat(2.1);
+		if (!party.readyToMeet) await this.until(() => over() || party.readyToMeet);
 		party.cut(s.bowlerActor);
 		stage.camera.cut(this.closeUp(s.bowlerActor, { span: 1.8, angle: 0.3 }));
 		await this.beat(1.3);
@@ -3284,11 +3299,12 @@ export class Director {
 		hud.skippable(true);
 		const a = s.batActor;
 		a.place(0.6, 6, Math.PI);
-		a.play("bat_fifty", { fade: 0, next: "bat_idle" });
+		const salute = this.dice.chance(n === 100 ? 0.6 : 0.3) ? "bat_sword" : "bat_fifty";
+		a.play(salute, { fade: 0, next: "bat_idle" });
 		audio.say(n === 50 ? "fifty" : "hundred", 3);
 		audio.sfx("applause", 1);
 		this.cheer(s.i.batting, 6);
-		stage.camera.cut(this.closeUp(a, { span: 2.6, angle: 0.3, drop: 0.2 }));
+		stage.camera.cut(this.closeUp(a, { span: 2.6, angle: salute === "bat_sword" ? 0.55 * s.side : 0.3, drop: 0.2 }));
 		hud.batterCard(s.i.batting, card, 4.4);
 		hud.wagon(s.i.batting, card, 4.4);
 		await this.beat(4.2);

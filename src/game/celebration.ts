@@ -4,7 +4,7 @@ import type { BallResult, Match } from "../sim/rules.ts";
 /** What a boundary means to the batting side. */
 export type Occasion = "won" | "big" | "routine" | "flat" | "lost";
 /** `bat_walk` is no gesture at all: a stroll down the pitch, bat in hand. */
-export type Solo = "bat_roar" | "bat_pump" | "bat_dejected" | "bat_walk";
+export type Solo = "bat_roar" | "bat_pump" | "bat_spread" | "bat_dejected" | "bat_walk";
 /** `bat_punch` is the glove punch with the other batter. */
 export type Gesture = Solo | "bat_punch";
 
@@ -32,7 +32,7 @@ export function occasion(m: Match, r: BallResult): Occasion {
 
 /** Repeats are weights. */
 const GESTURES: Record<"big" | "routine", Record<4 | 6, Gesture[]>> = {
-	big: { 4: ["bat_pump", "bat_roar"], 6: ["bat_roar", "bat_pump"] },
+	big: { 4: ["bat_pump", "bat_roar", "bat_spread"], 6: ["bat_roar", "bat_pump", "bat_spread"] },
 	routine: {
 		4: ["bat_walk", "bat_walk", "bat_pump", "bat_punch"],
 		6: ["bat_walk", "bat_walk", "bat_walk", "bat_pump", "bat_roar"],
@@ -62,14 +62,22 @@ export function celebration(
 		// A fifty or hundred brings its own salute.
 		if (boundary === 4 && (o.milestone || !rng.chance(0.35))) return [];
 	}
-	const fresh = GESTURES[when][boundary].filter((g) => !last.includes(g));
+	const fresh = GESTURES[when][boundary].filter((g) => !last.includes(g) && !(o.milestone && g === "bat_spread"));
 	if (!fresh.length) return [];
 	const first = rng.pick(fresh);
 	const partner = first !== "bat_punch" && !o.milestone && !last.includes("bat_punch");
 	return partner && rng.chance(PARTNER[when][boundary]) ? [first, "bat_punch"] : [first];
 }
 
-/** Give the striker a fresh gesture and the partner the other one. */
+/** Only drop the bat after hitting the winning boundary. Leave it on the turf until the picture cuts away. */
+export function winningHit(rng: Rng, last: Gesture[] = []): [Solo | "bat_drop", Solo] {
+	const striker = rng.pick(
+		(["bat_drop", "bat_spread", "bat_roar", "bat_pump"] as const).filter((g) => g === "bat_drop" || !last.includes(g)),
+	);
+	return [striker, striker === "bat_pump" ? "bat_roar" : "bat_pump"];
+}
+
+/** A win off a single or an extra. */
 export function winners(last: Gesture[] = []): [Solo, Solo] {
 	return last.includes("bat_roar") ? ["bat_pump", "bat_roar"] : ["bat_roar", "bat_pump"];
 }
@@ -93,16 +101,53 @@ export function joy(rng: Rng, m: Match, o: { runs: number; hatTrick?: boolean; s
 }
 
 /**
- * What the one who took it does first: a few steps and a fist, a roar on the spot or on their knees, arms out like wings,
- * a long sprint, or a word with the batter about the way to the pavilion.
+ * What the one who took the wicket does before the first team-mate arrives.
  */
-export type Delight = "stroll" | "small" | "fist" | "roar" | "jump" | "wings" | "dash" | "kneel" | "sendoff";
+export type Delight =
+	| "stroll"
+	| "small"
+	| "fist"
+	| "roar"
+	| "jump"
+	| "wings"
+	| "dash"
+	| "kneel"
+	| "sendoff"
+	| "hush"
+	| "wave"
+	| "palms"
+	| "victory";
 /** Repeats are weights. */
 const DELIGHT: Record<Joy, Delight[]> = {
 	clap: ["stroll", "small", "small", "fist"],
-	five: ["stroll", "stroll", "small", "fist", "roar", "roar", "jump", "wings"],
-	sprint: ["dash", "dash", "dash", "wings", "wings", "roar", "roar", "jump", "jump", "kneel", "kneel", "sendoff"],
+	five: ["stroll", "stroll", "small", "fist", "roar", "roar", "jump", "wings", "wave", "victory", "hush"],
+	sprint: [
+		"dash",
+		"dash",
+		"dash",
+		"wings",
+		"wings",
+		"roar",
+		"roar",
+		"jump",
+		"jump",
+		"kneel",
+		"kneel",
+		"sendoff",
+		"palms",
+		"palms",
+		"victory",
+		"hush",
+		"wave",
+	],
 };
-/** Never the same twice running, and nobody shouts a batter off from the other side of the ground. */
-export const delight = (rng: Rng, kind: Joy, last?: Delight, far = false): Delight =>
-	rng.pick(DELIGHT[kind].filter((d) => d !== last && !(far && d === "sendoff")));
+/** A send-off needs the bowler at the far end. A catcher still holding the ball cannot
+ * open both hands or bring the ball hand across their face. */
+export function delight(rng: Rng, kind: Joy, last?: Delight, { sendoff = true, holding = false } = {}): Delight {
+	return rng.pick(
+		DELIGHT[kind].filter((d) => {
+			if (d === last || (d === "sendoff" && !sendoff)) return false;
+			return !holding || !(d === "hush" || d === "wave" || d === "palms" || d === "victory");
+		}),
+	);
+}

@@ -159,6 +159,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    name it only measures them all.
    `node tools/players/motion/archetypes.mjs` then adds the actions and movements described under "Archetypes" below, and
    `clear.mjs bowl_legspin bowl_sling catch_slip_L catch_slip_R throw_turn` takes the arms out of their clothes.
+   Run `node tools/players/motion/celebrations.mjs` to add the seven solo celebrations. It uses the installed
+   idle, hand poses and walking grip. Only the seven new clips are written.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
@@ -450,7 +452,14 @@ The game loads only the packed clips and their motion tables.
   gesture follows itself, and routine boundaries leave at least an over between celebrations, with most perfect fours
   passing without one. A perfect shot always gets one in a tight finish, on a third boundary in a row, off the last ball of
   an innings or in a super over. Nobody celebrates when the chase is out of reach. Both batters celebrate the winning run,
-  however it was scored. One roars and the other pumps a fist. The striker takes a different gesture from the last boundary.
+  however it was scored. The striker takes a different gesture from the last boundary. The bat drop is reserved for a
+  winning hit, and the sword salute for a fifty or a hundred.
+- `touch/celebrations.mjs` uses the [ECB highlights](https://www.youtube.com/watch?v=8nEWoUpnUss) as a visual reference.
+  The low palms (0:22), high V (6:45), wave across the face (5:12) and shush (6:57) share a planted right boot.
+  The camera waits for the solo gesture before cutting to the greeting. A player carrying the ball keeps that hand free.
+  The batter opens both arms (1:55 and 4:33), swings the blade in two arcs (4:55) or drops it (2:59).
+  The bat falls under gravity after the glove opens. Its flight and bounce are stored relative to the moving wrist so
+  they mirror with the batter. No footage ships with the clips.
 - `src/game/rejoice.ts` moves the fielding side after a wicket and at the end of a match. Two team-mates meet the hero one
   after the other, a pair meets behind, and the rest gather or clap from where they are.
   How much the wicket matters picks both what the hero does and how people greet: a pat on the back for a tail-ender, a hug

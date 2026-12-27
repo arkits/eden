@@ -28,12 +28,16 @@ const DELIGHTS: Record<Delight, { run: number; top: number; gait: string; clip: 
 	stroll: { run: 1.5, top: 1.5, gait: "walk", clip: "celebrate_fist" },
 	fist: { run: 0, top: 0, gait: "", clip: "celebrate_fist" },
 	roar: { run: 0, top: 0, gait: "", clip: "celebrate_roar" },
-	jump: { run: 0, top: 0, gait: "", clip: "celebrate_jump" },
+	jump: { run: 0, top: 0, gait: "", clip: "celebrate_jump", hold: 1.55 },
+	palms: { run: 0, top: 0, gait: "", clip: "celebrate_palms", hold: 2.1 },
+	victory: { run: 0, top: 0, gait: "", clip: "celebrate_v", hold: 2.1 },
+	hush: { run: 0, top: 0, gait: "", clip: "celebrate_hush", hold: 1.95 },
+	wave: { run: 0, top: 0, gait: "", clip: "celebrate_wave", hold: 2 },
 	small: { run: 0, top: 0, gait: "", clip: "fist_small" },
 	kneel: { run: 0.7, top: 2.6, gait: "jog", clip: "kneel_roar", hold: 2.9 },
 	sendoff: { run: 0, top: 0, gait: "", clip: "point_send_off", hold: 2 },
 	wings: { run: 1.5, top: 4.2, gait: "celebrate_run", clip: "celebrate_roar" },
-	dash: { run: 2.1, top: 5.8, gait: "sprint", clip: "celebrate_jump" },
+	dash: { run: 2.1, top: 5.8, gait: "sprint", clip: "celebrate_jump", hold: 1.55 },
 };
 
 /** Ground to keep off: a person, or two who are busy with each other. */
@@ -364,7 +368,7 @@ export class Rejoicing {
 			if (!DOWN.test(actor.clip)) actor.play(clip, { fade: 0.35, travel: false, next: "clap" });
 			this.far.splice(k, 1);
 		}
-		const free = this.still > (this.delight.hold ?? 0.9);
+		const free = this.readyToMeet;
 		const busy = this.fans.some(({ greeting }) => greeting.on);
 		let [first, waiting] = [true, false];
 		for (const [k, { greeting, side }] of this.fans.entries()) {
@@ -436,9 +440,14 @@ export class Rejoicing {
 		p.z += Math.cos(hero.heading) * this.pace * dt;
 	}
 
+	/** Keep the camera and the first greeting on the same clock, including any run or recovery from a dive. */
+	get readyToMeet() {
+		return this.still >= (this.delight.hold ?? 0.9);
+	}
+
 	/** The picture is about to cut to `a`: open on them meeting somebody, if they have not yet. */
 	cut(a: Actor) {
-		if (this.lying) return;
+		if (!this.readyToMeet) return;
 		const pair = this.pairs.find(({ greeting }) => greeting.has(a));
 		if (pair) {
 			if (!pair.greeting.on && !pair.greeting.done) pair.greeting.cut(pair.spot());
@@ -448,8 +457,6 @@ export class Rejoicing {
 		const next = this.fans.find(({ greeting }) => !greeting.done && greeting.has(a));
 		if (!next) return;
 		this.pace = 0;
-		this.up = Math.max(this.up, this.delight.run);
-		this.still ||= 1;
 		next.greeting.cut(this.facing(next.side));
 	}
 }

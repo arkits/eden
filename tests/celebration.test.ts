@@ -1,7 +1,16 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Rng } from "../src/core/math.ts";
-import { celebration, type Delight, delight, type Gesture, joy, occasion, winners } from "../src/game/celebration.ts";
+import {
+	celebration,
+	type Delight,
+	delight,
+	type Gesture,
+	joy,
+	occasion,
+	winners,
+	winningHit,
+} from "../src/game/celebration.ts";
 import { pickStrip, QUIET } from "../src/game/strips.ts";
 import { type BallResult, Match } from "../src/sim/rules.ts";
 
@@ -115,6 +124,19 @@ describe("choosing a celebration", () => {
 			expect(new Set([one, two])).toEqual(new Set(["bat_roar", "bat_pump"]));
 		}
 	});
+	it("saves the bat drop for the winning hit and the spread arms for a big shot", () => {
+		expect(seen(many("routine", 6))).not.toContain("bat_spread");
+		expect(seen(many("big", 4))).toContain("bat_spread");
+		expect(seen(many("big", 6))).not.toContain("bat_drop");
+		const finish = new Set<string>();
+		for (let i = 0; i < 100; i++) {
+			const [one, two] = winningHit(rng, ["bat_pump", "bat_punch"]);
+			expect(one).not.toBe(two);
+			expect(two).not.toBe("bat_drop");
+			finish.add(one);
+		}
+		expect(finish).toEqual(new Set(["bat_roar", "bat_spread", "bat_drop"]));
+	});
 	it("leaves a milestone to its own salute", () => {
 		expect(share(many("routine", 4, { milestone: true }))).toBe(0);
 		expect(seen(many("big", 6, { milestone: true }))).toEqual(new Set(["bat_roar", "bat_pump"]));
@@ -142,7 +164,30 @@ describe("the fielding side after a wicket", () => {
 			seen.add(next);
 			last = next;
 		}
-		expect(seen.size).toBe(9);
+		expect(seen).toEqual(
+			new Set([
+				"stroll",
+				"small",
+				"fist",
+				"roar",
+				"jump",
+				"wings",
+				"dash",
+				"kneel",
+				"sendoff",
+				"palms",
+				"victory",
+				"hush",
+				"wave",
+			]),
+		);
+	});
+	it("leaves the ball hand free after a catch", () => {
+		const rng = new Rng(21);
+		for (let i = 0; i < 200; i++) {
+			const next = delight(rng, rng.pick(["five", "sprint"]), undefined, { sendoff: false, holding: true });
+			expect(["sendoff", "hush", "wave", "palms", "victory"]).not.toContain(next);
+		}
 	});
 	const wicket: BallResult = { runs: 0, wicket: { how: "bowled", who: "striker" } };
 	/** How often each of them comes up. */

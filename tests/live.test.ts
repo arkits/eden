@@ -242,6 +242,36 @@ function watch(cast: Actor[], step: (dt: number) => boolean, limit: number) {
 	return { gaps, changes, between, seen, places };
 }
 
+test.each([
+	["palms", "celebrate_palms", 1.9],
+	["victory", "celebrate_v", 1.9],
+	["hush", "celebrate_hush", 1.8],
+	["wave", "celebrate_wave", 1.9],
+	["dash", "celebrate_jump", 1.45],
+] as const)("lets the hero finish %s before cutting to the greeting", (move, clip, hold) => {
+	const hero = actor("fielder", bowler);
+	const mate = actor("fielder", players[0]);
+	hero.place(1, 0, 0);
+	mate.place(1, 3, 0);
+	// Right beside the batter, the hero has to run clear first.
+	const out = actor("batter", players[1]);
+	out.place(0, 0, 0);
+	const party = new Rejoicing(new Rng(6), [hero, mate], hero, hero, "sprint", move, [out]);
+	let shown = 0;
+	for (let i = 0; i < 150 && !party.readyToMeet; i++) {
+		party.step(1 / 30);
+		if (!party.readyToMeet) party.cut(hero);
+		hero.update(1 / 30);
+		mate.update(1 / 30);
+		if (hero.clip === clip) shown += 1 / 30;
+	}
+	expect(shown).toBeGreaterThanOrEqual(hold);
+	expect(party.readyToMeet).toBe(true);
+	party.cut(hero);
+	expect(hero.clip).toBe(mate.clip);
+	expect(hero.clip).toMatch(MEET);
+});
+
 test("team-mates run to whoever took the wicket, and their hands meet", () => {
 	const side = [...actors.values()];
 	const field = makeFielders(players, bowler.id, placeField("balanced", 5, 1), keeperSpot(true, 1));
