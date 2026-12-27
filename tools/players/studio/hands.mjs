@@ -1,10 +1,13 @@
-// Film strips of clips on the real models: node tools/players/studio/strip.mjs <outdir> <costume> <clip>[:from:to] ...
-// Two rows, seen from the side and from the front, evenly spaced in time.
+// Close-ups of the arms and hands, in the same way as strip.mjs:
+// node tools/players/studio/hands.mjs <outdir> <costume> <clip>[:from:to] ... [port]
+// Three rows, seen from the side, the front and behind, evenly spaced in time.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { GPU } from "../../gpu.mjs";
 
 const [out, costume, ...clips] = process.argv.slice(2);
+// No clip is only a number.
+const port = /^\d+$/.test(clips.at(-1)) ? clips.pop() : "5199";
 const N = 8;
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({
@@ -13,7 +16,7 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 1980, height: 560 } });
 page.on("pageerror", (e) => console.log("ERR", e.message));
-await page.goto("http://localhost:5199/tools/players/studio/?q=high&venue=shalimar");
+await page.goto(`http://localhost:${port}/tools/players/studio/?q=high&venue=shalimar`);
 await page.waitForFunction(() => document.title === "ready", null, { timeout: 120000 });
 for (const spec of clips) {
 	const [clip, from, to] = spec.split(":");

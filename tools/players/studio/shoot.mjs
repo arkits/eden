@@ -1,4 +1,4 @@
-// Headless stills: node tools/players/studio/shoot.mjs <outdir> <script.mjs> [quality] [venue] [WxH]
+// Headless stills: node tools/players/studio/shoot.mjs <outdir> <script.mjs> [quality] [venue] [WxH] [port]
 // The script exports { name: (studio) => void }, run in the page.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
