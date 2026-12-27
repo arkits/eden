@@ -193,10 +193,8 @@ and leaves the others' weights alone, so they can run in any order.
 - **Gait phases (`NeuralMotion.matchPhase`)**: a DeepPhase autoencoder gives every frame of `walk`, `jog` and `sprint` a
   12D phase. A player who changes gait enters the next one at the closest phase, on the same foot. Limbs are then within
   about 1 cm and 0.1 m/s of the best match there is.
-- There is no network for the poses themselves. A mode-adaptive one (MANN) used to be blended in at each change of clip.
-  It had learned to give back the clip it was blended with, so its errors were all it added: in 18 changes of clip out of
-  18 the head, hands and feet jolted more with it than without, by 7% on average. `Inertia` does that job alone. A new
-  one has to beat it on such a measurement, and needs real footage of players going from one action to the next.
+- The game runs no network for the poses themselves. There is one in the tools, see
+  [The pose network](#the-pose-network-mann).
 - **Bowling styles and variations (`BowlingController` in `src/render/bowling.ts`)**: a 4-expert Mode-Adaptive
   Network (`tools/players/motion/bowling.py`) trained with empirical delivery kinematics extracted from
   `raf.mp4[1455:1504]` (`extract.py corpus`) over 16 bowling DOFs. Differentiates all 5 bowling styles (`fast`,
@@ -241,6 +239,31 @@ To retrain and export `public/models/players/neural.bin` after updating `anims.g
 `node tools/players/studio/strip.mjs <out> <costume> <clip>` draws a film strip of a clip on the finished model, with the dev server running on port 5199.
 For any other port, put its number last.
 `hands.mjs` in the same folder films close-ups of the arms and hands.
+
+### The pose network (MANN)
+
+A mode-adaptive network that makes whole poses of batters and fielders. The game ran it for a day, blended in by up to
+40% at changes of clip and 24% in the follow-through of a stroke. It is not in the game now, but everything needed to
+train another is in `tools/players/motion/`:
+
+- `mann.py train` trains it and writes `mann.bin`, which holds the weights the game had. It leaves `neural.bin` alone.
+- `mann.ts` runs it, and `attach` blends it into an `Actor` the way the game did. `tests/mann.test.ts` keeps it working.
+- `node tools/players/motion/mann_compare.ts [weights.bin]` runs the game's `Actor` with and without it.
+
+Acceleration of the joints with those weights, against the clips and `Inertia` alone:
+
+|                                                | 30 fps                  | 60 fps                  | 120 fps                 |
+| ---------------------------------------------- | ----------------------- | ----------------------- | ----------------------- |
+| 18 changes of clip (head, hands, feet)         | +1.7%, 12 of 18 rougher | +1.9%, 11 of 18 rougher | +7.0%, 17 of 18 rougher |
+| Follow-through of 15 strokes (upper body, bat) | -5.8%, none rougher     | -5.6%, none rougher     | -4.8%, none rougher     |
+
+The follow-through is a little smoother, but the joints move by only 0.8 cm on average. It also has two faults. It comes
+on as soon as a stroke is blended from more than one clip, so aiming 0.1 mm off the middle of the grid moves the toe of
+the bat by 8 cm in an average stroke. And single joints stray much further than the rest, on `loft_straight` most of all.
+
+It learned from the same clips it is blended with, so it has little to add to them. A new one needs clean footage of
+players going from one action to the next, clips kept back to test it on, and no switch that comes on at once. Before it
+goes in the game it has to do better than the table and look better on screen.
 
 ### Archetypes
 

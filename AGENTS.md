@@ -10,7 +10,7 @@ When the work is done, commit it and push to `main` on `origin`. You don't need 
 ## Ask before removing anything
 
 - Don't remove or switch off anything that exists (a feature, model, network, clip, effect, trainer or test), and don't lower visual quality to gain speed, unless the user asked for that. If you think something should go, leave it in and tell the user why. "Improve" or "review" is not a request to remove.
-- Don't change, retrain, remove or restore the neural networks (`neural.bin`, the code that runs it and its trainers) unless the user asks for it. Whether the MANN pose network, removed in `1631ef9`, comes back is the user's decision.
+- Don't change, retrain, remove or restore the neural networks (`neural.bin`, the code that runs it and its trainers) unless the user asks for it. The MANN pose network is kept in `tools/players/motion/` with its weights, trainer and tests, but the game doesn't run it. Whether it goes back in the game is the user's decision.
 
 ## Handing work to subagents
 

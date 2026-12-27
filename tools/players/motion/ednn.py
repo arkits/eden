@@ -1,7 +1,7 @@
 """Read and write `public/models/players/neural.bin` ("EDNN"), the weights that src/render/neural.ts runs.
 
 Layout: b"EDNN", version, length of the JSON, the JSON manifest, all floats, then all INT8 weights.
-Each trainer owns one section of the manifest (`phases`, `amp`, `life`, `bowling`). `write` replaces
+Each trainer owns one section of the manifest (`phases`, `amp`, `life`, `bowling`; `mann` in mann.bin). `write` replaces
 that section and keeps every byte of the others' weights, so the trainers can run in any order.
 """
 from __future__ import annotations
@@ -18,7 +18,8 @@ VERSION = 2
 
 # Every place in a manifest that points into the INT8 weights or the floats.
 I8_KEYS = {"wOffset"}
-F32_KEYS = {"scaleOffset", "biasOffset", "gammaOffset", "betaOffset", "posEmbOffset", "offset", "inMean", "inStd"}
+F32_KEYS = {"scaleOffset", "biasOffset", "gammaOffset", "betaOffset", "posEmbOffset", "offset", "inMean", "inStd",
+            "gateMean", "gateStd", "outMean", "outStd"}
 
 
 class Tensors:

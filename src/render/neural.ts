@@ -1,6 +1,6 @@
 import { clamp } from "../core/math.ts";
 
-interface QuantLinear {
+export interface QuantLinear {
 	rows: number;
 	cols: number;
 	wOffset: number;
@@ -8,13 +8,13 @@ interface QuantLinear {
 	biasOffset: number;
 }
 
-interface ExpertLayer {
+export interface ExpertLayer {
 	rows: number;
 	cols: number;
 	experts: QuantLinear[];
 }
 
-interface PhaseTrack {
+export interface PhaseTrack {
 	frames: number;
 	fps: number;
 	loop: boolean;
@@ -605,7 +605,7 @@ function matvecI8Gelu(f32: Float32Array, i8: Int8Array, layer: QuantLinear, src:
 	}
 }
 
-function matvecI8(
+export function matvecI8(
 	f32: Float32Array,
 	i8: Int8Array,
 	layer: QuantLinear,
@@ -632,7 +632,7 @@ function matvecI8(
 	}
 }
 
-function expertMatvecI8(
+export function expertMatvecI8(
 	f32: Float32Array,
 	i8: Int8Array,
 	layer: ExpertLayer,
@@ -669,7 +669,7 @@ function expertMatvecI8(
 	}
 }
 
-function softmaxInPlace(v: Float32Array) {
+export function softmaxInPlace(v: Float32Array) {
 	let mx = Number.NEGATIVE_INFINITY;
 	for (let i = 0; i < v.length; i++) if ((v[i] as number) > mx) mx = v[i] as number;
 	let sum = 0;
