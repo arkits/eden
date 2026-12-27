@@ -239,6 +239,8 @@ export function fitShirt(g: THREE.BufferGeometry, names: string[]) {
 	const deltas = g.morphAttributes.position ?? [];
 	for (const [i, delta] of deltas.entries()) {
 		const shoulder = delta.name.startsWith("shoulder_");
+		// The deeper armhole on the long shirt already follows the clavicle.
+		const gather = delta.name.startsWith("sleeve_") ? 0.55 : 1;
 		const sign = delta.name.endsWith("_L") ? 1 : -1;
 		const pull = delta.clone();
 		pull.name = delta.name;
@@ -247,8 +249,8 @@ export function fitShirt(g: THREE.BufferGeometry, names: string[]) {
 			const lift = smoothstep(-0.15, 0.15, x) * smoothstep(1.34, 1.02, p.getY(k)) * smoothstep(0.224, 0.163, x);
 			if (shoulder) pull.setY(k, delta.getY(k) + lift * 0.007);
 			const row = uv.getY(k);
-			if (row > 0.76 && row < 0.89) {
-				const scale = 1 - smoothstep(0.76, 0.88, row);
+			const scale = gather * (row < 0.89 ? 1 - smoothstep(0.76, 0.88, row) : 1);
+			if (scale < 1) {
 				pull.setXYZ(k, pull.getX(k) * scale, pull.getY(k) * scale, pull.getZ(k) * scale);
 			}
 		}

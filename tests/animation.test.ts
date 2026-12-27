@@ -180,7 +180,24 @@ it("fits the long-sleeved umpire's cuffs to both wrists on all three shirt meshe
 	for (const [level, lod] of ["", "_LOD1", "_LOD2"].entries()) {
 		const { geometry, skeleton } = scene.getObjectByName(`Shirt${lod}`) as THREE.SkinnedMesh;
 		const shirt = geometry.clone();
+		liftSleeves(shirt);
 		fitShirt(shirt, names);
+		// The forearm panel shares the elbow ring but has no shoulder morphs.
+		// A nonzero offset here would open a crack in a six signal.
+		const uv = shirt.getAttribute("uv");
+		for (const side of ["L", "R"]) {
+			const gather = shirt.morphAttributes.position?.find((d) => d.name === `sleeve_${side}`);
+			if (!gather) throw Error("Missing long sleeve shape");
+			let lift = 0,
+				gap = 0;
+			for (let i = 0; i < gather.count; i++) {
+				lift = Math.max(lift, gather.getY(i));
+				if (Math.abs(uv.getY(i) - 0.884) < 0.0001)
+					gap = Math.max(gap, Math.hypot(gather.getX(i), gather.getY(i), gather.getZ(i)));
+			}
+			expect(lift).toBeGreaterThan(0.03);
+			expect(gap).toBe(0);
+		}
 		const sleeves = longSleeves(shirt, rig, skeleton.boneInverses, level);
 		const p = sleeves.getAttribute("position");
 		for (const side of ["L", "R"]) {
@@ -242,6 +259,29 @@ it("draws both underarm seams up and in during the victory V", async () => {
 			expect(lift.y).toBeGreaterThan(0.02);
 			expect(sign * lift.x).toBeLessThan(-0.015);
 		}
+	}
+});
+
+it.each([
+	["fielder", "appeal", 65, "both"],
+	["fielder", "catch_leap_back", 20, "both"],
+	["fielder", "bowl_fast", 29, "R"],
+	["fielder", "bowl_spin", 36, "R"],
+	["keeper", "keep_rise", 35, "R"],
+	["batter", "drive_straight", 18, "L"],
+	["batter", "bat_spread", 27, "both"],
+	["umpire", "ump_six", 35, "both"],
+	["umpire", "ump_out", 36, "R"],
+] as const)("gathers only the lifted sleeves on a %s during %s", (costume, name, frame, raised) => {
+	const a = actor(costume, players[0]);
+	a.play(name, { fade: 0 });
+	for (let i = 0; i <= frame; i++) a.update(i ? 1 / 30 : 0);
+	const pose = new Float32Array(a.poseSize);
+	a.savePose(pose, 0);
+	for (const side of ["L", "R"]) {
+		const pull = pose[20 + names.length * 4 + SHAPES.indexOf(`sleeve_${side}`)];
+		if (raised === "both" || raised === side) expect(pull).toBeGreaterThan(0.32);
+		else expect(pull).toBeLessThan(0.05);
 	}
 });
 

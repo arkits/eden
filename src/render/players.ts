@@ -427,13 +427,14 @@ export class PlayerKit {
 					return a;
 				});
 			}
+			if (name.startsWith("Shirt") || name.startsWith("Decal_")) {
+				liftSleeves(g);
+				keys.push("sleeve_L", "sleeve_R");
+			}
 			if (heavy) {
 				if (name.startsWith("Arms")) sculpt(g, fullArms);
 				else if (name.startsWith("Trousers")) sculpt(g, heavyBuild);
 				else if (name.startsWith("Shirt")) fitShirt(g, this.rig.names);
-			} else if (name.startsWith("Shirt") || name.startsWith("Decal_")) {
-				liftSleeves(g);
-				keys.push("sleeve_L", "sleeve_R");
 			}
 			return { geometry: g, source, keys };
 		});

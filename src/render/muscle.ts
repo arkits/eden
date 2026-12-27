@@ -148,9 +148,11 @@ export class Muscles {
 			// The upper arm as the chest sees it.
 			v1.copy(a.along).applyQuaternion(q1.fromArray(q, a.clavicle * 4).multiply(q2.fromArray(q, a.upper * 4)));
 			set("shoulder", i, smoothstep(-0.3, 0.8, v1.y) * tone);
-			// Take up the side seam when reaching high and wide. A forward
-			// reach or a vertical bowling arm pulls the fabric differently.
-			set("sleeve", i, smoothstep(-0.26, 0.48, v1.y) * smoothstep(0.35, 0.79, v1.x * side));
+			// The side seam stays under tension as a lateral lift goes overhead.
+			// Give a vertical reach less pull so the sleeve can turn past the ear.
+			const wide = smoothstep(-0.26, 0.48, v1.y) * smoothstep(0.35, 0.79, v1.x * side);
+			const overhead = 0.54 * smoothstep(0.15, 0.83, v1.y);
+			set("sleeve", i, Math.max(wide, overhead));
 			const across = 0.75 * v1.z - 0.65 * v1.x * side;
 			set(
 				"pec",
