@@ -116,7 +116,9 @@ export interface MatchOptions {
 	seed?: number;
 	/** Shots to open with, instead of a random choice. */
 	opening?: Scene[];
-	/** A match picked up from a save. */
+	/** What the last button says, when the match does not lead back to the main menu. */
+	leave?: string;
+	/** A match picked up from a save, or one that starts part of the way through. */
 	resume?: { match: Match; midOver: boolean; reviews: Reviews; analytics?: Analytics };
 	/** Told about every ball and the result, for saves, records and achievements. */
 	watch?: {
@@ -168,7 +170,7 @@ const BLADE: [number, number] = [0.4, 0.8];
 /** A run-out goes upstairs when the batter is short, or home, by less than this many seconds. */
 const CHECK = { short: 0.12, home: 0.3 };
 
-interface BallScene {
+export interface BallScene {
 	i: Innings;
 	bowler: Player;
 	striker: Player;
@@ -213,7 +215,7 @@ interface Angle {
 /** Where a replay can be filmed from, all of them low beside the rope. The chase whips round after the ball. */
 type Place = "bowler" | "chase" | "keeper" | "side" | "catcher";
 /** What is known about a ball besides its result. */
-interface Detail {
+export interface Detail {
 	contact: Contact;
 	delivery: Delivery;
 	dropped?: boolean;
@@ -245,12 +247,12 @@ export class Director {
 	readonly clock = new Clock();
 	readonly match: Match;
 	readonly analytics: Analytics;
-	private readonly stage: Stage;
-	private readonly hud: Hud;
-	private readonly audio: AudioDesk;
-	private readonly input: Input;
-	private readonly o: MatchOptions;
-	private readonly rng: Rng;
+	readonly stage: Stage;
+	protected readonly hud: Hud;
+	protected readonly audio: AudioDesk;
+	protected readonly input: Input;
+	protected readonly o: MatchOptions;
+	protected readonly rng: Rng;
 	/** For the choice of pictures, which must never change how a seeded match plays out. */
 	private readonly dice: Rng;
 	private lastCut?: Cutaway;
@@ -262,11 +264,11 @@ export class Director {
 	private aiPreset: FieldPreset = "balanced";
 	private variation = 0;
 	private readonly marker = { x: 0.12, z: LENGTHS.good as number };
-	private batCam: "end" | "batter" = "end";
-	private skipped = false;
+	protected batCam: "end" | "batter" = "end";
+	protected skipped = false;
 	private canSkip = false;
 	private simTo?: "over" | "innings";
-	private ballsSeen = 0;
+	protected ballsSeen = 0;
 	/** Balls the player has taken part in, rather than simulated. */
 	private played = 0;
 	/** The last celebration and the delivery it followed, so that the next one differs and leaves a gap. */
@@ -330,6 +332,10 @@ export class Director {
 	private get venue(): Venue {
 		return { ...VENUES[this.o.venue], time: this.stage.world.night ? "night" : "day" };
 	}
+	/** How the pitch and the ball are behaving for the next delivery. */
+	protected get pitch() {
+		return conditions(this.match, this.venue);
+	}
 	/** Easier games have butterfingered opponents and safe hands on the player's own side. */
 	private get slips() {
 		if (this.o.human === undefined) return 1;
@@ -342,7 +348,7 @@ export class Director {
 		return this.o.human !== undefined && this.match.current.bowling === this.o.human;
 	}
 
-	private act(a: Action) {
+	protected act(a: Action) {
 		if (a === "pause") return this.onPause?.();
 		if (this.clock.paused) return;
 		if (a === "sim") {
@@ -407,7 +413,7 @@ export class Director {
 	}
 
 	/** Hold for a moment. The player can skip ahead. */
-	private async beat(seconds: number, skippable = true) {
+	protected async beat(seconds: number, skippable = true) {
 		if (this.skipped) return;
 		this.canSkip = skippable;
 		await this.clock.wait(seconds, () => this.skipped);
@@ -598,7 +604,7 @@ export class Director {
 		return m.result;
 	}
 
-	private newInnings() {
+	protected newInnings() {
 		const i = this.match.current;
 		this.stage.setFielding(i.bowling);
 		this.syncBatters();
@@ -842,7 +848,7 @@ export class Director {
 	// ---------------------------------------------------------------- one ball
 
 	/** Put everyone in place for the next ball. */
-	private setScene(bowler: Player, preview = false): BallScene {
+	protected setScene(bowler: Player, preview = false): BallScene {
 		const { stage, match: m } = this;
 		this.scene = undefined;
 		const i = m.current;
@@ -951,7 +957,7 @@ export class Director {
 	}
 
 	/** The non-striker makes their own way back to the crease while everyone else gets on with things. */
-	private wander(s: BallScene, after: number) {
+	protected wander(s: BallScene, after: number) {
 		const { backing } = s;
 		const { stage, clock } = this;
 		let t = 0;
@@ -967,11 +973,11 @@ export class Director {
 	}
 
 	/** Where the main camera stands: over the bowling arm. */
-	private mainAt(arm: number): [number, number, number] {
+	protected mainAt(arm: number): [number, number, number] {
 		const [x, y, z] = this.gantry.S;
 		return [x * arm, y, z];
 	}
-	private playShotCamera({ side, arm, spin }: BallScene): Shot {
+	protected playShotCamera({ side, arm, spin }: BallScene): Shot {
 		const push: Push = this.humanBats ? "batting" : spin ? "spin" : "pace";
 		return this.humanBats && this.batCam === "batter"
 			? shots.batter(side)
@@ -990,7 +996,7 @@ export class Director {
 		if (this.scene === s && stage.replayAt === undefined) hud.speed(d.kmh, d.variation.label);
 	}
 
-	private async ball(): Promise<RecordOutcome | undefined> {
+	protected async ball(): Promise<RecordOutcome | undefined> {
 		const { stage, hud, clock, match: m } = this;
 		const bowler = (m.bowlerCard as BowlerCard).player;
 		const s = this.setScene(bowler);
@@ -1118,7 +1124,7 @@ export class Director {
 				() => {},
 			);
 		}
-		const d = bowl(this.rng, s.bowler, plan, conditions(m, this.venue), s.from);
+		const d = bowl(this.rng, s.bowler, plan, this.pitch, s.from);
 		stage.field.scuffPitch(s.from.x, -CREASE_Z - 0.15, "footmark");
 		stage.recorder.mark("release");
 		if (bowlSpec) this.audio.exertion(bowlSpec.pace, plan.effort);
@@ -1173,9 +1179,9 @@ export class Director {
 	}
 
 	/** Choose the ball. Returns undefined if the player asked to simulate instead. */
-	private async preBall(s: BallScene): Promise<DeliveryPlan | undefined> {
+	protected async preBall(s: BallScene): Promise<DeliveryPlan | undefined> {
 		const { hud, stage, clock, match: m, rng } = this;
-		const pitch = conditions(m, this.venue);
+		const { pitch } = this;
 		if (!this.humanBowls) {
 			const plan = aiPlan(rng, m, s.bowler, s.side, this.tune, pitch, s.from);
 			if (this.humanBats) {
@@ -1265,19 +1271,19 @@ export class Director {
 		};
 	}
 	/** Move the striker across the crease while the player holds a key for it. */
-	private shuffle(s: BallScene, dt: number) {
+	protected shuffle(s: BallScene, dt: number) {
 		if (!this.humanBats || this.o.autoPosition) return;
 		// Left and right are the picture's, whichever end it is seen from.
 		const right = this.stage.world.camera.matrixWorld.elements[0] as number;
 		s.shuffle.step(this.input.step() * Math.sign(right), dt);
 	}
-	private showAim(s: BallScene) {
+	protected showAim(s: BallScene) {
 		const a = this.worldAim();
 		const at = { x: s.shuffle.moved * s.side, z: STANCE_Z - 0.2 };
 		this.stage.guides.showAim(at, a.on ? Math.atan2(a.x, a.z) : Math.PI, a.on);
 		this.radar(s, true, a.on ? Math.atan2(a.x, a.z) : undefined);
 	}
-	private radar(s: BallScene, on: boolean, aim?: number, ball?: { x: number; z: number }) {
+	protected radar(s: BallScene, on: boolean, aim?: number, ball?: { x: number; z: number }) {
 		if (this.input.touch) return;
 		// Where they are drawn, so that the map and the picture always agree on a run.
 		const batters = [s.batActor, this.stage.batter(s.nonStriker.id)].map((a) => a.group.position);
@@ -1520,7 +1526,7 @@ export class Director {
 	// ---------------------------------------------------------------- ball in play
 
 	/** `loose` is a ball that came off the pads or got past the keeper instead of off the bat. */
-	private async livePlay(
+	protected async livePlay(
 		s: BallScene,
 		d: Delivery,
 		c: Contact,
@@ -1860,7 +1866,7 @@ export class Director {
 	 * Too close to call, so the umpire asks for the pictures while the scoreboard waits. They only show what has been
 	 * decided already. False if nobody stayed to watch.
 	 */
-	private async thirdUmpire(s: BallScene, what: string, out: boolean, angles: Angle[]): Promise<boolean> {
+	protected async thirdUmpire(s: BallScene, what: string, out: boolean, angles: Angle[]): Promise<boolean> {
 		if (this.skipped) return false;
 		const { stage, hud, audio } = this;
 		const ump = stage.umpires.main;
@@ -1922,7 +1928,7 @@ export class Director {
 	}
 
 	/** A good moment for one side. */
-	private cheer(team: TeamId, seconds: number, scale = 1) {
+	protected cheer(team: TeamId, seconds: number, scale = 1) {
 		this.excite(this.crowdFor(team) * scale, seconds);
 		this.stage.stadium.crowd.favour(team === crowdSides(this.o.venue, this.match.sides)[0], seconds);
 	}
@@ -1934,7 +1940,7 @@ export class Director {
 	}
 
 	/** The ball beat the bat. */
-	private async missed(
+	protected async missed(
 		s: BallScene,
 		d: Delivery,
 		c: Contact,
@@ -2235,7 +2241,7 @@ export class Director {
 	}
 
 	/** The umpire answers an appeal, and the side that did not like it may ask again. `path` and `impactZ` are for an lbw. */
-	private async decide(s: BallScene, a: Appeal, path: Vec3[] = [], impactZ = 0) {
+	protected async decide(s: BallScene, a: Appeal, path: Vec3[] = [], impactZ = 0) {
 		const { stage, clock, rng, audio } = this;
 		const ump = stage.umpires.main;
 		s.bowlerActor.play("appeal_turn", { fade: 0.16, focus: ump.headPosition() });
@@ -2499,7 +2505,7 @@ export class Director {
 
 	// ---------------------------------------------------------------- after the ball
 
-	private async finishBall(s: BallScene, r: BallResult, x: Detail): Promise<RecordOutcome> {
+	protected async finishBall(s: BallScene, r: BallResult, x: Detail): Promise<RecordOutcome> {
 		const { stage, hud, clock, match: m, audio } = this;
 		clock.scale = 1;
 		hud.meter(undefined);
@@ -3152,7 +3158,7 @@ export class Director {
 		stage.camera.cut(shots.glide([-60, 40, 40], [-20, 34, 66], [0, 4, 0], [0, 4, 0], 48, 40));
 		await hud.scorecard(m, {
 			title: result.text,
-			button: "Main menu",
+			button: this.o.leave ?? "Main menu",
 			extra: result.playerOfMatch && { label: "Player of the match", value: result.playerOfMatch.name },
 		});
 	}

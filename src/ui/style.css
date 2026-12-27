@@ -1553,6 +1553,281 @@ kbd {
 	filter: none;
 }
 
+/* Scenarios */
+.scenarios {
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	grid-auto-rows: 1fr;
+}
+.scenarios .tile {
+	padding-top: calc(var(--u) * 9);
+	scroll-margin: 6px;
+}
+.scenarios .tile b {
+	font-size: calc(var(--u) * 3);
+}
+.scenarios .tile img {
+	height: 75%;
+}
+.medal {
+	font-style: normal;
+	font-weight: 700;
+	font-size: calc(var(--u) * 1.8);
+	line-height: 1;
+	padding: calc(var(--u) * 0.5) calc(var(--u) * 1);
+	background: var(--ink);
+	color: var(--mute);
+	white-space: nowrap;
+}
+.medal.bronze {
+	background: #c98a55;
+	color: var(--ink);
+}
+.medal.silver {
+	background: #d3dadd;
+	color: var(--ink);
+}
+.medal.gold {
+	background: var(--gold);
+	color: var(--ink);
+}
+.tile .medal {
+	position: absolute;
+	top: 0;
+	right: 0;
+}
+.tile .medal.none {
+	display: none;
+}
+.goals {
+	list-style: none;
+	padding: 0;
+	display: grid;
+	gap: 3px;
+	max-width: calc(var(--u) * 60);
+}
+.goals li {
+	display: grid;
+	grid-template-columns: calc(var(--u) * 8) 1fr;
+	align-items: center;
+	gap: calc(var(--u) * 1.4);
+	background: var(--ink-2);
+	font-weight: 600;
+	font-size: calc(var(--u) * 2);
+}
+.goals .medal {
+	align-self: stretch;
+	display: grid;
+	place-items: center;
+	padding-block: calc(var(--u) * 1);
+}
+/* Still to be won: the colour of the medal, but not the medal. */
+.goals li:not(.got) .medal {
+	background: var(--ink-3);
+	color: #d99a63;
+}
+.goals li:not(.got) .silver {
+	color: #d3dadd;
+}
+.goals li:not(.got) .gold {
+	color: var(--gold);
+}
+
+/* The cup */
+.cup {
+	display: grid;
+	grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+	gap: calc(var(--u) * 4);
+	align-items: start;
+}
+.cup :is(.group, .next) {
+	display: grid;
+	gap: calc(var(--u) * 2);
+}
+.standings {
+	width: 100%;
+	border-collapse: separate;
+	border-spacing: 0 3px;
+	font-weight: 600;
+	font-size: calc(var(--u) * 2.1);
+}
+.standings th {
+	font-weight: 600;
+	font-size: calc(var(--u) * 1.7);
+	color: var(--mute);
+	padding: 0 calc(var(--u) * 1);
+	text-align: right;
+}
+.standings td {
+	background: var(--ink-2);
+	padding: calc(var(--u) * 0.9) calc(var(--u) * 1);
+	text-align: right;
+	white-space: nowrap;
+}
+.standings :is(th, td):first-child {
+	text-align: left;
+}
+.standings td:first-child {
+	background: var(--t);
+	border-right: calc(var(--u) * 0.5) solid var(--t2);
+	width: calc(var(--u) * 4);
+	text-align: center;
+	font-weight: 800;
+}
+.standings td:nth-child(2) {
+	text-align: left;
+	font-weight: 700;
+	font-size: 1.15em;
+	width: 40%;
+}
+.standings td b {
+	font-weight: 800;
+	font-size: 1.15em;
+}
+.standings .you td:not(:first-child) {
+	background: var(--ink-3);
+}
+/* The last one through to the semi-finals. */
+.standings .cut td {
+	box-shadow: 0 3px 0 var(--gold);
+}
+.cup h4 {
+	font-weight: 600;
+	font-size: calc(var(--u) * 1.7);
+	color: var(--mute);
+}
+.results {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(calc(var(--u) * 17), 1fr));
+	gap: calc(var(--u) * 0.8) calc(var(--u) * 1.2);
+}
+.results h4 {
+	grid-column: 1 / -1;
+}
+.tie {
+	display: grid;
+	gap: 2px;
+}
+.tie div {
+	display: grid;
+	grid-template-columns: calc(var(--u) * 0.6) 1fr auto;
+	align-items: center;
+	gap: calc(var(--u) * 0.9);
+	background: var(--ink-2);
+	padding-right: calc(var(--u) * 1);
+	min-height: calc(var(--u) * 3.2);
+	font-weight: 600;
+	font-size: calc(var(--u) * 1.8);
+	color: var(--mute);
+}
+.tie i {
+	align-self: stretch;
+	background: var(--t2, var(--ink-3));
+}
+.tie .won {
+	color: var(--ivory);
+	font-weight: 800;
+}
+.tie .you {
+	background: var(--ink-3);
+}
+.bracket {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: calc(var(--u) * 1.2);
+}
+.cup .chosen {
+	display: grid;
+	padding-top: calc(var(--u) * 12);
+}
+.cup .chosen b {
+	font-size: calc(var(--u) * 3.2);
+}
+.btn.play.quiet {
+	background: var(--ink-3);
+}
+
+/* Practice nets: a read-out where the score would be */
+.bug.readout > div {
+	min-width: calc(var(--u) * 11);
+	line-height: 1.1;
+	justify-content: start;
+	padding-top: calc(var(--u) * 0.55);
+}
+.readout small {
+	font-weight: 600;
+	font-size: calc(var(--u) * 1.4);
+	color: var(--mute);
+}
+.readout b {
+	font-weight: 800;
+	font-size: calc(var(--u) * 2.4);
+}
+.readout span {
+	font-weight: 600;
+	font-size: calc(var(--u) * 1.4);
+	color: var(--mute);
+}
+.bug.readout .when {
+	min-width: calc(var(--u) * 21);
+	background: var(--ink-3);
+	border-left: calc(var(--u) * 0.7) solid var(--red);
+}
+.bug.readout .when.good {
+	border-color: var(--gold);
+}
+.bug.readout .zone {
+	min-width: calc(var(--u) * 19);
+}
+.bug.readout .session {
+	background: var(--ink-2);
+}
+/* Early on the left, late on the right. How much either can be got away with depends on the ball and the difficulty. */
+.readout .scale {
+	position: relative;
+	height: calc(var(--u) * 0.8);
+	margin-top: calc(var(--u) * 0.4);
+	background: linear-gradient(90deg, #fff1, #fff6 50%, #fff1);
+}
+.readout .scale::before {
+	content: "";
+	position: absolute;
+	inset: 0 calc(50% - 1px);
+	background: var(--ivory);
+}
+.scale i {
+	position: absolute;
+	top: calc(var(--u) * -0.3);
+	bottom: calc(var(--u) * -0.3);
+	width: calc(var(--u) * 0.5);
+	margin-left: calc(var(--u) * -0.25);
+	background: var(--red);
+	box-shadow: 0 0 0 2px var(--ink);
+}
+.good .scale i {
+	background: var(--gold);
+}
+.nets button {
+	display: grid;
+	grid-template-columns: auto calc(var(--u) * 5) 1fr;
+	min-height: 40px;
+}
+.nets .keys {
+	min-width: calc(var(--u) * 3);
+}
+.nets small {
+	color: var(--mute);
+	font-weight: 600;
+}
+.nets b {
+	font-weight: 800;
+}
+.is-touch .nets button {
+	grid-template-columns: calc(var(--u) * 5) 1fr;
+}
+.is-touch .nets .keys {
+	display: none;
+}
+
 /* One large slide in the middle, with the edges of the next ones showing. */
 .carousel {
 	--slide: 66%;
@@ -2386,6 +2661,46 @@ kbd.face {
 	.chosen {
 		display: none;
 	}
+	.scenarios {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.scenarios .tile {
+		padding-top: calc(var(--u) * 7);
+	}
+	.scenarios .tile b {
+		font-size: calc(var(--u) * 2.6);
+	}
+	.scenarios .tile small {
+		font-size: max(13px, calc(var(--u) * 1.6));
+	}
+	.scenarios .tile span {
+		padding-inline: calc(var(--u) * 1.2);
+	}
+	.cup {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	/* What to do next comes first, since the table fills the screen. */
+	.cup .next {
+		order: -1;
+	}
+	.standings :is(th, td) {
+		padding-inline: calc(var(--u) * 0.6);
+	}
+	.standings td:nth-child(2) {
+		width: auto;
+	}
+	.bracket {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.bug.readout .when {
+		flex: 1 0 100%;
+	}
+	.hud .bug.readout > div:not(.when) {
+		flex: 1;
+		min-width: 0;
+		white-space: normal;
+		padding: calc(var(--u) * 0.5) calc(var(--u) * 0.8);
+	}
 	.setup h2 {
 		font-size: calc(var(--u) * 5.4);
 	}
@@ -2478,12 +2793,33 @@ kbd.face {
 		min-height: 38px;
 		padding-block: 5px;
 	}
+	/* Two to a row, so that they all fit. */
+	.menu {
+		grid-template-columns: auto auto;
+		justify-content: start;
+		column-gap: 24px;
+	}
 	.menu .resume {
+		grid-column: 1 / -1;
 		flex-direction: row;
 		padding-block: 5px;
 		margin-bottom: 14px;
 	}
 	.menu .resume small {
 		margin-top: 0;
+	}
+	/* Side by side along the top, clear of the batter and the thumbstick. */
+	.nets {
+		top: calc(var(--u) * 2.4);
+		grid-auto-flow: column;
+	}
+	.nets button,
+	.is-touch .nets button {
+		grid-template-columns: 1fr;
+		gap: 0;
+		min-width: 104px;
+	}
+	.nets .keys {
+		display: none;
 	}
 }

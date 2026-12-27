@@ -9,6 +9,9 @@ A cricket game for the browser and desktop, presented like a TV broadcast. Pick 
 ![A batter lifting the ball over the leg side under lights at Marine Bay Stadium](docs/screenshot.jpg)
 
 - Full T20 matches, 50-over one-day matches, or 2, 5 and 10 over games
+- Eight scenarios to rescue or defend, with bronze, silver and gold medals
+- The Championship Cup: a group of four or six teams, semi-finals and a final, played over as many sittings as you like
+- Practice nets, with a read-out of your timing, contact, exit speed and direction after every stroke
 - Five grounds with different pitch conditions, including recreations of Lord’s in London (St John’s Wood Ground), the MCG in Melbourne (Yarra Park Stadium) and Newlands in Cape Town (Table Mountain Oval)
 - Choose daylight or floodlights at any of the five grounds. At night, dew settles on the side bowling second: the ball skids on, turns less and is harder to hold
 - Batting on timing and direction, with 15 strokes that depend on the ball you get. On easy, the landing marker turns green when it is time to hit
@@ -39,6 +42,8 @@ The players, kits, sponsors and in-game ground names are fictional. All five gro
 | Simulate the over                                | N                  |            |
 | Pause                                            | Esc                | Start      |
 
+In the practice nets, V or RB changes the bowler, Q and E or the D-pad change the ball, and G or up on the D-pad changes the length. Keys 1 to 5 go straight to a kind of bowler.
+
 Every menu works with the D-pad, A and B, and LB and RB switch tabs. Touch screens get an on-screen stick and buttons.
 
 ## Run it
@@ -62,7 +67,7 @@ Git hooks run Biome and the type checker before each commit, and the tests befor
 ## How it fits together
 
 - `src/sim` holds the laws, ball physics, batting, fielding and AI. It has no rendering code, so a whole match can run in a test.
-- `src/game` plays a match on screen. `director.ts` is the script for each ball, and `camera.ts` has the shots.
+- `src/game` plays a match on screen. `director.ts` is the script for each ball, and `camera.ts` has the shots. `nets.ts` is the same script with nobody in the field and nothing scored.
 - `src/render` draws it with Three.js.
 - `src/ui` and `src/audio` cover the graphics overlay and the sound.
 - `tools/blender` builds the stadiums, `tools/trees` and `tools/crowd` what fills them, and `tools/players` the cricketers: heads, kit, and animation in `tools/players/motion`.
@@ -73,6 +78,8 @@ To play a full match at high speed in headless Chromium, start the dev server an
 ```sh
 node tools/fullmatch.mjs http://localhost:5173 ind pak 20 1
 ```
+
+To see the scenarios, the cup and the nets at desktop and phone sizes, run `node tools/modes.mjs http://localhost:5173 <folder>`, which saves screenshots there.
 
 ## Desktop and Steam
 
@@ -102,7 +109,7 @@ To check all of this against a build, run `npm run build && node tools/offline.m
 
 Vercel builds `main`. Set `VITE_SENTRY_DSN` to turn on error reporting and match metrics. Add `SENTRY_AUTH_TOKEN` to upload source maps as well.
 
-The match metrics are `match.started`, `match.resumed`, `match.ended` and `match.duration`. Each has the teams, ground, overs and difficulty, and the last two have an `outcome` of won, lost, watched, left ("Save and leave") or failed. A match with no end is one where the player closed the game. `src/telemetry.ts` sends them. Nothing is sent for `?auto` runs or for players who turn reports off in Settings.
+The match metrics are `match.started`, `match.resumed`, `match.ended` and `match.duration`. Each has the teams, ground, overs and difficulty, and the last two have an `outcome` of won, lost, watched, left ("Save and leave") or failed. The `mode` is play, watch, scenario or tournament. A match with no end is one where the player closed the game. `src/telemetry.ts` sends them. Nothing is sent for `?auto` runs or for players who turn reports off in Settings.
 
 ## Credits
 

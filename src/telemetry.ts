@@ -65,7 +65,7 @@ export const tag = (k: string, v: string) => Sentry.setTag(k, v);
 
 /** What a match was, on every metric about it. Has nothing that says who played. */
 export interface MatchFacts {
-	mode: "play" | "watch";
+	mode: "play" | "watch" | "scenario" | "tournament";
 	/** The side the player picked, or the first one picked when watching. */
 	team: string;
 	opponent: string;

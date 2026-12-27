@@ -10,21 +10,28 @@ import { linesFor } from "./audio/lines.ts";
 import { defaultOpponent, type Sides, TEAMS, type TeamId } from "./data/teams.ts";
 import { type TimeOfDay, VENUES, type VenueId } from "./data/venues.ts";
 import { Abandoned } from "./game/clock.ts";
-import { Director } from "./game/director.ts";
+import { Director, type MatchOptions } from "./game/director.ts";
 import { Input } from "./game/input.ts";
+import { Nets } from "./game/nets.ts";
 import { isScene } from "./game/opening.ts";
 import { Stage } from "./game/stage.ts";
 import { keepOffline, reachable } from "./offline.ts";
-import { desktop, save } from "./platform.ts";
+import { desktop, load, save } from "./platform.ts";
 import { Career } from "./profile.ts";
 import { Loader } from "./render/assets.ts";
 import { detectQuality, QUALITY, type QualityName } from "./render/quality.ts";
+import type { Difficulty } from "./sim/ai.ts";
+import type { Match, MatchResult } from "./sim/rules.ts";
 import { restoreMatch, type SavedMatch, saveMatch } from "./sim/savegame.ts";
+import { buildScenario, enter, gradeScenario, openBook, type ScenarioBook, scenarioById } from "./sim/scenarios.ts";
+import { enterResult, openTournament, playerFixture, summarise, type Tournament } from "./sim/tournament.ts";
 import { doing, log, type MatchFacts, matchEnded, matchStarted, type Outcome, report, tag } from "./telemetry.ts";
 import { boot } from "./ui/boot.ts";
 import { h } from "./ui/dom.ts";
 import { Hud } from "./ui/hud.ts";
+import type { Destination } from "./ui/modes.ts";
 import { moveMenu } from "./ui/nav.ts";
+import { NetsHud } from "./ui/nets.ts";
 import { usePrompts } from "./ui/prompts.ts";
 import { loadSettings, MAP_SCALE, type Settings, saveSettings, settingsScreen } from "./ui/settings.ts";
 import { howTo, titleScreen } from "./ui/title.ts";
@@ -37,6 +44,22 @@ const turbo = Number(q.get("turbo") ?? 0);
 const phase = (to: "title" | "ready" | "finished") => {
 	document.documentElement.dataset.phase = to;
 };
+
+/** A match that is part of something else, with everything about it settled before it starts. */
+interface Occasion {
+	mode: "scenario" | "tournament";
+	sides: Sides;
+	human: TeamId;
+	venue: VenueId;
+	time: TimeOfDay;
+	overs: number;
+	difficulty: Difficulty;
+	/** Start from here instead of with the toss. */
+	resume?: MatchOptions["resume"];
+	/** Given a save after every ball, so that the match can be left and picked up again. Nothing once it has a result. */
+	keep?(saved?: SavedMatch): void;
+	finished(m: Match, result: MatchResult, played: number): void;
+}
 
 class App {
 	private readonly ui = document.querySelector("#ui") as HTMLElement;
@@ -143,22 +166,107 @@ class App {
 			phase("finished");
 			return;
 		}
+		let back: Destination | undefined;
 		for (;;) {
-			await this.prepare(this.settings.venue, [this.settings.team, this.settings.opponent], this.settings.time);
+			// Between matches of a cup or goes at a scenario, stay at the ground they are already at.
+			if (!back || !this.stage)
+				await this.prepare(this.settings.venue, [this.settings.team, this.settings.opponent], this.settings.time);
 			this.idleCamera();
 			this.atTitle = true;
 			doing("title");
 			void this.audio.music("theme", true);
 			desktop?.presence("#Status_Menu");
-			const chosen = titleScreen(this.ui, this.settings, this.career, { input: this.input, apply: this.apply });
+			const hooks = { input: this.input, apply: this.apply };
+			const chosen = titleScreen(this.ui, this.settings, this.career, hooks, back);
 			document.title = "Eden Cricket Sim";
 			phase("title");
 			void keepOffline();
-			const from = await chosen;
+			const start = await chosen;
 			this.atTitle = false;
 			this.audio.unlock();
-			await this.playMatch(undefined, from);
+			back = undefined;
+			if (start.mode === "scenario") back = await this.playScenario(start.id);
+			else if (start.mode === "tournament") back = await this.playFixture();
+			else if (start.mode === "nets") back = await this.playNets();
+			else await this.playMatch(undefined, start.from);
 		}
+	}
+
+	private async playScenario(id: string): Promise<Destination> {
+		const s = scenarioById(id);
+		if (!s) return { mode: "scenario", id };
+		let back: Destination = { mode: "scenario", id };
+		await this.playMatch(undefined, undefined, {
+			...s,
+			mode: "scenario",
+			sides: [s.human, s.opponent],
+			difficulty: this.settings.difficulty,
+			resume: buildScenario(s),
+			finished: (m, result, played) => {
+				const grade = gradeScenario(s, m, played);
+				const book = openBook(load<ScenarioBook>("scenarios"));
+				const best = enter(book, id, grade);
+				save("scenarios", book);
+				back = { mode: "scenario", id, grade, text: result.text, best };
+			},
+		});
+		return back;
+	}
+
+	/** The player's next match in the cup. */
+	private async playFixture(): Promise<Destination> {
+		const cup = openTournament(load<Tournament>("tournament"));
+		const f = cup && playerFixture(cup);
+		if (!cup || !f) return { mode: "tournament" };
+		const resume = cup.match && restoreMatch(cup.match);
+		if (cup.match && !resume) report(new Error("Saved cup match could not be restored"), "Restore");
+		const { human, overs, difficulty } = cup;
+		await this.playMatch(undefined, undefined, {
+			mode: "tournament",
+			sides: f.sides,
+			human,
+			overs,
+			difficulty,
+			venue: f.venue,
+			time: f.time,
+			resume,
+			keep: (saved) => {
+				// Hold on to the last one until the result is written down.
+				if (!saved) return;
+				cup.match = saved;
+				save("tournament", cup);
+			},
+			finished: (m) => {
+				enterResult(cup, f.id, summarise(m));
+				save("tournament", cup);
+			},
+		});
+		return { mode: "tournament" };
+	}
+
+	/** Batting practice, until the player has had enough. */
+	private async playNets(): Promise<Destination> {
+		const {
+			team: human,
+			opponent,
+			venue,
+			time = VENUES[venue].time,
+			difficulty,
+			autoRun,
+			autoPosition,
+		} = this.settings;
+		const sides: Sides = [human, opponent];
+		await this.prepare(venue, sides, time);
+		const hud = new NetsHud(this.ui, (a) => this.input.emit(a));
+		void this.audio.preload([]);
+		void this.audio.enterGround();
+		const untouch = this.input.touch ? touchControls(this.ui, this.input) : undefined;
+		const options = { venue, difficulty, human, autoRun, autoPosition };
+		const nets = new Nets(this.stage as Stage, hud, this.audio, this.input, options, sides);
+		doing("playing");
+		log("Nets started", { venue, team: human, difficulty });
+		await this.perform(nets, hud, untouch);
+		return { mode: "nets" };
 	}
 
 	/** Load the ground if it is not the one already standing. */
@@ -230,7 +338,8 @@ class App {
 	private idleCamera() {
 		const stage = this.stage as Stage;
 		stage.setEnd(false);
-		stage.setFielding(this.settings.opponent);
+		// Whoever is at the ground, which after a cup match need not be the sides last picked for a single one.
+		stage.setFielding(this.loaded?.opponent ?? this.settings.opponent);
 		stage.ballHolder = undefined;
 		stage.ball.object.visible = false;
 		stage.mood = 0.3;
@@ -254,7 +363,7 @@ class App {
 		});
 	}
 
-	private async playMatch(forced?: TeamId | null, from?: SavedMatch) {
+	private async playMatch(forced?: TeamId | null, from?: SavedMatch, event?: Occasion) {
 		const restored = from && restoreMatch(from);
 		if (from && !restored) {
 			save("match", undefined);
@@ -262,12 +371,13 @@ class App {
 		}
 		const back = restored ? from : undefined;
 		const s = this.settings;
-		const { overs, venue, difficulty, time = VENUES[venue].time } = back ?? s;
-		const sides: Sides = restored?.match.sides ?? [s.team, s.opponent];
+		const { overs, venue, difficulty, time = VENUES[venue].time } = event ?? back ?? s;
+		const resume = event?.resume ?? restored;
+		const sides: Sides = resume?.match.sides ?? event?.sides ?? [s.team, s.opponent];
 		await this.prepare(venue, sides, time);
 		const stage = this.stage as Stage;
-		const human = back ? back.human : s.spectate ? undefined : s.team;
-		const hud = new Hud(this.ui, (a) => this.input.emit(a));
+		const human = event ? event.human : back ? back.human : s.spectate ? undefined : s.team;
+		const hud = new Hud(this.ui, (a) => this.input.emit(a), event?.mode === "scenario" ? "challenge" : "match");
 		hud.visible(false);
 		void this.audio.preload(linesFor(venue, sides));
 		void this.audio.enterGround();
@@ -275,12 +385,16 @@ class App {
 
 		// The toss.
 		let first = forced && sides.includes(forced) ? forced : sides[Math.random() < 0.5 ? 0 : 1];
-		if (!back && !forced && human) {
-			if (Math.random() < 0.5) first = (await hud.toss()) === "bat" ? human : s.opponent;
-			else first = Math.random() < 0.55 ? human : s.opponent;
+		if (!resume && !forced && human) {
+			const other = sides[0] === human ? sides[1] : sides[0];
+			if (Math.random() < 0.5) first = (await hud.toss()) === "bat" ? human : other;
+			else first = Math.random() < 0.55 ? human : other;
 		}
 		const seed = q.get("seed");
 		const test = q.has("auto") && !q.has("career");
+		// A scenario starts with runs the player did not make, so it has medals of its own and stays out of the career.
+		const counts = event?.mode !== "scenario";
+		const keep = event ? event.keep : (saved?: SavedMatch) => save("match", saved);
 		this.career.newMatch();
 		const director = new Director(
 			stage,
@@ -297,12 +411,13 @@ class App {
 				seed: seed ? Number(seed) : undefined,
 				// For a look at particular shots, e.g. ?auto=watch&opening=crowd,practice
 				opening: q.get("opening")?.split(",").filter(isScene),
-				resume: restored,
+				resume,
+				leave: event && "Continue",
 				watch: test
 					? undefined
 					: {
 							ball: (b, m, reviews) => {
-								if (b) this.career.ball(b);
+								if (b && counts) this.career.ball(b);
 								const saved = saveMatch(m, {
 									venue,
 									time,
@@ -311,15 +426,16 @@ class App {
 									reviews,
 									analytics: director.analytics.toJSON(),
 								});
-								save("match", m.result ? undefined : saved);
+								keep?.(m.result ? undefined : saved);
 								desktop?.presence("#Status_Match", { score: saved.summary, ground: VENUES[venue].name });
 							},
-							review: (won) => won && this.career.reviewWon(),
+							review: (won) => won && counts && this.career.reviewWon(),
 							finished: (m, r, played) => {
-								save("match", undefined);
+								if (event) event.finished(m, r, played);
+								else save("match", undefined);
 								// Counted here, since leaving during the celebrations is not leaving early.
 								this.endMatch?.(!human ? "watched" : r.winner === human ? "won" : "lost");
-								if (!human) return;
+								if (!human || !counts) return;
 								this.career.finished(m, r, { human, venue, difficulty, played });
 								const { wins, runs, wickets } = this.career.profile.totals;
 								desktop?.stats({ WINS: wins, RUNS: runs, WICKETS: wickets });
@@ -328,12 +444,9 @@ class App {
 			},
 			first === sides[0] ? sides : [sides[1], sides[0]],
 		); // prettier-ignore
-		this.director = director;
-		director.onPause = () => this.pause(hud);
-		this.hud = hud;
 		const team = human ?? sides[0];
 		const facts: MatchFacts = {
-			mode: human ? "play" : "watch",
+			mode: event?.mode ?? (human ? "play" : "watch"),
 			team,
 			opponent: sides[0] === team ? sides[1] : sides[0],
 			venue,
@@ -345,12 +458,22 @@ class App {
 			this.endMatch = undefined;
 			matchEnded(facts, outcome, director.clock.real);
 		};
-		matchStarted(facts, !!back);
+		matchStarted(facts, counts && !!resume);
 		doing("playing");
-		log("Match started", { overs, venue, team: human ?? "watch", difficulty, resumed: !!back });
+		log("Match started", { overs, venue, team: human ?? "watch", difficulty, resumed: !!resume });
+		await this.perform(director, hud, untouch);
+	}
+
+	/** Run what has been set up until it is over or the player leaves, then clear it all away. */
+	private async perform(director: Director, hud: Hud, untouch?: () => void) {
+		this.director = director;
+		director.onPause = () => this.pause(hud);
+		this.hud = hud;
+		const { stage } = director;
 		if (q.has("debug") || q.has("auto"))
 			Object.assign(window, { eden: { director, stage, hud, input: this.input, THREE } });
-		document.title = `${TEAMS[sides[0]].name} v ${TEAMS[sides[1]].name} | Eden`;
+		const [first, second] = director.match.sides;
+		document.title = `${TEAMS[first].name} v ${TEAMS[second].name} | Eden`;
 		phase("ready");
 		let failure: unknown;
 		try {

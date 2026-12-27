@@ -3,7 +3,13 @@ import type { DesktopBridge, SaveName } from "../desktop/src/bridge.d.ts";
 /** Present when the game runs in its own window rather than a browser tab. */
 export const desktop: DesktopBridge | undefined = window.desktop;
 
-const KEYS: Record<SaveName, string> = { profile: "eden.profile", match: "eden.match", settings: "eden.settings" };
+const KEYS: Record<SaveName, string> = {
+	profile: "eden.profile",
+	match: "eden.match",
+	scenarios: "eden.scenarios",
+	tournament: "eden.tournament",
+	settings: "eden.settings",
+};
 
 /** Read a save. Damaged or missing saves come back as undefined, never as an error. */
 export function load<T>(name: SaveName): T | undefined {
