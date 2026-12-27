@@ -1,17 +1,12 @@
 // Slow the game right down around bat-on-ball and fielding to inspect the animation.
 // node tools/slowmo.mjs <url> <outdir> <contact|field> [skip balls]
 import { chromium } from "playwright";
+import { GPU } from "./gpu.mjs";
 
 const [url, out, what = "contact", skip = "0"] = process.argv.slice(2);
 const browser = await chromium.launch({
 	channel: "chromium",
-	args: [
-		"--use-angle=vulkan",
-		"--enable-features=Vulkan",
-		"--enable-gpu",
-		"--ignore-gpu-blocklist",
-		"--enable-unsafe-swiftshader",
-	],
+	args: [...GPU, "--enable-unsafe-swiftshader"],
 });
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 page.on("pageerror", (e) => console.log("[pageerror]", e.stack?.slice(0, 900)));

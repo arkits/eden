@@ -1,17 +1,12 @@
 // Watch the running dev server play a match in headless Chromium and save frames.
 // node tools/play.mjs <url> <outdir> <seconds between shots> <count>
 import { chromium } from "playwright";
+import { GPU } from "./gpu.mjs";
 
 const [url, out, every = "2", count = "12"] = process.argv.slice(2);
 const browser = await chromium.launch({
 	channel: "chromium",
-	args: [
-		"--use-angle=vulkan",
-		"--enable-features=Vulkan",
-		"--enable-gpu",
-		"--ignore-gpu-blocklist",
-		"--enable-unsafe-swiftshader",
-	],
+	args: [...GPU, "--enable-unsafe-swiftshader"],
 });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 page.on(

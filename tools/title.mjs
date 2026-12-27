@@ -1,10 +1,11 @@
 // Screenshot the menus and the start of a match, desktop and phone: node tools/title.mjs <url> <outdir>
 import { chromium } from "playwright";
+import { GPU } from "./gpu.mjs";
 
 const [url, out] = process.argv.slice(2);
 const browser = await chromium.launch({
 	channel: "chromium",
-	args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--enable-gpu", "--ignore-gpu-blocklist"],
+	args: GPU,
 });
 for (const [name, o] of Object.entries({
 	desktop: { viewport: { width: 1600, height: 900 } },

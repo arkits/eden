@@ -2,6 +2,7 @@
 // node tools/store/stills.mjs <dev server url> <out dir> [scene ...] [--draft]
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
+import { GPU } from "../gpu.mjs";
 
 const args = process.argv.slice(2);
 const draft = args.includes("--draft");
@@ -103,7 +104,7 @@ for (const [venue, time] of Object.entries({
 
 const browser = await chromium.launch({
 	channel: "chromium",
-	args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--enable-gpu", "--ignore-gpu-blocklist"],
+	args: GPU,
 });
 for (const [name, s] of Object.entries(SCENES)) {
 	if (only.length && !only.includes(name)) continue;

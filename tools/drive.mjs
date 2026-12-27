@@ -1,16 +1,11 @@
 // Play as a human in headless Chromium: node tools/drive.mjs <url> <outdir>
 import { chromium } from "playwright";
+import { GPU } from "./gpu.mjs";
 
 const [url, out, mode = "bat", every = "350", count = "40"] = process.argv.slice(2);
 const browser = await chromium.launch({
 	channel: "chromium",
-	args: [
-		"--use-angle=vulkan",
-		"--enable-features=Vulkan",
-		"--enable-gpu",
-		"--ignore-gpu-blocklist",
-		"--enable-unsafe-swiftshader",
-	],
+	args: [...GPU, "--enable-unsafe-swiftshader"],
 });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 page.on(

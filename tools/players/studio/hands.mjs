@@ -2,13 +2,14 @@
 // Two rows, seen from the side and from the front, evenly spaced in time.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
+import { GPU } from "../../gpu.mjs";
 
 const [out, costume, ...clips] = process.argv.slice(2);
 const N = 8;
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({
 	channel: "chromium",
-	args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--enable-gpu", "--ignore-gpu-blocklist"],
+	args: GPU,
 });
 const page = await browser.newPage({ viewport: { width: 1980, height: 560 } });
 page.on("pageerror", (e) => console.log("ERR", e.message));

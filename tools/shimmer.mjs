@@ -4,11 +4,12 @@
 // node tools/shimmer.mjs <url> <outdir> [quality] [venue]
 import { writeFileSync } from "node:fs";
 import { chromium } from "playwright";
+import { GPU } from "./gpu.mjs";
 
 const [url, out, quality = "high", venue = "marine"] = process.argv.slice(2);
 const browser = await chromium.launch({
 	channel: "chromium",
-	args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--enable-gpu", "--ignore-gpu-blocklist"],
+	args: GPU,
 });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 page.on(

@@ -4,13 +4,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { GPU } from "../../gpu.mjs";
 
 const [out, script, q = "ultra", venue = "shalimar", size = "1600x900", port = "5199"] = process.argv.slice(2);
 const [width, height] = size.split("x").map(Number);
 const { default: shots } = await import(pathToFileURL(resolve(script)).href);
 const browser = await chromium.launch({
 	channel: "chromium",
-	args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--enable-gpu", "--ignore-gpu-blocklist"],
+	args: GPU,
 });
 const page = await browser.newPage({ viewport: { width, height } });
 page.on("pageerror", (e) => console.log("ERR", e.message));

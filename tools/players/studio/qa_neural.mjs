@@ -2,15 +2,12 @@
 // Usage: node tools/players/studio/qa_neural.mjs [outdir] (with Vite dev server running on port 5199)
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
+import { GPU } from "../../gpu.mjs";
 
 const out = process.argv[2] ?? "tools/out/renders/qa";
 mkdirSync(out, { recursive: true });
 
-const launchArgs =
-	process.platform === "darwin"
-		? ["--enable-gpu", "--ignore-gpu-blocklist"]
-		: ["--use-angle=vulkan", "--enable-features=Vulkan", "--enable-gpu", "--ignore-gpu-blocklist"];
-const browser = await chromium.launch({ args: launchArgs });
+const browser = await chromium.launch({ args: GPU });
 const page = await browser.newPage({ viewport: { width: 1680, height: 640 } });
 page.on("pageerror", (e) => console.log("PAGEERR", e.message));
 page.on("console", (m) => {

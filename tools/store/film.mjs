@@ -7,6 +7,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { chromium } from "playwright";
+import { GPU } from "../gpu.mjs";
 import { SCENES } from "./scenes.mjs";
 
 const [url, mode, name, from = "0", to = "600", out] = process.argv.slice(2);
@@ -35,7 +36,7 @@ for (const d of readdirSync(audio))
 const shoot = mode === "shoot";
 const browser = await chromium.launch({
 	channel: "chromium",
-	args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--enable-gpu", "--ignore-gpu-blocklist"],
+	args: GPU,
 });
 const page = await browser.newPage({
 	viewport: shoot ? { width: 1920, height: 1080 } : { width: 640, height: 360 },

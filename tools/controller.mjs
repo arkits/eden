@@ -1,11 +1,12 @@
 // Play through the menus and a match with nothing but a pretend controller, the way a Steam Deck player would.
 // node tools/controller.mjs <base url> [folder for screenshots]
 import { chromium } from "playwright";
+import { GPU } from "./gpu.mjs";
 
 const [base, out] = process.argv.slice(2);
 const browser = await chromium.launch({
 	channel: "chromium",
-	args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--enable-gpu", "--ignore-gpu-blocklist"],
+	args: GPU,
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const problems = [];

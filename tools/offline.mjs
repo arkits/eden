@@ -2,6 +2,7 @@
 // npm run build && node tools/offline.mjs [folder for screenshots]
 import { chromium } from "playwright";
 import { preview } from "vite";
+import { GPU } from "./gpu.mjs";
 
 const out = process.argv[2];
 const serve = () => preview({ preview: { port: 4199, strictPort: true }, logLevel: "error" });
@@ -13,7 +14,7 @@ const expect = (ok, what) => {
 };
 const browser = await chromium.launch({
 	channel: "chromium",
-	args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--enable-gpu", "--ignore-gpu-blocklist"],
+	args: GPU,
 });
 let server = await serve();
 /** A new player, online. */

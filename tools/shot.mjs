@@ -1,17 +1,12 @@
 // Dev helper: drive the running dev server in headless Chromium and save screenshots.
 // node tools/shot.mjs <url> <outdir> <name>=<js expression> ...
 import { chromium } from "playwright";
+import { GPU } from "./gpu.mjs";
 
 const [url, out, ...shots] = process.argv.slice(2);
 const browser = await chromium.launch({
 	channel: "chromium",
-	args: [
-		"--use-angle=vulkan",
-		"--enable-features=Vulkan",
-		"--enable-gpu",
-		"--ignore-gpu-blocklist",
-		"--enable-unsafe-swiftshader",
-	],
+	args: [...GPU, "--enable-unsafe-swiftshader"],
 });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 page.on("console", (m) => console.log(`[${m.type()}]`, m.text().slice(0, 600)));

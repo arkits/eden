@@ -1,17 +1,12 @@
 // Run a list of steps against a live match and save a frame after each.
 // node tools/probe.mjs <url> <outdir> <step> ...   step: key:Enter | down:ArrowLeft | up:ArrowLeft | wait:800 | shot:name | eval:js | until:js
 import { chromium } from "playwright";
+import { GPU } from "./gpu.mjs";
 
 const [url, out, ...steps] = process.argv.slice(2);
 const browser = await chromium.launch({
 	channel: "chromium",
-	args: [
-		"--use-angle=vulkan",
-		"--enable-features=Vulkan",
-		"--enable-gpu",
-		"--ignore-gpu-blocklist",
-		"--enable-unsafe-swiftshader",
-	],
+	args: [...GPU, "--enable-unsafe-swiftshader"],
 });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 page.on(
