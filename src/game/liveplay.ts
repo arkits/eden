@@ -41,6 +41,8 @@ interface State {
 	throwing: boolean;
 	/** Which way they are throwing. */
 	aim?: number;
+	/** The way round to it for a throw on the turn, and how much of the clip's own travel is behind them. */
+	spin?: { from: number; by: number; gone: THREE.Vector3 };
 	/** Seconds until they react to a dropped catch. */
 	shock?: number;
 	/** Finish the clip that was running when play began: a bowler's follow-through, or a dive for a wide. */
@@ -55,13 +57,23 @@ function mindRope(v: THREE.Vector3, at: THREE.Vector3, most: (room: number) => n
 }
 
 /** Clips that end up on the grass, so getting out of them takes a while. */
-export const DOWN = /dive|keep_take_|slide|catch_(leap|scoop|prone)|lie_/;
+export const DOWN = /dive|keep_take_|slide|catch_(leap|scoop|prone|slip)|lie_/;
 /** What they do once a catch is safe, from `at` seconds into the clip that took it. */
-const PROUD: Record<string, { clip: string; at: number; keeper?: boolean }> = {
+const PROUD: Record<string, { clip: string; at: number; from?: number; keeper?: boolean }> = {
 	dive_L: { clip: "lie_ball_up", at: 1.05 },
+	catch_slip_L: { clip: "lie_ball_up", at: 0.82 },
+	// Already lying as the other clip has them at that moment.
+	catch_slip_R: { clip: "catch_prone_hold", at: 0.6, from: 0.8333 },
 	keep_take: { clip: "keep_rise", at: 0.75, keeper: true },
 	catch_low: { clip: "keep_rise", at: 0.75, keeper: true },
 };
+/** Fielders whose place is within this many metres of the striker's stumps go for a low one on reflex. */
+const CLOSE = 18;
+/** Angle to the target from which a throw is made on the turn, and past which a right-hander goes round by their left. */
+const ON_THE_TURN = 1.3;
+const THE_LONG_WAY = 1.75;
+/** Seconds into `throw_turn` by which the feet have come round. */
+const ROUND = 0.32;
 /** Batters dive when they would be home, or short, by less than this many seconds. */
 const DIVE = { short: 0.45, home: 0.17 };
 /** Seconds into the dive at which the bat is at full stretch, and how far ahead of the hips its toe is then. */
@@ -175,9 +187,9 @@ export class LivePlay {
 		stage.ballHolder = undefined;
 		this.states = play.fielders.map((f) => {
 			const actor = stage.fielder(f.player.id);
-			const bowling = f.player.id === bowlerId && /^bowl_(fast|spin)$/.test(actor.clip);
+			const bowling = f.player.id === bowlerId && /^bowl_(fast|sling|spin|legspin)$/.test(actor.clip);
 			// The keeper may already be diving for a wide that the batter then reached.
-			return { f, actor, throwing: false, busy: bowling || /^keep_take_[LR]$/.test(actor.clip) };
+			return { f, actor, throwing: false, busy: bowling || /^keep_(take|leg)_[LR]$/.test(actor.clip) };
 		});
 		this.backing = backing;
 		// The non-striker runs on the side they are standing, and the striker on the other.
@@ -299,12 +311,17 @@ export class LivePlay {
 		const next = PROUD[act.clip];
 		if (!next || time < next.at || (next.keeper && f.role !== "keeper")) return;
 		const pos = actor.group.position;
-		actor.play(next.clip, { fade: 0.3, travel: false, next: "idle" });
+		const from = next.from ?? 0;
+		// Going on with the same dive, the hands stay together round the ball.
+		const receive = from ? { point: act.point, grab: from - time + act.grab } : undefined;
+		actor.play(next.clip, { from, fade: from ? 0.12 : 0.3, travel: false, receive, next: "idle" });
 		act.clip = next.clip;
-		act.grab = 0;
+		act.grab = from;
 		act.landed = this.play.t;
 		act.heading = actor.heading;
-		act.root.set(0, 0, 0);
+		act.root.copy(rootAt(actor.infoOf(next.clip), from)).setY(0);
+		if (actor.lefty) act.root.x *= -1;
+		act.root.multiplyScalar(actor.width).applyAxisAngle(UP, act.heading);
 		act.carry.set(0, 0, 0);
 		act.to.copy(pos);
 	}
@@ -316,6 +333,13 @@ export class LivePlay {
 		if (act !== "catchHigh" || again || relay || height < 2.2 || f.role !== "field" || f.speed > 2) return false;
 		const v = this.play.velocity();
 		return Math.hypot(v.x, v.z) > -1.7 * v.y;
+	}
+
+	/** Close in there is no time for a step: they go down and across from where they stand. */
+	private reflex({ f }: State) {
+		const { act, height } = f.plan as NonNullable<Fielder["plan"]>;
+		const close = f.role === "field" && dist2d(f.home, { x: 0, z: STUMPS_Z }) < CLOSE;
+		return close && act === "dive" && height < 0.8 && f.speed <= 2.7;
 	}
 
 	private begin(s: State) {
@@ -346,7 +370,8 @@ export class LivePlay {
 		} else if (plan.act === "dive" && plan.height < 1.22) {
 			const toLeft = left > 0;
 			// The clips are mirrored a second time on a left-arm player.
-			clip = `${keeper ? "keep_take" : "dive"}_${toLeft !== actor.lefty ? "L" : "R"}`;
+			const how = keeper ? "keep_take" : this.reflex(s) ? "catch_slip" : "dive";
+			clip = `${how}_${toLeft !== actor.lefty ? "L" : "R"}`;
 			if (moving) heading = line - (toLeft ? 1 : -1) * 1.12;
 		} else if (plan.act.startsWith("pickup") && plan.height < 0.27) {
 			clip = moving ? "pickup_run" : "pickup_still";
@@ -473,9 +498,11 @@ export class LivePlay {
 			// Keep sprinting until the final stride. A slide needs more lead-in.
 			const lead = f.plan.again
 				? Infinity
-				: f.plan.act === "dive" || f.plan.act === "ropeDive" || this.leaps(s)
-					? 0.57
-					: clamp(2.05 / Math.max(f.speed, 1), 0.33, 0.51);
+				: this.reflex(s)
+					? 0.38
+					: f.plan.act === "dive" || f.plan.act === "ropeDive" || this.leaps(s)
+						? 0.57
+						: clamp(2.05 / Math.max(f.speed, 1), 0.33, 0.51);
 			if (f.plan.at - play.t <= lead) this.begin(s);
 		}
 		const act = s.act;
@@ -540,18 +567,43 @@ export class LivePlay {
 			if (end && left < 0.6) {
 				const d = Math.hypot(f.x, end * STUMPS_Z - f.z);
 				s.throwing = true;
-				const clip = d < 24 ? "throw_under" : "throw_over";
+				const aim = Math.atan2(-f.x, end * STUMPS_Z - f.z);
+				let by = wrapAngle(aim - actor.heading);
+				// Too far round to face it first, and no time to: the throw comes out of the turn.
+				const turning = Math.abs(by) > ON_THE_TURN && !DOWN.test(actor.clip) && (d >= 24 || (!!play.running && d > 8));
+				const clip = turning ? "throw_turn" : d < 24 ? "throw_under" : "throw_over";
+				if (turning) {
+					// The back foot is the pivot, so the front shoulder has less far to go this way.
+					const way = actor.lefty ? -1 : 1;
+					if (by * way < -THE_LONG_WAY) by += 2 * Math.PI * way;
+					s.spin = { from: actor.heading, by, gone: new THREE.Vector3() };
+				} else s.spin = undefined;
 				const releaseTime = actor.infoOf(clip).events.release;
 				actor.play(clip, {
 					speed: clamp(releaseTime / Math.max(0.1, left), 0.8, 2.2),
 					until: releaseTime,
 					// Up off the turf takes longer than turning to throw.
-					fade: DOWN.test(actor.clip) ? 0.3 : 0.16,
+					fade: DOWN.test(actor.clip) ? 0.3 : turning ? 0.22 : 0.16,
 					travel: false,
 				});
 				actor.sync(0);
-				s.aim = Math.atan2(-f.x, end * STUMPS_Z - f.z);
+				s.aim = aim;
 			}
+		}
+		if (s.throwing && s.spin && actor.clip === "throw_turn") {
+			// Round on the back foot, then over the front one, wherever the pick-up was still taking them.
+			const { from, by, gone } = s.spin;
+			f.heading = s.aim as number;
+			actor.heading = wrapAngle(from + by * smoothstep(0, ROUND, actor.time));
+			const at = rootAt(actor.infoOf(actor.clip), actor.time).setY(0).multiplyScalar(actor.width);
+			if (actor.lefty) at.x *= -1;
+			at.applyAxisAngle(UP, f.heading);
+			f.x += at.x - gone.x;
+			f.z += at.z - gone.z;
+			gone.copy(at);
+			pos.set(f.x, 0, f.z);
+			if (actor.done) s.throwing = false;
+			return;
 		}
 		pos.set(f.x, 0, f.z);
 		if (actor.clip === "keep_stump") {

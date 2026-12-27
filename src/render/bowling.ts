@@ -29,6 +29,19 @@ const STYLE_INDEX: Record<BowlStyle, number> = {
 	orthodox: 4,
 };
 
+export type BowlingClip = "bowl_fast" | "bowl_sling" | "bowl_spin" | "bowl_legspin";
+/** Arm slot from which a fast bowler slings it, out beyond the shoulder. */
+const SLINGY = 0.45;
+/** Arm slot already drawn into a clip, so that the controller only adds what this bowler has on top of it. */
+const DRAWN_SLOT: Partial<Record<string, number>> = { bowl_sling: 0.65, bowl_legspin: 0.35 };
+
+/** The action a bowler has: how they spin it, and how low their arm comes over. */
+export function bowlingClip(style: BowlStyle, armSlot: number): BowlingClip {
+	if (style === "legspin") return "bowl_legspin";
+	if (style === "offspin" || style === "orthodox") return "bowl_spin";
+	return style === "fast" && armSlot > SLINGY ? "bowl_sling" : "bowl_fast";
+}
+
 const N_DOF = 16;
 const IN_DIM = 18;
 
@@ -65,7 +78,7 @@ export class BowlingController {
 	): boolean {
 		if (!neural?.bowling) return false;
 		const isRunup = clip === "bowl_run" || clip === "jog";
-		const isAction = clip === "bowl_fast" || clip === "bowl_spin";
+		const isAction = /^bowl_(fast|sling|spin|legspin)$/.test(clip);
 		if (!isRunup && !isAction) return false;
 
 		const tau = clamp(duration > 1e-4 ? time / duration : 0, 0, 1);
@@ -91,7 +104,9 @@ export class BowlingController {
 		o[12] = spinTurn;
 		o[13] = clamp(delivery.effort, 0, 1);
 		o[14] = paceNorm;
-		o[15] = clamp(delivery.armSlot ?? personality.armSlot, -1, 1);
+		// The run-up counts the slot of the action it leads into, so that nothing changes as one becomes the other.
+		const slot = delivery.armSlot ?? personality.armSlot;
+		o[15] = clamp(slot - (DRAWN_SLOT[isAction ? clip : bowlingClip(delivery.style, slot)] ?? 0), -1, 1);
 		o[16] = clamp(delivery.sideOn ?? personality.sideOn, -1, 1);
 		o[17] = isRunup ? 1 : 0;
 

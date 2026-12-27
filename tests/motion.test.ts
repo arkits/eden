@@ -110,8 +110,8 @@ describe("clips", () => {
 		for (const n of Object.keys(clips)) {
 			if (/^(drive|cut|pull|hook|sweep|flick|loft|slog|defend|late_cut|leave)/.test(n))
 				event(n, "contact", "contactPoint");
-			if (/^(bowl_fast|bowl_spin|throw)/.test(n)) event(n, "release", "releasePoint");
-			if (/^(dive|catch|pickup|slide_stop|keep_take)/.test(n)) event(n, "grab", "grabPoint");
+			if (/^(bowl_(fast|sling|spin|legspin)$|throw)/.test(n)) event(n, "release", "releasePoint");
+			if (/^(dive|catch|pickup|slide_stop|keep_take|keep_leg)/.test(n)) event(n, "grab", "grabPoint");
 			if (n === "bat_punch") event(n, "touch", "touchPoint");
 		}
 	});

@@ -6,6 +6,7 @@ import { approachSpeed, battingStyle, type RunUp, runUp, timeToRelease } from ".
 import { isSpin, type Player, type Sides, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
 import { crowdSides, VENUES, type Venue, type VenueId } from "../data/venues.ts";
 import type { BallReport } from "../profile.ts";
+import { type BowlingClip, bowlingClip } from "../render/bowling.ts";
 import { type Actor, contactAt, rootAt } from "../render/players.ts";
 import {
 	aiField,
@@ -211,7 +212,7 @@ export interface BallScene {
 	runUp: RunUp;
 	from: Vec3;
 	/** Bowler's root position when the delivery clip starts, and when the run-up starts. */
-	clip: "bowl_fast" | "bowl_spin";
+	clip: BowlingClip;
 	startX: number;
 	clipZ: number;
 	runZ: number;
@@ -924,8 +925,8 @@ export class Director {
 		stage.umpires.leg.play("ump_idle", { fade: 0 });
 
 		// Work back from the release point to where the bowler starts.
-		const clip = spin ? "bowl_spin" : "bowl_fast";
 		const bowlerActor = stage.fielder(bowler.id);
+		const clip = bowlingClip(bowler.bowl?.style ?? "medium", bowlerActor.personality.armSlot);
 		const info = bowlerActor.infoOf(clip);
 		const rp = info.releasePoint as [number, number, number];
 		const at = rootAt(info, info.events.release as number);

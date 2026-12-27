@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { clamp, smoothstep, type Vec3 } from "../core/math.ts";
 import { type Actor, rootAt } from "../render/players.ts";
+import { STUMPS_Z } from "../sim/ballistics.ts";
 
 /** Seconds before the ball reaches the keeper at which they can start to dive for it. */
 export const DIVE_LEAD = 0.5;
@@ -36,28 +37,34 @@ export class KeeperTake {
 			const arrive = at / 480;
 			const lead = Math.max(0.02, arrive - t);
 			const from = Math.max(0, grab - lead);
-			// A dive carries itself across. The standing takes stay where they are.
+			// A dive carries itself across, as does a step to the side. The other takes stay where they are.
 			const dive = clip.startsWith("keep_take_");
+			const moves = dive || clip.startsWith("keep_leg_");
 			const info = keeper.infoOf(clip);
-			const carry = dive ? rootAt(info, grab).sub(rootAt(info, from)) : new THREE.Vector3();
+			const carry = moves ? rootAt(info, grab).sub(rootAt(info, from)) : new THREE.Vector3();
 			reach.add(carry);
 			const point = new THREE.Vector3().copy(path[at] as Vec3);
 			const shuffle = point.clone().sub(keeper.toWorld(reach.toArray())).setY(0);
-			return { clip, grab, arrive, lead, from, dive, point, shuffle, carry };
+			return { clip, grab, arrive, lead, from, dive, moves, point, shuffle, carry };
 		};
 		let take = plan(y < 0.24 ? "pickup_still" : y < 0.57 ? "catch_low" : y > 1.25 ? "catch_high" : "keep_take");
 		const across = take.shuffle.x;
-		if (y < 1.22 && Math.abs(across) > 0.9) {
-			// Facing down the pitch, the keeper's left is towards -x.
-			const full = plan(across < 0 ? "keep_take_L" : "keep_take_R");
-			if (full.shuffle.length() < take.shuffle.length()) take = full;
-		}
-		const { clip, grab, from, lead, dive, point } = take;
+		// Facing down the pitch, the keeper's left is towards -x. The clips are mirrored again for a left-hander.
+		const hand = across < 0 !== keeper.lefty ? "L" : "R";
+		const nearer = (clip: string) => {
+			const other = plan(clip);
+			if (other.shuffle.length() < take.shuffle.length()) take = other;
+		};
+		// Up at the stumps they stay on their feet: a step across, and the gloves come back to the bails.
+		const up = keeper.position.z < STUMPS_Z + 3;
+		if (up && y > 0.3 && y < 1.15 && Math.abs(across) > 0.32) nearer(`keep_leg_${hand}`);
+		if (y < 1.22 && Math.abs(across) > 0.9) nearer(`keep_take_${hand}`);
+		const { clip, grab, from, lead, dive, moves, point } = take;
 		this.grab = grab;
 		this.arrive = take.arrive;
 		this.dive = dive;
 		this.shuffle = take.shuffle.clampLength(0, 1.6);
-		keeper.play(clip, { from, fade: Math.min(0.15, lead / 2), travel: dive, receive: { point, grab } });
+		keeper.play(clip, { from, fade: Math.min(0.15, lead / 2), travel: moves, receive: { point, grab } });
 		if (!dive) return;
 		const velocity = keeper.toWorld(take.carry.toArray(), keeper.heading, { x: 0, z: 0 });
 		keeper.reactToDive({

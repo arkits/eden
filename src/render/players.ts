@@ -69,7 +69,10 @@ const SHADED = Object.fromEntries(
 		.map((k) => [k, true]),
 );
 /** Taken at full stretch, down on the ground, with the ball gathered into both hands. */
-const LYING = /^(dive_|catch_prone|keep_take_[LR])/;
+const LYING = /^(dive_|catch_prone|catch_slip_|keep_take_[LR])/;
+/** Frames of those in which the hands are out for the ball, highest first. */
+const reaching = (clip: string) =>
+	clip === "rope_dive" ? [18, 30] : clip.startsWith("catch_slip_") ? [6, 14] : [13, 22];
 /** Metres a batter covers with one step across the crease. */
 const CRAB = 0.3;
 const STRIDES = /^(walk|jog|sprint|bowl_run|bat_run|bat_walk|celebrate_run)$/;
@@ -1006,6 +1009,7 @@ export class Actor {
 		rootAt(info, from, this.lastRoot, this.blend);
 		// Diving and sliding accumulate grass & clay stains on the kit.
 		if (/^(dive_|rope_dive|catch_prone_hold)$/.test(name)) this.soil(0.36);
+		else if (/^catch_slip_[LR]$/.test(name)) this.soil(0.3);
 		else if (/^(slide_stop|bat_slide|keep_take_[LR])$/.test(name)) this.soil(0.28);
 		return this;
 	}
@@ -1139,7 +1143,7 @@ export class Actor {
 			const motion = this.kit.motions.get(clip) as Motion;
 			const sample = new Pose(this.bones.length);
 			let best = Infinity;
-			const [first, last] = clip === "rope_dive" ? [18, 30] : [13, 22];
+			const [first, last] = reaching(clip) as [number, number];
 			for (let frame = first; frame <= last; frame++) {
 				motion.sample(frame / 30, sample);
 				this.kit.arms.pocket(sample, v1);
@@ -1333,7 +1337,9 @@ export class Actor {
 		if (this.options.beside) this.huddle(this.options.beside, dt);
 		if (
 			STRIDES.test(this.clip) ||
-			/^(pickup_run|catch_run|run_stop|turn_left|turn_right|throw_over|throw_under|pickup_still)$/.test(this.clip)
+			/^(pickup_run|catch_run|run_stop|turn_left|turn_right|throw_over|throw_under|throw_turn|pickup_still)$/.test(
+				this.clip,
+			)
 		) {
 			const maxSlide = /^(turn_|throw_|pickup_still)/.test(this.clip) ? 0.07 : 0.11;
 			this.kit.legs.plant(pose, this.feet, this.group.position, this.heading, this.width, maxSlide);
@@ -1544,7 +1550,7 @@ export class Actor {
 		if (
 			watch &&
 			(this.costume !== "umpire" || this.clip === "ump_idle" || this.options.focus) &&
-			!/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_|celebrate_|bat_(roar|leap|pump|gloves|helmet|look|rehearse|run_in|turn)|high_five|handshake|hug|back_pat|kneel|point_send|fist_small|keep_rise|lie_|clap|catch_(leap|scoop|prone)|bowl_wipe|talk/.test(
+			!/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_|celebrate_|bat_(roar|leap|pump|gloves|helmet|look|rehearse|run_in|turn)|high_five|handshake|hug|back_pat|kneel|point_send|fist_small|keep_rise|lie_|clap|catch_(leap|scoop|prone|slip)|bowl_wipe|talk/.test(
 				this.clip,
 			)
 		) {
@@ -1646,8 +1652,10 @@ export class Actor {
 		const fatigue = this.sweat;
 		this.flinchLevel = Math.max(0, this.flinchLevel - dt * 1.8);
 		const strain =
-			/^(appeal|bowl_(fast|spin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_take_|catch_(leap|scoop|prone)|rope_|throw|slide|sprint|scoop|ramp|reverse|switch|bat_(run|slide|turn))/;
-		const focused = /^(bat_stance|bat_trigger|bowl_run|bowl_fast|bowl_spin|keep_crouch)$/.test(clip);
+			/^(appeal|bowl_(fast|sling|spin|legspin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_(take|leg)_|catch_(leap|scoop|prone|slip)|rope_|throw|slide|sprint|scoop|ramp|reverse|switch|bat_(run|slide|turn))/;
+		const focused = /^(bat_stance|bat_trigger|bowl_run|bowl_fast|bowl_sling|bowl_spin|bowl_legspin|keep_crouch)$/.test(
+			clip,
+		);
 		const breathMouth = fatigue > 0.3 ? (0.04 + 0.08 * Math.max(0, Math.sin(this.life * 3.0))) * fatigue : 0;
 		const want = {
 			smile:
