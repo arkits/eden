@@ -221,6 +221,13 @@ export class PlayerKit {
 		});
 	}
 
+	/** Call it once every actor is gone. Whoever loaded the pictures lets go of them. */
+	dispose() {
+		for (const p of [...this.parts.values(), ...this.baked.values()].flat()) p.geometry.dispose();
+		for (const m of this.materials.values()) m.dispose();
+		this.blob.dispose();
+	}
+
 	/** How firmly a foot is planted at this point of a running cycle, 0-1. */
 	grounded(clip: string, phase: number): number {
 		let table = this.contact.get(clip);
@@ -1882,6 +1889,7 @@ export class Actor {
 	dispose() {
 		this.group.removeFromParent();
 		this.batBlur?.dispose();
+		this.group.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
 		for (const o of this.parts.own) o.dispose();
 	}
 }

@@ -443,4 +443,8 @@ export class Field {
 			camera.position.z + (dir.z / l) * r * 0.8,
 		);
 	}
+
+	dispose() {
+		this.uniforms.uLogo.value?.dispose();
+	}
 }

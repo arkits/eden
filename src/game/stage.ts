@@ -69,8 +69,10 @@ export class Stage {
 	private readonly m4 = new THREE.Matrix4();
 	private time = 0;
 	private castKey = "";
+	private readonly loader: Loader;
 
-	private constructor(p: Pick<Stage, "world" | "stadium" | "field" | "kit" | "wickets" | "venue">) {
+	private constructor(p: Pick<Stage, "world" | "stadium" | "field" | "kit" | "wickets" | "venue">, loader: Loader) {
+		this.loader = loader;
 		this.world = p.world;
 		this.stadium = p.stadium;
 		this.field = p.field;
@@ -133,7 +135,7 @@ export class Stage {
 		]);
 		const field = new Field(venue, quality, turf, stadium.boards, world.night);
 		world.light(stadium, field.group);
-		return new Stage({ world, stadium, field, kit, wickets, venue });
+		return new Stage({ world, stadium, field, kit, wickets, venue }, loader);
 	}
 
 	/** Bring out the fielding side. */
@@ -301,6 +303,10 @@ export class Stage {
 		this.fx.dispose();
 		this.arena.dispose();
 		this.world.dispose();
+		this.kit.dispose();
+		this.field.dispose();
+		this.stadium.crowd.dispose();
+		this.loader.dispose();
 	}
 }
 

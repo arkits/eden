@@ -161,7 +161,8 @@ class App {
 		this.stage?.dispose();
 		this.stage = undefined;
 		const t = performance.now();
-		const loader = new Loader();
+		// A phone cannot hold the full pictures, whatever it is set to.
+		const loader = new Loader(Math.max(QUALITY[quality].shrink, QUALITY[this.auto].shrink));
 		loader.onProgress = (f) => screen.progress(0.06 + f * 0.84);
 		tag("venue", venue);
 		tag("quality", quality);

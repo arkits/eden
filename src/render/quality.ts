@@ -17,6 +17,8 @@ export interface Quality {
 	fans: number;
 	anisotropy: number;
 	lodBias: number;
+	/** How many times smaller to make large pictures each way as they load. */
+	shrink: number;
 }
 export const QUALITY: Record<QualityName, Quality> = {
 	low: {
@@ -33,6 +35,8 @@ export const QUALITY: Record<QualityName, Quality> = {
 		fans: 0,
 		anisotropy: 4,
 		lodBias: 0.45,
+		// Phones close a page that takes much more than a gigabyte, and at full size the pictures alone pass that.
+		shrink: 4,
 	},
 	medium: {
 		name: "medium",
@@ -48,6 +52,7 @@ export const QUALITY: Record<QualityName, Quality> = {
 		fans: 350,
 		anisotropy: 8,
 		lodBias: 0.8,
+		shrink: 1,
 	},
 	high: {
 		name: "high",
@@ -63,6 +68,7 @@ export const QUALITY: Record<QualityName, Quality> = {
 		fans: 900,
 		anisotropy: 16,
 		lodBias: 1,
+		shrink: 1,
 	},
 	ultra: {
 		name: "ultra",
@@ -78,6 +84,7 @@ export const QUALITY: Record<QualityName, Quality> = {
 		fans: 1800,
 		anisotropy: 16,
 		lodBias: 2,
+		shrink: 1,
 	},
 }; // prettier-ignore
 

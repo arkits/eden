@@ -13,6 +13,7 @@ import {
 import * as THREE from "three";
 import { damp, lerp, smoothstep } from "../core/math.ts";
 import { VENUES, type VenueId } from "../data/venues.ts";
+import { texturesOf } from "./assets.ts";
 import { Dissolve } from "./dissolve.ts";
 import { Focus } from "./focus.ts";
 import type { Quality } from "./quality.ts";
@@ -84,6 +85,8 @@ export class World {
 	readonly night: boolean;
 	private readonly venue: VenueId;
 	private standSun?: StandSun;
+	/** Light from all round, made from a small copy of the sky. */
+	private environment?: THREE.WebGLRenderTarget;
 	private reflection?: Stadium["reflection"];
 	private readonly composer: EffectComposer;
 	private readonly picture: TemporalScenePass;
@@ -206,7 +209,7 @@ export class World {
 		const s = new THREE.Vector3(...stadium.info.sun).normalize();
 		const dome = sky(this.venue, this.night, s);
 		if (this.night) {
-			this.scene.environment = pm.fromScene(this.nightStudio(lamps), 0.02).texture;
+			this.environment = pm.fromScene(this.nightStudio(lamps), 0.02);
 			this.scene.environmentIntensity = 0.62;
 
 			// Keep the same total intensity across four and six tower grounds.
@@ -232,11 +235,12 @@ export class World {
 					new THREE.MeshBasicMaterial({ color: new THREE.Color(0.13, 0.16, 0.07) }),
 				),
 			);
-			this.scene.environment = pm.fromScene(studio, 0.01).texture;
+			this.environment = pm.fromScene(studio, 0.01);
 			this.scene.environmentIntensity = 1.35;
 
 			this.key(s.clone(), new THREE.Color(1, 0.86, 0.68), 5.2, true, 2048);
 		}
+		this.scene.environment = this.environment.texture;
 		this.addSky(dome);
 		pm.dispose();
 	}
@@ -454,11 +458,17 @@ export class World {
 		this.mixer.dispose();
 		this.composer.dispose();
 		this.scene.traverse((o) => {
+			// Shadow maps.
+			if (o instanceof THREE.DirectionalLight) o.dispose();
 			const m = o as THREE.Mesh;
 			if (!m.isMesh) return;
 			m.geometry.dispose();
-			for (const x of Array.isArray(m.material) ? m.material : [m.material]) x.dispose();
+			for (const x of [m.material].flat()) {
+				for (const t of texturesOf(x)) t.dispose();
+				x.dispose();
+			}
 		});
+		this.environment?.dispose();
 		this.scene.clear();
 	}
 }

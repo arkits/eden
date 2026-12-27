@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { damp, Rng, type Vec3 } from "../core/math.ts";
 import { type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import { crowdSides, VENUES, type VenueId } from "../data/venues.ts";
@@ -266,6 +267,8 @@ export class Crowd {
 		for (let i = 0; i < n; i++) this.show(i);
 	}
 	private readonly hidden = new Uint8Array(65536);
+	/** The far pictures. */
+	private drawn?: THREE.WebGLRenderTarget;
 
 	private draw(t: keyof Crowd["table"], roll: number): number {
 		const { clip, sum } = this.table[t];
@@ -380,9 +383,11 @@ export class Crowd {
 		const { people } = this;
 		const cols = CAST * VIEWS.length;
 		const rows = DRAWN.length * MOMENTS;
-		const target = new THREE.WebGLRenderTarget(cols * CELL[0], rows * CELL[1], {
+		const [w, h] = [cols * CELL[0], rows * CELL[1]];
+		const smooth = new THREE.WebGLRenderTarget(w, h, { count: 2, samples: 4 });
+		const target = new THREE.WebGLRenderTarget(w, h, {
 			count: 2,
-			samples: 4,
+			depthBuffer: false,
 			generateMipmaps: true,
 			minFilter: THREE.LinearMipmapLinearFilter,
 			magFilter: THREE.LinearFilter,
@@ -468,13 +473,37 @@ export class Crowd {
 		const mapping = renderer.toneMapping;
 		renderer.toneMapping = THREE.NoToneMapping;
 		renderer.setClearColor(0x000000, 0);
-		renderer.setRenderTarget(target);
+		renderer.setRenderTarget(smooth);
 		renderer.clear();
 		renderer.render(scene, new THREE.Camera());
+		// The samples behind smooth edges take 180 MB, and stay for as long as the target does. Keep a plain copy.
+		const copy = new FullScreenQuad(
+			new THREE.ShaderMaterial({
+				glslVersion: THREE.GLSL3,
+				depthTest: false,
+				depthWrite: false,
+				uniforms: { tColour: { value: smooth.textures[0] }, tShape: { value: smooth.textures[1] } },
+				vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
+				fragmentShader: /* glsl */ `
+					layout(location = 0) out vec4 oColour;
+					layout(location = 1) out vec4 oShape;
+					uniform sampler2D tColour, tShape;
+					void main() {
+						oColour = texelFetch(tColour, ivec2(gl_FragCoord.xy), 0);
+						oShape = texelFetch(tShape, ivec2(gl_FragCoord.xy), 0);
+					}`,
+			}),
+		);
+		renderer.setRenderTarget(target);
+		copy.render(renderer);
+		copy.material.dispose();
+		copy.dispose();
+		smooth.dispose();
 		renderer.setRenderTarget(was);
 		renderer.setClearColor(clear, alpha);
 		renderer.toneMapping = mapping;
 		mat.dispose();
+		this.drawn = target;
 		this.uniforms.uColour.value = target.textures[0] as THREE.Texture;
 		this.uniforms.uShape.value = target.textures[1] as THREE.Texture;
 		// Without models nobody needs the big textures again.
@@ -482,6 +511,11 @@ export class Crowd {
 			people.map.dispose();
 			people.normalMap.dispose();
 		}
+	}
+
+	dispose() {
+		this.drawn?.dispose();
+		this.people.bones.dispose();
 	}
 
 	/** Work out which seats the sun or floodlights reach. `lit` answers for a point, 0-1. */

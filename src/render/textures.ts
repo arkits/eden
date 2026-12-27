@@ -191,9 +191,12 @@ export function pitchTextures(venue: VenueId) {
 		hg.fillStyle = `rgb(${v},${v},${v})`;
 		hg.fillRect(rng.next() * W, rng.next() * H, 2.4, 2.4);
 	}
+	const normal = canvasTexture(normalFromHeight(hc, 1.6), false);
+	// Safari holds on to a canvas nobody uses until it next clears up.
+	hc.width = hc.height = 0;
 	return {
 		map: canvasTexture(c),
-		normal: canvasTexture(normalFromHeight(hc, 1.6), false),
+		normal,
 		canvas: c,
 		ctx: g,
 	};
