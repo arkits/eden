@@ -599,22 +599,105 @@ it("never lets an elbow leap while the hand is still", () => {
 	}
 });
 
-it.each(["bat_roar", "bat_pump", "bat_leap"])("celebrates without laying an elbow across the chest (%s)", (name) => {
-	const { frame, point } = recorded(name);
-	for (let i = 0; i < info[name].rootMotion.length; i++) {
-		frame(i);
-		const across = point("chest", new THREE.Vector3(1, 0, 0)).sub(point("chest"));
-		for (const [s, inwards] of [
-			["L", -1],
-			["R", 1],
-		] as const) {
-			const arm = point(`forearm_${s}`)
-				.sub(point(`upperarm_${s}`))
-				.normalize();
-			expect(arm.dot(across) * inwards, `${s} at ${i}`).toBeLessThan(0.6);
+it.each(["celebrate_hush", "celebrate_wave", "celebrate_v", "celebrate_palms", "bat_spread", "bat_sword", "bat_drop"])(
+	"plants the support foot and steps into %s without a wrist flip",
+	(name) => {
+		const { frame, point } = recorded(name);
+		frame(0);
+		const right = point("foot_R");
+		frame(16);
+		const left = point("foot_L");
+		frame(9);
+		expect(point("foot_L").y - left.y).toBeGreaterThan(0.05);
+		const previous = new Map<string, THREE.Vector3>();
+		for (let i = 0; i < info[name].rootMotion.length; i++) {
+			frame(i);
+			expect(point("foot_R").distanceTo(right)).toBeLessThan(0.004);
+			if (i >= 16) expect(point("foot_L").distanceTo(left)).toBeLessThan(0.004);
+			for (const side of ["L", "R"]) {
+				const across = point(`index_01_${side}`).sub(point(`pinky_01_${side}`));
+				const last = previous.get(side);
+				if (last) expect(across.angleTo(last)).toBeLessThan(Math.PI / 4);
+				previous.set(side, across);
+			}
 		}
+	},
+);
+
+it("keeps the shushing finger against the lips and waves a hand clear of the face", () => {
+	const hush = recorded("celebrate_hush");
+	for (let i = 19; i <= 51; i++) {
+		hush.frame(i);
+		const lip = hush.point("head", new THREE.Vector3(0, -0.012, 0.1));
+		expect(hush.point("index_02_R").distanceTo(lip)).toBeLessThan(0.023);
+		expect(hush.point("index_03_R").y - hush.point("index_01_R").y).toBeGreaterThan(0.05);
+	}
+	const wave = recorded("celebrate_wave");
+	for (const [i, sign] of [
+		[18, -1],
+		[26, 1],
+		[34, -1],
+		[44, 1],
+	]) {
+		wave.frame(i);
+		const hand = wave.point("middle_01_R").sub(wave.point("head"));
+		expect(hand.x * sign).toBeGreaterThan(0.025);
+		expect(hand.z).toBeGreaterThan(0.14);
 	}
 });
+
+it.each(["R", "L"])("keeps the bat in the top glove until it falls freely on the winning hit (%s)", (hand) => {
+	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+	const centre = () => bat.localToWorld(new THREE.Vector3(0, 0.58, 0));
+	for (const name of ["bat_sword", "bat_spread", "bat_drop"]) {
+		a.play(name, { fade: 0 });
+		a.update(0);
+		const seat = bat.position.clone();
+		const grip = bat.quaternion.clone();
+		const release = info[name].events.drop ?? Infinity;
+		let height = 0;
+		let rest: THREE.Vector3 | undefined;
+		for (let i = 1; i <= Math.round(info[name].duration * 60); i++) {
+			a.update(1 / 60);
+			const dt = i / 60 - release;
+			const p = centre();
+			if (dt <= 0) {
+				expect(bat.position.distanceTo(seat)).toBeLessThan(0.001);
+				expect(bat.quaternion.angleTo(grip)).toBeLessThan(0.005);
+				height = p.y;
+			} else if (dt < 0.5) {
+				expect(Math.abs(p.y - height + 4.905 * a.stature * dt * dt)).toBeLessThan(0.025);
+			} else if (dt > 0.76) {
+				rest ??= p;
+				expect(p.y).toBeGreaterThan(0.025);
+				expect(p.y).toBeLessThan(0.085);
+				expect(p.distanceTo(rest)).toBeLessThan(0.025);
+			}
+		}
+		if (name === "bat_drop") expect(rest).toBeDefined();
+	}
+});
+
+it.each(["bat_roar", "bat_pump", "bat_leap", "bat_spread", "bat_sword", "bat_drop"])(
+	"celebrates without laying an elbow across the chest (%s)",
+	(name) => {
+		const { frame, point } = recorded(name);
+		for (let i = 0; i < info[name].rootMotion.length; i++) {
+			frame(i);
+			const across = point("chest", new THREE.Vector3(1, 0, 0)).sub(point("chest"));
+			for (const [s, inwards] of [
+				["L", -1],
+				["R", 1],
+			] as const) {
+				const arm = point(`forearm_${s}`)
+					.sub(point(`upperarm_${s}`))
+					.normalize();
+				expect(arm.dot(across) * inwards, `${s} at ${i}`).toBeLessThan(0.6);
+			}
+		}
+	},
+);
 
 // See "Arms and hands from film" in PLAYER_SPEC.md.
 it("swings the bottom hand's arm as batters do on film", () => {

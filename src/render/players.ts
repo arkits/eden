@@ -1669,7 +1669,7 @@ export class Actor {
 		if (
 			watch &&
 			(this.costume !== "umpire" || this.clip === "ump_idle" || this.options.focus) &&
-			!/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_|celebrate_|bat_(roar|leap|pump|listen|gloves|helmet|look|rehearse|run_in|turn)|high_five|handshake|hug|back_pat|kneel|point_send|fist_small|keep_rise|lie_|clap|catch_(leap|scoop|prone|slip)|bowl_wipe|talk/.test(
+			!/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_|celebrate_|bat_(roar|leap|pump|spread|drop|sword|listen|gloves|helmet|look|rehearse|run_in|turn)|high_five|handshake|hug|back_pat|kneel|point_send|fist_small|keep_rise|lie_|clap|catch_(leap|scoop|prone|slip)|bowl_wipe|talk/.test(
 				this.clip,
 			)
 		) {
@@ -1778,12 +1778,12 @@ export class Actor {
 		const breathMouth = fatigue > 0.3 ? (0.04 + 0.08 * Math.max(0, Math.sin(this.life * 3.0))) * fatigue : 0;
 		const want = {
 			smile:
-				/celebrate_(run|fist|jump)|high_five|handshake|hug|back_pat|fist_small|keep_rise|lie_|bat_(fifty|leap|punch)|clap|idle_3|huddle/.test(
+				/celebrate_(run|fist|jump|wave|v)|high_five|handshake|hug|back_pat|fist_small|keep_rise|lie_|bat_(fifty|leap|punch|sword)|clap|idle_3|huddle/.test(
 					clip,
 				)
 					? 0.85
 					: 0,
-			jawOpen: /celebrate_roar|kneel_roar|point_send|bat_(roar|pump)/.test(clip)
+			jawOpen: /celebrate_(roar|palms)|kneel_roar|point_send|bat_(roar|pump|spread)/.test(clip)
 				? 1
 				: /appeal|celebrate|bat_leap/.test(clip)
 					? 0.75
@@ -1791,9 +1791,9 @@ export class Actor {
 						? 0.22 + fatigue * 0.14
 						: Math.max(0.02 + breathMouth, this.flinchLevel * 0.28),
 			effort: clamp(
-				(strain.test(clip) || /celebrate_roar|kneel_roar|bat_(roar|pump)/.test(clip)
+				(strain.test(clip) || /celebrate_(roar|palms)|kneel_roar|bat_(roar|pump|spread)/.test(clip)
 					? 0.7
-					: /disappoint|bat_bowled|hands_on_head|drop/.test(clip)
+					: /disappoint|bat_bowled|hands_on_head|^drop/.test(clip)
 						? 0.55
 						: focused
 							? 0.22
@@ -1803,7 +1803,9 @@ export class Actor {
 				1,
 			),
 		};
-		if (/^appeal|(celebrate|bat)_roar/.test(clip)) {
+		if (clip === "celebrate_hush") want.jawOpen = 1 - smoothstep(0.28, 0.56, this.time);
+		if (clip === "celebrate_wave") want.jawOpen = 0.12;
+		if (/^appeal|(celebrate|bat)_roar|celebrate_palms|bat_spread/.test(clip)) {
 			const call = smoothstep(0, 0.32, this.time) * (1 - smoothstep(1.75, 2.85, this.time));
 			want.jawOpen *= call;
 			want.effort *= call;

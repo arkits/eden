@@ -1,0 +1,437 @@
+// The moments in the ECB compilation (8nEWoUpnUss) are visual references. Times below are in game seconds.
+import { about, B, basis, ease, fingersOf, path, REST, vec, window } from "./body.mjs";
+import { at, during, facing, gesture, grips } from "./life.mjs";
+import { look, shiftHips, step, TRUNK } from "./moves.mjs";
+
+const X = vec(1, 0, 0);
+const Y = vec(0, 1, 0);
+const Z = vec(0, 0, 1);
+const sides = [
+	["L", 1],
+	["R", -1],
+];
+
+/** Load the right leg, step out and take the weight on the left. Keep the hips' movement inside
+ * the pose so the greeting can take over the root without sliding the boots. */
+function stand(idle, name, seconds, across, ahead, hips, body, eyes) {
+	const clip = during(name, idle, seconds);
+	shiftHips(clip, path(hips));
+	step(clip, "L", { from: 0.13, to: 0.47, lift: 0.065, shift: vec(across, 0, ahead), still: true, level: true });
+	step(clip, "R", { from: seconds, to: seconds + 1, still: true, level: true });
+	const turn = path(body);
+	const gaze = path(eyes);
+	return clip.each((b, t) => {
+		b.o[B.hips].add(b.root);
+		b.root.set(0, 0, 0);
+		b.solve();
+		const { x, y, z } = turn(t);
+		b.turn(TRUNK, about(Y, y).multiply(about(X, x)).multiply(about(Z, z)));
+		look(b, gaze(t), 0.94);
+		// With the feet wider than in the idle the resting hands need room outside the thighs.
+		for (const [side, s] of sides) b.turn([`upperarm_${side}`], about(Z, s * 0.16));
+	});
+}
+
+/** Follow a wrist arc relative to the shoulder. The elbow trails and the hand follows the forearm
+ * unless the glove is steering a bat. */
+function sweep(clip, side, keys, { start, end, grip, palm, pole, steer }) {
+	const wrist = path(keys);
+	const digits = fingersOf(side);
+	const hand = `hand_${side}`;
+	return clip.each((b, t) => {
+		const w = window(t, ...start, ...end);
+		if (!w) return;
+		const to = b.at(`upperarm_${side}`).add(wrist(t));
+		const rot = b.R[B[hand]].clone();
+		b.reach(`arm_${side}`, b.at(hand).lerp(to, w), { pole: pole(t), lean: w });
+		const arm = b
+			.at(hand)
+			.sub(b.at(`forearm_${side}`))
+			.normalize();
+		const target = steer ? steer(t, arm) : facing(side, arm, palm(t));
+		b.set(hand, rot.slerp(target, w));
+		for (const [i, f] of digits.entries()) b.q[f].slerp(grip[i], w);
+	});
+}
+
+// 0:22 and 6:45. One opens low behind the hips and looks up. The other rises through
+// horizontal to a high V, with the palms facing the incoming team-mates.
+function openArms(idle, flat, high) {
+	const clip = stand(
+		idle,
+		high ? "celebrate_v" : "celebrate_palms",
+		2.8,
+		high ? 0.09 : 0.19,
+		0.09,
+		[
+			[0, 0, 0, 0],
+			[0.16, -0.054, -0.05, 0],
+			[0.51, 0.064, -0.076, 0.05],
+			[0.83, 0.071, -0.032, 0.04],
+			[1.62, 0.058, -0.038, 0.03],
+			[2.8, 0.032, -0.03, 0.018],
+		],
+		[
+			[0, 0, 0, 0],
+			[0.24, 0.16, -0.21, 0.05],
+			[0.64, -0.15, 0.06, -0.03],
+			[1.1, high ? -0.12 : -0.24, 0.015, 0],
+			[1.85, -0.14, -0.04, 0],
+			[2.8, 0, 0, 0],
+		],
+		[
+			[0, -0.28, 0, 1],
+			[0.35, 0.06, -0.1, 1],
+			[0.9, 0.09, high ? 0.08 : 0.72, 1],
+			[1.55, -0.03, high ? 0.03 : 0.64, 1],
+			[2.45, -0.56, 0, 1],
+		],
+	);
+	for (const [side, s] of sides) {
+		const lag = s === 1 ? 0.06 : 0;
+		sweep(
+			clip,
+			side,
+			high
+				? [
+						[0, 0.06 * s, -0.5, 0.06],
+						[0.34 + lag, 0.34 * s, -0.33, 0.15],
+						[0.69 + lag, 0.51 * s, 0.04, 0.06],
+						[1.02 + lag, 0.405 * s, 0.31, 0.04],
+						[1.48, 0.43 * s, 0.28 + 0.018 * s, 0.07],
+						[1.9, 0.44 * s, 0.26, 0.08],
+						[2.62, 0.15 * s, -0.47, 0.15],
+					]
+				: [
+						[0, 0.08 * s, -0.49, 0.1],
+						[0.32 + lag, 0.17 * s, -0.24, 0.29],
+						[0.62 + lag, 0.34 * s, -0.37, -0.06],
+						[0.92, 0.32 * s, -0.37, -0.18],
+						[1.55, 0.31 * s, -0.386, -0.13],
+						[1.95, 0.27 * s, -0.4, -0.09],
+						[2.56, 0.12 * s, -0.48, 0.1],
+					],
+			{
+				start: [0, 0.39 + lag],
+				end: [2 + lag, 2.72],
+				grip: flat[side],
+				pole: () => vec(s * 0.24, -0.6, -1),
+				palm: () => (high ? vec(-0.15 * s, 0.25, 1) : vec(-0.4 * s, 0.55, 1)),
+			},
+		);
+	}
+	return clip;
+}
+
+// 5:12 and 6:57. Follow the head through the turn, keeping the index by the lips or
+// sweeping an open hand twice across the line of sight.
+function face(idle, grip, hush) {
+	const clip = stand(
+		idle,
+		hush ? "celebrate_hush" : "celebrate_wave",
+		2.6,
+		0.035,
+		0.21,
+		[
+			[0, 0, 0, 0],
+			[0.16, -0.043, -0.04, 0],
+			[0.52, 0.036, -0.085, 0.1],
+			[1.03, 0.055, -0.062, 0.114],
+			[1.76, 0.041, -0.066, 0.102],
+			[2.6, 0.014, -0.036, 0.05],
+		],
+		[
+			[0, 0, 0, 0],
+			[0.38, 0.11, 0.23, 0.06],
+			[0.72, hush ? 0.24 : 0.02, 0.31, 0.08],
+			[1.55, hush ? 0.19 : 0, 0.17, 0.04],
+			[2.6, 0, -0.18, 0],
+		],
+		[
+			[0, 0.27, 0, 1],
+			[0.48, 0.12, 0.06, 1],
+			[1.36, -0.09, 0.03, 1],
+			[1.85, -0.22, 0.02, 1],
+			[2.4, -0.5, 0, 1],
+		],
+	);
+	const mark = (x, y, z) =>
+		at("head", {
+			wrist: [x, y, z],
+			fingers: [hush ? 0.13 : 0.02, 1, 0.03],
+			palm: hush ? [0.92, 0, -0.4] : [0.18, 0, -1],
+			elbow: [-0.7, -1, 0.2],
+			grip,
+		});
+	const lip = mark(-0.004, -0.156, 0.135);
+	// Lead with the elbow on the way up. Going straight from a hanging hand to fingers up
+	// can take the wrist either way round on successive frames.
+	const lift = at("chest", {
+		wrist: [-0.22, -0.075, 0.37],
+		fingers: [0.26, 0.49, 0.87],
+		palm: [0.82, 0.32, -0.48],
+		elbow: [-0.64, -1, -0.51],
+		grip,
+	});
+	return gesture(clip, "R", [
+		[0.03, null],
+		...(hush
+			? [
+					[0.29, lift, [-0.055, 0, 0.03]],
+					[0.61, lip],
+					[1.73, lip],
+					[2.1, lift],
+				]
+			: [
+					[0.29, lift, [-0.055, 0, 0.03]],
+					[0.6, mark(-0.12, -0.079, 0.208)],
+					[0.85, mark(0.052, -0.056, 0.184)],
+					[1.13, mark(-0.105, -0.076, 0.21)],
+					[1.46, mark(0.054, -0.053, 0.185)],
+					[1.79, mark(-0.071, -0.084, 0.205)],
+					[2.1, lift],
+				]),
+		[2.48, null, [-0.055, 0, 0.03]],
+	]);
+}
+
+/** Carry over the closed top glove and handle seat from the walking clip. Point the blade
+ * along the requested line, rolling the glove so the knuckles follow the forearm. */
+function blade(clip, carry, keys, axis, pole) {
+	const shaft = Y.clone().applyQuaternion(carry.q[B.socket_bat]);
+	const grip = basis(shaft, REST[B.middle_01_L]).invert();
+	clip.each((b) => {
+		b.o[B.socket_bat].copy(carry.o[B.socket_bat]);
+		b.q[B.socket_bat].copy(carry.q[B.socket_bat]);
+	});
+	sweep(clip, "L", keys, {
+		start: [-1, 0],
+		end: [clip.info.duration, clip.info.duration + 1],
+		grip: fingersOf("L").map((i) => carry.q[i]),
+		pole,
+		steer: (t, arm) => basis(axis(t), arm).multiply(grip),
+	});
+	return clip;
+}
+
+// 1:55 and 4:33. Throw the arms apart with the bat in the top hand, then let the free
+// fist come in first as the batter turns to the partner.
+function spread(idle, carry, fist) {
+	const clip = stand(
+		idle,
+		"bat_spread",
+		2.8,
+		0.12,
+		0.12,
+		[
+			[0, 0, 0, 0],
+			[0.16, -0.046, -0.06, 0],
+			[0.51, 0.06, -0.086, 0.05],
+			[0.82, 0.068, -0.03, 0.04],
+			[1.85, 0.05, -0.041, 0.03],
+			[2.8, 0.04, -0.03, 0.015],
+		],
+		[
+			[0, 0, 0, 0],
+			[0.24, 0.16, -0.12, 0.04],
+			[0.72, -0.21, 0.05, -0.02],
+			[1.7, -0.14, -0.05, 0],
+			[2.8, 0, -0.33, 0],
+		],
+		[
+			[0, 0, -0.26, 1],
+			[0.58, 0.07, 0.18, 1],
+			[1.1, -0.05, 0.36, 1],
+			[1.7, -0.21, 0.15, 1],
+			[2.57, -0.78, 0, 1],
+		],
+	);
+	sweep(
+		clip,
+		"R",
+		[
+			[0, -0.09, -0.42, 0.18],
+			[0.37, -0.22, -0.1, 0.29],
+			[0.73, -0.47, 0.185, 0.08],
+			[1.26, -0.49, 0.13, 0.08],
+			[1.81, -0.482, 0.12, 0.09],
+			[2.24, -0.17, -0.085, 0.31],
+			[2.8, -0.12, -0.42, 0.12],
+		],
+		{ start: [0, 0.4], end: [2.32, 2.8], grip: fist, pole: () => vec(-0.4, -0.6, -1), palm: () => vec(0.1, 0.45, 1) },
+	);
+	return blade(
+		clip,
+		carry,
+		[
+			[0, 0.09, -0.39, 0.24],
+			[0.28, 0.17, -0.26, 0.34],
+			[0.69, 0.47, 0.19, 0.08],
+			[1.17, 0.48, 0.15, 0.07],
+			[1.9, 0.47, 0.125, 0.09],
+			[2.78, 0.16, -0.36, 0.27],
+		],
+		path([
+			[0, 0.5, -0.62, 0.64],
+			[0.34, 0.85, 0.24, 0.3],
+			[0.77, 0.18, 1, -0.14],
+			[1.92, 0.25, 1, -0.06],
+			[2.8, 0.63, -0.37, 0.78],
+		]),
+		() => vec(0.35, -0.6, -1),
+	);
+}
+
+// 4:55. The wrist describes a smaller arc than the toe. Unwind in the opposite direction
+// on the return so the forearm never has to turn through a full revolution.
+function sword(idle, carry) {
+	const clip = stand(
+		idle,
+		"bat_sword",
+		4.2,
+		0.045,
+		0.16,
+		[
+			[0, 0, 0, 0],
+			[0.15, -0.04, -0.04, 0],
+			[0.57, 0.035, -0.046, 0.08],
+			[1.3, -0.02, -0.034, 0.054],
+			[2, 0.042, -0.04, 0.09],
+			[2.78, 0.015, -0.034, 0.05],
+			[4.2, 0.01, -0.026, 0.044],
+		],
+		[
+			[0, 0, 0, 0],
+			[0.55, -0.09, 0.15, 0],
+			[1.24, 0.02, -0.48, 0.04],
+			[1.9, -0.04, 0.19, -0.03],
+			[2.6, 0, -0.32, 0.035],
+			[3.25, -0.1, 0.17, 0],
+			[4.2, 0, 0, 0],
+		],
+		[
+			[0, 0, -0.15, 1],
+			[0.55, 0.13, 0.08, 1],
+			[1.22, -0.25, 0, 1],
+			[2, 0.15, 0.06, 1],
+			[2.62, -0.18, 0, 1],
+			[3.46, 0.47, 0.12, 1],
+			[4.2, 0, 0, 1],
+		],
+	);
+	return blade(
+		clip,
+		carry,
+		[
+			[0, 0.12, -0.34, 0.28],
+			[0.53, 0.19, 0.025, 0.38],
+			[0.89, 0.03, -0.045, 0.49],
+			[1.23, -0.27, -0.11, 0.39],
+			[1.57, -0.06, 0.04, 0.4],
+			[1.92, 0.23, -0.065, 0.38],
+			[2.2, 0.07, 0.025, 0.45],
+			[2.56, -0.24, -0.09, 0.395],
+			[2.91, 0.04, 0.015, 0.42],
+			[3.35, 0.31, 0.125, 0.31],
+			[3.68, 0.31, 0.1, 0.31],
+			[4.2, 0.11, -0.34, 0.285],
+		],
+		path([
+			[0, 0.54, -0.34, 0.76],
+			[0.54, 0.24, 1, 0.11],
+			[0.93, -0.85, 0.05, 0.51],
+			[1.24, -0.51, -0.84, 0.19],
+			[1.56, -0.98, 0.11, 0.18],
+			[1.91, 0.37, 1, 0.12],
+			[2.22, -0.93, 0.12, 0.36],
+			[2.57, -0.55, -0.84, 0.12],
+			[2.9, -0.91, 0.21, 0.35],
+			[3.38, 0.04, 1, 0.09],
+			[3.68, 0.08, 1, 0.09],
+			[4.2, 0.6, -0.38, 0.68],
+		]),
+		() => vec(0.68, -1, -0.36),
+	);
+}
+
+// 2:59. Hold the blade horizontal, open the glove and leave the arm up as the bat falls.
+// Store the free flight back in wrist space, so it mirrors and scales with the rest of the clip.
+function drop(idle, carry, flat) {
+	const clip = stand(
+		idle,
+		"bat_drop",
+		2.8,
+		0.075,
+		0.14,
+		[
+			[0, 0, 0, 0],
+			[0.15, -0.038, -0.04, 0],
+			[0.54, 0.04, -0.048, 0.065],
+			[1.37, 0.039, -0.029, 0.05],
+			[2.8, 0.017, -0.03, 0.044],
+		],
+		[
+			[0, 0, 0, 0],
+			[0.65, -0.08, -0.33, 0.035],
+			[1.36, -0.09, -0.32, 0.02],
+			[2.8, 0, 0.03, 0],
+		],
+		[
+			[0, 0, -0.24, 1],
+			[0.55, -0.25, 0, 1],
+			[1.83, -0.21, 0.06, 1],
+			[2.8, 0.12, 0.03, 1],
+		],
+	);
+	blade(
+		clip,
+		carry,
+		[
+			[0, 0.09, -0.32, 0.31],
+			[0.65, 0.035, 0.13, 0.495],
+			[1.22, 0.035, 0.15, 0.485],
+			[1.48, 0.05, 0.225, 0.45],
+			[1.97, 0.07, 0.21, 0.45],
+			[2.8, 0.12, -0.46, 0.12],
+		],
+		path([
+			[0, 0.24, 0.54, 0.79],
+			[0.62, -0.94, 0.05, 0.33],
+			[1.1, -0.94, 0, 0.33],
+			[2.8, -0.94, 0, 0.33],
+		]),
+		() => vec(0.43, -1, -0.47),
+	);
+	const release = 1.2;
+	clip.info.events.drop = release;
+	const held = clip.sample(release);
+	const start = held.at("socket_bat");
+	const floor = 0.055;
+	const flight = Math.sqrt((2 * (start.y - floor)) / 9.81);
+	return clip.each((b, t) => {
+		const dt = t - release;
+		for (const [i, f] of fingersOf("L").entries()) b.q[f].slerp(flat[i], ease((dt + 0.09) / 0.16));
+		if (dt <= 0) return;
+		const bounce = dt - flight;
+		const y = bounce < 0 ? start.y - 4.905 * dt * dt : floor + Math.max(0, bounce * (0.86 - 4.905 * bounce));
+		const pos = start.clone().setY(y);
+		const inv = b.R[B.hand_L].clone().invert();
+		b.o[B.socket_bat].copy(pos.sub(b.at("hand_L")).applyQuaternion(inv));
+		b.q[B.socket_bat].copy(inv.multiply(held.R[B.socket_bat]));
+	});
+}
+
+export function celebrations(clips) {
+	const idle = clips.get("idle");
+	const flat = grips(clips.get("ump_six"), 1);
+	const carry = clips.get("bat_walk").frames[0];
+	return [
+		openArms(idle, flat, false),
+		openArms(idle, flat, true),
+		face(idle, grips(clips.get("ump_out"), 1.3).R, true),
+		face(idle, flat.R, false),
+		spread(idle, carry, grips(clips.get("celebrate_fist"), 1).R),
+		sword(idle, carry),
+		drop(idle, carry, flat.L),
+	];
+}
