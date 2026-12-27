@@ -57,6 +57,11 @@ class Puppet {
 		if (!info.loop && this.time >= info.duration - 0.02 && this.next) this.play(this.next);
 	}
 	grasp() {}
+	retreat() {
+		this.play("walk");
+		this.retreated = true;
+	}
+	retreated = false;
 	pivot() {}
 	carryOn() {}
 	locomote(speed: number) {
@@ -224,3 +229,23 @@ test("catches use the leap, the scoop and the long hold on the ground, and end i
 	}
 	for (const c of ["catch_leap", "catch_scoop", "catch_prone_hold"]) expect(seen).toContain(c);
 }, 120_000);
+
+test("a fielder drifting back under a high ball keeps facing it", () => {
+	const rng = new Rng(21);
+	let seen = 0;
+	for (let i = 0; i < 60; i++) {
+		const v = { ...spray(rng, [6, 17], [15, 22]) };
+		watch(v, 900 + i, (p, all) => {
+			for (const f of p.fielders) {
+				const a = all[f.player.id] as Puppet;
+				if (!a.retreated) continue;
+				a.retreated = false;
+				seen++;
+				// Going away from the ball, and no longer turning after the feet.
+				const away = f.vx * (p.ball.p.x - f.x) + f.vz * (p.ball.p.z - f.z);
+				expect(away).toBeLessThan(0.05);
+			}
+		});
+	}
+	expect(seen).toBeGreaterThan(30);
+});

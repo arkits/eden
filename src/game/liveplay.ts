@@ -64,6 +64,8 @@ interface State {
 	aim?: number;
 	/** The way round to it for a throw on the turn, and how much of the clip's own travel is behind them. */
 	spin?: { from: number; by: number; gone: THREE.Vector3 };
+	/** Backing away under a high ball, with their eyes on it. */
+	backing?: boolean;
 	/** Seconds until they react to a dropped catch. */
 	shock?: number;
 	/** Finish the clip that was running when play began: a bowler's follow-through, or a dive for a wide. */
@@ -695,6 +697,7 @@ export class LivePlay {
 			if (actor.done) s.throwing = false;
 			return;
 		}
+		if (this.backAway(s, dt)) return;
 		if (f.speed < 0.6) actor.pivot(wrapAngle(f.heading - actor.heading));
 		this.turn(actor, f.heading, dt, actor.clip.startsWith("turn_") ? 4.2 : 9);
 		if (s.shock !== undefined) {
@@ -712,6 +715,29 @@ export class LivePlay {
 		if (actor.clip === "hands_on_head" && !f.plan && f.speed < 1) return;
 		const chasing = !!f.plan && dist2d(f, f.plan) > 3 && f.plan.at - play.t > 0.65;
 		actor.locomote(f.speed, this.inHand === s ? "idle" : "ready", chasing);
+	}
+
+	/** Drifting back under a high ball, nobody turns away from it. Says whether they are doing that. */
+	private backAway(s: State, dt: number) {
+		const { f, actor } = s;
+		const { ball, t } = this.play;
+		const [dx, dz] = [ball.p.x - f.x, ball.p.z - f.z];
+		const d = Math.hypot(dx, dz);
+		const catching = !!f.plan && /^catch/.test(f.plan.act) && ball.p.y > 2.5;
+		// Once they have begun it takes more to stop them, so that they never dither. Long enough to be worth it, too.
+		const on = s.backing;
+		const away = d > 0.01 ? -(f.vx * dx + f.vz * dz) / (d * Math.max(f.speed, 0.01)) : 0;
+		s.backing =
+			catching &&
+			d > 1.5 &&
+			f.speed > (on ? 0.3 : 0.5) &&
+			f.speed < (on ? 2.7 : 2.4) &&
+			away > (on ? 0.2 : 0.5) &&
+			(on || (f.plan as NonNullable<Fielder["plan"]>).at - t > 0.8);
+		if (!s.backing) return false;
+		this.turn(actor, Math.atan2(dx, dz), dt, 7);
+		actor.retreat(f.speed);
+		return true;
 	}
 
 	/** Go from the pick-up into the throw without a break. Says whether they have. */

@@ -878,6 +878,8 @@ export class Actor {
 	private steps?: Footsteps;
 	/** How far through a step across they are, from 0 to 1, and which way along the clip's X. */
 	private readonly crab = { phase: 0, way: 1, moving: false };
+	/** Which way the feet turn over: 1 forwards, -1 backwards, and in between while they change. */
+	private readonly gait = { to: 1, now: 1 };
 	private readonly reaction = new ReactionController();
 	private readonly lifeModel: LifeController;
 	private readonly bowlingModel = new BowlingController();
@@ -1259,6 +1261,7 @@ export class Actor {
 
 	/** Pick a locomotion clip for this ground speed. */
 	locomote(speed: number, idle = "ready", chasing = false) {
+		this.gait.to = 1;
 		// A committed chase starts with two short, quick pushes. Waiting
 		// for top speed here would take the fielder through a walking cycle.
 		if (chasing && speed >= 0.35 && /^(ready|idle|keep_crouch)/.test(this.clip)) {
@@ -1277,6 +1280,15 @@ export class Actor {
 			const name = speed < (this.clip === "jog" ? 2.1 : 2.5) ? "walk" : speed < up ? "jog" : "sprint";
 			this.play(name, { fade: 0.18, speed: clamp(speed / (this.infoOf(name).speed ?? speed), 0.55, 1.6) });
 		}
+	}
+
+	/** Back away at this ground speed without turning round. */
+	retreat(speed: number) {
+		this.gait.to = -1;
+		// From a standstill the first step is already a backward one.
+		if (!STRIDES.test(this.clip)) this.gait.now = -1;
+		this.chaseTime = Infinity;
+		this.play("walk", { fade: 0.2, speed: clamp(speed / (this.infoOf("walk").speed ?? speed), 0.55, 1.6) });
 	}
 
 	update(dt: number) {
@@ -1320,9 +1332,12 @@ export class Actor {
 			this.chaseTime += dt;
 		}
 		this.stride += (stride - this.stride) * Math.min(1, dt * (this.chaseTime < 0.65 ? 22 : 8));
-		this.time = this.cue ?? this.time + dt * rate;
+		const { gait } = this;
+		if (!STRIDES.test(this.clip)) gait.to = gait.now = 1;
+		else gait.now = damp(gait.now, gait.to, 14, dt);
+		this.time = this.cue ?? this.time + dt * rate * gait.now;
 		this.cue = undefined;
-		if (info.loop) this.time %= info.duration;
+		if (info.loop) this.time = ((this.time % info.duration) + info.duration) % info.duration;
 		else this.time = Math.min(this.time, info.duration);
 		// The exported travel stays in the frame of the first step while the
 		// body rotates: a bowler in the air, a batter going back for another run.

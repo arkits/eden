@@ -3354,3 +3354,44 @@ it("leads the throw on the turn with the hips, over a back foot that stays put",
 	frame(release);
 	expect(across(point, "upperarm")).toBeGreaterThan(across(point, "thigh"));
 });
+
+it("backs away with the feet going backwards, and never skates", () => {
+	const a = actor("fielder", players[2]);
+	const toe = ["L", "R"].map((s) => a.bones[names.indexOf(`toe_${s}`)]);
+	const at = [new THREE.Vector3(), new THREE.Vector3()];
+	const was = [new THREE.Vector3(), new THREE.Vector3()];
+	const slips: number[] = [];
+	a.play("ready", { fade: 0 });
+	let clock = 0;
+	let backwards = 0;
+	for (let i = 0; i < 150; i++) {
+		// Facing +z, drifting back from the ball.
+		a.group.position.z -= 1.9 / 60;
+		a.retreat(1.9);
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		if (a.time < clock || a.time - clock > 0.5) backwards++;
+		clock = a.time;
+		for (const k of [0, 1]) {
+			toe[k].getWorldPosition(at[k]);
+			// Down on both frames.
+			if (i > 30 && at[k].y < 0.05 && was[k].y < 0.05)
+				slips.push(Math.hypot(at[k].x - was[k].x, at[k].z - was[k].z) * 60);
+			was[k].copy(at[k]);
+		}
+	}
+	expect(backwards).toBeGreaterThan(140);
+	expect(slips.length).toBeGreaterThan(40);
+	slips.sort((x, y) => x - y);
+	expect(slips[Math.floor(slips.length / 2)]).toBeLessThan(0.45);
+	// Setting off forwards again, the clock runs on.
+	for (let i = 0; i < 40; i++) {
+		a.group.position.z += 1.9 / 60;
+		a.locomote(1.9);
+		a.update(1 / 60);
+	}
+	const t = a.time;
+	a.locomote(1.9);
+	a.update(1 / 60);
+	expect(((a.time - t + info.walk.duration) % info.walk.duration) * 60).toBeGreaterThan(0.5);
+});
