@@ -646,6 +646,25 @@ it("keeps the shushing finger against the lips and waves a hand clear of the fac
 	}
 });
 
+it("lifts both shoulders and keeps a soft elbow through the victory V", () => {
+	const { frame, point } = recorded("celebrate_v");
+	for (let i = 30; i <= 57; i++) {
+		frame(i);
+		for (const side of ["L", "R"]) {
+			const shoulder = point(`upperarm_${side}`);
+			const elbow = point(`forearm_${side}`);
+			const wrist = point(`hand_${side}`);
+			expect(shoulder.y).toBeGreaterThan(point(`clavicle_${side}`).y + 0.02);
+			expect(shoulder.y).toBeLessThan(point("neck").y);
+			expect(elbow.y).toBeGreaterThan(shoulder.y + 0.1);
+			expect(wrist.y).toBeGreaterThan(elbow.y + 0.1);
+			const bend = THREE.MathUtils.radToDeg(elbow.clone().sub(shoulder).angleTo(wrist.sub(elbow)));
+			expect(bend).toBeGreaterThan(12);
+			expect(bend).toBeLessThan(25);
+		}
+	}
+});
+
 it("raises the sword salute once and holds it high towards the crowd", () => {
 	const { frame, point } = recorded("bat_sword");
 	const toe = () => point("socket_bat", new THREE.Vector3(0, 0.86, 0));

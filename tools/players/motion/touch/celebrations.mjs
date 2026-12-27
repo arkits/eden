@@ -1,5 +1,5 @@
 // The moments in the ECB compilation (8nEWoUpnUss) are visual references. Times below are in game seconds.
-import { about, B, basis, ease, fingersOf, path, REST, vec, window } from "./body.mjs";
+import { about, B, basis, curve, ease, fingersOf, path, REST, vec, window } from "./body.mjs";
 import { at, during, facing, gesture, grips } from "./life.mjs";
 import { look, shiftHips, step, TRUNK } from "./moves.mjs";
 
@@ -44,8 +44,7 @@ function liftShoulder(b, side, radians) {
 
 /** Follow a wrist arc relative to the shoulder. The elbow trails and the hand follows the forearm
  * unless the glove is steering a bat. */
-function sweep(clip, side, keys, { start, end, grip, palm, pole, steer }) {
-	const wrist = path(keys);
+function sweep(clip, side, wrist, { start, end, grip, palm, pole, steer }) {
 	const digits = fingersOf(side);
 	const hand = `hand_${side}`;
 	return clip.each((b, t) => {
@@ -62,6 +61,34 @@ function sweep(clip, side, keys, { start, end, grip, palm, pole, steer }) {
 		b.set(hand, rot.slerp(target, w));
 		for (const [i, f] of digits.entries()) b.q[f].slerp(grip[i], w);
 	});
+}
+
+/** The clavicle starts upwards just ahead of the elbow. Draw the V as an arc at
+ * nearly full reach, so the elbow stays soft as the hand rises and comes down. */
+function victoryArc(clip, side, sign, lag) {
+	// Elevation, reach, forward sweep in radians and metres.
+	const arc = curve([
+		[0, -1.36, 0.51, 0.31],
+		[0.33, -0.82, 0.49, 0.34],
+		[0.65, 0.09, 0.514, 0.15],
+		[1.03, 0.68, 0.521, 0.14],
+		[1.5, 0.63 + 0.016 * sign, 0.519, 0.19],
+		[1.9, 0.6, 0.518, 0.21],
+		[2.23, -0.09, 0.503, 0.35],
+		[2.61, -1.23, 0.48, 0.41],
+	]);
+	clip.each((b, t) => {
+		const [elevation] = arc(t - lag + 0.05);
+		const lift = ease((elevation + 1.05) / 1.68);
+		b.o[B[`clavicle_${side}`]].y += 0.014 * lift;
+		liftShoulder(b, side, 0.64 * lift);
+	});
+	return (t) => {
+		const [up, reach, forward] = arc(t - lag);
+		return vec(sign * Math.cos(forward) * Math.cos(up), Math.sin(up), Math.sin(forward) * Math.cos(up)).multiplyScalar(
+			reach,
+		);
+	};
 }
 
 // 0:22 and 6:45. One opens low behind the hips and looks up. The other rises through
@@ -99,36 +126,24 @@ function openArms(idle, flat, high) {
 	);
 	for (const [side, s] of sides) {
 		const lag = s === 1 ? 0.06 : 0;
-		sweep(
-			clip,
-			side,
-			high
-				? [
-						[0, 0.06 * s, -0.5, 0.06],
-						[0.34 + lag, 0.34 * s, -0.33, 0.15],
-						[0.69 + lag, 0.51 * s, 0.04, 0.06],
-						[1.02 + lag, 0.405 * s, 0.31, 0.04],
-						[1.48, 0.43 * s, 0.28 + 0.018 * s, 0.07],
-						[1.9, 0.44 * s, 0.26, 0.08],
-						[2.62, 0.15 * s, -0.47, 0.15],
-					]
-				: [
-						[0, 0.08 * s, -0.49, 0.1],
-						[0.32 + lag, 0.17 * s, -0.24, 0.29],
-						[0.62 + lag, 0.34 * s, -0.37, -0.06],
-						[0.92, 0.32 * s, -0.37, -0.18],
-						[1.55, 0.31 * s, -0.386, -0.13],
-						[1.95, 0.27 * s, -0.4, -0.09],
-						[2.56, 0.12 * s, -0.48, 0.1],
-					],
-			{
-				start: [0, 0.39 + lag],
-				end: [2 + lag, 2.72],
-				grip: flat[side],
-				pole: () => vec(s * 0.24, -0.6, -1),
-				palm: () => (high ? vec(-0.15 * s, 0.25, 1) : vec(-0.4 * s, 0.55, 1)),
-			},
-		);
+		const wrist = high
+			? victoryArc(clip, side, s, lag)
+			: path([
+					[0, 0.08 * s, -0.49, 0.1],
+					[0.32 + lag, 0.17 * s, -0.24, 0.29],
+					[0.62 + lag, 0.34 * s, -0.37, -0.06],
+					[0.92, 0.32 * s, -0.37, -0.18],
+					[1.55, 0.31 * s, -0.386, -0.13],
+					[1.95, 0.27 * s, -0.4, -0.09],
+					[2.56, 0.12 * s, -0.48, 0.1],
+				]);
+		sweep(clip, side, wrist, {
+			start: [0, 0.39 + lag],
+			end: [2 + lag, 2.72],
+			grip: flat[side],
+			pole: () => vec(s * 0.24, high ? -0.28 : -0.6, -1),
+			palm: () => (high ? vec(-0.15 * s, 0.25, 1) : vec(-0.4 * s, 0.55, 1)),
+		});
 	}
 	return clip;
 }
@@ -214,7 +229,7 @@ function blade(clip, carry, keys, axis, pole) {
 		b.o[B.socket_bat].copy(carry.o[B.socket_bat]);
 		b.q[B.socket_bat].copy(carry.q[B.socket_bat]);
 	});
-	sweep(clip, "L", keys, {
+	sweep(clip, "L", path(keys), {
 		start: [-1, 0],
 		end: [clip.info.duration, clip.info.duration + 1],
 		grip: fingersOf("L").map((i) => carry.q[i]),
@@ -259,7 +274,7 @@ function spread(idle, carry, fist) {
 	sweep(
 		clip,
 		"R",
-		[
+		path([
 			[0, -0.09, -0.42, 0.18],
 			[0.37, -0.22, -0.1, 0.29],
 			[0.73, -0.47, 0.185, 0.08],
@@ -267,7 +282,7 @@ function spread(idle, carry, fist) {
 			[1.81, -0.482, 0.12, 0.09],
 			[2.24, -0.17, -0.085, 0.31],
 			[2.8, -0.12, -0.42, 0.12],
-		],
+		]),
 		{ start: [0, 0.4], end: [2.32, 2.8], grip: fist, pole: () => vec(-0.4, -0.6, -1), palm: () => vec(0.1, 0.45, 1) },
 	);
 	return blade(
