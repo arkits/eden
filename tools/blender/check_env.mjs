@@ -249,9 +249,9 @@ for (const city of ["marine", "shalimar", "lords", "mcg", "newlands"]) {
 	assert(!missing.length, JSON.stringify([missing.length, ...missing.slice(0, 3)]));
 	console.log(`  ${count} occupied seat pans on terraces, ${lights.length} light banks, clear camera rays`);
 }
-for (const name of ["stumps", "camera_op", "drinks_cart", "boundary_cone"]) {
+for (const name of ["stumps", "sidelines"]) {
 	const { groups, tris } = await load(base + "props/" + name + ".glb");
-	if (name === "camera_op") assert(tris < 4000);
+	if (name === "sidelines") assert(tris < 9000);
 	if (name !== "stumps") continue;
 	for (const n of ["Stump_1", "Stump_2", "Stump_3", "Bail_1", "Bail_2"]) {
 		const g = groups.get(n);

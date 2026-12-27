@@ -10,7 +10,7 @@ export class StandSun {
 	constructor(
 		renderer: THREE.WebGLRenderer,
 		shell: THREE.Object3D,
-		field: THREE.Object3D,
+		others: THREE.Object3D[],
 		sun: THREE.Vector3,
 		quality: Quality,
 	) {
@@ -52,7 +52,7 @@ export class StandSun {
 			uStandTexel: { value: 232 / width },
 		};
 		const materials = new Set<THREE.MeshStandardMaterial>();
-		for (const root of [shell, field])
+		for (const root of [shell, ...others])
 			root.traverse((o) => {
 				const m = (o as THREE.Mesh).material;
 				if (m instanceof THREE.MeshStandardMaterial) materials.add(m);

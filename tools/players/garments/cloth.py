@@ -73,7 +73,7 @@ def sculpt(kind, pat, p):
         h += 0.0039 * fold(u - 0.062 + 0.44 * (y - 0.787) + 0.008 * s, 0.010) * bell(y - 0.77, 0.086)
         h += 0.003 * fold(y - 0.815 + 0.23 * u + 0.007 * s, 0.008) * rear * bell(u - 0.139, 0.064)
         # One break on the instep. Release the ridge before the heel.
-        h += 0.011 * fold(y - 0.162 - 0.014 * np.cos(a + s) + 0.012 * cross, 0.011) * (1 - 0.46 * rear)
+        h += 0.014 * fold(y - 0.162 - 0.014 * np.cos(a + s) + 0.012 * cross, 0.013) * (1 - 0.46 * rear)
         h += 0.0049 * fold(y - 0.149 + 0.037 * cross, 0.008) * rear
         h *= fade((0.963 - y) / 0.059) * fade((y - 0.112) / 0.03)
         pin = 0.225 + 0.76 * fade((y - 0.902) / 0.061) + 0.64 * fade((0.169 - y) / 0.052)

@@ -52,7 +52,7 @@ export function aggression(m: Match): number {
 	if (phase > 0.75) a += 0.13;
 	const rr = m.requiredRate;
 	// A chase is batted like any other innings, pushed on or held back by what is needed.
-	if (rr !== undefined) a = clamp(a + (rr - 8.9) * 0.06, 0.2, 1);
+	if (rr !== undefined) a = clamp(a + (rr - 9.4) * 0.06, 0.2, 1);
 	const oversLeft = m.ballsLeft / 6;
 	if (wicketsLeft < oversLeft * 0.45) a -= 0.13;
 	// Wickets in hand are worth nothing once the overs run out.

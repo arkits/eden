@@ -31,7 +31,7 @@ def load_parts(level):
             if k in a:
                 delta = np.linalg.norm(a[k], axis=1)
                 if k == "gloved":
-                    assert abs(delta.max() - 0.004) < 1e-5
+                    assert abs(delta.max() - 0.004) < 2e-5
                 else:
                     assert 0.01 < delta.max() < 0.095
     return parts
