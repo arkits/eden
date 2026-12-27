@@ -185,6 +185,22 @@ export const SCENARIOS: readonly Scenario[] = [
 		gold: { ballsLeft: 6, wicketsLost: 3 },
 		seed: 31,
 	},
+	{
+		id: "gully-last-bus",
+		name: "Before the last bus",
+		brief: "The neighbours are on the rooftops. Score 14 for India before the last bus comes down the lane.",
+		venue: "gully",
+		time: "night",
+		overs: 5,
+		human: "ind",
+		opponent: "pak",
+		task: "chase",
+		first: { runs: 58, wickets: 4 },
+		now: { runs: 45, wickets: 3, balls: 24 },
+		silver: { wicketsLost: 0 },
+		gold: { ballsLeft: 2, wicketsLost: 0 },
+		seed: 47,
+	},
 ];
 export const scenarioById = (id: string) => SCENARIOS.find((s) => s.id === id);
 
@@ -203,7 +219,9 @@ export function goalText(s: Scenario, medal: Medal): string {
 	const { ballsLeft, wicketsLost, margin } = s[medal];
 	const parts = [
 		ballsLeft !== undefined && `with ${count(ballsLeft, "ball")} to spare`,
-		wicketsLost !== undefined && `losing no more than ${count(wicketsLost, "wicket")}`,
+		wicketsLost === 0
+			? "without losing a wicket"
+			: wicketsLost !== undefined && `losing no more than ${count(wicketsLost, "wicket")}`,
 		margin !== undefined && `by ${count(margin, "run")} or more`,
 	].filter((p) => p !== false);
 	return `Win ${parts.join(", ")}`;

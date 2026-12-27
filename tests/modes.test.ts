@@ -62,7 +62,7 @@ const scenario = (id: string) => scenarioById(id) as Scenario;
 describe("scenarios", () => {
 	it("are at real grounds with real sides, and use every ground by day or night", () => {
 		expect(SCENARIOS.length).toBeGreaterThanOrEqual(6);
-		expect(SCENARIOS.length).toBeLessThanOrEqual(8);
+		expect(SCENARIOS.length).toBeLessThanOrEqual(9);
 		expect(new Set(SCENARIOS.map((s) => s.id)).size).toBe(SCENARIOS.length);
 		expect(new Set(SCENARIOS.map((s) => s.venue)).size).toBe(Object.keys(VENUES).length);
 		expect(new Set(SCENARIOS.map((s) => s.time)).size).toBe(2);
@@ -102,6 +102,7 @@ describe("scenarios", () => {
 	it("match the tasks they are named for", () => {
 		expect(challenge(scenario("yarra-lights"))).toBe("Need 36 from 18 balls");
 		expect(challenge(scenario("st-johns-last-over"))).toBe("Defend 10 from 6 balls");
+		expect(challenge(scenario("gully-last-bus"))).toBe("Need 14 from 6 balls");
 		expect(challenge(scenario("marine-dew"))).toBe("Need 48 from 24 balls");
 		expect(goalText(scenario("yarra-lights"), "gold")).toBe("Win with 4 balls to spare, losing no more than 2 wickets");
 		expect(goalText(scenario("last-pair"), "silver")).toBe("Win with 1 ball to spare");
@@ -145,6 +146,18 @@ describe("scenarios", () => {
 		}
 	}, 60_000);
 
+	it("awards silver for a wicketless Gully chase and gold for finishing it early", () => {
+		const s = scenario("gully-last-bus");
+		expect(goalText(s, "silver")).toBe("Win without losing a wicket");
+		const medal = (...balls: BallResult[]) => {
+			const { match } = buildScenario(s);
+			play(match, ...balls);
+			return gradeScenario(s, match).medal;
+		};
+		expect(medal(six, four, four)).toBe("gold");
+		expect(medal(dot, dot, six, four, four)).toBe("silver");
+		expect(medal(wicket, six, four, four)).toBe("bronze");
+	});
 	it("grade a chase on balls left and wickets lost", () => {
 		const s = scenario("yarra-lights");
 		const grade = (...balls: BallResult[]) => {

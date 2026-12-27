@@ -9,11 +9,11 @@ A cricket game for the browser and desktop, presented like a TV broadcast. Pick 
 ![A batter lifting the ball over the leg side under lights at Marine Bay Stadium](docs/screenshot.jpg)
 
 - Full T20 matches, 50-over one-day matches, or 2, 5 and 10 over games
-- Eight scenarios to rescue or defend, with bronze, silver and gold medals
+- Nine scenarios to rescue or defend, with bronze, silver and gold medals
 - The Championship Cup: a group of four or six teams, semi-finals and a final, played over as many sittings as you like
 - Practice nets, with a read-out of your timing, contact, exit speed and direction after every stroke
-- Five grounds with different pitch conditions, including recreations of Lord’s in London (St John’s Wood Ground), the MCG in Melbourne (Yarra Park Stadium) and Newlands in Cape Town (Table Mountain Oval)
-- Choose daylight or floodlights at any of the five grounds. At night, dew settles on the side bowling second: the ball skids on, turns less and is harder to hold
+- Six grounds with different pitch conditions, including street cricket at Gully in Mumbai and recreations of Lord’s in London (St John’s Wood Ground), the MCG in Melbourne (Yarra Park Stadium) and Newlands in Cape Town (Table Mountain Oval)
+- Choose daylight or floodlights at any of the six grounds. At night, dew settles on the side bowling second: the ball skids on, turns less and is harder to hold
 - Batting on timing and direction, with 15 strokes that depend on the ball you get. On easy, the landing marker turns green when it is time to hit
 - Bowling with a choice of ball, a landing marker and a release meter
 - Powerplays, free hits, bowling limits, reviews with ball tracking and a sound trace, and super overs
@@ -23,7 +23,7 @@ A cricket game for the browser and desktop, presented like a TV broadcast. Pick 
 - Fills the screen and turns sideways on phones, where the browser allows it
 - Installs from the browser as an app and plays offline
 
-The players, kits, sponsors and in-game ground names are fictional. All five grounds use the same boundary dimensions.
+The players, kits, sponsors and in-game ground names are fictional. All six grounds use the same boundary dimensions.
 
 ## Controls
 
