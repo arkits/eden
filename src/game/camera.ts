@@ -32,6 +32,29 @@ export function toRope(at: { x: number; z: number }, heading: number) {
 	return (Math.sqrt(Math.max(0, b * b - a * c)) - b) / a;
 }
 
+/**
+ * How much of a picture `width` metres across at its subject other people take up: 0 with nobody else in it. Anyone in
+ * front of the subject or near them counts in full, and those far behind, small and out of focus, for less.
+ */
+export function crowding(
+	lens: { x: number; z: number },
+	at: { x: number; z: number },
+	width: number,
+	people: readonly { x: number; z: number }[],
+) {
+	const d = Math.hypot(at.x - lens.x, at.z - lens.z);
+	const [x, z] = [(at.x - lens.x) / d, (at.z - lens.z) / d];
+	let sum = 0;
+	for (const p of people) {
+		const along = (p.x - lens.x) * x + (p.z - lens.z) * z;
+		if (along < 0.5) continue;
+		const off = Math.abs((p.x - lens.x) * z - (p.z - lens.z) * x);
+		// Half the picture where they stand, and an arm's length for whoever is only partly in it.
+		if (off < ((width / 2) * along) / d + 0.7) sum += 1 / (1 + Math.max(0, along - d) / 15);
+	}
+	return sum;
+}
+
 type Table = readonly (readonly [at: number, value: number])[];
 /** Read a table of [time, value] pairs, holding the ends. */
 export function curve(table: Table, t: number) {

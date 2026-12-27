@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import marine from "../public/models/stadiums/marine/stadium.json";
 import mcg from "../public/models/stadiums/mcg/stadium.json";
 import { Rng } from "../src/core/math.ts";
-import { CameraRig, curve, type Moment, mainView, PUSH, shots, toRope } from "../src/game/camera.ts";
+import { CameraRig, crowding, curve, type Moment, mainView, PUSH, shots, toRope } from "../src/game/camera.ts";
 import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from "../src/game/cutaway.ts";
 import { Recorder } from "../src/render/replay.ts";
 import type { World } from "../src/render/world.ts";
@@ -244,4 +244,21 @@ it("a replay puts the live picture back as it was", () => {
 	r.restore(live);
 	expect(ball.position.toArray()).toEqual([5, 6, 7]);
 	expect(ball.visible).toBe(false);
+});
+
+it("counts whoever else is in a picture", () => {
+	const [lens, at] = [
+		{ x: 60, z: 0 },
+		{ x: 0, z: 0 },
+	];
+	const cost = (...people: { x: number; z: number }[]) => crowding(lens, at, 3.7, people);
+	expect(cost()).toBe(0);
+	expect(cost({ x: 0, z: 1.5 })).toBe(1);
+	// Half out of the picture still shows.
+	expect(cost({ x: 0, z: -2.3 })).toBe(1);
+	expect(cost({ x: 0, z: 3 }, { x: 70, z: 0 })).toBe(0);
+	// The picture is narrower towards the lens and wider beyond.
+	expect(cost({ x: 40, z: 1.5 })).toBe(0);
+	expect(cost({ x: -30, z: 3 })).toBeGreaterThan(0);
+	expect(cost({ x: -30, z: 3 })).toBeLessThan(cost({ x: -5, z: 0 }));
 });

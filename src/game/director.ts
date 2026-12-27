@@ -74,7 +74,7 @@ import {
 } from "../sim/rules.ts";
 import { type Hud, howOut, reviewsLeft } from "../ui/hud.ts";
 import { Backlift } from "./backlift.ts";
-import { type Framing, lens, type Moment, type Push, type Shot, shots, toRope } from "./camera.ts";
+import { crowding, type Framing, lens, type Moment, type Push, type Shot, shots, toRope } from "./camera.ts";
 import { celebration, type Delight, delight, type Gesture, joy, occasion, type Solo, winners } from "./celebration.ts";
 import { Clock } from "./clock.ts";
 import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from "./cutaway.ts";
@@ -2798,7 +2798,8 @@ export class Director {
 		const party = new Rejoicing(this.dice, stage.fieldingSide, hero, s.bowlerActor, kind, this.delighted, stood);
 		const { away } = party;
 		// If the scene is skipped before this has taken a step, the next ball must not find it still going.
-		const over = () => this.skipped || this.scene !== s;
+		let settled = false;
+		const over = () => settled || this.skipped || this.scene !== s;
 		clock.each((gdt) => over() || stage.replayAt !== undefined || party.step(gdt)).catch(() => {});
 		this.trudge(gone, away, over);
 		await this.beat(0.25);
@@ -2869,10 +2870,14 @@ export class Director {
 			this.syncBatters();
 			const fresh = [m.striker, m.nonStriker].find((b) => b.balls === 0 && b.runs === 0 && b !== card);
 			if (fresh) {
+				// The celebrations are over by now, and the field is back in place.
+				settled = true;
+				this.layoutIdle();
 				const a = stage.batter(fresh.player.id);
-				a.place(-14, 4, Math.PI / 2);
+				const { x, z, way, angle } = this.wayIn(a, 2.1);
+				a.place(x, z, (Math.PI / 2) * way);
 				a.play("bat_walk", { fade: 0 });
-				stage.camera.cut(this.closeUp(a, { span: 2.1, angle: 0.4 }));
+				stage.camera.cut(this.closeUp(a, { span: 2.1, angle }));
 				hud.lower(
 					i.batting,
 					fresh.player.name,
@@ -2883,7 +2888,7 @@ export class Director {
 				clock
 					.each((gdt) => {
 						if (a.clip !== "bat_walk") return true;
-						a.group.position.x += gdt * 1.55;
+						a.group.position.x += way * gdt * 1.55;
 						return this.skipped;
 					})
 					.catch(() => {});
@@ -2891,6 +2896,29 @@ export class Director {
 				hud.clearLower();
 			}
 		}
+	}
+
+	/** Where a new batter walks in from, so that nobody else and no stumps are in a picture `span` metres high. */
+	private wayIn(a: Actor, span: number) {
+		const others = this.stage.allActors.filter((b) => b !== a && !b.hidden).map((b) => b.group.position);
+		// A wicket between them and the lens is as much in the way as a person.
+		const things = [...others, { x: 0, z: STUMPS_Z }, { x: 0, z: -STUMPS_Z }];
+		const width = (span * 16) / 9;
+		let best = { x: -14, z: 4, way: 1, angle: 0.4 };
+		let least = Number.POSITIVE_INFINITY;
+		for (const way of [1, -1])
+			for (const z of [4, -4, 0, 8, -8, 14, -14])
+				for (const x of [-14 * way, -20 * way])
+					for (const angle of [0.4, -0.4]) {
+						const [px, , pz] = this.sightline({ x, z }, (Math.PI / 2) * way + angle, width, [a]);
+						// The camera pans with them, so look at both ends of the walk.
+						const cost = [0, 4].reduce(
+							(sum, by) => sum + crowding({ x: px, z: pz }, { x: x + by * way, z }, width, things),
+							0,
+						);
+						if (cost < least) [best, least] = [{ x, z, way, angle }, cost];
+					}
+		return best;
 	}
 
 	/** Whoever is out stands there for a moment, then goes, on the other side from the celebrations. */
