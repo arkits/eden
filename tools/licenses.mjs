@@ -34,6 +34,8 @@ Teams, players and sponsors are fictional. Eden is not endorsed by any cricket b
 	`Cricket Shot Pose Estimation (MIT)\nhttps://github.com/MujtabaJunaid/Cricket-Shot-Pose-Estimation\n\n${mit("2026 Mujtaba Junaid")}`,
 	pkg("three", "three.js"),
 	`meshoptimizer 1.1 (MIT)\n\n${mit("2016-2026 Arseny Kapoulkine")}`,
+	`Basis Universal 2.50 (Apache-2.0)\n\n${read("tools/textures/LICENSE.basis_universal.txt")}`,
+	`Zstandard decoder, part of Basis Universal (BSD-3-Clause)\n\n${read("tools/textures/LICENSE.zstd.txt")}`,
 	pkg("postprocessing", "postprocessing"),
 	pkg("n8ao", "N8AO"),
 	pkg("@dimforge/rapier3d-compat", "Rapier physics"),

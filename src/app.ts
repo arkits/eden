@@ -80,6 +80,10 @@ class App {
 	private busy = false;
 	private last = performance.now();
 	private readonly auto: QualityName;
+	/** Short of memory, so it gets smaller pictures whatever the quality is set to. */
+	private get phone() {
+		return QUALITY[this.auto].shrink > 1;
+	}
 	private readonly career = new Career();
 	private atTitle = false;
 	/** A ground has loaded since the game opened. */
@@ -194,7 +198,7 @@ class App {
 			const chosen = titleScreen(this.ui, this.settings, this.career, hooks, back);
 			document.title = TITLE;
 			phase("title");
-			void keepOffline();
+			void keepOffline(this.phone);
 			const start = await chosen;
 			this.atTitle = false;
 			this.audio.unlock();
@@ -301,7 +305,7 @@ class App {
 		this.stage = undefined;
 		const t = performance.now();
 		// A phone cannot hold the full pictures, whatever it is set to.
-		const loader = new Loader(Math.max(QUALITY[quality].shrink, QUALITY[this.auto].shrink));
+		const loader = new Loader(this.renderer, Math.max(QUALITY[quality].shrink, QUALITY[this.auto].shrink), this.phone);
 		loader.onProgress = (f) => screen.progress(0.06 + f * 0.84);
 		tag("venue", venue);
 		tag("quality", quality);

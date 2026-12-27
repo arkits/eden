@@ -1,0 +1,1290 @@
+{
+	"public/models/crowd/people/0.ktx2": {
+		"from": "af346ff745",
+		"block": 4,
+		"quality": 60,
+		"decibels": 40.6,
+		"worst": 30.3,
+		"lost": 14.4
+	},
+	"public/models/crowd/people/1.ktx2": {
+		"from": "aa57cf6d03",
+		"block": 4,
+		"quality": 95,
+		"decibels": 40.3,
+		"worst": 32.9,
+		"lost": 9.6
+	},
+	"public/models/players/arms_flex.ktx2": {
+		"from": "2302e79680",
+		"block": 4,
+		"quality": 85,
+		"decibels": 46.2,
+		"worst": 35.4,
+		"lost": 23.3
+	},
+	"public/models/players/bat/Bat_base.ktx2": {
+		"from": "14c4dd0e97",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.9,
+		"worst": 35.6,
+		"lost": 14.2
+	},
+	"public/models/players/bat/Bat_normal.ktx2": {
+		"from": "247cfb37fd",
+		"block": 4,
+		"quality": 60,
+		"decibels": 42.9,
+		"worst": 34.1,
+		"lost": 13.5
+	},
+	"public/models/players/bat/Bat_orm.ktx2": {
+		"from": "86c68a1279",
+		"block": 8,
+		"quality": 80,
+		"decibels": 44.1,
+		"worst": 37,
+		"lost": 6.6
+	},
+	"public/models/players/body/arms.ktx2": {
+		"from": "2f53dd259a",
+		"block": 4,
+		"quality": 85,
+		"decibels": 43.7,
+		"worst": 35,
+		"lost": 20.8
+	},
+	"public/models/players/body/arms_normal.ktx2": {
+		"from": "1885d06561",
+		"block": 4,
+		"quality": 95,
+		"decibels": 51.3,
+		"worst": 40.9,
+		"lost": 8.1
+	},
+	"public/models/players/body/arms_orm.ktx2": {
+		"from": "469d8f9876",
+		"block": 8,
+		"quality": 50,
+		"decibels": 44.8,
+		"worst": 37.2,
+		"lost": 7.7
+	},
+	"public/models/players/body/kit_shirt_orm.ktx2": {
+		"from": "e45e04087c",
+		"block": 8,
+		"quality": 80,
+		"decibels": 43.9,
+		"worst": 41.5,
+		"lost": 7.6
+	},
+	"public/models/players/body/kit_trousers_orm.ktx2": {
+		"from": "994b0e2f21",
+		"block": 8,
+		"quality": 50,
+		"decibels": 43,
+		"worst": 38.5,
+		"lost": 11.2
+	},
+	"public/models/players/body_masks.ktx2": {
+		"from": "fd906d0a2a",
+		"block": 8,
+		"quality": 50,
+		"decibels": 43.9,
+		"worst": 32.8,
+		"lost": 2.1
+	},
+	"public/models/players/gear/Headwear_base.ktx2": {
+		"from": "cddec93aa0",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41,
+		"worst": 36.4,
+		"lost": 9.6
+	},
+	"public/models/players/gear/Headwear_normal.ktx2": {
+		"from": "1e9f7f0257",
+		"block": 4,
+		"quality": 85,
+		"decibels": 38.2,
+		"worst": 35.3,
+		"lost": 16.2
+	},
+	"public/models/players/gear/Headwear_orm.ktx2": {
+		"from": "c9284b64f7",
+		"block": 4,
+		"quality": 85,
+		"decibels": 38.9,
+		"worst": 37.4,
+		"lost": 13.1
+	},
+	"public/models/players/gear/Pads_base.ktx2": {
+		"from": "044d825c34",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41,
+		"worst": 36.7,
+		"lost": 16.7
+	},
+	"public/models/players/gear/Pads_normal.ktx2": {
+		"from": "81d1712ded",
+		"block": 4,
+		"quality": 85,
+		"decibels": 38,
+		"worst": 34.4,
+		"lost": 9.9
+	},
+	"public/models/players/gear/Pads_orm.ktx2": {
+		"from": "8578f83924",
+		"block": 4,
+		"quality": 60,
+		"decibels": 38.3,
+		"worst": 34.6,
+		"lost": 21.7
+	},
+	"public/models/players/heads/fibres.ktx2": {
+		"from": "fc5c70f772",
+		"block": 8,
+		"quality": 80,
+		"decibels": 48.6,
+		"worst": 43.2,
+		"lost": 8.5
+	},
+	"public/models/players/heads/normalA.ktx2": {
+		"from": "ca0d67668a",
+		"block": 4,
+		"quality": 85,
+		"decibels": 43.7,
+		"worst": 33.2,
+		"lost": 16
+	},
+	"public/models/players/heads/normalB.ktx2": {
+		"from": "91b0097530",
+		"block": 4,
+		"quality": 85,
+		"decibels": 47,
+		"worst": 38.6,
+		"lost": 23.1
+	},
+	"public/models/players/heads/normalC.ktx2": {
+		"from": "817d789a2b",
+		"block": 4,
+		"quality": 85,
+		"decibels": 45.2,
+		"worst": 35,
+		"lost": 18
+	},
+	"public/models/players/heads/normalD.ktx2": {
+		"from": "bf2a15650f",
+		"block": 4,
+		"quality": 85,
+		"decibels": 45.1,
+		"worst": 36.5,
+		"lost": 21.4
+	},
+	"public/models/players/heads/normalE.ktx2": {
+		"from": "2c077b1f73",
+		"block": 4,
+		"quality": 85,
+		"decibels": 45.3,
+		"worst": 35.5,
+		"lost": 18.5
+	},
+	"public/models/players/heads/normalF.ktx2": {
+		"from": "9aa5e7db3b",
+		"block": 4,
+		"quality": 85,
+		"decibels": 42.9,
+		"worst": 32.4,
+		"lost": 14.2
+	},
+	"public/models/players/heads/normalG.ktx2": {
+		"from": "6845dd6ae6",
+		"block": 4,
+		"quality": 85,
+		"decibels": 47.3,
+		"worst": 35.4,
+		"lost": 18.8
+	},
+	"public/models/players/heads/normalH.ktx2": {
+		"from": "88f0363897",
+		"block": 4,
+		"quality": 85,
+		"decibels": 45.6,
+		"worst": 37.5,
+		"lost": 13.2
+	},
+	"public/models/players/heads/ormA.ktx2": {
+		"from": "55cc7f812a",
+		"block": 8,
+		"quality": 50,
+		"decibels": 46.8,
+		"worst": 37.6,
+		"lost": 11.9
+	},
+	"public/models/players/heads/ormB.ktx2": {
+		"from": "16eed1d929",
+		"block": 4,
+		"quality": 60,
+		"decibels": 55,
+		"worst": 43.7,
+		"lost": 11.7
+	},
+	"public/models/players/heads/ormC.ktx2": {
+		"from": "8364a70bdb",
+		"block": 8,
+		"quality": 50,
+		"decibels": 48.4,
+		"worst": 40.1,
+		"lost": 9.2
+	},
+	"public/models/players/heads/ormD.ktx2": {
+		"from": "753ab05909",
+		"block": 8,
+		"quality": 80,
+		"decibels": 49.5,
+		"worst": 40.6,
+		"lost": 9.7
+	},
+	"public/models/players/heads/ormE.ktx2": {
+		"from": "661ac37037",
+		"block": 8,
+		"quality": 50,
+		"decibels": 48.7,
+		"worst": 40,
+		"lost": 10.7
+	},
+	"public/models/players/heads/ormF.ktx2": {
+		"from": "be67dffdf8",
+		"block": 4,
+		"quality": 85,
+		"decibels": 51.6,
+		"worst": 39,
+		"lost": 17.2
+	},
+	"public/models/players/heads/ormG.ktx2": {
+		"from": "9db555d055",
+		"block": 4,
+		"quality": 60,
+		"decibels": 52.8,
+		"worst": 41.4,
+		"lost": 7.3
+	},
+	"public/models/players/heads/ormH.ktx2": {
+		"from": "72a74deabd",
+		"block": 8,
+		"quality": 50,
+		"decibels": 49.8,
+		"worst": 40.5,
+		"lost": 5.2
+	},
+	"public/models/players/heads/skinA.ktx2": {
+		"from": "47906d2421",
+		"block": 4,
+		"quality": 60,
+		"decibels": 40.9,
+		"worst": 29.9,
+		"lost": 18.9
+	},
+	"public/models/players/heads/skinB.ktx2": {
+		"from": "35ec511a7f",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.5,
+		"worst": 35.3,
+		"lost": 22.2
+	},
+	"public/models/players/heads/skinC.ktx2": {
+		"from": "37888a7b1e",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.9,
+		"worst": 35.8,
+		"lost": 13.2
+	},
+	"public/models/players/heads/skinD.ktx2": {
+		"from": "4f60999afe",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.4,
+		"worst": 35.4,
+		"lost": 19.2
+	},
+	"public/models/players/heads/skinE.ktx2": {
+		"from": "03ea1844bc",
+		"block": 4,
+		"quality": 60,
+		"decibels": 41.6,
+		"worst": 31.7,
+		"lost": 16.6
+	},
+	"public/models/players/heads/skinF.ktx2": {
+		"from": "ae82542391",
+		"block": 4,
+		"quality": 85,
+		"decibels": 43.6,
+		"worst": 35.1,
+		"lost": 11.6
+	},
+	"public/models/players/heads/skinG.ktx2": {
+		"from": "0f23fd1c4e",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.6,
+		"worst": 35,
+		"lost": 17.6
+	},
+	"public/models/players/heads/skinH.ktx2": {
+		"from": "2e9108fa31",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.3,
+		"worst": 37,
+		"lost": 16.5
+	},
+	"public/models/players/heads/strands.ktx2": {
+		"from": "19b3facd00",
+		"block": 4,
+		"quality": 85,
+		"decibels": 43.9,
+		"worst": 37.1,
+		"lost": 0.5
+	},
+	"public/models/players/kit_afg_shirt.ktx2": {
+		"from": "bfa67db145",
+		"block": 4,
+		"quality": 60,
+		"decibels": 48,
+		"worst": 32.6,
+		"lost": 2
+	},
+	"public/models/players/kit_afg_trousers.ktx2": {
+		"from": "9ff15068a5",
+		"block": 4,
+		"quality": 60,
+		"decibels": 54.3,
+		"worst": 38.7,
+		"lost": 1.4
+	},
+	"public/models/players/kit_aus_shirt.ktx2": {
+		"from": "063fc620d0",
+		"block": 4,
+		"quality": 60,
+		"decibels": 46.3,
+		"worst": 31.5,
+		"lost": 3.6
+	},
+	"public/models/players/kit_aus_trousers.ktx2": {
+		"from": "439b78157e",
+		"block": 4,
+		"quality": 60,
+		"decibels": 49.7,
+		"worst": 35.6,
+		"lost": 1.4
+	},
+	"public/models/players/kit_ban_shirt.ktx2": {
+		"from": "f80153a334",
+		"block": 4,
+		"quality": 60,
+		"decibels": 48.6,
+		"worst": 32.8,
+		"lost": 2.2
+	},
+	"public/models/players/kit_ban_trousers.ktx2": {
+		"from": "0f3c78ee4f",
+		"block": 4,
+		"quality": 60,
+		"decibels": 53.1,
+		"worst": 38.4,
+		"lost": 1.8
+	},
+	"public/models/players/kit_classic_shirt.ktx2": {
+		"from": "84aadbddf5",
+		"block": 4,
+		"quality": 60,
+		"decibels": 59.8,
+		"worst": 35.6,
+		"lost": 5.1
+	},
+	"public/models/players/kit_classic_trousers.ktx2": {
+		"from": "8e75c304dd",
+		"block": 4,
+		"quality": 60,
+		"decibels": 64.6,
+		"worst": 48.2,
+		"lost": 0.6
+	},
+	"public/models/players/kit_csk_shirt.ktx2": {
+		"from": "e67f99da9f",
+		"block": 4,
+		"quality": 60,
+		"decibels": 45.7,
+		"worst": 30.5,
+		"lost": 3.9
+	},
+	"public/models/players/kit_csk_trousers.ktx2": {
+		"from": "3401f43099",
+		"block": 4,
+		"quality": 60,
+		"decibels": 49.7,
+		"worst": 34.6,
+		"lost": 2
+	},
+	"public/models/players/kit_dc_shirt.ktx2": {
+		"from": "94344a2966",
+		"block": 4,
+		"quality": 60,
+		"decibels": 49,
+		"worst": 32.1,
+		"lost": 2
+	},
+	"public/models/players/kit_dc_trousers.ktx2": {
+		"from": "c5d67cadf7",
+		"block": 4,
+		"quality": 60,
+		"decibels": 54,
+		"worst": 38.6,
+		"lost": 1.5
+	},
+	"public/models/players/kit_eng_shirt.ktx2": {
+		"from": "dc5b356d21",
+		"block": 4,
+		"quality": 60,
+		"decibels": 48.6,
+		"worst": 36,
+		"lost": 1.9
+	},
+	"public/models/players/kit_eng_trousers.ktx2": {
+		"from": "6fac07fe4f",
+		"block": 4,
+		"quality": 60,
+		"decibels": 52.1,
+		"worst": 37.7,
+		"lost": 1.9
+	},
+	"public/models/players/kit_gt_shirt.ktx2": {
+		"from": "64fba24e3a",
+		"block": 4,
+		"quality": 60,
+		"decibels": 48.9,
+		"worst": 34.2,
+		"lost": 2.1
+	},
+	"public/models/players/kit_gt_trousers.ktx2": {
+		"from": "4ae4da630e",
+		"block": 4,
+		"quality": 60,
+		"decibels": 53,
+		"worst": 38.3,
+		"lost": 1.6
+	},
+	"public/models/players/kit_ind_shirt.ktx2": {
+		"from": "bc46614241",
+		"block": 4,
+		"quality": 60,
+		"decibels": 47.3,
+		"worst": 29.9,
+		"lost": 3.1
+	},
+	"public/models/players/kit_ind_trousers.ktx2": {
+		"from": "905d939c7e",
+		"block": 4,
+		"quality": 60,
+		"decibels": 51.1,
+		"worst": 34.9,
+		"lost": 2.3
+	},
+	"public/models/players/kit_ire_shirt.ktx2": {
+		"from": "2b1cdb6b50",
+		"block": 4,
+		"quality": 60,
+		"decibels": 49.2,
+		"worst": 35.3,
+		"lost": 2.1
+	},
+	"public/models/players/kit_ire_trousers.ktx2": {
+		"from": "d6747cd9d2",
+		"block": 4,
+		"quality": 60,
+		"decibels": 54.9,
+		"worst": 39.4,
+		"lost": 2.7
+	},
+	"public/models/players/kit_kkr_shirt.ktx2": {
+		"from": "a7410ef275",
+		"block": 4,
+		"quality": 60,
+		"decibels": 47.2,
+		"worst": 31.4,
+		"lost": 2.8
+	},
+	"public/models/players/kit_kkr_trousers.ktx2": {
+		"from": "2032b4624a",
+		"block": 4,
+		"quality": 60,
+		"decibels": 52.3,
+		"worst": 35.6,
+		"lost": 1.8
+	},
+	"public/models/players/kit_lsg_shirt.ktx2": {
+		"from": "333ab3d391",
+		"block": 4,
+		"quality": 60,
+		"decibels": 47.3,
+		"worst": 30.9,
+		"lost": 2.2
+	},
+	"public/models/players/kit_lsg_trousers.ktx2": {
+		"from": "e447578e9b",
+		"block": 4,
+		"quality": 60,
+		"decibels": 52.4,
+		"worst": 37.3,
+		"lost": 1.7
+	},
+	"public/models/players/kit_mi_shirt.ktx2": {
+		"from": "6be5558525",
+		"block": 4,
+		"quality": 60,
+		"decibels": 47.5,
+		"worst": 30.8,
+		"lost": 2.8
+	},
+	"public/models/players/kit_mi_trousers.ktx2": {
+		"from": "71e5a2549e",
+		"block": 4,
+		"quality": 60,
+		"decibels": 51.4,
+		"worst": 35,
+		"lost": 2
+	},
+	"public/models/players/kit_ned_shirt.ktx2": {
+		"from": "d7c7418dda",
+		"block": 4,
+		"quality": 60,
+		"decibels": 46.2,
+		"worst": 32.6,
+		"lost": 2.7
+	},
+	"public/models/players/kit_ned_trousers.ktx2": {
+		"from": "b2251501af",
+		"block": 4,
+		"quality": 60,
+		"decibels": 52.2,
+		"worst": 35.9,
+		"lost": 1.9
+	},
+	"public/models/players/kit_nep_shirt.ktx2": {
+		"from": "51bae62d69",
+		"block": 4,
+		"quality": 60,
+		"decibels": 48.5,
+		"worst": 35.3,
+		"lost": 1.7
+	},
+	"public/models/players/kit_nep_trousers.ktx2": {
+		"from": "2dd994fe72",
+		"block": 4,
+		"quality": 60,
+		"decibels": 55.5,
+		"worst": 39.9,
+		"lost": 1.5
+	},
+	"public/models/players/kit_nz_shirt.ktx2": {
+		"from": "b4610223ab",
+		"block": 4,
+		"quality": 60,
+		"decibels": 52.3,
+		"worst": 37.8,
+		"lost": 1.2
+	},
+	"public/models/players/kit_nz_trousers.ktx2": {
+		"from": "2fad8130f8",
+		"block": 4,
+		"quality": 60,
+		"decibels": 58,
+		"worst": 42.7,
+		"lost": 0.8
+	},
+	"public/models/players/kit_pak_shirt.ktx2": {
+		"from": "b7ff2d35b7",
+		"block": 4,
+		"quality": 60,
+		"decibels": 49.2,
+		"worst": 33.8,
+		"lost": 2.2
+	},
+	"public/models/players/kit_pak_trousers.ktx2": {
+		"from": "81f6d0a5b2",
+		"block": 4,
+		"quality": 60,
+		"decibels": 54.5,
+		"worst": 39,
+		"lost": 1.6
+	},
+	"public/models/players/kit_pbks_shirt.ktx2": {
+		"from": "f23377e244",
+		"block": 4,
+		"quality": 60,
+		"decibels": 48.5,
+		"worst": 34,
+		"lost": 3.5
+	},
+	"public/models/players/kit_pbks_trousers.ktx2": {
+		"from": "040683b5e2",
+		"block": 4,
+		"quality": 60,
+		"decibels": 52.9,
+		"worst": 37.2,
+		"lost": 1.5
+	},
+	"public/models/players/kit_rcb_shirt.ktx2": {
+		"from": "72816e6c47",
+		"block": 4,
+		"quality": 60,
+		"decibels": 47.2,
+		"worst": 34.6,
+		"lost": 1.9
+	},
+	"public/models/players/kit_rcb_trousers.ktx2": {
+		"from": "a381f7753a",
+		"block": 4,
+		"quality": 60,
+		"decibels": 52.2,
+		"worst": 38,
+		"lost": 2.2
+	},
+	"public/models/players/kit_rr_shirt.ktx2": {
+		"from": "0fa696126f",
+		"block": 4,
+		"quality": 60,
+		"decibels": 48.3,
+		"worst": 35.1,
+		"lost": 2.5
+	},
+	"public/models/players/kit_rr_trousers.ktx2": {
+		"from": "d86c7916ca",
+		"block": 4,
+		"quality": 60,
+		"decibels": 52.1,
+		"worst": 38.9,
+		"lost": 2.1
+	},
+	"public/models/players/kit_sa_shirt.ktx2": {
+		"from": "764e536df1",
+		"block": 4,
+		"quality": 60,
+		"decibels": 46.3,
+		"worst": 30.9,
+		"lost": 2.7
+	},
+	"public/models/players/kit_sa_trousers.ktx2": {
+		"from": "8a765849cb",
+		"block": 4,
+		"quality": 60,
+		"decibels": 51.7,
+		"worst": 35.3,
+		"lost": 2
+	},
+	"public/models/players/kit_sco_shirt.ktx2": {
+		"from": "3e831c1c4b",
+		"block": 4,
+		"quality": 60,
+		"decibels": 49.9,
+		"worst": 33.8,
+		"lost": 1.6
+	},
+	"public/models/players/kit_sco_trousers.ktx2": {
+		"from": "70a57760eb",
+		"block": 4,
+		"quality": 60,
+		"decibels": 54.2,
+		"worst": 40.4,
+		"lost": 1.7
+	},
+	"public/models/players/kit_shirt_normal.ktx2": {
+		"from": "90f4953250",
+		"block": 8,
+		"quality": 80,
+		"decibels": 46,
+		"worst": 37.2,
+		"lost": 10.1
+	},
+	"public/models/players/kit_sl_shirt.ktx2": {
+		"from": "0d8e0f6b31",
+		"block": 4,
+		"quality": 60,
+		"decibels": 46.4,
+		"worst": 30.3,
+		"lost": 3.2
+	},
+	"public/models/players/kit_sl_trousers.ktx2": {
+		"from": "1c192bf302",
+		"block": 4,
+		"quality": 60,
+		"decibels": 51,
+		"worst": 34.2,
+		"lost": 1.7
+	},
+	"public/models/players/kit_srh_shirt.ktx2": {
+		"from": "52cf70a4ef",
+		"block": 4,
+		"quality": 60,
+		"decibels": 46.6,
+		"worst": 32.7,
+		"lost": 2.4
+	},
+	"public/models/players/kit_srh_trousers.ktx2": {
+		"from": "cdcb194942",
+		"block": 4,
+		"quality": 60,
+		"decibels": 52.4,
+		"worst": 37,
+		"lost": 1.8
+	},
+	"public/models/players/kit_trousers_normal.ktx2": {
+		"from": "f3607287dd",
+		"block": 8,
+		"quality": 50,
+		"decibels": 44.2,
+		"worst": 38.7,
+		"lost": 11.5
+	},
+	"public/models/players/kit_ump_shirt.ktx2": {
+		"from": "28329c9b7d",
+		"block": 4,
+		"quality": 60,
+		"decibels": 53.6,
+		"worst": 36.5,
+		"lost": 3.6
+	},
+	"public/models/players/kit_ump_trousers.ktx2": {
+		"from": "8304dacfa4",
+		"block": 4,
+		"quality": 60,
+		"decibels": 60.8,
+		"worst": 47,
+		"lost": 0.4
+	},
+	"public/models/players/kit_usa_shirt.ktx2": {
+		"from": "e8b3f6f9b1",
+		"block": 4,
+		"quality": 60,
+		"decibels": 49.5,
+		"worst": 32.4,
+		"lost": 1.5
+	},
+	"public/models/players/kit_usa_trousers.ktx2": {
+		"from": "9261410f92",
+		"block": 4,
+		"quality": 60,
+		"decibels": 52.9,
+		"worst": 38.1,
+		"lost": 2.4
+	},
+	"public/models/players/kit_wi_shirt.ktx2": {
+		"from": "ed8cc0bce1",
+		"block": 4,
+		"quality": 60,
+		"decibels": 48.2,
+		"worst": 32.7,
+		"lost": 2.6
+	},
+	"public/models/players/kit_wi_trousers.ktx2": {
+		"from": "38bec49a87",
+		"block": 4,
+		"quality": 60,
+		"decibels": 53.4,
+		"worst": 37.1,
+		"lost": 1.4
+	},
+	"public/models/players/kit_zim_shirt.ktx2": {
+		"from": "bf97ec917a",
+		"block": 4,
+		"quality": 60,
+		"decibels": 48.2,
+		"worst": 33.3,
+		"lost": 2.6
+	},
+	"public/models/players/kit_zim_trousers.ktx2": {
+		"from": "34303c39f1",
+		"block": 4,
+		"quality": 60,
+		"decibels": 52,
+		"worst": 36.9,
+		"lost": 2.1
+	},
+	"public/models/players/official.ktx2": {
+		"from": "0d7c60b688",
+		"block": 4,
+		"quality": 85,
+		"decibels": 43.4,
+		"worst": 35.4,
+		"lost": 21.7
+	},
+	"public/models/players/shaved_A.ktx2": {
+		"from": "ae70c1edf6",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41.7,
+		"worst": 36.4,
+		"lost": 10.1
+	},
+	"public/models/players/shaved_E.ktx2": {
+		"from": "68ebf0ce60",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41.6,
+		"worst": 36.4,
+		"lost": 21.1
+	},
+	"public/models/players/shaved_G.ktx2": {
+		"from": "5713b1ef01",
+		"block": 4,
+		"quality": 60,
+		"decibels": 40.1,
+		"worst": 34.7,
+		"lost": 11.7
+	},
+	"public/models/players/shirt_fold_raise.ktx2": {
+		"from": "cebdc215ae",
+		"block": 8,
+		"quality": 80,
+		"decibels": 47.3,
+		"worst": 38.4,
+		"lost": 9.6
+	},
+	"public/models/players/shirt_fold_twist.ktx2": {
+		"from": "18fcec589c",
+		"block": 8,
+		"quality": 80,
+		"decibels": 47.3,
+		"worst": 38.1,
+		"lost": 10
+	},
+	"public/models/players/trousers_fold_bend.ktx2": {
+		"from": "dde8214f4a",
+		"block": 8,
+		"quality": 50,
+		"decibels": 45.3,
+		"worst": 39.1,
+		"lost": 10.6
+	},
+	"public/models/props/trees/bark.ktx2": {
+		"from": "a3d93e4e03",
+		"block": 4,
+		"quality": 95,
+		"decibels": 47.5,
+		"worst": 44.9,
+		"lost": 1.3
+	},
+	"public/models/props/trees/bark_n.ktx2": {
+		"from": "28ae65da0b",
+		"block": 4,
+		"quality": 95,
+		"decibels": 40.1,
+		"worst": 36.2,
+		"lost": 6.5
+	},
+	"public/models/props/trees/leaves.ktx2": {
+		"from": "19ac329703",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41.8,
+		"worst": 35.1,
+		"lost": 5.5
+	},
+	"public/models/props/trees/leaves_n.ktx2": {
+		"from": "9e6c810f08",
+		"block": 4,
+		"quality": 60,
+		"decibels": 38.4,
+		"worst": 31,
+		"lost": 20
+	},
+	"public/models/stadiums/gully/stadium/concrete_pavers_03.ktx2": {
+		"from": "5dbbfb6cf3",
+		"block": 4,
+		"quality": 85,
+		"decibels": 40.2,
+		"worst": 39,
+		"lost": 9.9
+	},
+	"public/models/stadiums/gully/stadium/concrete_pavers_03_n.ktx2": {
+		"from": "eefa1621f3",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.2,
+		"worst": 41.4,
+		"lost": 15.8
+	},
+	"public/models/stadiums/gully/stadium/gully_plaster.ktx2": {
+		"from": "e8d0176e31",
+		"block": 4,
+		"quality": 60,
+		"decibels": 49.5,
+		"worst": 45.6,
+		"lost": 0
+	},
+	"public/models/stadiums/gully/stadium/gully_plaster_n.ktx2": {
+		"from": "33981e6787",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41.2,
+		"worst": 34.2,
+		"lost": 21.4
+	},
+	"public/models/stadiums/gully/stadium/gully_signs.ktx2": {
+		"from": "946d3496c0",
+		"block": 4,
+		"quality": 60,
+		"decibels": 41.5,
+		"worst": 32.5,
+		"lost": 1.1
+	},
+	"public/models/stadiums/gully/stadium/red_bricks_04.ktx2": {
+		"from": "e396a07c16",
+		"block": 4,
+		"quality": 95,
+		"decibels": 43.2,
+		"worst": 41.2,
+		"lost": 2.5
+	},
+	"public/models/stadiums/gully/stadium/red_bricks_04_n.ktx2": {
+		"from": "beea7d1287",
+		"block": 4,
+		"quality": 95,
+		"decibels": 39.6,
+		"worst": 37.4,
+		"lost": 4.4
+	},
+	"public/models/stadiums/gully/stadium/sandstone_blocks_04.ktx2": {
+		"from": "fa253cd211",
+		"block": 4,
+		"quality": 85,
+		"decibels": 40,
+		"worst": 36.4,
+		"lost": 15.1
+	},
+	"public/models/stadiums/gully/stadium/sandstone_blocks_04_n.ktx2": {
+		"from": "0e30848f04",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41.8,
+		"worst": 36.3,
+		"lost": 16.3
+	},
+	"public/models/stadiums/lords/stadium/concrete_layers_02.ktx2": {
+		"from": "22047cc65c",
+		"block": 4,
+		"quality": 60,
+		"decibels": 41.7,
+		"worst": 38.6,
+		"lost": 15.7
+	},
+	"public/models/stadiums/lords/stadium/concrete_layers_02_n.ktx2": {
+		"from": "33981e6787",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41.2,
+		"worst": 34.2,
+		"lost": 21.4
+	},
+	"public/models/stadiums/lords/stadium/concrete_pavers_03.ktx2": {
+		"from": "5dbbfb6cf3",
+		"block": 4,
+		"quality": 85,
+		"decibels": 40.2,
+		"worst": 39,
+		"lost": 9.9
+	},
+	"public/models/stadiums/lords/stadium/concrete_pavers_03_n.ktx2": {
+		"from": "eefa1621f3",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.2,
+		"worst": 41.4,
+		"lost": 15.8
+	},
+	"public/models/stadiums/lords/stadium/lords_signs.ktx2": {
+		"from": "6f7921635c",
+		"block": 4,
+		"quality": 60,
+		"decibels": 42.7,
+		"worst": 38.5,
+		"lost": 1.2
+	},
+	"public/models/stadiums/lords/stadium/red_bricks_04.ktx2": {
+		"from": "e396a07c16",
+		"block": 4,
+		"quality": 95,
+		"decibels": 43.2,
+		"worst": 41.2,
+		"lost": 2.5
+	},
+	"public/models/stadiums/lords/stadium/red_bricks_04_n.ktx2": {
+		"from": "beea7d1287",
+		"block": 4,
+		"quality": 95,
+		"decibels": 39.6,
+		"worst": 37.4,
+		"lost": 4.4
+	},
+	"public/models/stadiums/marine/stadium/concrete_layers_02.ktx2": {
+		"from": "22047cc65c",
+		"block": 4,
+		"quality": 60,
+		"decibels": 41.7,
+		"worst": 38.6,
+		"lost": 15.7
+	},
+	"public/models/stadiums/marine/stadium/concrete_layers_02_n.ktx2": {
+		"from": "33981e6787",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41.2,
+		"worst": 34.2,
+		"lost": 21.4
+	},
+	"public/models/stadiums/marine/stadium/concrete_pavers_03.ktx2": {
+		"from": "5dbbfb6cf3",
+		"block": 4,
+		"quality": 85,
+		"decibels": 40.2,
+		"worst": 39,
+		"lost": 9.9
+	},
+	"public/models/stadiums/marine/stadium/concrete_pavers_03_n.ktx2": {
+		"from": "eefa1621f3",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.2,
+		"worst": 41.4,
+		"lost": 15.8
+	},
+	"public/models/stadiums/marine/stadium/marine_signs.ktx2": {
+		"from": "c850ee0035",
+		"block": 4,
+		"quality": 60,
+		"decibels": 42.6,
+		"worst": 38.8,
+		"lost": 1.4
+	},
+	"public/models/stadiums/mcg/stadium/concrete_layers_02.ktx2": {
+		"from": "22047cc65c",
+		"block": 4,
+		"quality": 60,
+		"decibels": 41.7,
+		"worst": 38.6,
+		"lost": 15.7
+	},
+	"public/models/stadiums/mcg/stadium/concrete_layers_02_n.ktx2": {
+		"from": "33981e6787",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41.2,
+		"worst": 34.2,
+		"lost": 21.4
+	},
+	"public/models/stadiums/mcg/stadium/concrete_pavers_03.ktx2": {
+		"from": "5dbbfb6cf3",
+		"block": 4,
+		"quality": 85,
+		"decibels": 40.2,
+		"worst": 39,
+		"lost": 9.9
+	},
+	"public/models/stadiums/mcg/stadium/concrete_pavers_03_n.ktx2": {
+		"from": "eefa1621f3",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.2,
+		"worst": 41.4,
+		"lost": 15.8
+	},
+	"public/models/stadiums/mcg/stadium/mcg_signs.ktx2": {
+		"from": "8d496abb04",
+		"block": 4,
+		"quality": 60,
+		"decibels": 42.5,
+		"worst": 38.5,
+		"lost": 1.8
+	},
+	"public/models/stadiums/newlands/stadium/concrete_layers_02.ktx2": {
+		"from": "22047cc65c",
+		"block": 4,
+		"quality": 60,
+		"decibels": 41.7,
+		"worst": 38.6,
+		"lost": 15.7
+	},
+	"public/models/stadiums/newlands/stadium/concrete_layers_02_n.ktx2": {
+		"from": "33981e6787",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41.2,
+		"worst": 34.2,
+		"lost": 21.4
+	},
+	"public/models/stadiums/newlands/stadium/concrete_pavers_03.ktx2": {
+		"from": "5dbbfb6cf3",
+		"block": 4,
+		"quality": 85,
+		"decibels": 40.2,
+		"worst": 39,
+		"lost": 9.9
+	},
+	"public/models/stadiums/newlands/stadium/concrete_pavers_03_n.ktx2": {
+		"from": "eefa1621f3",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.2,
+		"worst": 41.4,
+		"lost": 15.8
+	},
+	"public/models/stadiums/newlands/stadium/grass_ground.ktx2": {
+		"from": "a09a2761b6",
+		"block": 4,
+		"quality": 95,
+		"decibels": 47,
+		"worst": 45.5,
+		"lost": 2.5
+	},
+	"public/models/stadiums/newlands/stadium/grass_ground_n.ktx2": {
+		"from": "c95debc7c7",
+		"block": 4,
+		"quality": 95,
+		"decibels": 37.4,
+		"worst": 35.4,
+		"lost": 5.5
+	},
+	"public/models/stadiums/newlands/stadium/newlands_signs.ktx2": {
+		"from": "9f27de8850",
+		"block": 4,
+		"quality": 60,
+		"decibels": 40.6,
+		"worst": 36.2,
+		"lost": 2.4
+	},
+	"public/models/stadiums/newlands/stadium/sandstone_blocks_04.ktx2": {
+		"from": "fa253cd211",
+		"block": 4,
+		"quality": 85,
+		"decibels": 40,
+		"worst": 36.4,
+		"lost": 15.1
+	},
+	"public/models/stadiums/newlands/stadium/sandstone_blocks_04_n.ktx2": {
+		"from": "0e30848f04",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41.8,
+		"worst": 36.3,
+		"lost": 16.3
+	},
+	"public/models/stadiums/shalimar/stadium/brick_pavement_02.ktx2": {
+		"from": "fb159ed7cf",
+		"block": 4,
+		"quality": 95,
+		"decibels": 45.5,
+		"worst": 44.8,
+		"lost": 1.5
+	},
+	"public/models/stadiums/shalimar/stadium/brick_pavement_02_n.ktx2": {
+		"from": "5d335a9f4f",
+		"block": 4,
+		"quality": 95,
+		"decibels": 39.5,
+		"worst": 38.4,
+		"lost": 9.1
+	},
+	"public/models/stadiums/shalimar/stadium/concrete_layers_02.ktx2": {
+		"from": "22047cc65c",
+		"block": 4,
+		"quality": 60,
+		"decibels": 41.7,
+		"worst": 38.6,
+		"lost": 15.7
+	},
+	"public/models/stadiums/shalimar/stadium/concrete_layers_02_n.ktx2": {
+		"from": "33981e6787",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41.2,
+		"worst": 34.2,
+		"lost": 21.4
+	},
+	"public/models/stadiums/shalimar/stadium/grass_ground.ktx2": {
+		"from": "a09a2761b6",
+		"block": 4,
+		"quality": 95,
+		"decibels": 47,
+		"worst": 45.5,
+		"lost": 2.5
+	},
+	"public/models/stadiums/shalimar/stadium/grass_ground_n.ktx2": {
+		"from": "c95debc7c7",
+		"block": 4,
+		"quality": 95,
+		"decibels": 37.4,
+		"worst": 35.4,
+		"lost": 5.5
+	},
+	"public/models/stadiums/shalimar/stadium/red_bricks_04.ktx2": {
+		"from": "e396a07c16",
+		"block": 4,
+		"quality": 95,
+		"decibels": 43.2,
+		"worst": 41.2,
+		"lost": 2.5
+	},
+	"public/models/stadiums/shalimar/stadium/red_bricks_04_n.ktx2": {
+		"from": "beea7d1287",
+		"block": 4,
+		"quality": 95,
+		"decibels": 39.6,
+		"worst": 37.4,
+		"lost": 4.4
+	},
+	"public/models/stadiums/shalimar/stadium/red_sandstone_wall.ktx2": {
+		"from": "06bbdde378",
+		"block": 4,
+		"quality": 60,
+		"decibels": 42,
+		"worst": 38.4,
+		"lost": 10.6
+	},
+	"public/models/stadiums/shalimar/stadium/red_sandstone_wall_n.ktx2": {
+		"from": "0963276f6d",
+		"block": 4,
+		"quality": 95,
+		"decibels": 40.5,
+		"worst": 37.8,
+		"lost": 6.2
+	},
+	"public/models/stadiums/shalimar/stadium/sandstone_blocks_04.ktx2": {
+		"from": "fa253cd211",
+		"block": 4,
+		"quality": 85,
+		"decibels": 40,
+		"worst": 36.4,
+		"lost": 15.1
+	},
+	"public/models/stadiums/shalimar/stadium/sandstone_blocks_04_n.ktx2": {
+		"from": "0e30848f04",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41.8,
+		"worst": 36.3,
+		"lost": 16.3
+	},
+	"public/models/stadiums/shalimar/stadium/shalimar_signs.ktx2": {
+		"from": "8e26989e77",
+		"block": 4,
+		"quality": 60,
+		"decibels": 41,
+		"worst": 37.4,
+		"lost": 1.9
+	}
+}

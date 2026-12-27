@@ -74,6 +74,7 @@ Git hooks run Biome and the type checker before each commit, and the tests befor
 - `src/render` draws it with Three.js.
 - `src/ui` and `src/audio` cover the graphics overlay and the sound.
 - `tools/blender` builds the stadiums, `tools/trees` and `tools/crowd` what fills them, and `tools/players` the cricketers: heads, kit, and animation in `tools/players/motion`.
+- `tools/textures` packs the large pictures for the graphics card.
 - `tools/store` makes the store art, achievement icons and trailer from the running game.
 
 To see the frame rate, frame times and rendering statistics while you play, set the performance monitor in Settings, Picture.
@@ -85,6 +86,16 @@ node tools/fullmatch.mjs http://localhost:5173 ind pak 20 1
 ```
 
 To see the scenarios, the cup and the nets at desktop and phone sizes, run `node tools/modes.mjs http://localhost:5173 <folder>`, which saves screenshots there.
+
+## Large pictures
+
+Pictures of 1024 by 1024 and up in `public/models` are packed as KTX2, which the graphics card reads as it is, so they take a quarter of the memory or less. The WebP files, and the pictures inside the GLB files, stay the originals, and each packed copy sits beside its original. After changing one, pack it again:
+
+```sh
+BASISU=<path to basisu 2.50> node tools/textures/pack.mjs
+```
+
+It needs [Basis Universal](https://github.com/BinomialLLC/basis_universal), and `tests/packed.test.ts` fails if a copy is out of date. The build leaves the packed originals out, and makes smaller copies for phones.
 
 ## Desktop and Steam
 
@@ -105,7 +116,7 @@ The [Desktop workflow](.github/workflows/desktop.yml) builds and tests all three
 The website is a progressive web app. `src/sw.ts` is its service worker, and `vite.config.ts` gives it the list of files at build time. It does not run under `npm run dev`.
 
 - In a browser tab, the grounds, teams and sounds you have played with are kept for playing offline.
-- Once installed, the app downloads all of them in the background, about 100 MB. It does not when the browser's data saver is on.
+- Once installed, the app downloads all of them in the background, about 250 MB, or 120 MB on a phone. It does not when the browser's data saver is on.
 - A new version is picked up the next time the game opens online.
 
 To check all of this against a build, run `npm run build && node tools/offline.mjs`.

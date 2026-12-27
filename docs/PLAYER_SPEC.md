@@ -26,7 +26,8 @@ units, axes, right-handedness and reproducibility. Where the two differ on playe
   textures. Every mesh is a separate node, skinned, at the origin.
 - Materials are metal/rough PBR: base colour, normal, and one ORM texture (R occlusion, G roughness,
   B metalness). Real measured-looking roughness variation. No baked directional light in the base colour.
-- Textures WebP, geometry meshopt, via `npx gltf-transform`. No Draco, no KTX2.
+- Textures WebP, geometry meshopt, via `npx gltf-transform`. No Draco, no KTX2:
+  `tools/textures/pack.mjs` makes the KTX2 copies the game loads from the finished files (see the README).
 - Scripts live in `tools/players/<part>/`, run from the repo root, and are deterministic. Downloads and work
   files go in `tools/.cache/` or `tools/out/` (both git-ignored).
 - The machine is shared: 12 threads, 14 GB RAM, no CUDA. Use at most 4 threads and 3 GB.

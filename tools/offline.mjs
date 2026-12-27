@@ -82,7 +82,10 @@ const shot = (page, name) => out && page.screenshot({ path: `${out}/${name}.png`
 	const { context, page } = await visit();
 	await page.goto(`${base}?app`);
 	await title(page);
-	const files = await page.evaluate(async () => (await (await fetch("/sw.js")).text()).match(/\?v=/g).length);
+	// Only phones store the copies made for phones.
+	const files = await page.evaluate(
+		async () => (await (await fetch("/sw.js")).text()).match(/(?<!\.small\.ktx2)\?v=/g).length,
+	);
 	for (let i = 0; i < 120 && (await stored(page)) < files; i++) await page.waitForTimeout(1000);
 	expect((await stored(page)) === files, `the installed app stores all ${files} models and sounds`);
 	const { usage } = await page.evaluate(() => navigator.storage.estimate());

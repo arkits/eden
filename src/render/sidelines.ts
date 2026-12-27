@@ -323,12 +323,13 @@ export class Sidelines {
 	 */
 	private cloth(people: People, small: boolean) {
 		const m = new THREE.MeshStandardMaterial({ map: people.map, roughness: 0.86 });
-		if (small) {
+		// Packed pictures are small enough as they are.
+		if (small && !people.map.mipmaps?.length) {
 			const [c, ctx] = canvas(1024, 1024);
 			ctx.drawImage(people.map.image as CanvasImageSource, 0, 0, 1024, 1024);
 			m.map = canvasTexture(c);
 			m.map.flipY = false;
-		} else m.normalMap = people.normalMap;
+		} else if (!small) m.normalMap = people.normalMap;
 		m.name = "M_SidelinePeople";
 		m.onBeforeCompile = (s) => {
 			const { uBones, uBoneSize } = people.uniforms();

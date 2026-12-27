@@ -16,6 +16,7 @@ runtime (`src/**`). Player models come from `tools/players/**`. Names, axes and 
   Players are fictional. Country and city wordmarks are fine. Crests are our own invention.
 - Raw exports go in `tools/out/` (git-ignored). Game-ready files go in `public/models/`, compressed
   with `npx gltf-transform` (meshopt geometry, WebP textures; no Draco, no KTX2).
+  Then run `tools/textures/pack.mjs`, which makes the KTX2 copies the game loads (see the README).
 - PBR metal/rough materials only, no emissive tricks unless specified. sRGB base colour, OpenGL normals.
 
 ## World axes

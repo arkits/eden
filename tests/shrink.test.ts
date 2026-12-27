@@ -25,7 +25,7 @@ it("finds every picture a material holds, so that a ground can let go of them", 
 });
 
 it("hands every picture to the graphics card while loading, but not one already used and closed", async () => {
-	const loader = new Loader();
+	const loader = new Loader({ extensions: { has: () => false } } as unknown as THREE.WebGLRenderer);
 	const [live, closed] = [new THREE.Texture({ width: 64, height: 64 }), new THREE.Texture({ width: 0, height: 0 })];
 	const { textures } = loader as unknown as { textures: Set<THREE.Texture> };
 	for (const t of [live, closed, new THREE.Texture()]) textures.add(t);

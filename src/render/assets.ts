@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import { type GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { asset } from "../core/asset.ts";
+import { type GLTF, GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { asset, has } from "../core/asset.ts";
+import { PackedPictures, release } from "./packed.ts";
 import type { Shrunk } from "./shrink.ts";
 
 /** Every picture a material draws with. */
@@ -61,23 +62,44 @@ class SmallPictures {
 
 /** Tracks bytes across all loads so the loading bar moves smoothly. */
 export class Loader {
-	private readonly gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 	private readonly tex = new THREE.TextureLoader();
 	private readonly small?: SmallPictures;
+	private readonly packed: PackedPictures;
 	private readonly textures = new Set<THREE.Texture>();
 	private done = 0;
 	private total = 0;
 	onProgress?: (fraction: number) => void;
 
-	/** `shrink` is how many times smaller to make large pictures each way. */
-	constructor(shrink = 1) {
-		if (shrink <= 1) return;
-		const small = new SmallPictures(shrink);
-		this.small = small;
-		this.gltf.register((parser) => {
-			parser.textureLoader = small as unknown as THREE.ImageBitmapLoader;
-			return { name: "small pictures" };
-		});
+	/** `shrink` is how many times smaller to make large pictures each way. A phone has copies made for it. */
+	constructor(renderer: THREE.WebGLRenderer, shrink = 1, phone = false) {
+		this.packed = new PackedPictures(renderer, shrink, phone);
+		if (shrink > 1) this.small = new SmallPictures(shrink);
+	}
+
+	/** Use the pictures packed beside a model for the ones inside it. `folder` is where they are. */
+	private besides(parser: GLTFParser, folder: string) {
+		const name = "EXT_texture_webp";
+		if (this.small) parser.textureLoader = this.small as unknown as THREE.ImageBitmapLoader;
+		return {
+			// In place of the loader's own, which would look for the picture inside.
+			name,
+			loadTexture: (i: number) => {
+				const { textures, images } = parser.json;
+				const source = textures[i].extensions?.[name]?.source;
+				if (source === undefined) return null;
+				const path = `${folder}/${images[source].name || source}.ktx2`;
+				const load = (
+					_: string,
+					done: (t: THREE.Texture) => void,
+					_progress: unknown,
+					failed: (e: unknown) => void,
+				) => {
+					this.packed.load(path).then(done, failed);
+				};
+				const loader = has(path) ? ({ load } as unknown as THREE.Loader) : parser.textureLoader;
+				return parser.loadTextureImage(i, source, loader);
+			},
+		};
 	}
 
 	private async track<T>(p: Promise<T>, weight: number): Promise<T> {
@@ -90,10 +112,12 @@ export class Loader {
 	private keep(t: THREE.Texture) {
 		this.textures.add(t);
 		// Once the graphics card has it, the decoded copy is only taking up room.
-		if (this.small) t.onUpdate = () => (t.image as ImageBitmap).close();
+		if (t.image instanceof ImageBitmap && this.small) t.onUpdate = () => (t.image as ImageBitmap).close();
 	}
 	async model(url: string, weight = 1): Promise<GLTF> {
-		const g = await this.track(this.gltf.loadAsync(asset(url)), weight);
+		const folder = url.replace(/\.glb$/, "");
+		const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register((p) => this.besides(p, folder));
+		const g = await this.track(gltf.loadAsync(asset(url)), weight);
 		g.scene.traverse((o) => {
 			const m = (o as THREE.Mesh).material;
 			if (m) for (const x of [m].flat()) for (const t of texturesOf(x)) this.keep(t);
@@ -101,7 +125,9 @@ export class Loader {
 		return g;
 	}
 	async texture(url: string, srgb = true): Promise<THREE.Texture> {
-		const t = await this.track(this.picture(asset(url)), 0.5);
+		const packed = url.replace(/\.webp$/, ".ktx2");
+		const loaded = has(packed) ? this.packed.load(packed) : this.picture(asset(url));
+		const t = await this.track(loaded, 0.5);
 		this.keep(t);
 		if (srgb) t.colorSpace = THREE.SRGBColorSpace;
 		// glTF UV convention.
@@ -133,6 +159,7 @@ export class Loader {
 
 	/** Decode every picture and hand it to the graphics card now, not in the middle of play when first drawn. */
 	async upload(renderer: THREE.WebGLRenderer) {
+		this.packed.finish();
 		for (const t of this.textures) {
 			const image = t.image as { width: number } | undefined;
 			// Off the main thread, so that the loading screen keeps moving. One that fails here fails when drawn too.
@@ -140,11 +167,13 @@ export class Loader {
 				await image.decode().catch(() => {});
 			// One with no size was only needed for loading, and has already been drawn, closed and let go.
 			if (image?.width) renderer.initTexture(t);
+			release(t);
 		}
 	}
 
 	/** Let go of every picture it loaded. */
 	dispose() {
+		this.packed.finish();
 		for (const t of this.textures) {
 			t.dispose();
 			if (t.image instanceof ImageBitmap) t.image.close();

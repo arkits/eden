@@ -19,6 +19,10 @@ Spectators use the CC0 MakeHuman hm08 mesh and MPFB 2.0.18 shape targets credite
 
 Ball bounces, wickets and collisions run on [Rapier](https://rapier.rs) (Apache 2.0).
 
+## Pictures
+
+The large pictures are packed and unpacked with [Basis Universal](https://github.com/BinomialLLC/basis_universal) 2.50 by Binomial LLC (Apache 2.0), which includes [Zstandard](https://github.com/facebook/zstd) (BSD). `tools/textures/transcoder.sh` builds `src/render/basis.wasm` from their unchanged source.
+
 ## Cricketers and equipment
 
 Every player is invented. The faces, kit and equipment were designed on reference sheets made with GPT Image through [ElevenLabs](https://elevenlabs.io) (`tools/players/ref/`), then modelled and textured by the scripts in `tools/players/`. No real person was used as a reference.
