@@ -409,7 +409,11 @@ export class Field {
 					transformed.x += position.y * sin(uTime * 1.6 + at.x * 1.3 + at.y) * 0.002;
 					transformed.xz += at;
 					vH = position.y;
-					vTurf = eTurf(at, cameraPosition.xz - at, 1.0);`,
+					// The colour takes far longer than the rest, so only for blades that show.
+					vec4 spot = projectionMatrix * viewMatrix * vec4(at.x, 0.0, at.y, 1.0);
+					float edge = spot.w + 0.05 * (1.0 + max(projectionMatrix[0][0], projectionMatrix[1][1]));
+					vTurf = vec3(0.0);
+					if (h > 0.0 && max(abs(spot.x), abs(spot.y)) < edge) vTurf = eTurf(at, cameraPosition.xz - at, 1.0);`,
 				);
 			s.fragmentShader = s.fragmentShader
 				.replace("#include <common>", "#include <common>\nvarying vec3 vTurf; varying float vH;")
