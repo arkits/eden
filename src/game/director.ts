@@ -1745,11 +1745,8 @@ export class Director {
 				if (a === "run") play.call();
 				if (a === "back") play.sendBack();
 			};
-			if (this.ballsSeen <= 12)
-				hud.hints([
-					["run", "Run"],
-					["back", "Send back"],
-				]);
+			// The key to run comes up by itself when there is a run on.
+			if (this.ballsSeen <= 12) hud.hints([["back", "Send back"]]);
 		}
 		if (c.elevation > 24 && speed > 20) this.excite(0.55, 3);
 
