@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { type AudioDesk, matchTension } from "../audio/audio.ts";
-import { type Line, versus } from "../audio/lines.ts";
+import { about, type Line, versus } from "../audio/lines.ts";
 import { clamp, damp, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import { approachSpeed, battingStyle, type RunUp, runUp, timeToRelease } from "../data/styles.ts";
 import { isSpin, type Player, type Sides, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
@@ -232,8 +232,10 @@ export interface BallScene {
 	runZ: number;
 }
 /** Now and then, one of these for the second commentator. */
-const remark = (odds: number, ...lines: Line[]) =>
-	Math.random() < odds ? lines[Math.floor(Math.random() * lines.length)] : undefined;
+const remark = (odds: number, ...lines: (Line | undefined)[]) => {
+	const said = lines.filter((l) => l !== undefined);
+	return Math.random() < odds ? said[Math.floor(Math.random() * said.length)] : undefined;
+};
 /** One look at a replay: the shot, the stretch of the recording it covers, and how fast that runs. */
 interface Angle {
 	/** Asked for once everyone is posed as they were at the start. */
@@ -828,8 +830,8 @@ export class Director {
 		// The commentators take turns to call the match.
 		if ((over - 1) % Math.max(1, Math.round(i.maxOvers / 4)) === 0) audio.swapCommentators();
 		if (over === i.maxOvers && i.maxOvers > 1) audio.say("lastover", 2);
-		else if (over === 1 && i.target !== undefined) audio.say(`chase_${i.batting}`, 1);
-		else if (over === 1) audio.say(i.superOver ? "superover" : `first_${i.batting}`, 1);
+		else if (over === 1 && i.target !== undefined) audio.say(about("chase", i.batting), 1);
+		else if (over === 1) audio.say(i.superOver ? "superover" : about("first", i.batting), 1);
 		else if (over === m.powerplayOvers + 1 && !i.superOver) audio.say("powerplay", 1);
 		else if (m.requiredRate !== undefined && m.requiredRate > 11 && over > 3) audio.say("pressure", 1, { chance: 0.5 });
 		void audio.music(over >= i.maxOvers && i.target !== undefined ? "tension" : undefined, true);
@@ -2077,7 +2079,9 @@ export class Director {
 				if (!off && !e.overthrow)
 					audio.say(six ? "six" : lucky ? "edgefour" : "four", 2, {
 						reply:
-							lucky || lost ? undefined : remark(six ? 0.6 : 0.35, six ? "after_six" : "after_four", `runs_${team}`),
+							lucky || lost
+								? undefined
+								: remark(six ? 0.6 : 0.35, six ? "after_six" : "after_four", about("runs", team)),
 					});
 				void audio.music(six ? "sting_six" : "sting_four");
 				stage.stadium.flash(six ? "#ffb42e" : TEAMS[team].primary);
@@ -2187,9 +2191,10 @@ export class Director {
 	}
 	/** The home crowd roars louder for its own side. */
 	private crowdFor(team: TeamId) {
-		const home = VENUES[this.o.venue].home;
-		if (!this.match.sides.includes(home)) return 0.8;
-		return team === home ? 1 : 0.55;
+		const { sides } = this.match;
+		const { home } = VENUES[this.o.venue];
+		if (!sides.some((s) => home.includes(s))) return 0.8;
+		return team === crowdSides(this.o.venue, sides)[0] ? 1 : 0.55;
 	}
 
 	/** The ball beat the bat. */
@@ -3189,7 +3194,7 @@ export class Director {
 							? "lbw"
 							: "stumped",
 			3,
-			{ reply: s.i.complete ? undefined : remark(0.6, "after_wicket", `blow_${s.i.batting}`) },
+			{ reply: s.i.complete ? undefined : remark(0.6, "after_wicket", about("blow", s.i.batting)) },
 		);
 		this.cheer(team, 6);
 		stage.stadium.flash("#ff4d3d");
@@ -3427,7 +3432,7 @@ export class Director {
 		audio.setTension(this.o.venue, 0);
 		this.endSkip();
 		void audio.music("sting_win");
-		audio.say(`win_${w}`, 4);
+		audio.say(about("win", w), 4);
 		this.cheer(w, 14);
 		audio.sfx("roar", 1);
 		stage.stadium.flash(TEAMS[w].primary);

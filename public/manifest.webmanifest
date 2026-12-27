@@ -2,7 +2,7 @@
 	"id": "/",
 	"name": "Eden Cricket Sim",
 	"short_name": "Eden",
-	"description": "Choose from six teams and six grounds for a T20 or 50-over match, with TV-style presentation.",
+	"description": "Choose from 26 teams and six grounds for a T20 or 50-over match, with TV-style presentation.",
 	"lang": "en",
 	"start_url": "/?app",
 	"scope": "/",

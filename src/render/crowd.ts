@@ -183,7 +183,7 @@ export class Crowd {
 		const mix = MIX[venue];
 		const total = mix.reduce((a, b) => a + b, 0);
 		const [home, away] = crowdSides(venue, sides);
-		const neutral = home !== VENUES[venue].home;
+		const neutral = !VENUES[venue].home.includes(home);
 		const c = new THREE.Color();
 		const hsl = { h: 0, s: 0, l: 0 };
 		/** Cloth in a stand looks paler than the same shirt out in the middle. */
@@ -194,8 +194,8 @@ export class Crowd {
 			return c.setHSL(hsl.h, hsl.s * keep, hsl.l);
 		};
 		const colours = (id: TeamId) => {
-			const { primary, secondary } = TEAMS[id];
-			return id === "aus" ? ([secondary, primary] as const) : ([primary, secondary] as const);
+			const { primary, secondary, print } = TEAMS[id];
+			return print ? ([secondary, primary] as const) : ([primary, secondary] as const);
 		};
 		const hosts = colours(home),
 			guests = colours(away);

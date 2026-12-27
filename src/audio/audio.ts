@@ -420,8 +420,8 @@ export class AudioDesk {
 		this.caller = this.caller === "his" ? "hers" : "his";
 	}
 	/** One voice at a time: a line only interrupts something less important. The other commentator may `reply`. */
-	say(line: Line, priority = 1, o: { chance?: number; reply?: Line } = {}) {
-		if (Math.random() < (o.chance ?? 1)) void this.speak(line, this.caller, priority, o.reply);
+	say(line: Line | undefined, priority = 1, o: { chance?: number; reply?: Line } = {}) {
+		if (line && Math.random() < (o.chance ?? 1)) void this.speak(line, this.caller, priority, o.reply);
 	}
 	private async speak(line: Line, by: Voice, priority: number, reply?: Line) {
 		const { ctx } = this;

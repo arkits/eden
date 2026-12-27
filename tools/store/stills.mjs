@@ -31,7 +31,7 @@ const squad = (side, captain) => ({
 	opponent: side,
 	who: [
 		["field", captain, 0, 0, -0.1, "idle_2", 1.2],
-		["field", 5, -0.68, -0.6, 0.2, "idle", 0.5],
+		["field", captain === 5 ? 4 : 5, -0.68, -0.6, 0.2, "idle", 0.5],
 		["field", 8, 0.68, -0.6, -0.3, "idle_3", 0.6],
 	],
 	cam: [[-0.25, 1.4, 3.1], [0, 1.3, -0.3], 25],
@@ -40,6 +40,29 @@ const squad = (side, captain) => ({
 	bokeh: 6,
 	size: [1200, 900],
 });
+/** The captain's place in each side added since the first six, counting only those who don't keep wicket. */
+const CAPTAINS = {
+	sl: 1,
+	ban: 5,
+	wi: 4,
+	afg: 4,
+	zim: 2,
+	ire: 1,
+	sco: 2,
+	ned: 1,
+	nep: 1,
+	usa: 4,
+	csk: "wk",
+	mi: 1,
+	rcb: 0,
+	kkr: 2,
+	srh: 7,
+	dc: "wk",
+	rr: 1,
+	pbks: 2,
+	gt: 0,
+	lsg: 1,
+};
 const SCENES = {
 	// Batter on the right, room for the title on the left.
 	key: batter({ cam: [[-1.4, 0.7, 4.6], [1.2, 1.5, 8.9], 31] }),
@@ -84,6 +107,7 @@ const SCENES = {
 	"menu/eng": squad("eng", "wk"),
 	"menu/sa": squad("sa", 1),
 	"menu/nz": squad("nz", 1),
+	...Object.fromEntries(Object.entries(CAPTAINS).map(([id, captain]) => [`menu/${id}`, squad(id, captain)])),
 	"menu/lords": { venue: "lords", who: [], cam: [[-11, 8, 19], [0, 10, -63], 37], size: [1200, 900] },
 	"menu/mcg": { venue: "mcg", who: [], cam: [[-36, 12, 48], [-9, 22, -25], 57], size: [1200, 900] },
 	"menu/gully": { venue: "gully", who: [], cam: [[1.7, 1.42, -15.9], [-0.26, 1.65, -7.5], 39], size: [1200, 900] },

@@ -190,9 +190,9 @@ function outfit(job: Job, n: number, team: TeamId, rng: Rng): Outfit {
 	if (job === "kid") return { body: "#c8202c", sleeves: "#c8202c", long: false, trousers: "#15171c" };
 	if (job === "guard") return { body: HI_VIS, sleeves: black, long: true, trousers };
 	if (job !== "substitute") return { body: black, sleeves: black, long: rng.chance(0.6), trousers };
-	const { primary, secondary } = TEAMS[team];
-	// Australia field in gold.
-	const [shirt, trim] = team === "aus" ? [secondary, primary] : [primary, secondary];
+	const { primary, secondary, print } = TEAMS[team];
+	// Australia field in gold, and Chennai in yellow.
+	const [shirt, trim] = print ? [secondary, primary] : [primary, secondary];
 	const dark = `#${new THREE.Color(primary).lerp(new THREE.Color("#0c0f16"), 0.72).getHexString()}`;
 	return (
 		[

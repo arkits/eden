@@ -74,7 +74,7 @@ underneath, at rest:
 ### Kit colour
 
 Base colour textures per side, 4096 px for the shirt and 2048 px for trousers, swapped on shared UVs:
-`kit_{ind,pak,aus,eng,sa,nz,ump}_{shirt,trousers}.webp`. Folds live in the normal and ORM maps, never in the colour.
+`kit_<side>_{shirt,trousers}.webp`, for every id in `src/data/teams.ts` and `ump`. `tools/players/garments/kit.py <side>` draws one. Folds live in the normal and ORM maps, never in the colour.
 
 ### Dynamic folds
 

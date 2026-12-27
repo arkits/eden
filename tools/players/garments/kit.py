@@ -61,6 +61,38 @@ NATIONS = {
     "nz": ("NEW ZEALAND", "#eeeeef"),
 }
 
+# The sides added since. Word on the chest and its ink, then main, dark, sleeve, trim and light cloth,
+# the weave, and whose sponsor they share. The words are places: no club badge or lettering is copied.
+SIDES = {
+    "sl": ("SRI LANKA", "#ffd95c", "#1f3f9e", "#12235f", "#f5c32c", "#ffe591", "#5c86e0", "diamond", "sa"),
+    "ban": ("BANGLADESH", "#fdf6ee", "#0b6b4a", "#053a2a", "#e2263a", "#ffb3ae", "#46b98a", "band", "nz"),
+    "wi": ("WEST INDIES", "#ffd566", "#7d1536", "#4a0a20", "#f2b632", "#ffe08c", "#c9557c", "sa", "pak"),
+    "afg": ("AFGHANISTAN", "#ffffff", "#1666c9", "#0c3a80", "#d4202f", "#ffffff", "#6db2ff", "pin", "eng"),
+    "zim": ("ZIMBABWE", "#ffe169", "#d22b2b", "#8f1519", "#f7cf2d", "#fff0a0", "#ffb27a", "pak", "sa"),
+    "ire": ("IRELAND", "#ffffff", "#2f9e57", "#146b38", "#1b2f6b", "#d9f7df", "#8fe0a6", "band", "ind"),
+    "sco": ("SCOTLAND", "#ffffff", "#1f2f66", "#101a3f", "#8c5bd0", "#e6d8ff", "#7f9be8", "diamond", "eng"),
+    "ned": ("NETHERLANDS", "#ffffff", "#f47a1c", "#c24f08", "#1d3a86", "#ffd7a8", "#ffc07a", "pin", "aus"),
+    "nep": ("NEPAL", "#ffffff", "#c81e3e", "#8a1029", "#17357f", "#ffd0d8", "#ff8fa3", "sa", "pak"),
+    "usa": ("USA", "#ffffff", "#15284f", "#0a1430", "#c8283c", "#ffffff", "#6f93d6", "pin", "nz"),
+    "csk": ("CHENNAI", "#14306e", "#ffd21f", "#e09a10", "#1d3f8f", "#fff0a8", "#2f62c0", "diamond", "aus"),
+    "mi": ("MUMBAI", "#f0cd7c", "#0a5bb5", "#06336f", "#d9b25a", "#f3dc9a", "#4fa4f0", "band", "ind"),
+    "rcb": ("BENGALURU", "#f3d27e", "#c8102e", "#3a0a12", "#1b1b20", "#e0b252", "#e0b252", "diamond", "eng"),
+    "kkr": ("KOLKATA", "#f4cf6a", "#4a2a86", "#26124f", "#d8a93a", "#f3dc8e", "#8f6fd0", "pin", "sa"),
+    "srh": ("HYDERABAD", "#fff3e2", "#f9622a", "#c93a10", "#1c1c20", "#ffc27a", "#ffb070", "sa", "aus"),
+    "dc": ("DELHI", "#ffffff", "#2a62c9", "#17357c", "#dd2c3f", "#f5f7ff", "#6aa2ff", "pak", "nz"),
+    "rr": ("RAJASTHAN", "#ffffff", "#ea3b96", "#b01a6c", "#1f3a93", "#ffc0e0", "#8fa8f0", "band", "ind"),
+    "pbks": ("PUNJAB", "#ffffff", "#dd1f2d", "#9a0f1e", "#c9ccd6", "#f4e0a8", "#ffc4c4", "pin", "pak"),
+    "gt": ("GUJARAT", "#e8cf96", "#1c2c4c", "#0c1526", "#b99a5b", "#e5cf9c", "#5d86b8", "diamond", "nz"),
+    "lsg": ("LUCKNOW", "#ffffff", "#23a9dd", "#0d6ba8", "#f26a2a", "#e8fbff", "#9fe6ff", "band", "eng"),
+}
+NATIONS |= {code: side[:2] for code, side in SIDES.items()}
+WEAVE = {code: side[7] for code, side in SIDES.items()}
+SPONSOR = {code: side[8] for code, side in SIDES.items()}
+# Shirts too light for white print.
+PALE = {"aus", "csk"}
+# Short words would be stretched out of shape by the full width of the chest.
+WIDTH = {3: 760, 5: 1175, 6: 1290}
+
 
 def chest_art(image, code, dark, flash):
     # Screen print the badge and lettering in the plane of the chest,
@@ -75,16 +107,16 @@ def chest_art(image, code, dark, flash):
     canvas = Image.new("RGBA", (2048, 1400))
     if code != "ump":
         word, ink = NATIONS[code]
-        white = "#fffbee" if code != "aus" else ink
-        logo = lockup(code, white, flash, 1170).resize((912, 184), Image.Resampling.LANCZOS)
+        white = "#fffbee" if code not in PALE else ink
+        logo = lockup(SPONSOR.get(code, code), white, flash, 1170).resize((912, 184), Image.Resampling.LANCZOS)
         canvas.alpha_composite(logo, (568, 625))
         text(
             canvas,
             word,
             (1024, 1050),
-            (1175 if code == "ind" else 1380, 301),
+            (WIDTH.get(len(word), 1380), 301),
             ink,
-            "#ffda56" if code == "aus" else dark,
+            "#ffda56" if code in PALE else dark,
             25 if code == "ind" else 8,
         )
     else:
@@ -153,7 +185,9 @@ def paint(code, shirt):
         sa=("#009681", "#005052", "#ffc729", "#ffed99", "#49dfb2"),
         nz=("#252935", "#080911", "#aebac7", "#f5f7fc", "#798597"),
         ump=("#dc1c80", "#b81468", "#c4176f", "#e8509b", "#ea5a9f"),
+        **{side: spec[2:7] for side, spec in SIDES.items()},
     )
+    weave = WEAVE.get(code, code)
     main, dark, flash, trim, light = palette[code]
     if code == "eng" and not shirt:
         main, dark, flash = "#233557", "#0c142d", "#e03143"
@@ -174,20 +208,27 @@ def paint(code, shirt):
             line = (y * 37) % 1
             ticks = ((a * 39 + v * 8) % 1 > 0.29) & (line > 0.68)
             shade = 0.1 + 0.34 * v + 0.12 * fade((a - 0.14) / 0.1)
-            if code == "aus":
+            if weave == "aus":
                 shade += 0.12 * ticks + 0.09 * np.sin(y * 72)
-            if code == "nz":
+            if weave == "nz":
                 shade += 0.24 * (line < 0.55) * np.cos(a * 24)
-            if code == "eng":
+            if weave == "eng":
                 shade += 0.16 * ((a * 52) % 1 < 0.4)
-            if code == "sa":
+            if weave == "sa":
                 shade += 0.2 * ((line < 0.5) ^ ((v + a * 0.46) * 37 % 1 < 0.5))
-            if code == "ind":
+            if weave == "ind":
                 shade += 0.09 * ticks + 0.045 * np.cos(y * 54) + 0.042 * (line < 0.5)
-            if code == "pak":
+            if weave == "pak":
                 shade += 0.17 * (((a * 28 + v * 12) % 1) > 0.57) * (
                     0.55 + 0.45 * np.cos(y * 78)
                 ) + 0.06 * np.cos(y * 90)
+            if weave == "pin":
+                shade += 0.24 * ((a * 72) % 1 < 0.2) + 0.05 * np.cos(y * 40)
+            if weave == "band":
+                shade += 0.15 * ((y * 11) % 1 < 0.5) + 0.08 * ticks
+            if weave == "diamond":
+                p, q = (a * 44 + v * 22) % 1, (a * 44 - v * 22) % 1
+                shade += 0.2 * (abs(p - 0.5) + abs(q - 0.5) < 0.42) + 0.04 * np.cos(y * 60)
             out[:] = mix(rgb(main), rgb(dark), shade[:, :, None])
             # Mesh side inserts, narrow high-visibility binding.
             flank = 0.221 - 0.012 * fade((v - 0.235) / 0.32) + 0.006 * np.sin(10 * v)
@@ -234,7 +275,7 @@ def paint(code, shirt):
             if code == "ump":
                 text(image, "EDEN", (x, 3383), (241, 113), "#fffdf2", None, 8)
             else:
-                badge = mark(code, "#fffdf2" if code != "aus" else light, flash)
+                badge = mark(SPONSOR.get(code, code), "#fffdf2" if code not in PALE else light, main if code in SIDES else flash)
                 image.paste(badge, (x - 128, 3265), badge)
         d = ImageDraw.Draw(image)
         # Woven back-neck tab and jacquard size label.

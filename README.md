@@ -2,7 +2,7 @@
 
 # Eden
 
-A cricket game for the browser and desktop, presented like a TV broadcast. Pick any two of India, Pakistan, Australia, England, South Africa and New Zealand. Play against the computer or watch it play both sides.
+A cricket game for the browser and desktop, presented like a TV broadcast. Pick any two of 26 teams: 16 countries and the ten sides of the Indian Premier League. Play against the computer or watch it play both sides.
 
 **Play it at [eden.kindaworks.net](https://eden.kindaworks.net).**
 
@@ -10,7 +10,7 @@ A cricket game for the browser and desktop, presented like a TV broadcast. Pick 
 
 - Full T20 matches, 50-over one-day matches, or 2, 5 and 10 over games
 - Nine scenarios to rescue or defend, with bronze, silver and gold medals
-- The Championship Cup: a group of four or six teams, semi-finals and a final, played over as many sittings as you like
+- The Championship Cup, for countries or for Indian Premier League sides: a group of four or six teams, semi-finals and a final, played over as many sittings as you like
 - Practice nets, with a read-out of your timing, contact, exit speed and direction after every stroke
 - Six grounds with different pitch conditions, including street cricket in a 12 × 40 m Mumbai alley at Gully (live side walls, boundaries at either end, four outfielders, keeper and bowler, with the full XI available to bat and bowl) and recreations of Lord’s in London (St John’s Wood Ground), the MCG in Melbourne (Yarra Park Stadium) and Newlands in Cape Town (Table Mountain Oval)
 - Choose daylight or floodlights at any of the six grounds. At night, dew settles on the side bowling second: the ball skids on, turns less and is harder to hold
@@ -23,7 +23,7 @@ A cricket game for the browser and desktop, presented like a TV broadcast. Pick 
 - Fills the screen and turns sideways on phones, where the browser allows it
 - Installs from the browser as an app and plays offline
 
-The players, kits, sponsors and in-game ground names are fictional. All six grounds use the same boundary dimensions.
+The players, kits, sponsors and in-game ground names are fictional. Eden is not connected with any cricket board or league. All six grounds use the same boundary dimensions.
 
 ## Controls
 

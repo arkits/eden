@@ -1,7 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Rng } from "../src/core/math.ts";
-import { TEAMS } from "../src/data/teams.ts";
+import { defaultOpponent, groupOf, LEAGUES, leagueOf, TEAMS } from "../src/data/teams.ts";
 import { crowdSides, VENUES } from "../src/data/venues.ts";
 import { simulateBall } from "../src/sim/headless.ts";
 import { Match } from "../src/sim/rules.ts";
@@ -9,7 +9,7 @@ import { restoreMatch, saveMatch } from "../src/sim/savegame.ts";
 
 const teams = Object.values(TEAMS);
 const grounds = Object.values(VENUES);
-describe("international fixtures", () => {
+describe("fixtures", () => {
 	it("has a full XI and a kit for each team", () => {
 		for (const { id, players } of teams) {
 			expect(players).toHaveLength(11);
@@ -34,13 +34,43 @@ describe("international fixtures", () => {
 		expect(crowdSides("mcg", ["sa", "aus"])).toEqual(["aus", "sa"]);
 		expect(crowdSides("newlands", ["aus", "sa"])).toEqual(["sa", "aus"]);
 		expect(crowdSides("lords", ["sa", "aus"])).toEqual(crowdSides("lords", ["aus", "sa"]));
+		// Both of these call Mumbai home.
+		expect(crowdSides("marine", ["csk", "mi"])).toEqual(["mi", "csk"]);
+		expect(crowdSides("marine", ["mi", "ind"])).toEqual(crowdSides("marine", ["ind", "mi"]));
 	});
-	it("plays every pairing at every ground, including a save during the chase", () => {
+	it("puts every side in one competition, and in one region at most", () => {
+		const ids = Object.keys(TEAMS).sort();
+		expect(LEAGUES.flatMap((l) => l.teams).sort()).toEqual(ids);
+		expect(LEAGUES.flatMap((l) => l.groups ?? [l]).flatMap((g) => g.teams).length).toBe(ids.length);
+		expect(LEAGUES.find((l) => l.id === "ipl")?.teams).toHaveLength(10);
+		for (const { id } of teams) {
+			expect(groupOf(id).teams).toContain(id);
+			expect(defaultOpponent(id)).not.toBe(id);
+			expect(leagueOf(defaultOpponent(id))).toBe(leagueOf(id));
+		}
+	});
+	it("gives every side its own names, code and menu colours", () => {
+		const css = readFileSync("src/ui/style.css", "utf8");
+		const names = teams.flatMap((t) => t.players.map((p) => p.name));
+		expect(new Set(names).size).toBe(names.length);
+		expect(new Set(teams.map((t) => t.code)).size).toBe(teams.length);
+		for (const t of teams) {
+			const vars = Object.fromEntries([...css.matchAll(/^\t(--[\w-]+): (#\w+);/gm)].map((m) => [`var(${m[1]})`, m[2]]));
+			const rule = new RegExp(`\\.team-${t.id} \\{\\s*--t: (.+?);\\s*--t2: (.+?);`).exec(css);
+			expect(
+				rule?.slice(1).map((v) => vars[v] ?? v),
+				t.id,
+			).toEqual([t.primary, t.secondary]);
+		}
+	});
+	it("plays every pairing, including a save during the chase", () => {
 		const rng = new Rng(340);
 		for (const [i, first] of teams.entries()) {
 			expect(() => new Match(2, first.id, first.id)).toThrow();
-			for (const second of teams.slice(i + 1)) {
-				for (const venue of grounds) {
+			for (const [k, second] of teams.slice(i + 1).entries()) {
+				// The first six sides meet at every ground. There are too many other pairings for that, so they take turns.
+				const everywhere = i + 1 + k < 6;
+				for (const venue of everywhere ? grounds : [grounds[(i + k) % grounds.length] as (typeof grounds)[number]]) {
 					let match = new Match(2, first.id, second.id);
 					while (!match.current.complete) simulateBall(rng, match, venue);
 					match.nextInnings();
@@ -66,7 +96,7 @@ describe("international fixtures", () => {
 				}
 			}
 		}
-	}, 60_000);
+	}, 240_000);
 	it("can resume an original save with only the first side recorded", () => {
 		const match = new Match(2, "pak");
 		simulateBall(new Rng(41), match, VENUES.shalimar);

@@ -67,7 +67,7 @@ The text, content survey answers, AI disclosure and system requirements are in [
 Two things to settle first:
 
 - **The AI disclosure is required.** The survey covers anything players see or hear that was made with AI before release. Eden's commentary, sound effects and models all count.
-- **Team names.** The kits, crests and players are invented, but the six sides represent real countries. Ask a lawyer whether that needs a licence where you sell.
+- **Team names.** The kits, crests and players are invented, but 16 of the sides represent real countries. The other ten use the real names of the Indian Premier League teams, which are trademarks of the league and its clubs. Ask a lawyer whether either needs a licence where you sell. To rename a side, change `name` and `code` in `src/data/ipl.ts`, and the word on its shirt in `tools/players/garments/kit.py`.
 
 To make the art again, start the dev server and run:
 

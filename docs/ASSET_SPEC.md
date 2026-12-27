@@ -13,7 +13,7 @@ runtime (`src/**`). Player models come from `tools/players/**`. Names, axes and 
   are fine). Record each in `docs/CREDITS.md`. Never commit downloads over 5 MB; have the script
   fetch them into `tools/.cache/` (git-ignored).
 - **No real-world likenesses, board crests, team logos, sponsor logos or real ground names.**
-  Players are fictional. Country wordmarks are fine. Crests are our own invention.
+  Players are fictional. Country and city wordmarks are fine. Crests are our own invention.
 - Raw exports go in `tools/out/` (git-ignored). Game-ready files go in `public/models/`, compressed
   with `npx gltf-transform` (meshopt geometry, WebP textures; no Draco, no KTX2).
 - PBR metal/rough materials only, no emissive tricks unless specified. sRGB base colour, OpenGL normals.

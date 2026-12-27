@@ -66,15 +66,7 @@ const DECALS = ["Decal_Name", "Decal_Number", "Decal_ChestNumber"];
 const LODS = ["", "_LOD1", "_LOD2"];
 /** Shape keys which are settled once per costume and baked into the mesh. */
 const FACE = ["blink", "jawOpen", "smile", "effort"] as const;
-const TINT: Record<Side, string> = {
-	ind: "#1c4fb8",
-	pak: "#0c5a37",
-	aus: "#ffcb25",
-	eng: "#223863",
-	sa: "#026556",
-	nz: "#22252c",
-	ump: "#ffffff",
-};
+const clothOf = (side: Side) => (side === "ump" ? "#ffffff" : TEAMS[side].cloth);
 /** Average colour of the arm texture, which is dyed to match each face. */
 const ARM = new THREE.Color("#a2694b");
 /** Shapes which come with their own change of shading. */
@@ -316,7 +308,7 @@ export class PlayerKit {
 			m.normalMap = shirt ? this.folds.shirt : this.folds.trousers;
 			m.normalScale.setScalar(shirt ? (classic ? 0.88 : 1.7) : 1.25);
 			cloth(m, shirt ? "shirt" : "trousers", this.foldBones, this.folds, wear?.dirt);
-		} else if (n === "M_Headwear" || n === "M_Pads") teamTint(m, new THREE.Color(TINT[side]), n === "M_Pads");
+		} else if (n === "M_Headwear" || n === "M_Pads") teamTint(m, new THREE.Color(clothOf(side)), n === "M_Pads");
 		else if (isSkin) {
 			// Dye from each texture’s own swatch to one complexion in linear light.
 			const base = new THREE.Color(this.heads[classic ? "D" : head].skin);
@@ -479,8 +471,8 @@ export class PlayerKit {
 
 	/** Name and number on one sheet: the name across the top, the number below. */
 	private lettering(player: Player, side: Side) {
-		const [ink, line] =
-			side === "aus" ? ["#073e32", "#ffdf67"] : ["#f6f5ee", side === "ump" ? "#202539" : TEAMS[side].primary];
+		const team = side === "ump" ? undefined : TEAMS[side];
+		const [ink, line] = team?.print ?? ["#f6f5ee", team?.primary ?? "#202539"];
 		const [c, g] = canvas(512, 512);
 		g.textAlign = "center";
 		g.textBaseline = "middle";

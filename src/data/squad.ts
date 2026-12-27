@@ -1,0 +1,86 @@
+export type BowlStyle = "fast" | "medium" | "offspin" | "legspin" | "orthodox";
+export type Hand = "R" | "L";
+
+export interface Bowling {
+	style: BowlStyle;
+	arm: Hand;
+	/** Stock ball speed, km/h. */
+	pace: number;
+	/** 0-100 */
+	skill: number;
+	/** 0-100, swing for seamers, turn for spinners. */
+	movement: number;
+}
+
+type Detail = "hat" | "shades" | "towel" | "bald";
+export type FaceShape = "oval" | "square" | "broad" | "tapered" | "lean" | "round";
+
+export interface Player {
+	id: string;
+	name: string;
+	short: string;
+	number: number;
+	role: "bat" | "wk" | "all" | "bowl";
+	hand: Hand;
+	/** 0-100 */
+	bat: number;
+	/** 0-100 */
+	power: number;
+	/** 0-100 */
+	field: number;
+	bowl?: Bowling;
+	captain?: boolean;
+	/** Which head variant (A-G) of the player model to wear. */
+	head: "A" | "B" | "C" | "D" | "E" | "F" | "G";
+	complexion: string;
+	shape: FaceShape;
+	details: Detail[];
+}
+
+export interface Team {
+	id: string;
+	name: string;
+	code: string;
+	/** UI colours. */
+	primary: string;
+	secondary: string;
+	ink: string;
+	/** Colour of the headgear and pads. */
+	cloth: string;
+	/** Ink and outline of the name and number, for a shirt too light for white. Such a shirt is in the secondary colour. */
+	print?: [ink: string, outline: string];
+	players: Player[];
+}
+
+type Row = [
+	name: string,
+	number: number,
+	role: Player["role"],
+	hand: Hand,
+	bat: number,
+	power: number,
+	field: number,
+	look: [Player["head"], string, FaceShape, ...Detail[]],
+	bowl?: [BowlStyle, Hand, number, number, number],
+];
+
+export const squad = (team: string, captain: number, rows: Row[]): Player[] =>
+	rows.map(([name, number, role, hand, bat, power, field, [head, complexion, shape, ...details], bowl], i) => ({
+		id: `${team}-${i}`,
+		name,
+		short: name.split(" ").at(-1) as string,
+		number,
+		role,
+		hand,
+		bat,
+		power,
+		field,
+		head,
+		complexion,
+		shape,
+		details,
+		captain: i === captain,
+		...(bowl && {
+			bowl: { style: bowl[0], arm: bowl[1], pace: bowl[2], skill: bowl[3], movement: bowl[4] },
+		}),
+	}));

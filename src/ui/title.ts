@@ -1,5 +1,5 @@
 import logo from "../../assets/logo.svg?raw";
-import { TEAMS, type TeamId } from "../data/teams.ts";
+import { defaultOpponent, leagueOf, TEAMS, type TeamId } from "../data/teams.ts";
 import { type TimeOfDay, VENUES } from "../data/venues.ts";
 import type { Prompt } from "../game/input.ts";
 import { desktop, load } from "../platform.ts";
@@ -10,6 +10,7 @@ import { h } from "./dom.ts";
 import { type Child, type Destination, face, groundPicture, modeScreens, picture, point, type Start } from "./modes.ts";
 import { key, padBar } from "./prompts.ts";
 import { options, type Settings, type SettingsHooks, saveSettings, settingsScreen } from "./settings.ts";
+import { teamPicker } from "./teams.ts";
 
 const REPO = "https://github.com/arkits/eden";
 
@@ -134,34 +135,11 @@ export function titleScreen(
 				...body,
 				padBar(),
 			);
-		const tile = (id: string, cls: string, go: () => void, ...text: Child[]) =>
-			h(
-				"button",
-				{ type: "button", class: `tile ${cls}`, "data-id": id, onclick: go, onpointerenter: point },
-				h("img", { src: picture(id), alt: "" }),
-				h("span", null, ...text),
-			);
-
-		const teams = (pick: (id: TeamId) => void, exclude?: TeamId) =>
-			h(
-				"div",
-				{ class: "tiles choices" },
-				...Object.values(TEAMS)
-					.filter((t) => t.id !== exclude)
-					.map((t) =>
-						tile(
-							t.id,
-							`team-${t.id}`,
-							() => pick(t.id),
-							h("b", null, t.name),
-							h("small", null, `Captain ${t.players.find((p) => p.captain)?.name}`),
-						),
-					),
-			);
-
 		const selectTeam = (id: TeamId, spectate: boolean) => {
 			if (id === s.opponent) s.opponent = s.team;
 			s.team = id;
+			// Offer a side from the same competition first. Any other can still be picked.
+			if (leagueOf(id) !== leagueOf(s.opponent)) s.opponent = defaultOpponent(id);
 			s.spectate = spectate;
 			saveSettings(s);
 			opponent();
@@ -172,7 +150,7 @@ export function titleScreen(
 				"Choose your team",
 				`[data-id="${s.spectate ? "watch" : s.team}"]`,
 				() => main("New match"),
-				teams((id) => selectTeam(id, false)),
+				teamPicker(s.team, (id) => selectTeam(id, false)),
 				h(
 					"button",
 					{ type: "button", class: "watch", "data-id": "watch", onclick: watch, onpointerenter: point },
@@ -187,7 +165,7 @@ export function titleScreen(
 				"Choose the first team",
 				`[data-id="${s.team}"]`,
 				team,
-				teams((id) => selectTeam(id, true)),
+				teamPicker(s.team, (id) => selectTeam(id, true)),
 			);
 
 		const opponent = () =>
@@ -195,10 +173,14 @@ export function titleScreen(
 				`Who will play ${TEAMS[s.team].name}?`,
 				`[data-id="${s.opponent}"]`,
 				s.spectate ? watch : team,
-				teams((id) => {
-					set("opponent")(id);
-					ground();
-				}, s.team),
+				teamPicker(
+					s.opponent,
+					(id) => {
+						set("opponent")(id);
+						ground();
+					},
+					s.team,
+				),
 			);
 
 		const ground = () => {
@@ -304,7 +286,7 @@ export function titleScreen(
 			);
 		};
 
-		const modes = modeScreens({ settings: s, set, step, begin, teams, home: main });
+		const modes = modeScreens({ settings: s, set, step, begin, home: main });
 		if (open) modes.open(open);
 		else main();
 		// So the pictures are there when the menus that use them open.
@@ -457,7 +439,11 @@ function credits(root: HTMLElement) {
 	sheet(
 		root,
 		"Credits",
-		h("p", { class: "lede" }, "Players and sponsors are fictional."),
+		h(
+			"p",
+			{ class: "lede" },
+			"Players, kits and sponsors are fictional. Eden is not connected with any cricket board or league.",
+		),
 		h("p", { class: "lede" }, "Made by Kindaworks. Sound effects and commentary were made with ElevenLabs."),
 		h("p", { class: "lede" }, "Models, animation and code were made with the help of AI tools."),
 		text,

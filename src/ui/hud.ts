@@ -591,7 +591,9 @@ export class Hud {
 		const side = (id: TeamId, text: string) =>
 			h("section", { class: `team-${id}` }, h("h2", null, TEAMS[id].name), h("p", null, text));
 		const cap = (id: TeamId) => `Captain ${TEAMS[id].players.find((p) => p.captain)?.name ?? ""}`;
-		this.show("versus", h("div", { class: "versus" }, side(a, cap(a)), side(b, cap(b))));
+		// Club names run to three words. Both sides shrink together, so that neither looks more important.
+		const long = [a, b].some((id) => TEAMS[id].name.length > 14);
+		this.show("versus", h("div", { class: `versus ${long ? "long" : ""}` }, side(a, cap(a)), side(b, cap(b))));
 		this.announce(line);
 	}
 	/** Take the card away, fading it with the picture behind it. */

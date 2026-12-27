@@ -10,7 +10,7 @@ EDEN CRICKET SIM
 
 At most 300 characters.
 
-> Cricket under lights, shown like a TV broadcast. Take one of six teams through a T20 or a 50-over match: time your shots, set up batters ball by ball, review lbw calls with ball tracking, and defend the last over in front of a full stadium.
+> Cricket under lights, shown like a TV broadcast. Take one of 26 teams through a T20 or a 50-over match: time your shots, set up batters ball by ball, review lbw calls with ball tracking, and defend the last over in front of a full stadium.
 
 ## About this game
 

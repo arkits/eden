@@ -1,90 +1,13 @@
-export type TeamId = "ind" | "pak" | "aus" | "eng" | "sa" | "nz";
+import { IPL } from "./ipl.ts";
+import { NATIONS } from "./nations.ts";
+import { type Bowling, type BowlStyle, squad, type Team } from "./squad.ts";
+
+export type { Bowling, BowlStyle, FaceShape, Hand, Player, Team } from "./squad.ts";
+export type TeamId = keyof typeof FIRST_SIX | keyof typeof NATIONS | keyof typeof IPL;
 export type Sides = readonly [TeamId, TeamId];
-export type BowlStyle = "fast" | "medium" | "offspin" | "legspin" | "orthodox";
-export type Hand = "R" | "L";
-
-export interface Bowling {
-	style: BowlStyle;
-	arm: Hand;
-	/** Stock ball speed, km/h. */
-	pace: number;
-	/** 0-100 */
-	skill: number;
-	/** 0-100, swing for seamers, turn for spinners. */
-	movement: number;
-}
-
-type Detail = "hat" | "shades" | "towel" | "bald";
-export type FaceShape = "oval" | "square" | "broad" | "tapered" | "lean" | "round";
-
-export interface Player {
-	id: string;
-	name: string;
-	short: string;
-	number: number;
-	role: "bat" | "wk" | "all" | "bowl";
-	hand: Hand;
-	/** 0-100 */
-	bat: number;
-	/** 0-100 */
-	power: number;
-	/** 0-100 */
-	field: number;
-	bowl?: Bowling;
-	captain?: boolean;
-	/** Which head variant (A-G) of the player model to wear. */
-	head: "A" | "B" | "C" | "D" | "E" | "F" | "G";
-	complexion: string;
-	shape: FaceShape;
-	details: Detail[];
-}
-
-export interface Team {
-	id: TeamId;
-	name: string;
-	code: string;
-	/** UI colours. */
-	primary: string;
-	secondary: string;
-	ink: string;
-	players: Player[];
-}
-
-type Row = [
-	name: string,
-	number: number,
-	role: Player["role"],
-	hand: Hand,
-	bat: number,
-	power: number,
-	field: number,
-	look: [Player["head"], string, FaceShape, ...Detail[]],
-	bowl?: [BowlStyle, Hand, number, number, number],
-];
-
-const squad = (team: TeamId, captain: number, rows: Row[]): Player[] =>
-	rows.map(([name, number, role, hand, bat, power, field, [head, complexion, shape, ...details], bowl], i) => ({
-		id: `${team}-${i}`,
-		name,
-		short: name.split(" ").at(-1) as string,
-		number,
-		role,
-		hand,
-		bat,
-		power,
-		field,
-		head,
-		complexion,
-		shape,
-		details,
-		captain: i === captain,
-		...(bowl && {
-			bowl: { style: bowl[0], arm: bowl[1], pace: bowl[2], skill: bowl[3], movement: bowl[4] },
-		}),
-	}));
 
 // Every player is fictional. Rename or re-rate them here; nothing else depends on these values.
-export const TEAMS: Record<TeamId, Team> = {
+const FIRST_SIX = {
 	ind: {
 		id: "ind",
 		name: "India",
@@ -92,6 +15,7 @@ export const TEAMS: Record<TeamId, Team> = {
 		primary: "#1453d6",
 		secondary: "#ff8a1f",
 		ink: "#ffffff",
+		cloth: "#1c4fb8",
 		players: squad("ind", 2, [
 			["Aarav Mehra", 7, "bat", "R", 88, 78, 82, ["A", "#b8805b", "square", "hat", "shades"]],
 			["Devansh Rawat", 23, "bat", "L", 85, 88, 76, ["B", "#8c5739", "lean"]],
@@ -133,6 +57,7 @@ export const TEAMS: Record<TeamId, Team> = {
 		primary: "#0a7a45",
 		secondary: "#c9f24b",
 		ink: "#ffffff",
+		cloth: "#0c5a37",
 		players: squad("pak", 2, [
 			["Zayan Malik", 10, "bat", "R", 87, 76, 80, ["C", "#c28d63", "lean", "hat"]],
 			["Faris Qureshi", 16, "wk", "R", 88, 74, 87, ["G", "#a97050", "broad", "shades"]],
@@ -154,6 +79,8 @@ export const TEAMS: Record<TeamId, Team> = {
 		primary: "#07533e",
 		secondary: "#ffcc28",
 		ink: "#ffffff",
+		cloth: "#ffcb25",
+		print: ["#073e32", "#ffdf67"],
 		players: squad("aus", 3, [
 			["Riley Foster", 17, "bat", "L", 86, 93, 82, ["D", "#d9a181", "square", "shades"]],
 			["Ashton Ward", 39, "bat", "R", 89, 83, 83, ["G", "#ce9573", "lean", "hat"]],
@@ -185,6 +112,7 @@ export const TEAMS: Record<TeamId, Team> = {
 		primary: "#c52540",
 		secondary: "#87cfff",
 		ink: "#ffffff",
+		cloth: "#223863",
 		players: squad("eng", 0, [
 			["Theo Clarke", 22, "wk", "R", 87, 94, 86, ["G", "#d4a486", "tapered"]],
 			["Miles Benton", 6, "bat", "L", 85, 91, 78, ["D", "#e5b499", "oval", "shades"]],
@@ -216,6 +144,7 @@ export const TEAMS: Record<TeamId, Team> = {
 		primary: "#00746d",
 		secondary: "#ffd23e",
 		ink: "#ffffff",
+		cloth: "#026556",
 		players: squad("sa", 2, [
 			["Luan Venter", 58, "wk", "L", 87, 89, 87, ["D", "#d69a78", "lean"]],
 			["Thabo Molefe", 12, "bat", "R", 86, 84, 82, ["B", "#774634", "broad", "shades"]],
@@ -247,6 +176,7 @@ export const TEAMS: Record<TeamId, Team> = {
 		primary: "#242934",
 		secondary: "#cad3dc",
 		ink: "#ffffff",
+		cloth: "#22252c",
 		players: squad("nz", 2, [
 			["Caleb Ross", 3, "bat", "R", 83, 93, 82, ["D", "#d19b81", "lean", "hat"]],
 			["Eli Morton", 44, "wk", "L", 86, 83, 87, ["G", "#d8a483", "oval"]],
@@ -271,9 +201,48 @@ export const TEAMS: Record<TeamId, Team> = {
 			["Ben Keane", 91, "bowl", "R", 19, 39, 71, ["F", "#d19d7f", "square", "shades"], ["fast", "R", 142, 84, 80]],
 		]),
 	},
+} satisfies Record<string, Team>;
+type Side = Team & { id: TeamId };
+export const TEAMS = { ...FIRST_SIX, ...NATIONS, ...IPL } as Record<TeamId, Side>;
+
+export interface Group {
+	id: string;
+	name: string;
+	teams: readonly TeamId[];
+}
+export interface League extends Group {
+	/** The sides again, split up. Left out where there is nothing to split. */
+	groups?: readonly Group[];
+}
+const league = (id: string, name: string, groups: readonly Group[]): League => ({
+	id,
+	name,
+	teams: groups.flatMap((g) => g.teams),
+	groups,
+});
+/** How the menus sort the sides: by competition, then by region. Every side is in one of them. */
+export const LEAGUES: readonly League[] = [
+	league("international", "International", [
+		{ id: "asia", name: "Asia", teams: ["ind", "pak", "sl", "ban", "afg", "nep"] },
+		{ id: "europe", name: "Europe", teams: ["eng", "ire", "sco", "ned"] },
+		{ id: "oceania", name: "Oceania", teams: ["aus", "nz"] },
+		{ id: "africa", name: "Africa", teams: ["sa", "zim"] },
+		{ id: "americas", name: "Americas", teams: ["wi", "usa"] },
+	]),
+	{ id: "ipl", name: "Indian Premier League", teams: Object.keys(IPL) as TeamId[] },
+];
+export const leagueOf = (id: TeamId) => LEAGUES.find((l) => l.teams.includes(id)) as League;
+/** The smallest group a side is in. */
+export const groupOf = (id: TeamId): Group => {
+	const l = leagueOf(id);
+	return l.groups?.find((g) => g.teams.includes(id)) ?? l;
 };
 
-export const defaultOpponent = (id: TeamId): TeamId => (id === "ind" ? "pak" : "ind");
+/** India meet Pakistan, and any other side meets the best known one in its own competition. */
+export const defaultOpponent = (id: TeamId): TeamId => {
+	const [first, second] = leagueOf(id).teams as [TeamId, TeamId];
+	return id === first ? second : first;
+};
 export const isSpin = (b: Bowling) => b.style === "offspin" || b.style === "legspin" || b.style === "orthodox";
 export const STYLE_LABEL: Record<BowlStyle, string> = {
 	fast: "Fast",

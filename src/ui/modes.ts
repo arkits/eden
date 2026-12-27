@@ -32,6 +32,7 @@ import {
 } from "../sim/tournament.ts";
 import { h } from "./dom.ts";
 import { options, type Settings } from "./settings.ts";
+import { teamPicker } from "./teams.ts";
 
 /** What the player chose to play. */
 export type Start =
@@ -53,7 +54,6 @@ interface Host {
 	set: <K extends keyof Settings>(k: K) => (v: Settings[K]) => void;
 	step: (title: string, focus: string, back: () => void, ...body: Child[]) => void;
 	begin: (what: Start) => void;
-	teams: (pick: (id: TeamId) => void) => HTMLElement;
 	home: (at?: string) => void;
 }
 
@@ -81,7 +81,7 @@ const badge = (m?: Medal) => h("em", { class: `medal ${m ?? "none"}` }, m ? MEDA
 const where = (venue: VenueId, time: TimeOfDay) => `${VENUES[venue].city}, ${time}`;
 
 /** The scenarios, the cup and the nets: everything on the main menu that is not a single match. */
-export function modeScreens({ settings: s, set, step, begin, teams, home }: Host) {
+export function modeScreens({ settings: s, set, step, begin, home }: Host) {
 	const book = openBook(load<ScenarioBook>("scenarios"));
 	let cup = openTournament(load<Tournament>("tournament"));
 	const button = (label: string, go: () => void, cls = "") =>
@@ -298,7 +298,7 @@ export function modeScreens({ settings: s, set, step, begin, teams, home }: Host
 			"Choose your team",
 			`[data-id="${s.team}"]`,
 			() => (cup ? table(cup) : home("Tournament")),
-			teams((id) => rules(id)),
+			teamPicker(s.team, rules),
 		);
 
 	const rules = (human: TeamId) => {
@@ -483,8 +483,7 @@ export function modeScreens({ settings: s, set, step, begin, teams, home }: Host
 
 	// ---------------------------------------------------------------- nets
 
-	const nets = () => {
-		let enclosed = true;
+	const nets = (enclosed = true, focus = ".play") => {
 		const time = s.time ?? VENUES[s.venue].time;
 		const preview = () =>
 			enclosed
@@ -493,7 +492,7 @@ export function modeScreens({ settings: s, set, step, begin, teams, home }: Host
 		let card = preview();
 		step(
 			"Practice nets",
-			".play",
+			focus,
 			() => home("Practice nets"),
 			h(
 				"div",
@@ -507,14 +506,16 @@ export function modeScreens({ settings: s, set, step, begin, teams, home }: Host
 						{ class: "lede" },
 						"Choose the bowler, the ball and the length, and change them whenever you like. Each stroke is timed and measured. Nothing here counts towards your career.",
 					),
-					options<TeamId>(
-						"Bat for",
-						Object.values(TEAMS).map((t) => ({ value: t.id, label: t.name })),
-						s.team,
-						(id) => {
-							if (id === s.opponent) set("opponent")(s.team);
-							set("team")(id);
-						},
+					h(
+						"fieldset",
+						null,
+						h("legend", null, "Bat for"),
+						h(
+							"button",
+							{ type: "button", class: `change team-${s.team}`, onclick: () => batFor(enclosed) },
+							TEAMS[s.team].name,
+							h("small", null, "Change"),
+						),
 					),
 					options(
 						"Practice area",
@@ -538,10 +539,24 @@ export function modeScreens({ settings: s, set, step, begin, teams, home }: Host
 		);
 	};
 
+	const batFor = (enclosed: boolean) => {
+		const back = () => nets(enclosed, ".change");
+		step(
+			"Who will you bat for?",
+			`[data-id="${s.team}"]`,
+			back,
+			teamPicker(s.team, (id) => {
+				if (id === s.opponent) set("opponent")(s.team);
+				set("team")(id);
+				back();
+			}),
+		);
+	};
+
 	return {
 		scenarios: () => scenarios(),
 		tournament,
-		nets,
+		nets: () => nets(),
 		/** Notes for the main menu. */
 		medals: () => `${Object.values(book.entries).filter((e) => e.medal).length} of ${SCENARIOS.length}`,
 		cup: () => {

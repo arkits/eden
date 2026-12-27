@@ -4,7 +4,8 @@ export type VenueId = "marine" | "shalimar" | "lords" | "mcg" | "newlands" | "gu
 export type TimeOfDay = "day" | "night";
 export interface Venue {
 	id: VenueId;
-	home: TeamId;
+	/** Whose home ground it is. */
+	home: readonly TeamId[];
 	name: string;
 	city: string;
 	/** Default for new fixtures and matches saved before time selection. */
@@ -18,7 +19,7 @@ export interface Venue {
 export const VENUES: Record<VenueId, Venue> = {
 	marine: {
 		id: "marine",
-		home: "ind",
+		home: ["ind", "mi"],
 		name: "Marine Bay Stadium",
 		city: "Mumbai",
 		time: "night",
@@ -29,7 +30,7 @@ export const VENUES: Record<VenueId, Venue> = {
 	},
 	shalimar: {
 		id: "shalimar",
-		home: "pak",
+		home: ["pak"],
 		name: "Shalimar Gardens Ground",
 		city: "Lahore",
 		time: "day",
@@ -40,7 +41,7 @@ export const VENUES: Record<VenueId, Venue> = {
 	},
 	lords: {
 		id: "lords",
-		home: "eng",
+		home: ["eng"],
 		name: "St John’s Wood Ground",
 		city: "London",
 		time: "day",
@@ -51,7 +52,7 @@ export const VENUES: Record<VenueId, Venue> = {
 	},
 	mcg: {
 		id: "mcg",
-		home: "aus",
+		home: ["aus"],
 		name: "Yarra Park Stadium",
 		city: "Melbourne",
 		time: "night",
@@ -62,7 +63,7 @@ export const VENUES: Record<VenueId, Venue> = {
 	},
 	newlands: {
 		id: "newlands",
-		home: "sa",
+		home: ["sa"],
 		name: "Table Mountain Oval",
 		city: "Cape Town",
 		time: "day",
@@ -73,7 +74,7 @@ export const VENUES: Record<VenueId, Venue> = {
 	},
 	gully: {
 		id: "gully",
-		home: "ind",
+		home: ["ind", "mi"],
 		name: "Gully",
 		city: "Mumbai",
 		time: "day",
@@ -86,7 +87,7 @@ export const VENUES: Record<VenueId, Venue> = {
 
 /** At a neutral ground, split the stands evenly between the two teams. */
 export function crowdSides(venue: VenueId, sides: Sides): Sides {
-	const home = VENUES[venue].home;
-	const swap = home === sides[1] || (home !== sides[0] && sides[1] < sides[0]);
+	const [a, b] = sides.map((s) => VENUES[venue].home.includes(s));
+	const swap = a === b ? sides[1] < sides[0] : b;
 	return swap ? [sides[1], sides[0]] : sides;
 }

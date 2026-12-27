@@ -57,7 +57,13 @@ const shot = (page, name) => out && page.screenshot({ path: `${out}/${name}.png`
 	expect(await title(page), "a tab opens again offline");
 	await shot(page, "tab-offline");
 	await page.getByRole("button", { name: "New match" }).click();
-	for (const id of ["eng", "aus"]) await page.locator(`[data-id="${id}"]`).click();
+	for (const [group, id] of [
+		["europe", "eng"],
+		["oceania", "aus"],
+	]) {
+		await page.locator(`[data-group="${group}"]`).click();
+		await page.locator(`[data-id="${id}"]`).click();
+	}
 	// A click on a stadium at the side only brings it to the middle.
 	await page.locator('[data-id="lords"]').press("Enter");
 	await page.getByRole("button", { name: "Start match" }).click();

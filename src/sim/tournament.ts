@@ -1,5 +1,5 @@
 import { Rng } from "../core/math.ts";
-import { type Sides, TEAMS, type TeamId } from "../data/teams.ts";
+import { leagueOf, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import { type TimeOfDay, VENUES, type VenueId } from "../data/venues.ts";
 import type { Difficulty } from "./ai.ts";
 import { simulateBall } from "./headless.ts";
@@ -61,7 +61,6 @@ export interface Row {
 export const WIN_POINTS = 2;
 /** How many go through to the semi-finals. */
 export const QUALIFIERS = 4;
-const TEAM_IDS = Object.keys(TEAMS) as TeamId[];
 const VENUE_IDS = Object.keys(VENUES) as VenueId[];
 
 /** Every side against every other once, in rounds where each plays one match. */
@@ -86,7 +85,9 @@ export function createTournament(o: {
 }): Tournament {
 	const seed = (o.seed ?? new Rng().next() * 2 ** 32) >>> 0;
 	const rng = new Rng(seed);
-	const others = TEAM_IDS.filter((id) => id !== o.human)
+	// Countries play countries, and clubs play clubs.
+	const others = leagueOf(o.human)
+		.teams.filter((id) => id !== o.human)
 		.map((id) => ({ id, at: rng.next() }))
 		.sort((a, b) => a.at - b.at)
 		.map(({ id }) => id);
@@ -110,7 +111,7 @@ function schedule(t: Tournament, stage: Stage, round: number, pairs: Sides[]) {
 	for (const sides of [...pairs].sort((a, b) => mine(a) - mine(b))) {
 		const id = t.fixtures.length;
 		// At the home ground of the side named first, or of the other when that side has none.
-		const home = sides.map((s) => VENUE_IDS.find((v) => VENUES[v].home === s)).find((v) => v !== undefined);
+		const home = sides.map((s) => VENUE_IDS.find((v) => VENUES[v].home.includes(s))).find((v) => v !== undefined);
 		const venue = stage === "group" && home ? home : (VENUE_IDS[(t.seed + id) % VENUE_IDS.length] as VenueId);
 		t.fixtures.push({ id, stage, round, sides, venue, time: stage === "group" && id % 2 === 0 ? "day" : "night" });
 	}

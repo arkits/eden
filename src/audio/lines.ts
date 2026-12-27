@@ -1,4 +1,4 @@
-import { type Sides, TEAMS } from "../data/teams.ts";
+import { type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import { VENUES, type VenueId } from "../data/venues.ts";
 
 /**
@@ -426,4 +426,7 @@ export const linesFor = (venue: VenueId, sides: Sides): Line[] => {
 	const here: readonly string[] = [venue, ...sides];
 	return ALL_LINES.filter((l) => l.split("_").every((k) => here.includes(k) || !(k in TEAMS || k in VENUES)));
 };
-export const versus = (sides: Sides) => `versus_${[...sides].sort().join("_")}` as Line;
+const recorded = (line: string) => (Object.hasOwn(HIS, line) ? (line as Line) : undefined);
+/** A line about one side. Undefined for the sides nobody has recorded yet, so the commentators leave it out. */
+export const about = (what: "first" | "chase" | "runs" | "blow" | "win", team: TeamId) => recorded(`${what}_${team}`);
+export const versus = (sides: Sides) => recorded(`versus_${[...sides].sort().join("_")}`);
