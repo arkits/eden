@@ -75,13 +75,13 @@ Clips (exact names):
   Every shot has a `contact` event and `contactPoint`, contact 0.30-0.45 s after the clip starts.
 - Bowling: `bowl_run` (loop, run-up, 5.5 m/s, ball in hand), `bowl_fast` (gather, bound, front-foot
   landing, release, follow-through; `release` event + `releasePoint`), `bowl_spin` (short approach
-  included; same events), `bowl_follow_idle`.
+  included; same events), `bowl_follow_idle`. `bowl_medium`, `bowl_sling`, `bowl_offspin` and `bowl_legspin` have the same events.
 - Fielding: `idle` (loop), `ready` (loop, walks in and crouches, hands on or near knees), `walk`, `jog`,
   `sprint` (loops; add `"speed"` m/s to JSON), `pickup_run` (`grab`), `pickup_still` (`grab`), `throw_over`
   (`release` + `releasePoint`), `throw_under` (same), `dive_L`, `dive_R` (`grab`, rootMotion),
   `slide_stop` (`grab`), `catch_high` (`grab`, overhead reverse cup), `catch_low` (`grab`), `catch_run`
   (`grab`), `drop` (fumble). At the rope: `catch_leap_back` (`grab` in the air, lands on the back), `rope_parry` (`touch`,
-  one hand taps the ball back in), `rope_dive` (full length and beaten). `lie_ball_up` shows the ball from the ground after a dive.
+  one hand taps the ball back in), `rope_dive` (full length and beaten). `gather_*` joins a pick-up to a throw (`grab`, `into`). `lie_ball_up` shows the ball from the ground after a dive.
 - Keeper: `keep_crouch` (loop), `keep_take` (`grab`), `keep_take_L`, `keep_take_R` (diving, `grab`),
   `keep_stump` (`break`), `keep_rise` (out of the crouch with the ball held up).
 - Reactions: `appeal`, `celebrate_fist`, `celebrate_jump`, `celebrate_run` (loop, arms wide),

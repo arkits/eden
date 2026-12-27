@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { TEAMS } from "../src/data/teams.ts";
+import { BOWLS } from "../src/render/bowling.ts";
 import {
 	blendMotions,
 	type ClipInfo,
@@ -110,7 +111,7 @@ describe("clips", () => {
 		for (const n of Object.keys(clips)) {
 			if (/^(drive|cut|pull|hook|sweep|flick|loft|slog|defend|late_cut|leave)/.test(n))
 				event(n, "contact", "contactPoint");
-			if (/^(bowl_(fast|sling|spin|legspin)$|throw)/.test(n)) event(n, "release", "releasePoint");
+			if (BOWLS.test(n) || n.startsWith("throw")) event(n, "release", "releasePoint");
 			if (/^(dive|catch|pickup|slide_stop|keep_take|keep_leg)/.test(n)) event(n, "grab", "grabPoint");
 			if (n === "bat_punch") event(n, "touch", "touchPoint");
 		}

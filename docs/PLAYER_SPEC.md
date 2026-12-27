@@ -158,9 +158,11 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    In a stroke both gloves and the bat move as one. It writes `anims.glb` itself and leaves every other clip alone. Without a
    name it only measures them all.
    `node tools/players/motion/archetypes.mjs` then adds the actions and movements described under "Archetypes" below, and
-   `clear.mjs bowl_legspin bowl_sling catch_slip_L catch_slip_R throw_turn` takes the arms out of their clothes.
+   `clear.mjs bowl_medium bowl_offspin bowl_legspin bowl_sling catch_slip_L catch_slip_R throw_turn` takes the arms out of their clothes.
    Run `node tools/players/motion/celebrations.mjs` to add the seven solo celebrations. It uses the installed
    idle, hand poses and walking grip. Only the seven new clips are written.
+   `node tools/players/motion/gathers.mjs` draws the clips under "From the pick-up to the throw", then `clear.mjs` on all of
+   them (`gather_*`). They start and end in other clips, so this comes last, and again after any change to those.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
@@ -273,20 +275,49 @@ goes in the game it has to do better than the table and look better on screen.
 each, and adds them to the installed files. The other clips and `neural.bin` stay as they are, so it can be run at any time.
 Always follow it with `clear.mjs` as in step 7. The drawing is in `touch/archetypes.mjs`.
 
-- `bowl_legspin`, from `bowl_spin`: side-on with the shoulders wound 26 degrees past the hips, the arm about 30 degrees out
-  from upright, and a pivot on the ball of the front foot until the back hip leads. Every leg-spinner uses it.
-- `bowl_sling`, from `bowl_fast`: the hips open about 50 degrees ahead of the shoulders, and the arm comes round 55 degrees
-  out from upright. `bowlingClip()` in `bowling.ts` gives it to fast bowlers whose `armSlot` is above 0.45. The two clips
-  have a slot of their own, which the controller takes off the bowler's before adding the rest. The first 0.4 s of both are
-  those of the clip underneath, so they follow the run-up in the same way.
+- Every style of bowling has an action of its own, and `bowlingClip()` in `bowling.ts` hands them out: `bowl_fast` and
+  `bowl_sling` to fast bowlers, `bowl_medium`, `bowl_offspin`, `bowl_legspin`, and `bowl_spin` to orthodox left-armers. Left-arm
+  bowlers play the same clips mirrored. The first 0.4 s of each are those of the clip underneath, so they all follow the run-up
+  in the same way. `strides()` in `touch/moves.mjs` draws the hips and boots, `carriage()` the trunk and `lay()` the arms.
+- `bowl_medium`, from `bowl_fast`: a low, chest-on gather, a stride of 1.4 m instead of 1.95, an upright trunk, a high arm,
+  and a follow-through that jogs on with the trunk 40 degrees forward instead of folding to 80.
+- `bowl_offspin`, from `bowl_spin`: both hands under the chin in a chest-on gather, a stride of 0.9 m on to a tall front leg,
+  then a turn on the ball of that foot until the chest looks to the leg side.
+- `bowl_legspin`, from `bowl_spin`: a leap with the front knee up at the waist and the ball cocked beside the ear, side-on with
+  the shoulders wound 26 degrees past the hips, a long stride across the body, the arm about 30 degrees out from upright, and a
+  pivot on the ball of the front foot until the back hip leads.
+- `bowl_sling`, from `bowl_fast`: the ball drops past the hip and the arm stretches out behind with hardly a gather. The hips
+  open about 50 degrees ahead of the shoulders, the front foot lands 0.2 m wide of the back one, the arm comes round 55 degrees
+  out from upright and the bowler falls away over the front leg. For fast bowlers whose `armSlot` is above 0.45.
+  This clip and `bowl_legspin` have a slot of their own, which the controller takes off the bowler's before adding the rest.
   The ball leaves from the same line as anybody else's. A lower arm puts the bowler's body further from the stumps.
+- `node tools/players/studio/bowlers.mjs <out> <port> side|front|main` draws them all side by side at matching moments. A test keeps
+  the main joints of any two at least 8 cm apart on average at each of them.
 - `catch_slip_L/R`, from `dive_L`: the near knee folds, the far leg drives and both hands take the ball 0.3 s after the first
   move, 0.34 m off the grass. For fielders within 18 m of the striker's stumps when the ball is below 0.8 m.
 - `keep_leg_L/R`, from `keep_take`: a keeper up at the stumps steps across to a ball about 0.3 to 1 m wide and brings the
   gloves back towards the bails, on their feet. On either side of the wicket.
 - `throw_turn`, from `throw_over`: a spin on the back foot with the shoulders trailing the hips by 30 degrees. For a throw
   of 24 m or more, or a run-out chance from 8 m, that begins over 75 degrees away from its target. The clip faces the target
-  throughout and `liveplay.ts` brings the heading round in the first 0.32 s, towards the side that suits the throwing arm.
+  throughout and `liveplay.ts` brings the heading round by 0.32 s, starting in the gather, towards the side that suits the throwing arm.
+
+### From the pick-up to the throw
+
+A `gather_<pick-up>_<throw>` clip joins a pick-up, catch, slide or dive to `throw_over`, `throw_under` or `throw_turn`
+(`tools/players/motion/touch/gather.mjs`). It carries on from the pick-up at the same pose and speed, brings the fielder up out of
+the stoop, hops on to the back foot, puts the front foot out, and ends as the throw does when it is wound up with both feet
+down (`into` in `anims.json`). `events.grab` is when the ball was taken, on the clip's clock, so it is negative for a dive.
+
+- `LivePlay.windUp` starts it a moment after the ball is in the hand. `throwIn` then runs gather and throw off one clock that
+  reaches `release` exactly when the simulation lets go. The last 0.25 s always play at their own speed. The time before that is
+  stretched or hurried to fit, and the heading comes round to the target while the feet are off the ground.
+- The fielder now pulls up to throw. `Fielder.carried` is where the pick-up would have taken them otherwise, and `Play` times
+  the throw from there, so run-outs are as they were. If that is over the rope, the pick-up plays out as before.
+- If the ball goes dead first they finish shaping up and keep hold of it.
+- `catch_scoop`, `catch_slip_*`, the leaps and takes on the rope have no gather. They go straight into the throw with a blend.
+- `node tools/players/studio/fielding.mjs <out.jpg> <port> <x,y,z off the bat> [seed] [attack|defend] [frames]` makes a film strip
+  of any ball, played by the game's own code. A test holds the mean acceleration of the head, hands and feet down at 30, 60
+  and 120 fps.
 
 ### Touch-ups without a bake
 

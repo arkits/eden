@@ -5,7 +5,7 @@ import { type Player, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import { BatBlur } from "./batblur.ts";
-import { BowlingController, type BowlingDeliveryOptions } from "./bowling.ts";
+import { BOWLS, BowlingController, type BowlingDeliveryOptions } from "./bowling.ts";
 import { faceSculpt, fitShirt, fullArms, fullFace, heavyBuild, liftSleeves, sculpt } from "./build.ts";
 import { longSleeves, necktie } from "./dress.ts";
 import { LifeController, type LifeRole } from "./life.ts";
@@ -1060,7 +1060,8 @@ export class Actor {
 			from = matched ?? (this.time / this.infoOf(this.clip).duration) * info.duration;
 		}
 		this.chaseTime = Infinity;
-		if (!(name === "catch_prone_hold" && /^dive_/.test(this.clip))) this.reaction.reset();
+		if (!(name === "catch_prone_hold" && /^dive_/.test(this.clip)) && !name.startsWith("gather_"))
+			this.reaction.reset();
 		const fade = this.motion ? (o.fade ?? 0.25) : 0;
 		this.inertia.begin(fade * 1.35);
 		this.motion = motion;
@@ -1171,8 +1172,9 @@ export class Actor {
 	}
 
 	/** Take over the clip's own travel from whoever was placing the player. */
-	carryOn() {
+	carryOn(next = this.options.next) {
 		this.options.travel = true;
+		this.options.next = next;
 		rootAt(this.infoOf(this.clip), this.time, this.lastRoot, this.blend);
 	}
 	setSpeed(v: number) {
@@ -1424,12 +1426,14 @@ export class Actor {
 		if (this.options.beside) this.huddle(this.options.beside, dt);
 		if (
 			STRIDES.test(this.clip) ||
-			/^(pickup_run|catch_run|run_stop|turn_left|turn_right|throw_over|throw_under|throw_turn|pickup_still)$/.test(
+			/^(pickup_run|catch_run|run_stop|turn_left|turn_right|throw_over|throw_under|throw_turn|pickup_still|gather_.*)$/.test(
 				this.clip,
 			)
 		) {
-			const maxSlide = /^(turn_|throw_|pickup_still)/.test(this.clip) ? 0.07 : 0.11;
+			const maxSlide = /^(turn_|throw_|gather_|pickup_still)/.test(this.clip) ? 0.07 : 0.11;
 			this.kit.legs.plant(pose, this.feet, this.group.position, this.heading, this.width, maxSlide);
+			// Whatever comes next starts from where the feet really are.
+			this.inertia.rememberOnly(pose, this.kit.legs.bones);
 		} else {
 			this.feet.reset();
 			if (
@@ -1548,25 +1552,29 @@ export class Actor {
 		const weight = smoothstep(-0.21, 0, t) * (1 - smoothstep(0, 0.15, t));
 		const point = this.toClip(v1.copy(take.point));
 		const height = (info.grabPoint ?? info.touchPoint)?.[1] ?? point.y;
-		if (/^(catch_high|catch_leap|catch_leap_back|rope_parry)$/.test(this.clip)) {
+		const overhead = /^(catch|gather)_high/.test(this.clip);
+		if (overhead || /^(catch_leap|catch_leap_back|rope_parry)$/.test(this.clip)) {
 			// A high chance needs a jump. Use a ballistic arc centred on the catch.
 			const jump = clamp(point.y - height - 0.12, 0, 0.69);
 			const edge = Math.abs(t) - Math.sqrt(jump / 4.905);
-			if (this.clip === "catch_high" && jump > 0 && edge > 0 && edge < 0.2) {
+			if (overhead && jump > 0 && edge > 0 && edge < 0.2) {
 				const cushion = Math.sin((Math.PI * edge) / 0.2) * Math.min(0.095, jump * 0.4);
 				kit.legs.stretch(pose, 1, cushion);
 			}
 			pose.hips[1] += Math.max(0, jump - 4.905 * t * t);
 		}
-		if (this.clip === "catch_high" && point.y < height) {
+		if (overhead && point.y < height) {
 			kit.legs.stretch(pose, 1, Math.min(0.18, (height - point.y) * 0.55) * weight);
 		}
-		const both = !/^(pickup_run|slide_stop|catch_leap|rope_parry)$/.test(this.clip);
+		const both = !/^(pickup_run|slide_stop|gather_(run|slide)_.*|catch_leap|rope_parry)$/.test(this.clip);
 		// Curl the ball up off the grass as the hand closes.
 		const floor = (0.042 + (chase > 0 ? 0 : 0.12 * smoothstep(0, 0.3, t))) / this.stature;
 		if (chase > 0)
 			point.lerp(this.toClip(v2.copy((this.snatch as { at: THREE.Vector3 }).at)), chase / (chase + weight));
-		const hold = LYING.test(this.clip) ? smoothstep(-0.14, 0, t) * (1 - smoothstep(0.48, 0.75, t)) : 0;
+		const hold =
+			LYING.test(this.clip) || /^gather_(dive|save)_/.test(this.clip)
+				? smoothstep(-0.14, 0, t) * (1 - smoothstep(0.48, 0.75, t))
+				: 0;
 		kit.arms.receive(pose, lefty, point, Math.max(weight, chase), both, floor, hold);
 		this.inertia.remember(pose);
 	}
@@ -1775,10 +1783,8 @@ export class Actor {
 		const fatigue = this.sweat;
 		this.flinchLevel = Math.max(0, this.flinchLevel - dt * 1.8);
 		const strain =
-			/^(appeal|bowl_(fast|sling|spin|legspin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_(take|leg)_|catch_(leap|scoop|prone|slip)|rope_|throw|slide|sprint|scoop|ramp|reverse|switch|bat_(run|slide|turn))/;
-		const focused = /^(bat_stance|bat_trigger|bowl_run|bowl_fast|bowl_sling|bowl_spin|bowl_legspin|keep_crouch)$/.test(
-			clip,
-		);
+			/^(appeal|bowl_(fast|sling|medium|spin|offspin|legspin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_(take|leg)_|catch_(leap|scoop|prone|slip)|rope_|throw|gather|slide|sprint|scoop|ramp|reverse|switch|bat_(run|slide|turn))/;
+		const focused = BOWLS.test(clip) || /^(bat_stance|bat_trigger|bowl_run|keep_crouch)$/.test(clip);
 		const breathMouth = fatigue > 0.3 ? (0.04 + 0.08 * Math.max(0, Math.sin(this.life * 3.0))) * fatigue : 0;
 		const want = {
 			smile:

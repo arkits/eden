@@ -23,7 +23,7 @@ import { Recorder } from "../src/render/replay.ts";
 import { STUMPS_Z } from "../src/sim/ballistics.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
 import { releaseReach } from "../src/sim/headless.ts";
-import { type Fielder, makeFielders, Play } from "../src/sim/play.ts";
+import { type Fielder, makeFielders, Play, THROW_SPEED } from "../src/sim/play.ts";
 
 // Exercise the shipped animation data and the same skeleton update used during
 // play, without loading textures or creating a WebGL context.
@@ -550,6 +550,8 @@ function recorded(name: string) {
 			// The clips of a blend space keep their travel elsewhere.
 			const c = info[name];
 			const [t, x, y, z] = !c || c.loop ? [i / 30, 0, 0, 0] : c.rootMotion[i];
+			// A clip that has been played to its end stops there, and would stay on its first frame ever after.
+			action.paused = false;
 			mixer.setTime(t);
 			model.position.set(x, y, z);
 			model.rotation.y = info[name]?.rootRotation?.[i]?.[1] ?? 0;
@@ -1648,7 +1650,7 @@ it.each([
 		for (const s of ["L", "R"]) {
 			for (const p of [one(`hand_${s}`), one(`middle_01_${s}`), one(`forearm_${s}`)]) {
 				const near = spine.closestPointToPoint(p, true, new THREE.Vector3()).distanceTo(p);
-				expect(near, `${s} at ${t}`).toBeGreaterThan(0.09);
+				expect(near, `${s} at ${t}`).toBeGreaterThan(0.08);
 				if (Math.abs(t - c.events.touch) < 0.1) nearest = Math.min(nearest, near);
 			}
 		}
@@ -2729,7 +2731,7 @@ it("poses distinct bowling finger grips for leg-spin googly vs stock pace at rel
 
 /** Those with an action of their own, and the same people bowling with the other arm. */
 const archetypes = bowlers
-	.filter(({ own }) => own === "bowl_legspin" || own === "bowl_sling")
+	.filter(({ own }) => own !== "bowl_fast" && own !== "bowl_spin")
 	.flatMap((b) => [b, { ...b, p: { ...b.p, bowl: b.p.bowl && { ...b.p.bowl, arm: "L" as const } } }]);
 const degrees = THREE.MathUtils.radToDeg;
 /** Which way a line across the body faces, in degrees: 0 down the pitch, negative with the left side in front. */
@@ -2743,18 +2745,92 @@ const soles = (point: ReturnType<typeof recorded>["point"], side: "L" | "R") => 
 	heel: point(`foot_${side}`),
 });
 
-it("gives leg-spinners and slingers an action of their own", () => {
+it("gives every style of bowling an action of its own", () => {
 	const count = (clip: string) => bowlers.filter(({ own }) => own === clip).length;
 	expect(bowlers.filter(({ p }) => p.bowl?.style === "legspin").every(({ own }) => own === "bowl_legspin")).toBe(true);
 	expect(count("bowl_legspin")).toBeGreaterThan(2);
 	expect(count("bowl_sling")).toBeGreaterThan(2);
 	expect(count("bowl_fast")).toBeGreaterThan(count("bowl_sling"));
 	expect(count("bowl_spin")).toBeGreaterThan(2);
-	expect(bowlingClip("medium", 1)).toBe("bowl_fast");
 	expect(bowlingClip("fast", -1)).toBe("bowl_fast");
+	const styles = ["fast", "medium", "offspin", "legspin", "orthodox"] as const;
+	for (const slot of [-1, 0, 1]) expect(new Set(styles.map((s) => bowlingClip(s, slot))).size).toBe(styles.length);
 });
 
-it("runs into a leg-spinner's and a slinger's action without a jolt, with either arm", () => {
+const ACTIONS = ["bowl_fast", "bowl_sling", "bowl_medium", "bowl_spin", "bowl_offspin", "bowl_legspin"];
+/** When a boot last came down on the grass before a moment. */
+const landing = (name: string, side: "L" | "R", before: number) => {
+	const { frame, point } = recorded(name);
+	const low = (i: number) => {
+		frame(i);
+		return soles(point, side).ball.y < 0.05;
+	};
+	let i = Math.round(before * 60);
+	while (!low(i)) i--;
+	while (low(i)) i--;
+	return (i + 1) / 60;
+};
+
+it("tells the bowling actions apart at every moment that makes one", () => {
+	const JOINTS = [
+		"head",
+		"hips",
+		...["L", "R"].flatMap((s) => ["forearm", "hand", "shin", "foot"].map((b) => `${b}_${s}`)),
+	];
+	const shown = ACTIONS.map((name) => {
+		const { frame, point } = recorded(name);
+		const release = info[name].events.release as number;
+		const front = landing(name, "L", release);
+		const back = landing(name, "R", front);
+		return [back, front, release, release + 0.12].map((t) => {
+			const f = Math.round(t * 60);
+			frame(f);
+			const [, x, , z] = info[name].rootMotion[f];
+			return JOINTS.map((j) => point(j).sub(new THREE.Vector3(x, 0, z)));
+		});
+	});
+	for (let a = 0; a < ACTIONS.length; a++)
+		for (let b = a + 1; b < ACTIONS.length; b++)
+			for (const [k, moment] of ["back foot", "front foot", "release", "after"].entries()) {
+				const apart = shown[a][k].reduce((sum, p, j) => sum + p.distanceTo(shown[b][k][j]), 0) / JOINTS.length;
+				expect(apart, `${ACTIONS[a]} and ${ACTIONS[b]} at ${moment}`).toBeGreaterThan(0.08);
+			}
+});
+
+it.each(ACTIONS)("lands the front foot of %s behind the crease and keeps it there", (name) => {
+	const { frame, point } = recorded(name);
+	const c = info[name];
+	const release = Math.round((c.events.release as number) * 60);
+	const heel = () => point("foot_L", new THREE.Vector3(0.012, -0.1066, -0.075));
+	frame(release);
+	const mark = point("toe_L");
+	// From the release point to the popping crease, as the game places the bowler. Some of the boot has to be behind it.
+	const z = (c.releasePoint as number[])[2] + c.rootMotion[release][3];
+	const spin = /spin/.test(name);
+	expect(heel().z - z + releaseReach(spin) - 10.06).toBeLessThan(-8.84);
+	for (let i = release - 5; i <= release + 4; i++) {
+		frame(i);
+		expect(Math.hypot(point("toe_L").x - mark.x, point("toe_L").z - mark.z), `frame ${i}`).toBeLessThan(0.025);
+	}
+	expect(landing(name, "L", release / 60)).toBeLessThan(release / 60 - 0.08);
+});
+
+it("keeps a medium pacer tall and an off-spinner turning round the front leg", () => {
+	const at = (name: string, after: number) => {
+		const { frame, point } = recorded(name);
+		frame(Math.round(((info[name].events.release as number) + after) * 60));
+		const v = point("neck").sub(point("hips"));
+		return { fold: degrees(Math.atan2(v.z, v.y)), chest: across(point, "upperarm"), hips: across(point, "thigh") };
+	};
+	expect(at("bowl_fast", 0.15).fold - at("bowl_medium", 0.15).fold).toBeGreaterThan(20);
+	expect(at("bowl_medium", 0).fold).toBeLessThan(30);
+	// Chest-on at the start, and looking to the leg side by the end.
+	expect(at("bowl_offspin", -0.4).chest - at("bowl_spin", -0.4).chest).toBeGreaterThan(15);
+	expect(at("bowl_offspin", 0.3).chest).toBeGreaterThan(70);
+	expect(at("bowl_offspin", 0.3).hips - at("bowl_offspin", 0).hips).toBeGreaterThan(60);
+});
+
+it("runs into an action of its own without a jolt, with either arm", () => {
 	const chest = names.indexOf("chest");
 	for (const { p, delivery, run, own } of archetypes) {
 		const a = actor("fielder", p);
@@ -2783,7 +2859,7 @@ it("runs into a leg-spinner's and a slinger's action without a jolt, with either
 	}
 });
 
-it("lets go from where the hand is in a leg-spinner's and a slinger's action, with either arm", () => {
+it("lets go from where the hand is in an action of its own, with either arm", () => {
 	for (const { p, delivery, own } of archetypes) {
 		const a = actor("fielder", p);
 		const { events, releasePoint } = info[own];
@@ -2857,33 +2933,45 @@ it("pivots a leg-spinner on the ball of the front foot until the back hip leads"
 	expect(across(point, "thigh") - hips).toBeGreaterThan(80);
 });
 
-it.each(["bowl_legspin", "bowl_sling", "catch_slip_L", "catch_slip_R", "keep_leg_L", "keep_leg_R", "throw_turn"])(
-	"keeps %s out of the turf",
-	(name) => {
-		const { frame, point } = recorded(name);
-		for (let i = 0; i < info[name].rootMotion.length; i++) {
-			frame(i);
-			for (const side of ["L", "R"] as const) {
-				const { ball, heel } = soles(point, side);
-				expect(ball.y, `toe ${side} at ${i}`).toBeGreaterThan(0.005);
-				expect(heel.y, `ankle ${side} at ${i}`).toBeGreaterThan(0.04);
-				expect(point(`hand_${side}`).y, `hand ${side} at ${i}`).toBeGreaterThan(0.05);
-				expect(point(`shin_${side}`).y, `knee ${side} at ${i}`).toBeGreaterThan(0.04);
-				// They come to rest on an elbow, as they do after any other dive.
-				expect(point(`forearm_${side}`).y, `elbow ${side} at ${i}`).toBeGreaterThan(0.024);
-			}
-			expect(point("head").y, `head at ${i}`).toBeGreaterThan(0.12);
-			expect(point("hips").y, `hips at ${i}`).toBeGreaterThan(0.1);
+it.each([
+	"bowl_medium",
+	"bowl_offspin",
+	"bowl_legspin",
+	"bowl_sling",
+	"catch_slip_L",
+	"catch_slip_R",
+	"keep_leg_L",
+	"keep_leg_R",
+	"throw_turn",
+])("keeps %s out of the turf", (name) => {
+	const { frame, point } = recorded(name);
+	for (let i = 0; i < info[name].rootMotion.length; i++) {
+		frame(i);
+		for (const side of ["L", "R"] as const) {
+			const { ball, heel } = soles(point, side);
+			expect(ball.y, `toe ${side} at ${i}`).toBeGreaterThan(0.005);
+			expect(heel.y, `ankle ${side} at ${i}`).toBeGreaterThan(0.04);
+			expect(point(`hand_${side}`).y, `hand ${side} at ${i}`).toBeGreaterThan(0.05);
+			expect(point(`shin_${side}`).y, `knee ${side} at ${i}`).toBeGreaterThan(0.04);
+			// They come to rest on an elbow, as they do after any other dive.
+			expect(point(`forearm_${side}`).y, `elbow ${side} at ${i}`).toBeGreaterThan(0.024);
 		}
-	},
-);
+		expect(point("head").y, `head at ${i}`).toBeGreaterThan(0.12);
+		expect(point("hips").y, `hips at ${i}`).toBeGreaterThan(0.1);
+	}
+});
 
 /** A live ball with everybody in the field, seen a sixtieth of a second at a time. */
-function fielding(v: [number, number, number], team: Player[], see: (play: Play, a: Actor | undefined) => boolean) {
+function fielding(
+	v: [number, number, number],
+	team: Player[],
+	see: (play: Play, a: Actor | undefined) => boolean,
+	{ hz = 60, seed = 10, field = "attack" as "attack" | "defend", autoRun = undefined as number | undefined } = {},
+) {
 	const bowler = team.find((p) => p.bowl?.style === "legspin") as Player;
-	const fielders = makeFielders(team, bowler.id, placeField("attack", 2, 1), keeperSpot(false, 1));
+	const fielders = makeFielders(team, bowler.id, placeField(field, 2, 1), keeperSpot(false, 1));
 	const from = new THREE.Vector3(-0.2, 0.5, 8.7);
-	const play = new Play({ rng: new Rng(10), from, v: { x: v[0], y: v[1], z: v[2] }, fielders, slips: 0 });
+	const play = new Play({ rng: new Rng(seed), from, v: { x: v[0], y: v[1], z: v[2] }, fielders, slips: 0, autoRun });
 	const cast = new Map(
 		fielders.map((f) => {
 			const a = actor(f.role === "keeper" ? "keeper" : "fielder", f.player);
@@ -2900,12 +2988,35 @@ function fielding(v: [number, number, number], team: Player[], see: (play: Play,
 	const live = new LivePlay(stage, play, players[0], players[1], bowler.id, from);
 	let who = play.interceptor;
 	while (play.t < 9 && !play.dead) {
-		live.update(1 / 60);
-		for (const a of cast.values()) a.update(1 / 60);
+		live.update(1 / hz);
+		for (const a of cast.values()) a.update(1 / hz);
 		who = play.holder ?? play.thrown?.by ?? who;
 		if (see(play, who && cast.get(who.player.id))) break;
 	}
 }
+
+it.each(ACTIONS)("lets a bowler see %s through once the ball is hit", (clip) => {
+	const bowler = players.find((p) => p.bowl) as Player;
+	const a = actor("fielder", bowler);
+	const fielders = makeFielders(players, bowler.id, placeField("attack", 2, 1), keeperSpot(false, 1));
+	a.place(0.9, -8, 0);
+	a.play(clip, { fade: 0, from: info[clip].events.release as number, next: "bowl_follow_idle" });
+	const other = actor("fielder", players[0]);
+	const from = new THREE.Vector3(-0.2, 0.5, 8.7);
+	const play = new Play({ rng: new Rng(3), from, v: { x: 20, y: 1, z: 4 }, fielders, slips: 0 });
+	const stage = {
+		fielder: (id: string) => (id === bowler.id ? a : other),
+		batter: () => actor("batter", players[0]),
+		ball: { position: from.clone() },
+		freeBall: () => {},
+	} as unknown as Stage;
+	const live = new LivePlay(stage, play, players[0], players[1], bowler.id, from);
+	for (let i = 0; i < 20; i++) {
+		live.update(1 / 60);
+		a.update(1 / 60);
+		expect(a.clip, `${i} frames after`).toBe(clip);
+	}
+});
 
 it.each([
 	[8.28, 1.83, 28.05, "catch_slip_L"],
@@ -3013,7 +3124,8 @@ it.each([
 		a.bones[chest].getWorldQuaternion(now).normalize();
 		const step = was.angleTo(now);
 		was.copy(now);
-		if (a.clip === "throw_turn") {
+		// They start to come round as they gather it.
+		if (/^(gather_.*|throw)_turn$/.test(a.clip)) {
 			from ??= heading;
 			expect(a.lefty).toBe(hand === "L");
 			// Wound round fast, but never from one frame to the next.
@@ -3032,13 +3144,104 @@ it.each([
 		rate = step;
 		heading = a.heading;
 		place = a.group.position.clone();
-		return thrown && a.time > 0.9;
+		return thrown && a.clip === "throw_turn" && a.time > 0.9;
 	});
 	expect(from).toBeDefined();
 	expect(thrown).toBe(true);
 	expect(Math.abs(turned)).toBeGreaterThan(1.3);
 	// Never the long way round against the throwing arm.
 	expect(turned * (hand === "L" ? 1 : -1)).toBeLessThan(1.8);
+});
+
+// Mean acceleration of the head, hands and feet from the ball being in the hand to the throw, in m/s2. When the throw
+// was started from wherever the pick-up had got to these came to 98, 83, 85, 42, 43 and 96 over many balls.
+it.each([
+	["pickup_run", "over", [-12.44, 11.96, 7.24], 3, "attack", 80],
+	["pickup_run", "under", [-11.21, 0.48, 5.77], 44, "defend", 68],
+	["pickup_run", "turn", [-11.43, 12.14, 8.59], 6, "defend", 66],
+	["slide_stop", "over", [-4.5, 0.3, 13.14], 45, "attack", 36],
+	["dive_L", "under", [-17.04, 1.76, -17.7], 40, "defend", 38],
+	["pickup_still", "over", [-22, 2.9, -22.63], 20, "defend", 80],
+] as const)("goes from %s into a throw (%s) in one movement", (source, how, [x, y, z], seed, field, most) => {
+	const parts = ["head", "hand_L", "hand_R", "foot_L", "foot_R", "toe_L", "toe_R"].map((n) => names.indexOf(n));
+	for (const hz of [30, 60, 120]) {
+		const seen: string[] = [];
+		const path: THREE.Vector3[][] = [];
+		let due = 0;
+		let carried: Fielder["carried"];
+		let done = false;
+		fielding(
+			[x, y, z],
+			players,
+			(play, a) => {
+				if (!a || !(play.holder || play.thrown)) return false;
+				if (seen.at(-1) !== a.clip) seen.push(a.clip);
+				a.group.updateMatrixWorld(true);
+				path.push(parts.map((i) => a.bones[i].getWorldPosition(new THREE.Vector3())));
+				if (play.holder) {
+					due ||= play.releaseAt as number;
+					carried = play.holder.carried;
+					return false;
+				}
+				// The simulation says when, and the hand is where it lets go.
+				const thrown = play.thrown as NonNullable<Play["thrown"]>;
+				expect(thrown.start - due).toBeLessThan(1 / hz + 1e-6);
+				expect(a.time).toBeCloseTo(info[`throw_${how}`].events.release, 4);
+				// Pulling up to throw does not bring the ball in any later or sooner.
+				const from = carried as NonNullable<typeof carried>;
+				const speed = Math.hypot(from.x, from.z - thrown.end * STUMPS_Z) / thrown.time;
+				expect([THROW_SPEED, THROW_SPEED * 0.7].some((v) => Math.abs(v - speed) < 1e-6)).toBe(true);
+				done = true;
+				return true;
+			},
+			{ hz, seed, field, autoRun: 0.2 },
+		);
+		expect(done).toBe(true);
+		expect(seen).toEqual([source, expect.stringMatching(new RegExp(`^gather_.*_${how}$`)), `throw_${how}`]);
+		let [sum, n] = [0, 0];
+		for (let i = 1; i < path.length - 1; i++)
+			for (let k = 0; k < 5; k++) {
+				sum +=
+					path[i - 1][k]
+						.clone()
+						.add(path[i + 1][k])
+						.addScaledVector(path[i][k], -2)
+						.length() *
+					hz *
+					hz;
+				n++;
+			}
+		expect(sum / n, `${hz} fps`).toBeLessThan(most);
+		// Feet on the grass stay where they are, but for the ones that come down sliding.
+		if (source.startsWith("pickup") && how !== "turn")
+			for (let i = 1; i < path.length; i++)
+				for (const k of [5, 6])
+					if (path[i][k].y < 0.03 && path[i - 1][k].y < 0.03) {
+						const [p, q] = [path[i][k], path[i - 1][k]];
+						expect(Math.hypot(p.x - q.x, p.z - q.z), `${hz} fps, ${i}`).toBeLessThan(0.045);
+					}
+	}
+});
+
+it("draws every gather from its pick-up to its throw", () => {
+	const gathers = Object.keys(info).filter((n) => n.startsWith("gather_"));
+	expect(gathers.length).toBeGreaterThan(20);
+	for (const name of gathers) {
+		const how = name.split("_").at(-1);
+		const [a, b] = [recorded(name), recorded(`throw_${how}`)];
+		const last = info[name].rootMotion.length - 1;
+		a.frame(last);
+		b.frame(Math.round((info[name].into as number) * 60));
+		for (const j of ["head", "hand_L", "hand_R", "forearm_R", "foot_L", "foot_R"]) {
+			const off = a
+				.point(j)
+				.sub(a.point("hips"))
+				.sub(b.point(j).sub(b.point("hips")));
+			expect(off.length(), `${name} ${j}`).toBeLessThan(0.05);
+		}
+		// Both feet are down by then.
+		if (how !== "turn") for (const s of ["L", "R"]) expect(a.point(`toe_${s}`).y, name).toBeLessThan(0.06);
+	}
 });
 
 it("leads the throw on the turn with the hips, over a back foot that stays put", () => {

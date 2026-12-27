@@ -309,7 +309,7 @@ class App {
 		try {
 			stage = await Stage.load(this.host, this.renderer, venue, QUALITY[quality], loader, sides, time);
 			stage.setFielding(sides[1]);
-			await stage.warmUp();
+			await stage.warmUp(sides[0]);
 		} catch (e) {
 			// The title screen opens on these choices, so keeping ones that cannot load would shut the player out.
 			if (this.loaded) saveSettings(Object.assign(this.settings, this.loaded));

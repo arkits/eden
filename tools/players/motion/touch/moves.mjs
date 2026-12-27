@@ -2,6 +2,11 @@
 import * as THREE from "three";
 import { about, B, clamp, ease, limbOf, quat, REST, vec, window } from "./body.mjs";
 
+const RAD = Math.PI / 180;
+const ACROSS = vec(1, 0, 0);
+const UP = vec(0, 1, 0);
+const AHEAD = vec(0, 0, 1);
+
 export const TRUNK = ["spine", "spine2", "chest"];
 /** Ankle height with the sole flat on the turf. */
 export const ANKLE = 0.1066;
@@ -182,4 +187,86 @@ export function shiftHips(clip, offset) {
 		b.solve();
 		for (const [i, s] of ["L", "R"].entries()) b.reach(`leg_${s}`, feet[i][0], { keep: true, rotation: feet[i][1] });
 	});
+}
+
+export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+/** Which way a line across the body faces, in radians: 0 down the pitch, negative with the left side in front. */
+export const facing = (b, joint) => {
+	const v = b.at(`${joint}_L`).sub(b.at(`${joint}_R`));
+	return Math.atan2(-v.z, v.x);
+};
+const spineOf = (b) => b.at("neck").sub(b.at("hips")).normalize();
+
+/** Turn, tilt and bend the pelvis and the trunk to the given angles, in degrees, over feet and arms that stay put.
+ * `lean` is to the left and `pitch` forwards. `on` is how much of it applies at a moment. */
+export function carriage(clip, { on, pelvis, chest, lean, pitch, head = 0.8 }) {
+	return clip.each((b, t) => {
+		const w = on(t);
+		if (w <= 0) return;
+		const was = b.clone();
+		const limbs = ["leg_L", "leg_R"].map((l) => [l, was.at(`foot_${l.at(-1)}`), was.R[B[`foot_${l.at(-1)}`]].clone()]);
+		b.turn(["hips"], about(UP, wrap(pelvis(t)[0] * RAD - facing(b, "thigh")) * w));
+		// Each turn moves the others a little, so go round again.
+		for (let k = 0; k < 4; k++) {
+			b.turn(TRUNK, about(spineOf(b), wrap(chest(t)[0] * RAD - facing(b, "upperarm")) * w));
+			const up = spineOf(b);
+			b.turn(TRUNK, about(AHEAD, (Math.atan2(up.x, up.y) - lean(t)[0] * RAD) * w));
+			b.turn(TRUNK, about(ACROSS, (pitch(t)[0] * RAD - Math.atan2(up.z, up.y)) * w));
+		}
+		for (const n of ["upperarm_L", "upperarm_R"]) b.set(n, was.R[B[n]]);
+		b.set("neck", b.R[B.neck].clone().slerp(was.R[B.neck], head / 2));
+		b.set("head", b.R[B.head].clone().slerp(was.R[B.head], head));
+		for (const [l, at, rotation] of limbs) b.reach(l, at, { keep: true, rotation });
+	});
+}
+
+/** Swing a whole arm about an axis through the shoulder. */
+export const swing = (b, side, axis, degrees) => b.turn([`upperarm_${side}`], about(axis, degrees * RAD));
+
+/** Draw the footwork afresh: where the hips go, and where the ball of each foot is and how the boot is turned. Whatever
+ * follows moves along by `shift`, which comes in while the drawn steps are in charge.
+ * `hips` gives [across, height, along], each of `feet` a path for the ball and [direction, toes down] in degrees, with
+ * `on` for how much of it applies at a moment. */
+export function strides(clip, { hips, high = hips.on, shift = 0, during, feet }) {
+	return clip.each((b, t) => {
+		const by = shift * ease((t - during[0]) / (during[1] - during[0]));
+		b.root.z += by;
+		b.solve();
+		const was = b.clone();
+		const [x, y, z] = hips.at(t);
+		const o = b.o[B.hips];
+		b.root.x += (x - b.root.x) * hips.on(t);
+		b.root.z += (z - b.root.z) * hips.on(t);
+		o.y += (y - o.y) * high(t);
+		b.solve();
+		for (const [side, { on, ball, boot }] of Object.entries(feet)) {
+			const [foot, limb] = [`foot_${side}`, `leg_${side}`];
+			const w = on(t);
+			const [own, turned] = [was.at(foot), was.R[B[foot]].clone()];
+			b.reach(limb, own, { keep: true, rotation: turned });
+			if (w <= 0) continue;
+			const [yaw, toes] = boot(t);
+			const rotation = about(UP, yaw * RAD).multiply(about(ACROSS, toes * RAD));
+			const to = ankleOver(side, BALL, ball(t), rotation);
+			// Knees go where the toes and the hips point, between them.
+			const way = yaw * RAD + wrap(facing(b, "thigh") - yaw * RAD) / 2 + (side === "L" ? 0.12 : -0.12);
+			const drawn = b.clone().reach(limb, to, { rotation, pole: vec(Math.sin(way), 0, Math.cos(way)) });
+			const names = ["thigh", "shin", "foot"].map((n) => B[`${n}_${side}`]);
+			for (const n of names) b.q[n].slerp(drawn.q[n], w);
+			b.solve();
+			b.reach(limb, own.lerp(to, w), { keep: true, rotation: turned.slerp(rotation, w) });
+		}
+	});
+}
+
+/** Lay an arm where it is wanted. `to` is from the shoulder to the wrist and `elbow` is which way the elbow points, both as
+ * the chest faces: x to the left, y up, z ahead. The wrist keeps its bend. */
+export function lay(b, side, to, elbow, weight) {
+	if (weight <= 0) return;
+	const turn = about(UP, facing(b, "upperarm"));
+	const drawn = b.clone().reach(`arm_${side}`, b.at(`upperarm_${side}`).add(to.clone().applyQuaternion(turn)), {
+		pole: elbow.clone().applyQuaternion(turn),
+	});
+	for (const n of ["upperarm", "forearm"]) b.q[B[`${n}_${side}`]].slerp(drawn.q[B[`${n}_${side}`]], weight);
+	b.solve();
 }

@@ -29,7 +29,9 @@ const STYLE_INDEX: Record<BowlStyle, number> = {
 	orthodox: 4,
 };
 
-export type BowlingClip = "bowl_fast" | "bowl_sling" | "bowl_spin" | "bowl_legspin";
+export type BowlingClip = "bowl_fast" | "bowl_sling" | "bowl_medium" | "bowl_spin" | "bowl_offspin" | "bowl_legspin";
+/** The clips that let go of the ball, and not those a bowler runs in with or waits in. */
+export const BOWLS = /^bowl_(fast|sling|medium|spin|offspin|legspin)$/;
 /** Arm slot from which a fast bowler slings it, out beyond the shoulder. */
 const SLINGY = 0.45;
 /** Arm slot already drawn into a clip, so that the controller only adds what this bowler has on top of it. */
@@ -37,9 +39,8 @@ const DRAWN_SLOT: Partial<Record<string, number>> = { bowl_sling: 0.65, bowl_leg
 
 /** The action a bowler has: how they spin it, and how low their arm comes over. */
 export function bowlingClip(style: BowlStyle, armSlot: number): BowlingClip {
-	if (style === "legspin") return "bowl_legspin";
-	if (style === "offspin" || style === "orthodox") return "bowl_spin";
-	return style === "fast" && armSlot > SLINGY ? "bowl_sling" : "bowl_fast";
+	if (style === "fast") return armSlot > SLINGY ? "bowl_sling" : "bowl_fast";
+	return style === "orthodox" ? "bowl_spin" : `bowl_${style}`;
 }
 
 const N_DOF = 16;
@@ -78,7 +79,7 @@ export class BowlingController {
 	): boolean {
 		if (!neural?.bowling) return false;
 		const isRunup = clip === "bowl_run" || clip === "jog";
-		const isAction = /^bowl_(fast|sling|spin|legspin)$/.test(clip);
+		const isAction = BOWLS.test(clip);
 		if (!isRunup && !isAction) return false;
 
 		const tau = clamp(duration > 1e-4 ? time / duration : 0, 0, 1);

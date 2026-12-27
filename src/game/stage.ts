@@ -329,7 +329,7 @@ export class Stage {
 		const cam = this.world.camera;
 		this.ball.update(gdt, cam, dt);
 		if (!this.inNets) {
-			this.field.update(this.time, cam);
+			this.field.update(this.time, cam, this.world.renderer);
 			this.stadium.frame(cam, this.world.renderer.domElement.height, this.farEnd);
 		}
 		this.frustum.setFromProjectionMatrix(this.m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
@@ -363,15 +363,25 @@ export class Stage {
 		this.world.targetFps = fps ? Math.min(60, fps) : 60;
 	}
 
-	/** Compile shaders and upload textures before the first real frame. */
-	async warmUp() {
-		await this.world.renderer.compileAsync(this.world.scene, this.world.camera);
+	/** Compile shaders and upload textures before the first real frame, for those still to come out as well. */
+	async warmUp(batting: TeamId) {
+		const { renderer, scene } = this.world;
+		// Shaders go when the last thing drawn with them does, so this one waits out of sight for the whole match.
+		const spare = this.kit.create("batter", batting, TEAMS[batting].players[0]);
+		spare.giveBat();
+		spare.group.visible = false;
+		scene.add(spare.group);
+		this.spare = spare;
+		await this.loader.upload(renderer);
+		await this.world.warmUp();
 		this.render(0, 0.001);
 	}
+	private spare?: Actor;
 
 	dispose() {
 		this.active = undefined;
 		for (const a of this.allActors) a.dispose();
+		this.spare?.dispose();
 		this.dropFilmed();
 		this.practice?.dispose();
 		this.fx.dispose();

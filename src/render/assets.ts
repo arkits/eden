@@ -131,6 +131,18 @@ export class Loader {
 		return this.track(r.arrayBuffer(), weight);
 	}
 
+	/** Decode every picture and hand it to the graphics card now, not in the middle of play when first drawn. */
+	async upload(renderer: THREE.WebGLRenderer) {
+		for (const t of this.textures) {
+			const image = t.image as { width: number } | undefined;
+			// Off the main thread, so that the loading screen keeps moving. One that fails here fails when drawn too.
+			if (typeof HTMLImageElement !== "undefined" && image instanceof HTMLImageElement)
+				await image.decode().catch(() => {});
+			// One with no size was only needed for loading, and has already been drawn, closed and let go.
+			if (image?.width) renderer.initTexture(t);
+		}
+	}
+
 	/** Let go of every picture it loaded. */
 	dispose() {
 		for (const t of this.textures) {

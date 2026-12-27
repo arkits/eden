@@ -2,43 +2,25 @@
 // stumps, and whoever has to throw with their back to the wicket. Each is drawn over the finished clip closest to it.
 import { about, B, Body, Clip, curve, ease, MOVING, NAMES, path, vec, window } from "./body.mjs";
 import { pocket } from "./field.mjs";
-import { ankleOver, BALL, clearTurf, look, sole, TRUNK } from "./moves.mjs";
+import {
+	ankleOver,
+	BALL,
+	carriage,
+	clearTurf,
+	facing,
+	lay,
+	look,
+	sole,
+	strides,
+	swing,
+	TRUNK,
+	wrap,
+} from "./moves.mjs";
 
 const RAD = Math.PI / 180;
 const X = vec(1, 0, 0);
 const Y = vec(0, 1, 0);
 const Z = vec(0, 0, 1);
-
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-/** Which way a line across the body faces, in radians: 0 down the pitch, negative with the left side in front. */
-const facing = (b, joint) => {
-	const v = b.at(`${joint}_L`).sub(b.at(`${joint}_R`));
-	return Math.atan2(-v.z, v.x);
-};
-const spineOf = (b) => b.at("neck").sub(b.at("hips")).normalize();
-
-/** Turn, tilt and bend the pelvis and the trunk to the given angles, in degrees, over feet and arms that stay put.
- * `lean` is to the left and `pitch` forwards. `on` is how much of it applies at a moment. */
-function carriage(clip, { on, pelvis, chest, lean, pitch, head = 0.8 }) {
-	return clip.each((b, t) => {
-		const w = on(t);
-		if (w <= 0) return;
-		const was = b.clone();
-		const limbs = ["leg_L", "leg_R"].map((l) => [l, was.at(`foot_${l.at(-1)}`), was.R[B[`foot_${l.at(-1)}`]].clone()]);
-		b.turn(["hips"], about(Y, wrap(pelvis(t)[0] * RAD - facing(b, "thigh")) * w));
-		// Each turn moves the others a little, so go round again.
-		for (let k = 0; k < 4; k++) {
-			b.turn(TRUNK, about(spineOf(b), wrap(chest(t)[0] * RAD - facing(b, "upperarm")) * w));
-			const up = spineOf(b);
-			b.turn(TRUNK, about(Z, (Math.atan2(up.x, up.y) - lean(t)[0] * RAD) * w));
-			b.turn(TRUNK, about(X, (pitch(t)[0] * RAD - Math.atan2(up.z, up.y)) * w));
-		}
-		for (const n of ["upperarm_L", "upperarm_R"]) b.set(n, was.R[B[n]]);
-		b.set("neck", b.R[B.neck].clone().slerp(was.R[B.neck], head / 2));
-		b.set("head", b.R[B.head].clone().slerp(was.R[B.head], head));
-		for (const [l, at, rotation] of limbs) b.reach(l, at, { keep: true, rotation });
-	});
-}
 
 /** Even out the trunk between two moments, for a movement that is picked up from the clip underneath at speed. */
 function soften(clip, from, to) {
@@ -60,14 +42,85 @@ function soften(clip, from, to) {
 	});
 }
 
-/** Swing a whole arm about an axis through the shoulder. */
-const swing = (b, side, axis, degrees) => b.turn([`upperarm_${side}`], about(axis, degrees * RAD));
-
 /** A leg-spinner winds up side-on with the shoulders turned past the hips, bowls round a firm front leg with the arm
  * well away from the ear, and pivots on the ball of the front foot until the back hip faces the batter. */
 export function legspin(clips) {
 	const clip = clips.get("bowl_spin").clone("bowl_legspin");
 	const { release } = clip.info.events;
+	// A bigger leap than a finger-spinner's, the front knee up at the waist, and a long stride across the body.
+	strides(clip, {
+		shift: 0.12,
+		during: [0.56, 0.9],
+		hips: {
+			on: (t) => window(t, 0.44, 0.54, 1.08, 1.2),
+			at: curve([
+				[0.44, 0, 0.965, 1.25],
+				[0.55, 0, 1.05, 1.58],
+				[0.63, 0, 1.03, 1.81],
+				[0.7, 0, 0.94, 1.98],
+				[0.76, 0, 0.895, 2.1],
+				[0.86, 0, 0.895, 2.3],
+				[0.95, 0, 0.89, 2.47],
+				[1.05, 0, 0.89, 2.64],
+				[release, 0, 0.95, 2.76],
+				[1.2, 0, 1.06, 2.79],
+			]),
+		},
+		feet: {
+			R: {
+				on: (t) => window(t, 0.44, 0.54, 1.04, 1.15),
+				ball: path([
+					[0.44, 0, 0.52, 1.42],
+					[0.55, -0.02, 0.36, 1.72],
+					[0.63, -0.04, 0.13, 1.66],
+					[0.69, -0.04, 0, 1.6],
+					[0.8, -0.04, 0, 1.6],
+					[0.88, -0.05, 0.02, 1.66],
+					[0.97, -0.06, 0.04, 1.79],
+					[1.06, -0.09, 0.06, 1.98],
+					[1.15, -0.15, 0.09, 2.31],
+				]),
+				boot: curve([
+					[0.44, 0, 50],
+					[0.56, -45, 36],
+					[0.69, -78, 4],
+					[0.78, -78, 4],
+					[0.9, -62, 36],
+					[1.05, -44, 48],
+					[1.15, -36, 50],
+				]),
+			},
+			L: {
+				on: (t) => window(t, 0.44, 0.54, 1.1, 1.2),
+				ball: path([
+					[0.44, 0.04, 0.02, 0.97],
+					[0.54, 0.02, 0.18, 1.3],
+					[0.64, -0.02, 0.42, 1.84],
+					[0.72, -0.07, 0.48, 2.2],
+					[0.82, -0.13, 0.35, 2.6],
+					[0.91, -0.18, 0.12, 2.86],
+					[0.97, -0.19, 0, 2.93],
+					[1.2, -0.19, 0, 2.93],
+				]),
+				boot: curve([
+					[0.44, 0, 24],
+					[0.56, -10, 34],
+					[0.72, -22, 10],
+					[0.9, -20, -14],
+					[0.97, -18, 0],
+					[1.2, -18, 0],
+				]),
+			},
+		},
+	});
+	// The ball is cocked up beside the ear while the other hand goes up, then drops and swings back.
+	const cocked = path([
+		[0.44, 0.12, 0.02, 0.26],
+		[0.56, 0.03, 0.17, 0.2],
+		[0.66, -0.04, 0.2, 0.16],
+		[0.78, -0.3, -0.12, 0.14],
+		[0.88, -0.42, -0.26, 0.08],
+	]);
 	const base = clip.clone();
 	carriage(clip, {
 		on: (t) => window(t, 0.44, 0.58, 1.6, 1.85),
@@ -137,6 +190,7 @@ export function legspin(clips) {
 		[1.6, 66],
 	]);
 	clip.each((b, t) => {
+		lay(b, "R", cocked(t), vec(-0.9, -0.3, -0.2), window(t, 0.44, 0.56, 0.76, 0.92));
 		// The arm is well away from the ear.
 		swing(b, "R", Z, 46 * window(t, 0.96, 1.11, 1.18, 1.42));
 		look(b, vec(0, -0.16, 1), 0.7 * window(t, 0.98, 1.1, 1.3, 1.5));
@@ -179,8 +233,75 @@ export function legspin(clips) {
 export function sling(clips) {
 	const clip = clips.get("bowl_fast").clone("bowl_sling");
 	const { release } = clip.info.events;
+	const SHIFT = 0.06;
+	const FRONT = 4.7;
+	// The front foot comes down wide of the back one, and the back leg swings round across it as the bowler falls away.
+	strides(clip, {
+		shift: SHIFT,
+		during: [0.54, 0.76],
+		hips: {
+			on: (t) => window(t, 0.98, 1.1, 1.42, 1.64),
+			at: curve([
+				[0.98, 0.02, 0.97, 4.46],
+				[1.05, 0.06, 0.92, 4.73],
+				[1.15, 0.13, 0.86, 5.09],
+				[1.25, 0.17, 0.84, 5.45],
+				[1.35, 0.17, 0.86, 5.84],
+				[1.45, 0.12, 0.91, 6.31],
+				[1.64, 0.02, 0.93, 7.33],
+			]),
+		},
+		feet: {
+			R: {
+				on: (t) => window(t, 0.96, 1.06, 1.38, 1.52),
+				ball: path([
+					[0.96, -0.09, 0.14, 4.02],
+					[1.03, -0.12, 0.24, 4.6],
+					[1.1, 0.05, 0.13, 5.28],
+					[1.16, 0.2, 0, 5.56],
+					[1.38, 0.2, 0, 5.56],
+					[1.52, 0.02, 0.38, 6.15],
+				]),
+				boot: curve([
+					[0.96, -6, 50],
+					[1.05, 8, 46],
+					[1.16, 22, 0],
+					[1.3, 22, 4],
+					[1.4, 20, 34],
+					[1.52, 6, 60],
+				]),
+			},
+			L: {
+				on: (t) => window(t, 0.54, 0.68, 1.38, 1.54),
+				ball: path([
+					[0.54, 0.13, 0.19, 2.92],
+					[0.62, 0.15, 0.24, 3.68],
+					[0.7, 0.18, 0.18, 4.36],
+					[0.75, 0.18, 0.08, 4.63],
+					[0.78, 0.18, 0, FRONT],
+					[1.03, 0.18, 0, FRONT],
+					[1.12, 0.15, 0.18, 4.8],
+					[1.22, 0.04, 0.45, 5.05],
+					[1.32, -0.04, 0.56, 5.45],
+					[1.42, -0.01, 0.46, 6.1],
+					[1.54, -0.02, 0.09, 7.12],
+				]),
+				boot: curve([
+					[0.54, -4, 6],
+					[0.7, 4, -14],
+					[0.78, 6, -6],
+					[0.82, 6, 0],
+					[0.97, 6, 0],
+					[1.08, 14, 38],
+					[1.22, 20, 78],
+					[1.36, 10, 80],
+					[1.54, 0, 10],
+				]),
+			},
+		},
+	});
 	carriage(clip, {
-		on: (t) => window(t, 0.4, 0.52, 1.08, 1.24),
+		on: (t) => window(t, 0.38, 0.5, 1.5, 1.74),
 		pelvis: curve([
 			[0.4, -11],
 			[0.5, -32],
@@ -190,8 +311,11 @@ export function sling(clips) {
 			[0.84, -34],
 			[release, -17],
 			[0.96, -1],
-			[1.04, 10],
-			[1.24, 26],
+			[1.04, 12],
+			[1.2, 34],
+			[1.34, 36],
+			[1.55, 10],
+			[1.74, -8],
 		]),
 		chest: curve([
 			[0.4, -32],
@@ -202,9 +326,11 @@ export function sling(clips) {
 			[0.84, -66],
 			[release, -21],
 			[0.97, 17],
-			[1.05, 33],
-			[1.13, 20],
-			[1.24, 3],
+			[1.06, 35],
+			[1.2, 48],
+			[1.34, 43],
+			[1.55, 12],
+			[1.74, -25],
 		]),
 		lean: curve([
 			[0.4, -2],
@@ -213,9 +339,11 @@ export function sling(clips) {
 			[0.8, 4],
 			[release, 21],
 			[0.98, 31],
-			[1.06, 36],
-			[1.14, 22],
-			[1.24, 8],
+			[1.06, 35],
+			[1.2, 28],
+			[1.36, 16],
+			[1.55, 4],
+			[1.74, 1],
 		]),
 		pitch: curve([
 			[0.4, 1],
@@ -223,13 +351,35 @@ export function sling(clips) {
 			[0.7, -10],
 			[0.8, 4],
 			[release, 34],
-			[0.96, 55],
-			[1.07, 72],
-			[1.24, 66],
+			[0.96, 53],
+			[1.07, 66],
+			[1.22, 58],
+			[1.38, 44],
+			[1.55, 32],
+			[1.74, 22],
 		]),
 	});
+	// No gather at the chest to speak of: the ball drops past the hip at once and the arm stretches out behind.
+	const back = path([
+		[0.4, 0.1, -0.02, 0.26],
+		[0.48, -0.08, -0.34, 0.26],
+		[0.56, -0.38, -0.34, 0.06],
+		[0.66, -0.5, -0.14, -0.02],
+		[0.76, -0.5, -0.08, -0.02],
+	]);
+	const guide = path([
+		[0.4, -0.05, -0.08, 0.26],
+		[0.5, 0.2, 0.0, 0.32],
+		[0.6, 0.46, 0.06, 0.16],
+		[0.72, 0.46, -0.02, 0.18],
+		[0.82, 0.3, -0.32, 0.24],
+		[0.9, 0.24, -0.4, 0],
+		[0.98, 0.18, -0.36, -0.26],
+	]);
 	clip.each((b, t) => {
-		look(b, vec(0, -0.2, 1), 0.7 * window(t, 0.78, 0.88, 0.94, 1.06));
+		look(b, vec(0, -0.2, 1), 0.7 * window(t, 0.78, 0.88, 1.24, 1.5));
+		lay(b, "R", back(t), vec(-0.2, -0.6, -0.8), window(t, 0.38, 0.48, 0.66, 0.8));
+		lay(b, "L", guide(t), vec(0.4, -0.7, -0.4), window(t, 0.38, 0.48, 0.86, 0.98));
 		swing(b, "R", X, 30 * window(t, 0.5, 0.64, 0.72, 0.84));
 		swing(b, "R", Z, 70 * window(t, 0.74, 0.89, 0.93, 1.12));
 		// The front arm reaches out rather than up, then is hauled down and behind.
@@ -237,6 +387,360 @@ export function sling(clips) {
 		swing(b, "L", X, 32 * window(t, 0.82, 0.94, 1.0, 1.16));
 	});
 	return soften(clearTurf(clip, 0.42), 1.03, 1.16);
+}
+
+/** A medium pacer never leaves the ground by much: a low, chest-on gather, a short stride, a tall trunk and a high arm, and
+ * a follow-through that jogs on instead of folding over the front leg. */
+export function medium(clips) {
+	const clip = clips.get("bowl_fast").clone("bowl_medium");
+	const { release } = clip.info.events;
+	const SHIFT = -0.63;
+	const FRONT = 3.86;
+	strides(clip, {
+		shift: SHIFT,
+		during: [0.5, 0.92],
+		hips: {
+			on: (t) => window(t, 0.4, 0.48, 0.96, 1.08),
+			at: curve([
+				[0.4, 0, 1.02, 1.91],
+				[0.45, 0, 1.0, 2.13],
+				[0.5, 0, 0.98, 2.34],
+				[0.56, 0, 0.93, 2.57],
+				[0.64, 0, 0.9, 2.85],
+				[0.72, 0, 0.89, 3.11],
+				[0.78, 0, 0.885, 3.28],
+				[0.84, 0, 0.92, 3.42],
+				[release, 0, 0.965, 3.56],
+				[0.96, 0, 0.98, 3.7],
+				[1.04, 0, 0.965, 3.98],
+				[1.15, 0, 0.93, 4.41],
+				[1.3, 0, 0.92, 4.99],
+				[1.45, 0, 0.95, 5.66],
+				[1.6, 0, 0.93, 6.44],
+			]),
+		},
+		high: (t) => window(t, 0.4, 0.48, 1.45, 1.65),
+		feet: {
+			R: {
+				on: (t) => window(t, 0.38, 0.47, 1.04, 1.15),
+				ball: path([
+					[0.38, 0.04, 0.5, 2.0],
+					[0.45, 0.0, 0.24, 2.3],
+					[0.5, -0.07, 0.07, 2.44],
+					[0.54, -0.09, 0, 2.47],
+					[0.66, -0.09, 0, 2.47],
+					[0.72, -0.09, 0.03, 2.59],
+					[0.78, -0.08, 0.05, 2.79],
+					[0.84, -0.07, 0.06, 2.97],
+					[release, -0.07, 0.09, 3.1],
+					[0.97, -0.12, 0.17, 3.32],
+					[1.04, -0.15, 0.21, 3.85],
+					[1.15, -0.11, 0.02, 4.92],
+				]),
+				boot: curve([
+					[0.38, 0, 45],
+					[0.46, -22, 30],
+					[0.54, -40, 6],
+					[0.6, -40, 4],
+					[0.68, -36, 34],
+					[0.78, -24, 58],
+					[release, -10, 68],
+					[1.0, 0, 58],
+					[1.15, 2, 0],
+				]),
+			},
+			L: {
+				on: (t) => window(t, 0.42, 0.52, 1.64, 1.72),
+				ball: path([
+					[0.42, 0.06, 0.09, 1.78],
+					[0.5, 0.12, 0.17, 2.4],
+					[0.58, 0.14, 0.24, 2.98],
+					[0.66, 0.12, 0.2, 3.5],
+					[0.72, 0.09, 0.11, 3.82],
+					[0.78, 0.07, 0, FRONT],
+					[1.03, 0.07, 0, FRONT],
+					[1.13, 0.08, 0.13, 4.03],
+					[1.24, 0.1, 0.31, 4.36],
+					[1.36, 0.09, 0.33, 4.96],
+					[1.47, 0.02, 0.21, 5.86],
+					[1.56, -0.06, 0.07, 6.53],
+					[1.61, -0.07, 0.0, 7.24 + SHIFT],
+					[1.75, -0.07, 0.0, 7.24 + SHIFT],
+				]),
+				boot: curve([
+					[0.42, 0, 18],
+					[0.56, -8, 0],
+					[0.68, -10, -14],
+					[0.78, -10, -6],
+					[0.82, -10, 0],
+					[0.97, -10, 0],
+					[1.08, -4, 38],
+					[1.24, 0, 62],
+					[1.38, 0, 46],
+					[1.5, 0, 6],
+					[1.6, 0, -4],
+				]),
+			},
+		},
+	});
+	carriage(clip, {
+		on: (t) => window(t, 0.38, 0.52, 1.7, 1.95),
+		pelvis: curve([
+			[0.4, -10],
+			[0.5, -26],
+			[0.58, -42],
+			[0.7, -44],
+			[0.78, -38],
+			[0.85, -20],
+			[release, -4],
+			[1.0, 16],
+			[1.12, 23],
+			[1.3, 16],
+			[1.5, 3],
+			[1.75, -8],
+			[1.95, -3],
+		]),
+		chest: curve([
+			[0.4, -32],
+			[0.5, -48],
+			[0.58, -60],
+			[0.7, -63],
+			[0.78, -56],
+			[0.84, -40],
+			[release, -15],
+			[0.97, 14],
+			[1.06, 34],
+			[1.16, 32],
+			[1.32, 12],
+			[1.5, 6],
+			[1.75, -24],
+			[1.95, 4],
+		]),
+		lean: curve([
+			[0.4, -2],
+			[0.6, -6],
+			[0.78, -6],
+			[release, 9],
+			[1.02, 13],
+			[1.14, 10],
+			[1.35, 3],
+			[1.6, 0],
+			[1.95, 2],
+		]),
+		pitch: curve([
+			[0.4, 2],
+			[0.55, -5],
+			[0.7, -5],
+			[0.78, 2],
+			[0.85, 12],
+			[release, 22],
+			[1.0, 38],
+			[1.1, 42],
+			[1.22, 36],
+			[1.4, 24],
+			[1.6, 17],
+			[1.95, 17],
+		]),
+		head: 0.4,
+	});
+	// The ball stays in front of the chest while the other arm only reaches out as high as the eyes.
+	const guide = path([
+		[0.44, -0.12, 0.02, 0.27],
+		[0.54, -0.02, 0.13, 0.4],
+		[0.64, 0.12, 0.1, 0.47],
+		[0.74, 0.18, -0.08, 0.44],
+		[0.82, 0.16, -0.34, 0.33],
+		[0.9, 0.22, -0.42, 0.02],
+		[0.98, 0.18, -0.36, -0.24],
+	]);
+	clip.each((b, t) => {
+		look(b, vec(0, -0.1, 1), 0.85 * window(t, 0.46, 0.6, 1.5, 1.8));
+		lay(b, "L", guide(t), vec(0.7, -0.7, 0), window(t, 0.42, 0.54, 0.88, 1.02));
+	});
+	return clearTurf(clip, 0.4);
+}
+
+/** An off-spinner gathers chest-on with both hands at the chin, takes a short stride on to a tall front leg, and spins
+ * round it: the back knee drives through and across until the chest looks to the leg side. */
+export function offspin(clips) {
+	const clip = clips.get("bowl_spin").clone("bowl_offspin");
+	const { release } = clip.info.events;
+	const SHIFT = -0.41;
+	const FRONT = 2.38;
+	strides(clip, {
+		shift: SHIFT,
+		during: [0.6, 1.1],
+		hips: {
+			on: (t) => window(t, 0.44, 0.54, 1.66, 1.86),
+			at: curve([
+				[0.44, 0, 0.965, 1.25],
+				[0.52, 0, 0.99, 1.43],
+				[0.6, 0, 0.98, 1.61],
+				[0.67, 0, 0.94, 1.74],
+				[0.76, 0, 0.92, 1.88],
+				[0.86, 0, 0.945, 2.01],
+				[0.95, 0, 0.955, 2.11],
+				[1.05, 0, 0.965, 2.2],
+				[release, 0, 1.0, 2.27],
+				[1.22, 0, 1.035, 2.34],
+				[1.34, 0.01, 1.02, 2.44],
+				[1.46, 0.02, 0.96, 2.56],
+				[1.58, 0.02, 0.925, 2.75],
+				[1.7, 0.01, 0.93, 3.02],
+				[1.86, 0, 0.96, 3.45],
+			]),
+		},
+		feet: {
+			R: {
+				on: (t) => window(t, 0.42, 0.52, 1.6, 1.72),
+				ball: path([
+					[0.42, -0.03, 0.5, 1.3],
+					[0.5, 0.0, 0.33, 1.5],
+					[0.58, -0.07, 0.12, 1.53],
+					[0.66, -0.1, 0, 1.49],
+					[0.78, -0.1, 0, 1.49],
+					[0.88, -0.1, 0.02, 1.55],
+					[0.97, -0.1, 0.04, 1.66],
+					[1.06, -0.12, 0.07, 1.79],
+					[release, -0.16, 0.14, 1.93],
+					[1.21, -0.21, 0.32, 2.16],
+					[1.3, -0.16, 0.46, 2.5],
+					[1.4, -0.02, 0.4, 2.82],
+					[1.5, 0.03, 0.17, 3.16],
+					[1.58, 0, 0, 3.3],
+					[1.8, 0, 0, 3.3],
+				]),
+				boot: curve([
+					[0.42, 0, 50],
+					[0.55, -16, 34],
+					[0.66, -34, 6],
+					[0.72, -34, 4],
+					[0.82, -30, 32],
+					[0.96, -16, 56],
+					[release, 6, 62],
+					[1.24, 38, 50],
+					[1.36, 58, 24],
+					[1.48, 60, 8],
+					[1.58, 56, 0],
+					[1.8, 50, 0],
+				]),
+			},
+			L: {
+				on: (t) => window(t, 0.44, 0.54, 1.56, 1.72),
+				ball: path([
+					[0.44, 0.04, 0.02, 0.97],
+					[0.54, 0.05, 0.13, 1.22],
+					[0.64, 0.08, 0.33, 1.7],
+					[0.74, 0.08, 0.37, 2.07],
+					[0.84, 0.05, 0.22, 2.33],
+					[0.95, 0.03, 0, FRONT],
+					[1.54, 0.03, 0, FRONT],
+					[1.72, -0.02, 0.16, 2.56],
+				]),
+				boot: curve([
+					[0.44, 0, 24],
+					[0.56, 0, 30],
+					[0.7, 0, 4],
+					[0.86, -4, -10],
+					[0.95, -6, 0],
+					[1.08, -6, 0],
+					[1.18, 12, 6],
+					[1.3, 42, 16],
+					[1.42, 62, 14],
+					[1.54, 66, 14],
+					[1.72, 52, 40],
+				]),
+			},
+		},
+	});
+	carriage(clip, {
+		on: (t) => window(t, 0.42, 0.56, 1.78, 2.05),
+		pelvis: curve([
+			[0.42, -2],
+			[0.54, -18],
+			[0.66, -36],
+			[0.8, -40],
+			[0.95, -36],
+			[1.05, -22],
+			[release, -2],
+			[1.22, 28],
+			[1.32, 54],
+			[1.44, 70],
+			[1.56, 70],
+			[1.75, 52],
+			[2.05, 20],
+		]),
+		chest: curve([
+			[0.42, -20],
+			[0.54, -34],
+			[0.66, -52],
+			[0.8, -62],
+			[0.95, -62],
+			[1.05, -46],
+			[release, -17],
+			[1.22, 30],
+			[1.32, 66],
+			[1.44, 86],
+			[1.56, 84],
+			[1.75, 62],
+			[2.05, 32],
+		]),
+		lean: curve([
+			[0.42, -3],
+			[0.66, -3],
+			[0.95, -3],
+			[release, 13],
+			[1.24, 14],
+			[1.42, 9],
+			[1.7, 7],
+			[2.05, 5],
+		]),
+		pitch: curve([
+			[0.42, 5],
+			[0.66, 2],
+			[0.85, 0],
+			[0.97, 5],
+			[1.05, 11],
+			[release, 19],
+			[1.22, 25],
+			[1.34, 17],
+			[1.5, 9],
+			[1.7, 9],
+			[2.05, 10],
+		]),
+		head: 0.4,
+	});
+	const elbows = { L: vec(0.8, -0.6, 0.1), R: vec(-0.8, -0.6, 0.1) };
+	// Both hands to the chin, then the front arm folds down past the face instead of going up.
+	const guide = path([
+		[0.42, -0.1, 0, 0.25],
+		[0.58, -0.1, 0.0, 0.28],
+		[0.68, -0.1, 0.01, 0.3],
+		[0.8, 0.02, 0.1, 0.4],
+		[0.9, 0.08, 0.04, 0.44],
+		[1.0, 0.06, -0.24, 0.32],
+	]);
+	const ball = path([
+		[0.42, 0.13, 0.05, 0.26],
+		[0.58, 0.12, -0.04, 0.28],
+		[0.68, 0.11, -0.05, 0.28],
+		[0.78, 0.04, -0.28, 0.24],
+	]);
+	// The bowling arm comes down across the body to the other hip as the chest goes round.
+	const across = path([
+		[1.18, -0.2, 0.26, 0.4],
+		[1.25, -0.25, -0.1, 0.42],
+		[1.34, -0.04, -0.33, 0.38],
+		[1.46, 0.2, -0.4, 0.26],
+		[1.6, 0.14, -0.44, 0.2],
+	]);
+	clip.each((b, t) => {
+		look(b, vec(0, -0.12, 1), 0.85 * window(t, 0.46, 0.62, 1.4, 1.75));
+		lay(b, "L", guide(t), elbows.L, window(t, 0.42, 0.56, 0.86, 1.02));
+		lay(b, "R", ball(t), elbows.R, window(t, 0.42, 0.56, 0.66, 0.84));
+		lay(b, "R", across(t), elbows.R, window(t, 1.18, 1.36, 1.46, 1.7));
+	});
+	return clearTurf(clip, 0.4);
 }
 
 /** The same movement to a different clock: `keys` pairs a time in the new clip with one in the old. */
@@ -586,6 +1090,8 @@ const knee = (turn, out) => {
 export function archetypes(clips) {
 	const [low, side] = [slip(clips), legSide(clips)];
 	return [
+		medium(clips),
+		offspin(clips),
 		legspin(clips),
 		sling(clips),
 		low,
