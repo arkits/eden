@@ -107,7 +107,7 @@ export function ballLabel(r: BallResult): string {
 	if (r.wicket) return "W";
 	if (r.extra === "wide") return r.runs ? `${r.runs + 1}wd` : "wd";
 	if (r.extra === "noball") return r.runs ? `${r.runs}nb` : "nb";
-	if (r.byes) return `${r.runs}${r.byes === "bye" ? "b" : "lb"}`;
+	if (r.byes && r.runs) return `${r.runs}${r.byes === "bye" ? "b" : "lb"}`;
 	return r.runs ? String(r.runs) : "•";
 }
 
