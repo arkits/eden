@@ -6,6 +6,7 @@ import { NOISE, TURF } from "./glsl.ts";
 import { sideWalls, street } from "./gully.ts";
 import type { Quality } from "./quality.ts";
 import { ADS, canvas, canvasTexture, PITCH_L, PITCH_W, pitchTextures, SOIL, type TurfTextures } from "./textures.ts";
+import { wornTexture } from "./worn.ts";
 
 const CIRCLE = 27.4;
 /** Adverts on the rope, by place in boards.webp. */
@@ -19,6 +20,14 @@ const SWARD: Record<Exclude<VenueId, "gully">, [number, number, number]> = {
 	lords: [1.1, 0.98, 0.98],
 	mcg: [0.94, 0.95, 0.9],
 	newlands: [1.06, 1.05, 0.9],
+};
+/** How much the trodden parts of the outfield show. Lush, rested grounds hide it and dry ones do not. */
+const TREAD: Record<Exclude<VenueId, "gully">, number> = {
+	marine: 0.85,
+	shalimar: 1.15,
+	lords: 0.75,
+	mcg: 0.8,
+	newlands: 1,
 };
 
 function ellipseDisc(rx: number, rz: number, seg: number) {
@@ -67,6 +76,8 @@ export class Field {
 		uSward: { value: new THREE.Vector3(1, 1, 1) },
 		uStrips: { value: [] as number[] },
 		uClay: { value: new THREE.Color() },
+		uWorn: { value: null as THREE.Texture | null },
+		uTread: { value: 1 },
 		uGrass: { value: null as THREE.Texture | null },
 		uLogo: { value: null as THREE.Texture | null },
 		uCenter: { value: new THREE.Vector2() },
@@ -90,6 +101,8 @@ export class Field {
 		this.uniforms.uSward.value.set(...SWARD[venue]);
 		this.uniforms.uStrips.value = STRIPS[venue];
 		this.uniforms.uClay.value.set(`rgb(${SOIL[venue].base.join(",")})`).multiplyScalar(night ? 1 : SUNLIT);
+		this.uniforms.uWorn.value = wornTexture(quality.anisotropy);
+		this.uniforms.uTread.value = TREAD[venue];
 		this.uniforms.uGrass.value = turf.grass;
 		this.uniforms.uLogo.value = paintedLogo();
 
@@ -146,6 +159,8 @@ export class Field {
 					"#include <lights_fragment_end>",
 					/* glsl */ `#include <lights_fragment_end>
 					float eDew = uDew * smoothstep(0.15, 0.85, 1.0 - saturate(dot(normal, normalize(vViewPosition)))) * (0.6 + 0.4 * eNoise(vW.xz * 2.4));
+					// Dew sits on the leaning blades, so it brings out the mown bands, and feet knock it off.
+					eDew *= clamp(1.0 + eBand * 1.5, 0.4, 1.6) * (1.0 - 0.6 * eTrod);
 					reflectedLight.directSpecular *= 0.22 + eDew * 0.95;
 					reflectedLight.indirectSpecular *= 0.4 + eDew * 0.7;`,
 				);
@@ -460,5 +475,6 @@ export class Field {
 	dispose() {
 		this.uniforms.uLogo.value?.dispose();
 		this.pitchSurface?.map.dispose();
+		this.uniforms.uWorn.value?.dispose();
 	}
 }

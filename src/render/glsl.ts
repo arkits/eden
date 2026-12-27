@@ -1,3 +1,5 @@
+import { WORN_SPAN } from "./worn.ts";
+
 /** Shared GLSL noise, prefixed so it can be injected into Three's own shaders. */
 export const NOISE = /* glsl */ `
 float eHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -26,6 +28,11 @@ uniform vec3 uSward;
 // The square: strips side by side, each as worn as the matches played on it. Index 3 is under today's pitch.
 uniform float uStrips[7];
 uniform vec3 uClay;
+// Where feet have worn the outfield, and how much that shows at this ground.
+uniform sampler2D uWorn;
+uniform float uTread;
+// Left by eTurf for the dew: how bright the mown band is from here, about -0.5 to 0.5, and how trodden the ground.
+float eBand, eTrod;
 float eWear(vec2 w) {
 	if (abs(w.x) > 10.6 || abs(w.y) > 11.8) return 0.0;
 	float n = floor(w.x / STRIP + 0.5);
@@ -33,28 +40,36 @@ float eWear(vec2 w) {
 	return uStrips[int(n) + 3] * smoothstep(-0.1, 0.07, min(e.x, e.y) + (eNoise(w * 2.3) - 0.5) * 0.2);
 }
 vec3 eTurf(vec2 w, vec2 toCam, float detail) {
-	// 0: broad straight bands with a cross-cut. 1: diagonal chequerboard.
+	// 0: broad straight bands along the pitch with a cross-cut. 1: diagonal chequerboard.
 	vec2 dir = uMow < 0.5 ? vec2(0.0, 1.0) : normalize(vec2(1.0, 1.0));
 	vec2 perp = vec2(-dir.y, dir.x);
 	float wob = (eNoise(w * 0.35) - 0.5) * 0.26;
-	float a = dot(w, perp) / (uMow < 0.5 ? 6.0 : 7.5) + wob * 0.2;
-	float b = dot(w, dir) / 7.5 + wob * 0.2;
-	float sa = smoothstep(-0.15, 0.15, sin(a * 3.14159)) * 2.0 - 1.0;
-	float sb = smoothstep(-0.15, 0.15, sin(b * 3.14159)) * 2.0 - 1.0;
-	float lay = uMow < 0.5 ? sa : sa * sb;
-	// Blades leaning away from the camera show their bright flat side.
-	float view = dot(normalize(toCam + 1e-4), dir);
-	// The two mower passes pick up the light at different angles.
-	float crossView = dot(normalize(toCam + 1e-4), vec2(-dir.y, dir.x));
-	float k = sa * (0.21 + 0.15 * view);
-	if (uMow > 0.5) k = 0.53 * k + sb * (0.10 + 0.08 * crossView) + lay * 0.075;
+	// A straight band is centred on the pitch, dark from behind the bowler, where a white ball has to be seen.
+	float a = (uMow < 0.5 ? dot(w, perp) / 6.0 + 0.5 : dot(w, perp) / 7.5) + wob * 0.14;
+	float b = dot(w, dir) / 7.5 + wob * 0.14;
+	float sa = smoothstep(-0.11, 0.11, sin(a * 3.14159)) * 2.0 - 1.0;
+	float sb = smoothstep(-0.11, 0.11, sin(b * 3.14159)) * 2.0 - 1.0;
+	// The mower lays each band the opposite way to the next. Blades leaning away show their bright flat side and those
+	// leaning in show dark tips, so a band is strongest seen along its length and swaps when seen from the other end.
+	vec2 eye = normalize(toCam + 1e-4);
+	float view = dot(eye, dir), crossView = dot(eye, perp);
+	float k = uMow < 0.5
+		? sa * view * 0.25 + sb * crossView * 0.22
+		: sa * view * 0.25 + sb * crossView * 0.25 + sa * sb * 0.06;
+	eBand = k;
+	eTrod = texture2D(uWorn, w / ${WORN_SPAN.toFixed(1)} + 0.5).r * uTread;
 	float mott = eFbm(w * 0.16) * 0.6 + eFbm(w * 0.9) * 0.4;
 	// Narrow roller overlaps and irregular wear across each swath.
 	vec2 grain = vec2(dot(w, dir), dot(w, vec2(-dir.y, dir.x)));
 	float tracks = eNoise(grain * vec2(3.2, 0.17)) - 0.5;
 	vec3 deep = vec3(0.050, 0.114, 0.032), fresh = vec3(0.106, 0.212, 0.062), dry = vec3(0.18, 0.18, 0.09);
 	vec3 c = mix(deep, fresh, clamp(0.53 + k + (mott - 0.5) * 0.84 + tracks * 0.14, 0.0, 1.0));
-	c = mix(c, dry, smoothstep(0.46, 0.83, eFbm(w * 0.07 + 9.0)) * 0.31);
+	// Soil and shade differ across a ground: some of it stays lush and blue, some dries out and yellows.
+	float broad = eFbm(w * 0.07 + 9.0);
+	c *= mix(vec3(0.86, 0.95, 1.06), vec3(1.16, 1.05, 0.88), smoothstep(0.25, 0.7, broad));
+	c = mix(c, dry, smoothstep(0.46, 0.83, broad) * 0.36);
+	// Trodden grass lies flat, thin and pale. It goes in tufts, not all at once.
+	c = mix(c, dry * 1.12, smoothstep(0.05, 0.85, eTrod * (0.65 + 0.7 * mott)) * 0.62);
 	// The beams overlap at the wicket and fall away near the boundary. A camera set for the sun sees darker grass.
 	c *= uFloodlit ? mix(1.18, 0.77, smoothstep(18.0, 75.0, length(w))) : 0.82;
 	// The square around the pitch is shorter, paler and more worn.
