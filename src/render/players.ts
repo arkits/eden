@@ -5,7 +5,7 @@ import { type Player, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import { BatBlur } from "./batblur.ts";
-import { BowlingController, type BowlingDeliveryOptions } from "./bowling.ts";
+import { BOWLS, BowlingController, type BowlingDeliveryOptions } from "./bowling.ts";
 import { faceSculpt, fitShirt, fullArms, fullFace, heavyBuild, liftSleeves, sculpt } from "./build.ts";
 import { longSleeves, necktie } from "./dress.ts";
 import { LifeController, type LifeRole } from "./life.ts";
@@ -1775,10 +1775,8 @@ export class Actor {
 		const fatigue = this.sweat;
 		this.flinchLevel = Math.max(0, this.flinchLevel - dt * 1.8);
 		const strain =
-			/^(appeal|bowl_(fast|sling|spin|legspin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_(take|leg)_|catch_(leap|scoop|prone|slip)|rope_|throw|slide|sprint|scoop|ramp|reverse|switch|bat_(run|slide|turn))/;
-		const focused = /^(bat_stance|bat_trigger|bowl_run|bowl_fast|bowl_sling|bowl_spin|bowl_legspin|keep_crouch)$/.test(
-			clip,
-		);
+			/^(appeal|bowl_(fast|sling|medium|spin|offspin|legspin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_(take|leg)_|catch_(leap|scoop|prone|slip)|rope_|throw|slide|sprint|scoop|ramp|reverse|switch|bat_(run|slide|turn))/;
+		const focused = BOWLS.test(clip) || /^(bat_stance|bat_trigger|bowl_run|keep_crouch)$/.test(clip);
 		const breathMouth = fatigue > 0.3 ? (0.04 + 0.08 * Math.max(0, Math.sin(this.life * 3.0))) * fatigue : 0;
 		const want = {
 			smile:

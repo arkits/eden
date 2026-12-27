@@ -75,7 +75,7 @@ Clips (exact names):
   Every shot has a `contact` event and `contactPoint`, contact 0.30-0.45 s after the clip starts.
 - Bowling: `bowl_run` (loop, run-up, 5.5 m/s, ball in hand), `bowl_fast` (gather, bound, front-foot
   landing, release, follow-through; `release` event + `releasePoint`), `bowl_spin` (short approach
-  included; same events), `bowl_follow_idle`.
+  included; same events), `bowl_follow_idle`. `bowl_medium`, `bowl_sling`, `bowl_offspin` and `bowl_legspin` have the same events.
 - Fielding: `idle` (loop), `ready` (loop, walks in and crouches, hands on or near knees), `walk`, `jog`,
   `sprint` (loops; add `"speed"` m/s to JSON), `pickup_run` (`grab`), `pickup_still` (`grab`), `throw_over`
   (`release` + `releasePoint`), `throw_under` (same), `dive_L`, `dive_R` (`grab`, rootMotion),

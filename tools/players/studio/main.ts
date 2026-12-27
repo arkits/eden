@@ -7,7 +7,9 @@ import { type TimeOfDay, VENUES, type VenueId } from "../../../src/data/venues.t
 import { Arena } from "../../../src/physics/arena.ts";
 import { loadPhysics } from "../../../src/physics/rapier.ts";
 import { Loader } from "../../../src/render/assets.ts";
+import { type BowlingDeliveryOptions, bowlingClip } from "../../../src/render/bowling.ts";
 import { Field } from "../../../src/render/field.ts";
+import { personalityOf } from "../../../src/render/personality.ts";
 import { type Actor, type Costume, OFFICIALS, PlayerKit } from "../../../src/render/players.ts";
 import { QUALITY, type QualityName } from "../../../src/render/quality.ts";
 import { Stadium } from "../../../src/render/stadium.ts";
@@ -83,13 +85,14 @@ const studio = {
 		z = 0,
 		heading = 0,
 		watch?: [number, number, number],
+		delivery?: BowlingDeliveryOptions,
 	) {
 		const player = side === "ump" ? undefined : TEAMS[side].players[index];
 		const a = kit.create(costume, side, player, side === "ump" ? (index ? OFFICIALS.leg : OFFICIALS.main) : undefined);
 		if (costume === "batter") a.giveBat();
 		world.scene.add(a.group);
 		a.place(x, z, heading);
-		a.play(clip, { fade: 0, travel: false, from: time });
+		a.play(clip, { fade: 0, travel: false, from: time, delivery });
 		if (watch) a.watch = new THREE.Vector3(...watch);
 		cast.push(a);
 		for (let i = 0; i < 40; i++) {
@@ -99,6 +102,51 @@ const studio = {
 			a.group.updateMatrixWorld(true);
 		}
 		return a;
+	},
+	/** Everybody who bowls for the two sides, with the clip they bowl with. */
+	bowlers: () =>
+		sides.flatMap((id) =>
+			TEAMS[id].players.flatMap((p, index) =>
+				p.bowl
+					? [{ team: id, index, bowl: p.bowl, clip: bowlingClip(p.bowl.style, personalityOf(p).armSlot) as string }]
+					: [],
+			),
+		),
+	/** Stand a bowler at a moment of their stock ball. */
+	bowler(who: { team: TeamId; index: number; clip: string }, time: number, x = 0, z = 0, heading = 0) {
+		const { style, pace } = TEAMS[who.team].players[who.index].bowl as NonNullable<
+			(typeof TEAMS)["ind"]["players"][number]["bowl"]
+		>;
+		const stock: BowlingDeliveryOptions = { style, variation: "stock", length: "good", effort: 0.5, pace };
+		return studio.put("fielder", who.team, who.index, who.clip, time, x, z, heading, undefined, stock);
+	},
+	/** The moments that make a bowling action, found from when the boots are on the grass. */
+	moments(clip: string): [string, number][] {
+		const names = kit.rig.names as string[];
+		const release = kit.info[clip].events.release as number;
+		const a = studio.put("fielder", sides[0], 8, clip, 0);
+		const height = (t: number, side: string) => {
+			a.time = t;
+			a.update(0);
+			a.group.updateMatrixWorld(true);
+			return a.bones[names.indexOf(`toe_${side}`)].getWorldPosition(new THREE.Vector3()).y;
+		};
+		const lands = (side: string, before: number) => {
+			let t = before;
+			while (t > 0 && height(t, side) > 0.05) t -= 1 / 60;
+			while (t > 0 && height(t, side) <= 0.05) t -= 1 / 60;
+			return t + 1 / 60;
+		};
+		const front = lands("L", release);
+		const back = lands("R", front);
+		return [
+			["gather", back - 0.13],
+			["back foot", back],
+			["front foot", front],
+			["release", release],
+			["+0.12", release + 0.12],
+			["+0.35", release + 0.35],
+		];
 	},
 	view(eye: [number, number, number], look: [number, number, number], fov = 30, dof = false) {
 		const { camera } = world;

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { clamp, damp, dist2d, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import type { Player } from "../data/teams.ts";
+import { BOWLS } from "../render/bowling.ts";
 import { type Actor, rootAt } from "../render/players.ts";
 import { CREASE_Z, STUMPS_Z } from "../sim/ballistics.ts";
 import { ALLEY, LANE } from "../sim/boundary.ts";
@@ -188,7 +189,7 @@ export class LivePlay {
 		stage.ballHolder = undefined;
 		this.states = play.fielders.map((f) => {
 			const actor = stage.fielder(f.player.id);
-			const bowling = f.player.id === bowlerId && /^bowl_(fast|sling|spin|legspin)$/.test(actor.clip);
+			const bowling = f.player.id === bowlerId && BOWLS.test(actor.clip);
 			// The keeper may already be diving for a wide that the batter then reached.
 			return { f, actor, throwing: false, busy: bowling || /^keep_(take|leg)_[LR]$/.test(actor.clip) };
 		});
