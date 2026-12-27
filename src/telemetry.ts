@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/browser";
+import { type Doing, type Note, Watch } from "./killed.ts";
 import { desktop } from "./platform.ts";
 
 const dsn = import.meta.env.VITE_SENTRY_DSN as string | undefined;
@@ -15,7 +16,44 @@ export function startTelemetry() {
 		integrations: [Sentry.browserTracingIntegration()],
 		tracesSampleRate: 0.3,
 	});
+	watchForKills();
 }
+
+let watch: Watch | undefined;
+
+/** Report it if the last page was killed, then watch over this one. */
+function watchForKills() {
+	try {
+		// A browser may open the game in a new tab afterwards. The desktop game only reloads after a crash: a note that
+		// outlived it would also count everyone who ends it from Steam.
+		watch = new Watch(desktop ? sessionStorage : localStorage, __RELEASE__);
+	} catch {
+		// Storage can be turned off altogether.
+		return;
+	}
+	const w = watch;
+	const last = w.killed();
+	if (last) {
+		const { stage, release, venue, quality, startedAt, seenAt } = last;
+		Sentry.captureEvent({
+			message: stage === "title" ? "Page was killed at the title" : `Page was killed while ${stage}`,
+			level: "fatal",
+			// The version that was killed, which may not be the one that has now loaded.
+			release,
+			tags: { stage, venue, quality },
+			contexts: { "killed page": { ...last, secondsAlive: Math.round((seenAt - startedAt) / 1000) } },
+		});
+	}
+	w.show(!document.hidden);
+	document.addEventListener("visibilitychange", () => w.show(!document.hidden));
+	addEventListener("pagehide", () => w.show(false));
+	addEventListener("pageshow", () => w.show(!document.hidden));
+	setInterval(() => w.update(), 5000);
+}
+/** Say what the game is doing now, for the report if the page is killed. */
+export const doing = (stage: Doing, facts?: Pick<Note, "venue" | "time" | "quality">) =>
+	watch?.update({ stage, ...facts });
+
 export function report(e: unknown, context: string) {
 	console.error(context, e);
 	Sentry.captureException(e, { tags: { context } });

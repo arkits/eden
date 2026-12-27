@@ -20,7 +20,7 @@ import { Career } from "./profile.ts";
 import { Loader } from "./render/assets.ts";
 import { detectQuality, QUALITY, type QualityName } from "./render/quality.ts";
 import { restoreMatch, type SavedMatch, saveMatch } from "./sim/savegame.ts";
-import { log, type MatchFacts, matchEnded, matchStarted, type Outcome, report, tag } from "./telemetry.ts";
+import { doing, log, type MatchFacts, matchEnded, matchStarted, type Outcome, report, tag } from "./telemetry.ts";
 import { boot } from "./ui/boot.ts";
 import { h } from "./ui/dom.ts";
 import { Hud } from "./ui/hud.ts";
@@ -140,6 +140,7 @@ class App {
 			await this.prepare(this.settings.venue, [this.settings.team, this.settings.opponent], this.settings.time);
 			this.idleCamera();
 			this.atTitle = true;
+			doing("title");
 			void this.audio.music("theme", true);
 			desktop?.presence("#Status_Menu");
 			const chosen = titleScreen(this.ui, this.settings, this.career, { input: this.input, apply: this.apply });
@@ -166,6 +167,7 @@ class App {
 		loader.onProgress = (f) => screen.progress(0.06 + f * 0.84);
 		tag("venue", venue);
 		tag("quality", quality);
+		doing("loading", { venue, time, quality });
 		let stage: Stage;
 		try {
 			stage = await Stage.load(this.host, this.renderer, venue, QUALITY[quality], loader, sides, time);
@@ -328,6 +330,7 @@ class App {
 			matchEnded(facts, outcome, director.clock.real);
 		};
 		matchStarted(facts, !!back);
+		doing("playing");
 		log("Match started", { overs, venue, team: human ?? "watch", difficulty, resumed: !!back });
 		if (q.has("debug") || q.has("auto"))
 			Object.assign(window, { eden: { director, stage, hud, input: this.input, THREE } });
