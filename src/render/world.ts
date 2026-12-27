@@ -516,6 +516,7 @@ export class World {
 			const m = o as THREE.Mesh;
 			if (!m.isMesh) return;
 			m.geometry.dispose();
+			m.customDepthMaterial?.dispose();
 			for (const x of [m.material].flat()) {
 				for (const t of texturesOf(x)) t.dispose();
 				x.dispose();

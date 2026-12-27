@@ -116,7 +116,14 @@ export class Guides {
 				wg.stroke();
 			}
 		this.feet = flat(canvasTexture(w), 0.95, 2);
-		this.group.add(this.marker, this.cue, this.line, this.fan, this.feet, this.track, this.six);
+		// The arc and the review are drawn with materials of their own, thrown away after each. A shader goes with the last
+		// material that uses it, so without this one, never seen, every six had to have its shader built again.
+		const spare = new THREE.Mesh(
+			new THREE.PlaneGeometry(0.01, 0.01),
+			new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false }),
+		);
+		spare.visible = false;
+		this.group.add(this.marker, this.cue, this.line, this.fan, this.feet, this.track, this.six, spare);
 	}
 
 	showMarker(p: { x: number; z: number } | undefined, color = 0xffb42e) {

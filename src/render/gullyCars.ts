@@ -108,6 +108,9 @@ export function parkedCars() {
 		}
 		const shell = new THREE.Mesh(mergeGeometries(parts), body);
 		shell.castShadow = shell.receiveShadow = true;
+		// All other shadows share one material, which takes a new shader depending on what was drawn before. This one comes
+		// up after a few balls and not while loading, unless it has a material to itself.
+		shell.customDepthMaterial = new THREE.MeshDepthMaterial();
 		car.add(shell);
 		const label = (text: string, w: number, h: number, y: number, z: number) => {
 			const [c, ctx] = canvas(256, 64);
