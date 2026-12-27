@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { expect, it } from "vitest";
+import { TEAMS } from "../src/data/teams.ts";
 import { fullFace, heavyBuild, sculpt } from "../src/render/build.ts";
+import { equipment } from "../src/render/players.ts";
 
 it("keeps the umpire's extra weight clear of his boots and collar without changing the shared mesh", () => {
 	const g = new THREE.BufferGeometry();
@@ -20,5 +23,30 @@ it("fills out the official’s cheeks and neck while keeping the eyes and hat in
 	expect(fullFace(new THREE.Vector3(0.05, 1.56, 0.035)).x).toBeGreaterThan(0.056);
 	for (const point of [new THREE.Vector3(0.031, 1.693, 0.118), new THREE.Vector3(0, 1.78, 0.04)]) {
 		expect(fullFace(point.clone())).toEqual(point);
+	}
+});
+
+it("packs every fielding combination at each distance and keeps batting and keeper protection", () => {
+	const bytes = readFileSync("public/models/players/gear.glb");
+	const gltf = JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12)));
+	const names = new Set(gltf.nodes.map((n: { name: string }) => n.name));
+	for (const team of Object.values(TEAMS)) {
+		const seen = new Set<string>();
+		for (const p of team.players) {
+			const { headwear, clothes } = equipment(p.role === "wk" ? "keeper" : "fielder", p);
+			if (p.role === "wk")
+				expect(clothes).toEqual(
+					expect.arrayContaining(["KeeperGlove_L", "KeeperGlove_R", "KeeperPad_L", "KeeperPad_R"]),
+				);
+			for (const name of [...headwear, ...clothes]) {
+				seen.add(name);
+				for (const suffix of ["", "_LOD1", "_LOD2"]) expect(names.has(name + suffix)).toBe(true);
+			}
+			expect(equipment("batter", p)).toEqual({
+				headwear: ["Helmet"],
+				clothes: ["Shoes", "Pad_L", "Pad_R", "Glove_L", "Glove_R"],
+			});
+		}
+		expect([...seen]).toEqual(expect.arrayContaining(["Sun_Hat", "Cap", "Sunglasses", "Towel"]));
 	}
 });

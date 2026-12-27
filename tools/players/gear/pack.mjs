@@ -21,6 +21,9 @@ const gearNames = [
 	"Cap",
 	"Helmet",
 	"Umpire_Hat",
+	"Sun_Hat",
+	"Sunglasses",
+	"Towel",
 	"Shoes",
 	...["Pad", "KeeperPad", "Glove", "KeeperGlove"].flatMap((x) => [`${x}_L`, `${x}_R`]),
 ];
@@ -29,6 +32,9 @@ const budgets = {
 	Cap: 4000,
 	Helmet: 14000,
 	Umpire_Hat: 3000,
+	Sun_Hat: 3500,
+	Sunglasses: 1800,
+	Towel: 1600,
 	Shoes: 10000,
 	Pad: 6000,
 	KeeperPad: 6000,
@@ -49,6 +55,10 @@ for (const file of ["gear", "bat", "ball"]) {
 		for (const m of root.listMaterials()) {
 			const name = m.getName().slice(2);
 			m.setAlphaMode("OPAQUE");
+			if (name === "Lens") {
+				m.setBaseColorFactor([0.025, 0.067, 0.098, 1]);
+				continue;
+			}
 			if (name === "Grille") {
 				m.setBaseColorFactor([0.255, 0.27, 0.29, 1]);
 				continue;
@@ -80,7 +90,8 @@ for (const file of ["gear", "bat", "ball"]) {
 		bytes = statSync(dst).size;
 	console.log(file, bytes, "bytes");
 	if (strict) assert(bytes < { gear: 8e6, bat: 1e6, ball: 500000 }[file]);
-	const matNames = file === "gear" ? ["M_Grille", "M_Headwear", "M_Pads"] : file === "bat" ? ["M_Bat"] : ["M_Ball"];
+	const matNames =
+		file === "gear" ? ["M_Grille", "M_Headwear", "M_Lens", "M_Pads"] : file === "bat" ? ["M_Bat"] : ["M_Ball"];
 	assert.deepEqual(
 		root
 			.listMaterials()
@@ -109,7 +120,7 @@ for (const file of ["gear", "bat", "ball"]) {
 	assert.equal(nodes.length, names.length * 3);
 	for (const mat of root.listMaterials()) {
 		assert.equal(mat.getAlphaMode(), "OPAQUE");
-		if (mat.getName() !== "M_Grille") {
+		if (!["M_Grille", "M_Lens"].includes(mat.getName())) {
 			assert.equal(mat.getOcclusionTexture(), mat.getMetallicRoughnessTexture());
 			for (const tex of [mat.getBaseColorTexture(), mat.getNormalTexture(), mat.getOcclusionTexture()]) {
 				assert.equal(tex.getMimeType(), "image/webp");
@@ -179,6 +190,14 @@ for (const file of ["gear", "bat", "ball"]) {
 				}
 			}
 			if (strict) {
+				if (name === "Towel") {
+					assert.deepEqual(used, new Set(["hips", "hem_B", "thigh_L"]));
+					assert(lo > 0.72 && hi < 1.04 && far < 0);
+				}
+				if (["Sun_Hat", "Sunglasses"].includes(name)) {
+					assert.deepEqual(used, new Set(["head"]));
+					assert(lo > 1.65 && hi < 1.83);
+				}
 				if (name === "Shoes") {
 					for (const side of ["L", "R"]) for (const b of ["toe", "foot"]) assert(used.has(`${b}_${side}`));
 					assert(Math.abs(lo) < 1e-6);

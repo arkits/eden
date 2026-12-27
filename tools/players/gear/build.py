@@ -5,7 +5,8 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).parent), "tools/players/common"]
 from geometry import BONES, OUT, Model
-from head import headwear
+from head import headwear, sunglasses
+from towel import towel
 from hands import glove
 from legs import shoes, pad
 from props import bat, ball
@@ -18,6 +19,7 @@ def build(name):
         for b in BONES:
             model.bone(b["name"], b["parent"], b["pos"])
         mats = ["Headwear", "Pads"]
+        model.mat("Lens", rough=0.17, metal=0.68)
         model.mat("Grille", rough=0.29, metal=0.86)
     else:
         mats = [name.title()]
@@ -29,8 +31,10 @@ def build(name):
         model.mat(mat, normal=Path(OUT / "flat.png"))
     for lod in range(3):
         if name == "gear":
-            for style in ("Cap", "Helmet", "Umpire_Hat"):
+            for style in ("Cap", "Helmet", "Umpire_Hat", "Sun_Hat"):
                 headwear(model, style, lod)
+            sunglasses(model, lod)
+            towel(model, lod)
             for side in "LR":
                 shoes(model, lod, side)
                 for keeper in (False, True):

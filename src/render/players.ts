@@ -47,6 +47,17 @@ const WEAR: Record<Costume, string[]> = {
 	keeper: ["Cap", "KeeperGlove_L", "KeeperGlove_R", "KeeperPad_L", "KeeperPad_R"],
 	umpire: ["Umpire_Hat"],
 };
+/** Only the fielding side wears sun gear. A bowler sets the glasses aside with the hat. */
+export function equipment(costume: Costume, player?: Player) {
+	const field = costume === "fielder" || costume === "keeper";
+	const extras = field ? player?.details : undefined;
+	const [hat, ...pads] = WEAR[costume];
+	const headwear = [extras?.includes("hat") ? "Sun_Hat" : hat];
+	if (extras?.includes("shades")) headwear.push("Sunglasses");
+	const clothes = ["Shoes", ...pads];
+	if (extras?.includes("towel")) clothes.push("Towel");
+	return { headwear, clothes };
+}
 const BODY = ["Arms", "Shirt", "Trousers"];
 const DECALS = ["Decal_Name", "Decal_Number", "Decal_ChestNumber"];
 const LODS = ["", "_LOD1", "_LOD2"];
@@ -527,8 +538,7 @@ export class PlayerKit {
 		const heavy = costume === "umpire" && face === "H";
 		const batting = costume === "batter";
 		const gloved = batting || costume === "keeper";
-		const wear = WEAR[costume];
-		const headwear = wear.filter((n) => /Cap|Helmet|Hat/.test(n));
+		const { headwear, clothes } = equipment(costume, player);
 		const details: Detail[] = LODS.map(() => ({ always: [], hat: [], bare: [], face: [] }));
 		const shadows: ActorParts["shadows"] = [];
 
@@ -570,11 +580,7 @@ export class PlayerKit {
 						heavy,
 					),
 				),
-				...this.outfit(["Shoes"], lod),
-				...this.outfit(
-					wear.filter((n) => !headwear.includes(n)),
-					lod,
-				),
+				...this.outfit(clothes, lod),
 			];
 			wearing(d.always, body);
 			if (letters) add(d.always, this.decals(lod), letters).renderOrder = 1;
@@ -589,7 +595,11 @@ export class PlayerKit {
 				];
 				for (const m of wearing(hat ? d.hat : d.bare, top)) if (level === 0 && m.morphTargetInfluences) d.face.push(m);
 				if (level === 0) continue;
-				const caster = add([], this.silhouette(`${costume}|${face}|${hat}|${lod}`, [...body, ...top]), SHADOW_ONLY);
+				const caster = add(
+					[],
+					this.silhouette(`${clothes}|${face}|${hat ? headwear : "bare"}|${lod}`, [...body, ...top]),
+					SHADOW_ONLY,
+				);
 				caster.castShadow = true;
 				caster.receiveShadow = false;
 				caster.frustumCulled = true;
@@ -631,7 +641,7 @@ function shallow(from: THREE.BufferGeometry) {
 }
 
 const PART =
-	/^(Head_[A-H]|Arms|Shirt|Trousers|Decal_\w+?|Cap|Helmet|Umpire_Hat|Shoes|(?:Keeper)?(?:Pad|Glove)_[LR])(_LOD\d)?(_\d+)?$/;
+	/^(Head_[A-H]|Arms|Shirt|Trousers|Decal_\w+?|Cap|Helmet|Umpire_Hat|Sun_Hat|Sunglasses|Towel|Shoes|(?:Keeper)?(?:Pad|Glove)_[LR])(_LOD\d)?(_\d+)?$/;
 /** The loader splits a mesh with several materials into numbered pieces, sometimes under a group. */
 function partName(mesh: THREE.Object3D): string {
 	for (let o: THREE.Object3D | null = mesh; o; o = o.parent) {

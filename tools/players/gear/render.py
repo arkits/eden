@@ -101,6 +101,7 @@ def material(name, rgb, metal=0, rough=0.74, imgs=None):
 
 
 materials = {
+    "Lens": material("Lens", (0.025, 0.067, 0.098), 0.68, 0.17),
     "Grille": material("Grille", (0.255, 0.27, 0.29), 0.86, 0.29),
     "dummy": material("dummy", (0.32, 0.162, 0.095)),
 }
@@ -372,10 +373,11 @@ if fit:
         else:
             f = f[(rest[:, 0] > 0) & (rest[:, 1] < 771)]
         meshes[name] = [(mat, a, f)]
-    C, H = 8, 4
+    C, H = 8, 5
     for c, letter in enumerate("ABCDEFGH"):
         for r, hat in enumerate(("Cap", "Helmet", "Umpire_Hat")):
             place(hat + " Head_" + letter, c, r, rot(Y, [-45, -15, 45, 85, -80, 0, -150, 180][c]))
+        place("Sun_Hat Sunglasses Head_" + letter, c, 4, rot(Y, [-45, -15, 45, 85, -80, 0, -150, 180][c]))
     for c, what in enumerate(("Pad_L", "KeeperPad_L")):
         place(what + " padded Shoes", 2 * c, 3, rot(Y, 26))
         place(what + " padded Shoes", 2 * c + 1, 3, rot(Y, -70), True)

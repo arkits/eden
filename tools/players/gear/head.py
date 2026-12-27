@@ -7,8 +7,9 @@ def headwear(model, name, lod):
     m = Surface(model, name, "Headwear", lod, "head")
     N = m.n
     helmet = name == "Helmet"
-    ump = name == "Umpire_Hat"
-    fabric = "shell" if helmet else "canvas" if ump else "cap"
+    sun = name == "Sun_Hat"
+    wide = name == "Umpire_Hat" or sun
+    fabric = "shell" if helmet else "canvas" if name == "Umpire_Hat" else "cap"
 
     def crown(a, t):
         c = cos(a)
@@ -16,18 +17,18 @@ def headwear(model, name, lod):
         # Clear the brow at the temples as well as at the centre of the
         # peak. Keep the nape, ear guards and grille at their fitted heights.
         base = 1694 + 40 * f if not helmet else 1650 + 83 * f**0.94
-        if ump:
+        if wide:
             base = 1703 + 24 * f
         # Ease the rear opening into the last two gores.
-        vent = 0 if helmet or ump else 32 * sqrt(max(0, 1 - ((abs(a) - pi) / 0.446) ** 2))
+        vent = 0 if helmet or wide else 32 * sqrt(max(0, 1 - ((abs(a) - pi) / 0.446) ** 2))
         radius = cos(1.5707963 * t) ** (0.82 if helmet else 0.73)
         h = sin(t * pi * 0.5)
-        if ump:
+        if wide:
             radius = interp(
                 t, [(0, 1), (0.28, 0.99), (0.64, 0.93), (0.75, 0.91), (0.82, 0.86), (0.9, 0.69), (1, 0)]
             )
             h = min(t * 1.22, 1) + 0.05 * smooth(0.82, 1, t)
-        ry = 1828 if helmet else 1805 if ump else 1809
+        ry = 1828 if helmet else 1805 if wide else 1809
         y = base + (ry - base) * h + vent * (1 - h) ** 3
         # Full, upright buckram at the forehead, softer unsupported side gores.
         rx = (99 if helmet else 85) * radius
@@ -38,7 +39,7 @@ def headwear(model, name, lod):
             else (0.87 * sin(17 * a + 7 * t) + 0.56 * sin(29 * a - 18 * t) + 1.15 * cos(31 * t + 4 * a))
             * exp(-(((t - 0.21) / 0.22) ** 2))
         )
-        if ump:
+        if wide:
             wrinkle *= 2.35
         if not helmet:
             p = 1 - 0.115 * (1 - h)
@@ -47,8 +48,8 @@ def headwear(model, name, lod):
             p = 0.96
         return V(((rx + wrinkle) * sp(sin(a), p), y, 48 + (rz + wrinkle) * sp(c, p) - 7 * h))
 
-    seg = N(36, 24, 14) if ump else N(54, 30, 18)
-    levels = N(12, 7, 4) if ump else N(14, 8, 5)
+    seg = N(36, 24, 14) if wide else N(54, 30, 18)
+    levels = N(12, 7, 4) if wide else N(14, 8, 5)
     m.patch(fabric, seg, levels, lambda u, t: crown((u - 0.5) * tau, t))
 
     def radial(a):
@@ -58,15 +59,15 @@ def headwear(model, name, lod):
         return crown(a, 0) - radial(a) * (t * (13 if helmet else 4)) - Y * 1.6
 
     m.patch(
-        "black" if helmet or ump else "team",
+        "black" if helmet or wide else "team",
         seg,
         1,
         lambda u, t: rim((u - 0.5) * tau, t),
         flip=True,
     )
-    rim_mat = "black" if helmet or ump else "team"
+    rim_mat = "black" if helmet or wide else "team"
     m.tube(rim_mat, path(lambda a: crown(a, 0), seg, -pi, pi), 3.3 if helmet else 2, N(6, 4, 0))
-    if ump:
+    if wide:
         m.patch(
             "black",
             seg,
@@ -77,14 +78,19 @@ def headwear(model, name, lod):
         def brim(u, t):
             a = tau * (u - 0.5)
             p = crown(a, 0)
+            if sun:
+                # A soft, shorter brim, turned down at the nape.
+                return p + radial(a) * (57 * t - 2) + Y * (
+                    -t * (26 - 10 * cos(a)) + t * t * (6 * sin(3 * a + 0.8) + 7 * sin(a)**2)
+                )
             return (
                 p
                 + radial(a) * (76 * t - 2)
                 + Y * ((-17 * cos(a) - 7) * t + 3.5 * t * t * sin(4 * a + 0.9))
             )
 
-        m.patch("brim", seg, N(5, 3, 2), brim, flip=True)
-        m.tube("black", path(lambda u: brim(u, 1), seg), 2.25, N(6, 3, 0))
+        m.patch("peak" if sun else "brim", seg, N(5, 3, 2), brim, flip=True)
+        m.tube("team" if sun else "black", path(lambda u: brim(u, 1), seg), 2.25, N(6, 3, 0))
         m.tube("black", path(lambda a: crown(a, 0.81), seg, -pi, pi), 1.55, N(4, 0, 0))
     else:
 
@@ -131,6 +137,7 @@ def headwear(model, name, lod):
                 N(5, 0, 0),
             )
 
+    if not wide or sun:
         # Embroidery follows the changing normals of the front gore.
         def crest_uv(u, t):
             q = abs(u - 0.5) * 2
@@ -140,20 +147,20 @@ def headwear(model, name, lod):
 
         def emblem(u, t):
             a, b = crest_uv(u, t)
-            return crown((a - 0.5) * 0.49, 0.10 + (1 - b) * (0.294 if helmet else 0.341)) + Z * 1.28
+            return crown((a - 0.5) * 0.49, (0.2 if sun else 0.10) + (1 - b) * (0.294 if helmet else 0.341)) + Z * 1.28
 
         m.patch("crest", N(10, 6, 4), N(7, 4, 2), emblem, uv=crest_uv)
     if not lod:
-        for i in range(6 if not ump else 4):
-            a = (i + 0.5) * tau / 6 - pi if not ump else [-1.91, -1.33, 1.33, 1.91][i]
+        for i in range(6 if not wide else 4):
+            a = (i + 0.5) * tau / 6 - pi if not wide else [-1.91, -1.33, 1.33, 1.91][i]
             if helmet and abs(a) > 2:
                 continue
-            t = 0.535 if not ump else 0.48
+            t = 0.535 if not wide else 0.48
             p = crown(a, t)
             normal = unit((crown(a + 0.01, t) - p).cross(crown(a, t + 0.01) - p))
             r = 6.7 if helmet else 3.8
             m.turned(
-                "gun" if helmet or ump else "team",
+                "gun" if helmet or wide else "team",
                 p,
                 normal,
                 [(-1, r), (1, r), (1.6, r * 0.78), (0.8, r * 0.62)],
@@ -350,3 +357,31 @@ def guard(model, m, lod, crown, radial):
         power=0.52,
         ratio=2.4,
     )
+
+
+def sunglasses(model, lod):
+    """Wraparound sports frames. All heads share an eye line at 1693 mm."""
+    frame = Surface(model, "Sunglasses", "Headwear", lod, "head")
+    lens = Surface(model, "Sunglasses", "Lens", lod, "head")
+    n = frame.n
+    for side in (-1, 1):
+        def shield(u, t):
+            # A narrow cutout either side of the nose and a swept outer corner.
+            edge = abs(u * 2 - 1)
+            x = 7 + 66 * u + (1 - t) * (8 - 19 * u)
+            top = 1714 - 4 * edge**3
+            bottom = 1671 + 11 * u**3 + 5 * edge**5
+            return V((side * x, bottom + t * (top - bottom),
+                      164 - 0.0076 * x*x - 3 * (t * 2 - 1)**2))
+
+        cols = n(14, 8, 4)
+        lens.patch("", cols, n(6, 3, 2), shield, flip=side < 0)
+        frame.tube("black", path(lambda u: shield(u, 1), cols), 3.4, n(7, 5, 3))
+        frame.tube("black", path(lambda u: shield(u, 0), cols), 1.3, n(4, 0, 0))
+        frame.tube("black", path(lambda t: shield(0, t), 4), 2.3, n(5, 3, 0))
+        arm = [shield(1, 0.89), V((side * 78, 1705, 108)), V((side * 81, 1706, 76)),
+               V((side * 78, 1704, 46)), V((side * 75, 1691, 19))]
+        frame.tube("black", arm, lambda t: 3.2 + 2.6 * (1 - t)**3, n(8, 5, 3), up=Y, aspect=1.25)
+        frame.tube("team", [arm[1] + side * X * 5, arm[2] + side * X * 4], 1.7, n(5, 3, 0), up=Y)
+    frame.tube("black", [(-9, 1710, 161), (0, 1711, 162), (9, 1710, 161)], 3.6, n(8, 5, 3))
+    frame.tube("black", [(-11, 1693, 160), (0, 1702, 161), (11, 1693, 160)], 2.7, n(6, 4, 0))
