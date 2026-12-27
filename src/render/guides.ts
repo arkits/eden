@@ -27,6 +27,7 @@ export class Guides {
 	private readonly cue: THREE.Mesh;
 	private readonly line: THREE.Mesh;
 	private readonly fan: THREE.Mesh;
+	private readonly feet: THREE.Mesh;
 	private readonly track = new THREE.Group();
 	private clock = 0;
 	private cueSize = 1;
@@ -91,7 +92,25 @@ export class Guides {
 		fg.lineTo(-40, -196);
 		fg.fill();
 		this.fan = flat(canvasTexture(f), 4.6, 4.6);
-		this.group.add(this.marker, this.cue, this.line, this.fan, this.track);
+
+		// Chevrons, pointing up the texture.
+		const [w, wg] = canvas(128, 256);
+		wg.lineWidth = 22;
+		wg.lineJoin = "round";
+		for (const [color, by] of [
+			["rgba(0,0,0,0.5)", 6],
+			["#fff", 0],
+		] as const)
+			for (let i = 0; i < 3; i++) {
+				wg.strokeStyle = color;
+				wg.beginPath();
+				wg.moveTo(20, 84 + i * 76 + by);
+				wg.lineTo(64, 40 + i * 76 + by);
+				wg.lineTo(108, 84 + i * 76 + by);
+				wg.stroke();
+			}
+		this.feet = flat(canvasTexture(w), 0.95, 2);
+		this.group.add(this.marker, this.cue, this.line, this.fan, this.feet, this.track);
 	}
 
 	showMarker(p: { x: number; z: number } | undefined, color = 0xffb42e) {
@@ -127,6 +146,15 @@ export class Guides {
 		const m = this.fan.material as THREE.MeshBasicMaterial;
 		m.opacity = strong ? 0.95 : 0.3;
 		m.color.set(strong ? 0xffb42e : 0xffffff);
+	}
+
+	/** Beside the batter, the way they are about to move: +1 back towards the stumps, -1 down the pitch. */
+	showFeet(at: { x: number; z: number } | undefined, way: 1 | -1 = 1) {
+		this.feet.visible = at !== undefined;
+		if (!at) return;
+		this.feet.position.set(at.x, 0.021, at.z);
+		this.feet.rotation.y = way > 0 ? Math.PI : 0;
+		(this.feet.material as THREE.MeshBasicMaterial).color.set(way > 0 ? 0x7fd4ff : 0xffb42e);
 	}
 
 	/** Ball-tracking tube: solid up to impact, then the predicted path. */
@@ -183,6 +211,7 @@ export class Guides {
 		this.showCue(undefined);
 		this.showLine();
 		this.showAim(undefined);
+		this.showFeet(undefined);
 		this.clearTrack();
 	}
 	update(dt: number) {

@@ -588,6 +588,47 @@ kbd {
 .menu-balls .fld {
 	margin-top: calc(var(--u) * 0.8);
 }
+/* Above the radar, clear of the bowler. */
+.footwork {
+	position: absolute;
+	right: calc(var(--u) * 2.4);
+	bottom: calc(var(--u) * 30.5);
+	display: grid;
+	gap: 4px;
+	width: calc(var(--u) * 17);
+}
+.is-touch .footwork {
+	right: auto;
+	left: 50%;
+	bottom: calc(var(--u) * 10.5);
+	transform: translateX(-50%);
+	display: flex;
+	width: auto;
+}
+.footwork button {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 0.8);
+	min-height: 32px;
+	padding: calc(var(--u) * 0.6) calc(var(--u) * 1.2);
+	background: #07130dd0;
+	font-weight: 600;
+	white-space: nowrap;
+}
+.footwork button.on {
+	background: var(--gold);
+	color: var(--ink);
+}
+.is-touch .footwork button {
+	min-height: 44px;
+}
+/* The bowler's name can come up behind them. */
+.is-touch .footwork button:not(.on) {
+	background: var(--ink);
+}
+.is-touch :is(.footwork, .field-editor) .keys {
+	display: none;
+}
 .meter {
 	position: absolute;
 	left: 50%;
@@ -596,7 +637,7 @@ kbd {
 	width: calc(var(--u) * 34);
 }
 /* The delivery menu can reach down past the middle of a short window, so the hints go beside it. */
-.menu-balls ~ .hints {
+:has(> .menu-balls) > .hints {
 	left: calc(var(--u) * 28);
 	top: calc(var(--u) * 7.5);
 }
@@ -759,6 +800,158 @@ kbd {
 .countdown .secs {
 	background: var(--t, var(--ink-2));
 	padding: calc(var(--u) * 1.1) 0;
+}
+
+/* Field editor */
+.field-editor .who {
+	font-weight: 600;
+	font-size: calc(var(--u) * 2);
+}
+.oval {
+	position: relative;
+	width: min(100%, calc(var(--u) * 35));
+	aspect-ratio: 73 / 77;
+	margin-inline: auto;
+	touch-action: none;
+	cursor: crosshair;
+}
+.oval svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+.oval .rope {
+	fill: var(--ink-3);
+	stroke: var(--ivory);
+	stroke-width: 0.8;
+}
+.oval .leg {
+	fill: #ffffff0f;
+}
+.oval .behindSquareLeg {
+	fill: #ffffff0f;
+}
+.oval .outside {
+	fill: none;
+	stroke: #f4f1e699;
+	stroke-width: 0.6;
+	stroke-dasharray: 2 1.4;
+}
+.oval .pitch {
+	fill: #c9ad7d;
+}
+.oval.bad-outside .outside {
+	stroke: var(--red);
+	stroke-width: 1;
+}
+.oval.bad-leg .leg,
+.oval.bad-behindSquareLeg .behindSquareLeg {
+	fill: #ff4d3d40;
+}
+.oval .half {
+	position: absolute;
+	bottom: 2%;
+	color: var(--mute);
+	font-weight: 600;
+}
+.oval :is(.dot, .keeper) {
+	position: absolute;
+	transform: translate(-50%, -50%);
+	border-radius: 50%;
+}
+.oval .keeper {
+	width: calc(var(--u) * 1);
+	height: calc(var(--u) * 1);
+	border: 2px solid var(--mute);
+	pointer-events: none;
+}
+/* Easier to hit than it looks. */
+.oval .dot {
+	width: max(26px, calc(var(--u) * 2.6));
+	height: max(26px, calc(var(--u) * 2.6));
+	display: grid;
+	place-items: center;
+	cursor: grab;
+}
+.oval .dot::before {
+	content: "";
+	width: calc(var(--u) * 1.3);
+	height: calc(var(--u) * 1.3);
+	border-radius: 50%;
+	background: var(--ivory);
+	box-shadow: 0 0 0 2px var(--ink);
+}
+.oval .dot.on::before {
+	background: var(--gold);
+}
+.oval .dot.held::before {
+	box-shadow:
+		0 0 0 2px var(--ink),
+		0 0 0 5px var(--gold);
+}
+.oval .dot.wrong::before {
+	background: var(--red);
+}
+.oval .dot span {
+	position: absolute;
+	top: 82%;
+	white-space: nowrap;
+	font-weight: 700;
+	font-size: calc(var(--u) * 1.4);
+	text-shadow: 0 1px 4px #000;
+	pointer-events: none;
+	opacity: 0;
+}
+.oval .dot:is(.on, :hover) {
+	z-index: 1;
+}
+.oval .dot:is(.on, :hover) span {
+	opacity: 1;
+}
+.side-by {
+	display: grid;
+	gap: calc(var(--u) * 1.1);
+}
+.field-editor .plans {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 4px;
+}
+.field-editor .plans button {
+	padding: calc(var(--u) * 0.7);
+}
+.rules {
+	display: grid;
+	gap: calc(var(--u) * 0.2);
+}
+.rules p {
+	display: flex;
+	justify-content: space-between;
+	font-weight: 600;
+}
+:is(.rules, .says) .bad,
+.says.bad {
+	color: #ff8b7e;
+}
+.says {
+	color: var(--mute);
+}
+.field-editor .btn:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+@media (max-height: 520px) {
+	.field-editor .card.narrow {
+		width: 100%;
+	}
+	.field-editor .body {
+		grid-template-columns: auto 1fr;
+		align-items: center;
+	}
+	.oval {
+		width: auto;
+		height: 62vh;
+	}
 }
 
 /* Panels */
@@ -1828,7 +2021,11 @@ kbd.face {
 	.meter {
 		bottom: calc(var(--u) * 20.5);
 	}
-	.is-touch .meter {
+	.footwork {
+		right: 8px;
+		bottom: calc(var(--u) * 40);
+	}
+	.is-touch :is(.meter, .footwork) {
 		bottom: calc(var(--u) * 20.5 + 146px);
 	}
 	.strip {
@@ -1846,7 +2043,7 @@ kbd.face {
 		top: calc(max(calc(var(--u) * 2), env(safe-area-inset-top)) + max(32px, calc(var(--u) * 3.4)) + var(--u) * 5);
 	}
 	.hints,
-	.menu-balls ~ .hints {
+	:has(> .menu-balls) > .hints {
 		left: calc(var(--u) * 2.4);
 		top: auto;
 		bottom: calc(var(--u) * 21.5);

@@ -1,7 +1,7 @@
 import logo from "../../assets/logo.svg?raw";
 import { TEAMS, type TeamId } from "../data/teams.ts";
 import { type TimeOfDay, VENUES, type VenueId } from "../data/venues.ts";
-import type { Bind } from "../game/input.ts";
+import type { Prompt } from "../game/input.ts";
 import { desktop, load } from "../platform.ts";
 import { ACHIEVEMENTS, type Career } from "../profile.ts";
 import type { SavedMatch } from "../sim/savegame.ts";
@@ -348,7 +348,7 @@ function sheet(root: HTMLElement, title: string, ...body: (HTMLElement | string)
 	return closed;
 }
 
-const HOW: [string, [Bind | "aim", string][]][] = [
+const HOW: [string, [Prompt, string][]][] = [
 	[
 		"Batting",
 		[
@@ -356,6 +356,8 @@ const HOW: [string, [Bind | "aim", string][]][] = [
 			["ground", "Play the shot along the ground. Press as the ball reaches the batter."],
 			["loft", "Loft it over the infield, or straight back over the keeper with a scoop or a ramp"],
 			["defend", "Defend"],
+			["advance", "Go down the pitch to a spinner or a full ball. Miss it with the keeper up and you are stumped."],
+			["deep", "Hang back in the crease for a short ball. A full one will find you out."],
 			["run", "Call another run"],
 			["back", "Send the batters back"],
 			["camera", "Switch between the TV and batter cameras"],
@@ -367,7 +369,8 @@ const HOW: [string, [Bind | "aim", string][]][] = [
 			["next", "Choose the type of ball. Number keys work too."],
 			["aim", "Move the landing spot"],
 			["ground", "Start the run-up, then press again on the gold band. Too late is a no-ball."],
-			["field", "Change the field"],
+			["back", "Set the field: pick a plan, or drag anyone to where you want them"],
+			["field", "Next field plan"],
 			["review", "Review a decision"],
 		],
 	],

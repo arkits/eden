@@ -1,3 +1,5 @@
+import type { Footwork } from "../sim/batting.ts";
+
 /** Everything the player can ask for, whichever device it came from. */
 export type Action =
 	| "ground"
@@ -20,6 +22,16 @@ export type Bind = Action | Aim;
 export type Bindings = Partial<Record<Bind, string>>;
 export type Device = "keys" | "touch" | "xbox" | "playstation" | "nintendo";
 export type MenuMove = Aim | "accept" | "back" | "tab-prev" | "tab-next";
+
+/**
+ * The keys that change the ball when bowling move the feet when batting. On a pad the thumbs are busy then, so the
+ * shoulder buttons do it too: there is nobody to send back and nothing to review before the ball is hit.
+ */
+const FEET: Partial<Record<Action, Footwork>> = { next: "advance", prev: "back" };
+const PAD_FEET: Partial<Record<Action, Footwork>> = { ...FEET, review: "advance", back: "back" };
+
+/** What an on-screen prompt can be for. */
+export type Prompt = Bind | "aim" | "advance" | "deep";
 
 /** First key in each list is the one shown on screen, and the one the player can change. */
 const DEFAULTS: Record<Bind, string[]> = {
@@ -195,7 +207,9 @@ export class Input {
 		return this.bindings[b] ?? free ?? (DEFAULTS[b][0] as string);
 	}
 	/** Text for an on-screen prompt, for whatever the player last touched. */
-	prompt(b: Bind | "aim"): string[] {
+	prompt(p: Prompt): string[] {
+		const pad = this.device !== "keys" && this.device !== "touch";
+		const b = p === "advance" ? (pad ? "review" : "next") : p === "deep" ? (pad ? "back" : "prev") : p;
 		if (this.device === "keys" || this.device === "touch")
 			return b === "aim"
 				? (["up", "left", "down", "right"] as const).map((x) => keyName(this.key(x)))
@@ -214,6 +228,11 @@ export class Input {
 		if (this.device === "keys" || this.device === "touch") return undefined;
 		const n = PAD_NAMES[this.device];
 		return { accept: n[0], back: n[1] };
+	}
+
+	/** The footwork this asks for, if it comes before the ball is hit. */
+	footwork(a: Action): Footwork | undefined {
+		return (this.pad ? PAD_FEET : FEET)[a];
 	}
 
 	private use(d: Device) {
