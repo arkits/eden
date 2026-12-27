@@ -190,7 +190,7 @@ it("only gives players between balls something to do that they have a clip for",
 	>;
 	const rng = new Rng(4);
 	const seen = new Set<string>();
-	for (const who of ["striker", "partner", "bowler", "keeper", "crowd", "chat"] as const)
+	for (const who of ["striker", "partner", "bowler", "keeper", "crowd", "chat", "fielder"] as const)
 		for (let i = 0; i < 60; i++) {
 			const busy = pickBusy(rng, who);
 			if (!busy) continue;
@@ -200,13 +200,19 @@ it("only gives players between balls something to do that they have a clip for",
 		}
 	expect([...seen].sort()).toEqual([
 		"bowler bowl_wipe",
+		"fielder field_crouch",
+		"fielder field_shoulder",
 		"partner bat_gloves",
 		"partner bat_helmet",
 		"partner bat_look",
+		"partner bat_stretch",
+		"partner bat_twist",
 		"striker bat_gloves",
 		"striker bat_helmet",
 		"striker bat_look",
 		"striker bat_rehearse",
+		"striker bat_stretch",
+		"striker bat_twist",
 	]);
 });
 

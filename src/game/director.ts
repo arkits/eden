@@ -573,11 +573,12 @@ export class Director {
 		// Not the ones on the rope, who are looking away from every lens.
 		const field = s.fielders
 			.filter((f) => f.role === "field" && Math.hypot(f.x, f.z) < 50)
-			.map((f) => stage.fielder(f.player.id));
+			.map((f) => stage.fielder(f.player.id))
+			.filter((a) => a.costume === "fielder" && a !== stage.ballHolder);
 		const ball = stage.ball.position;
 		const nearest = field.reduce(
 			(a, b) => (b.group.position.distanceTo(ball) < a.group.position.distanceTo(ball) ? b : a),
-			s.keeper,
+			field[0] ?? s.keeper,
 		);
 		const actor = {
 			bowler: s.bowlerActor,
@@ -589,10 +590,16 @@ export class Director {
 			crowd: undefined,
 		}[who];
 		// After a ball that beat the bat they are still taking it in.
-		const busy = after === "beaten" ? undefined : pickBusy(this.dice, who);
-		if (busy) actor?.play(busy.clip, { fade: 0, from: busy.from, next: who === "bowler" ? "idle" : "bat_idle" });
+		const busy = after === "beaten" || actor === s.keeper ? undefined : pickBusy(this.dice, who);
+		if (busy && actor) {
+			const next = actor.costume === "batter" ? "bat_idle" : "idle";
+			actor.play(busy.clip, { fade: 0, from: busy.from, next });
+		}
 		const angle = this.dice.range(0.2, 0.5) * this.dice.pick([1, -1]);
-		stage.camera.cut(actor ? this.closeUp(actor, { span: this.dice.range(1.3, 1.7), angle }) : this.crowdShot());
+		if (actor) {
+			const framing = busy?.framing ?? { span: this.dice.range(1.3, 1.7) };
+			stage.camera.cut(this.closeUp(actor, { ...framing, angle }));
+		} else stage.camera.cut(this.crowdShot());
 		await this.beat(seconds);
 	}
 

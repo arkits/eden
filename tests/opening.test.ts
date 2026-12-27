@@ -3,7 +3,7 @@ import { Rng } from "../src/core/math.ts";
 import { planOpening, SCENES, type Scene } from "../src/game/opening.ts";
 
 const GROUND: Scene[] = ["sweep", "square", "gantry", "crowd", "screen", "rope", "stumps"];
-const BATTERS: Scene[] = ["walk", "behind", "practice", "guard"];
+const BATTERS: Scene[] = ["walk", "behind", "practice", "guard", "batWarmup"];
 
 it("every opening names the ground first, returns to it, and brings the batters on once", () => {
 	const rng = new Rng(4);

@@ -14,9 +14,9 @@ import { STANCE_Z, type Stage } from "./stage.ts";
 /** Shots of the ground, which carry the captions about the match. */
 const GROUND = ["sweep", "square", "gantry", "crowd", "screen", "rope", "stumps"] as const;
 /** The umpires and the fielding side. */
-const FIELD = ["umpires", "huddle", "captain"] as const;
+const FIELD = ["umpires", "huddle", "captain", "fieldWarmup"] as const;
 /** The opening pair. */
-const BATTERS = ["walk", "behind", "practice", "guard"] as const;
+const BATTERS = ["walk", "behind", "practice", "guard", "batWarmup"] as const;
 export type Scene = (typeof GROUND)[number] | (typeof FIELD)[number] | (typeof BATTERS)[number];
 export const SCENES: readonly Scene[] = [...GROUND, ...FIELD, ...BATTERS];
 export const isScene = (s: string): s is Scene => (SCENES as readonly string[]).includes(s);
@@ -356,6 +356,40 @@ export class Opening {
 			stage.ballHolder = ballHolder;
 			this.d.layout();
 		}
+	}
+
+	/** Two players loosening up beside the rope. Keep the raised glove and the low take in frame. */
+	private warmup(a: Actor, b: Actor, seconds: number) {
+		const batting = a.costume === "batter";
+		const { at, heading, place } = this.gate(12);
+		// In the alley the keeper and stumps are directly between the gate and the lens.
+		if (this.d.venue === "gully") at.x = 3.4;
+		place(a, -0.93, 0.25);
+		place(b, 0.93, 0);
+		a.play(batting ? "bat_stretch" : "field_shoulder", { fade: 0 });
+		b.play(batting ? "bat_twist" : "field_crouch", { fade: 0 });
+		const eye = (angle: number, distance: number): [number, number, number] => [
+			at.x + Math.sin(heading + angle) * distance,
+			1.25,
+			at.z + Math.cos(heading + angle) * distance,
+		];
+		const look: [number, number, number] = [at.x, batting ? 1.14 : 0.98, at.z];
+		this.d.stage.world.setFocus(at.x, at.z, 5);
+		return this.film(shots.glide(eye(-0.15, 4.9), eye(0.14, 4.5), look, look, batting ? 32 : 28, seconds), seconds);
+	}
+	private async fieldWarmup(seconds: number) {
+		const { stage } = this.d;
+		const field = stage.fieldingSide.filter((a) => a.costume === "fielder" && a !== stage.ballHolder);
+		const a = this.rng.pick(field);
+		const b = this.rng.pick(field.filter((f) => f !== a));
+		try {
+			await this.warmup(a, b, seconds);
+		} finally {
+			this.d.layout();
+		}
+	}
+	private batWarmup(seconds: number) {
+		return this.batters((a, b) => this.warmup(a, b, seconds));
 	}
 
 	// ---------------------------------------------------------------- the opening pair

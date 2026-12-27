@@ -98,6 +98,7 @@ export function life(clips) {
 	const idle = clips.get("idle");
 	const batIdle = clips.get("bat_idle");
 	const loose = grips(idle);
+	const running = grips(clips.get("bowl_run"));
 	return [
 		partnership(idle, clips.get("bat_walk"), true),
 		partnership(idle, clips.get("bat_walk"), false),
@@ -105,8 +106,12 @@ export function life(clips) {
 		helmet(batIdle, loose),
 		glancing(batIdle),
 		rehearse(clips),
+		sideBend(idle, clips.get("bat_walk")),
+		batTurns(batIdle),
+		shoulderStretch(idle, running),
+		catchingDrill(idle),
 		wipe(idle, loose),
-		warmup(idle, grips(clips.get("bowl_run"))),
+		warmup(idle, running),
 		talk(idle, clips.get("bat_walk"), grips(clips.get("clap")).R),
 	];
 }
@@ -383,6 +388,192 @@ function glancing(idle) {
 		[4.1, -0.85, 0, -0.18],
 		[4.9, 0, 0, 0],
 	]);
+}
+
+/** Sweep the free glove over the helmet, keeping the bat hanging outside the pad. */
+function sideBend(idle, walk) {
+	const clip = during("bat_stretch", idle, 4.5);
+	const carry = walk.frames[0];
+	const grip = [...fingersOf("L"), B.socket_bat];
+	const pose = curve([
+		// Arm arc from the hip, side bend and weight over the opposite foot.
+		[0, 0, 0, 0],
+		[0.55, 0.56, 0.055, 0.02],
+		[1.34, 2.84, -0.15, -0.025],
+		[2.1, 3.64, -0.43, -0.064],
+		[2.71, 3.52, -0.38, -0.058],
+		[3.43, 2.39, 0, 0.009],
+		[4.32, 0, 0, 0],
+	]);
+	shiftHips(clip, (t) => vec(pose(t)[2], -0.012, 0));
+	clip.each((b, t) => {
+		const [arc, bend] = pose(t);
+		const up = ease(arc / 3);
+		b.turn(TRUNK, about(Z, bend));
+		b.turn(["neck", "head"], about(Z, -0.48 * bend).multiply(about(X, -0.18 * up)));
+		// The left shoulder descends. Flex the elbow to keep the toe clear.
+		for (const i of grip) b.q[i].copy(carry.q[i]);
+		b.o[B.socket_bat].copy(carry.o[B.socket_bat]);
+		b.reach("arm_L", b.at("upperarm_L").add(vec(0.15, -0.48 - 0.18 * bend, 0.045 + up * 0.065)), {
+			rotation: carry.R[B.hand_L],
+			pole: vec(0.25, 0, -1),
+		});
+		b.turn(["clavicle_R"], about(Z, -0.68 * up));
+		const sweep = about(Z, -arc);
+		const dir = vec(-0.1, -1, 0.18).normalize().applyQuaternion(sweep);
+		const wrist = b.at("upperarm_R").addScaledVector(dir, 0.49 + 0.028 * up);
+		const palm = vec(0.9, 0, 0.4).applyQuaternion(sweep);
+		b.reach("arm_R", wrist, { pole: vec(-0.4, 0.05, -1), rotation: facing("R", dir, palm) });
+	});
+	return smoothWarmupArms(clip);
+}
+
+/** Lift the blade out in front, then turn both ways from the waist. Move both wrists
+ * in one frame around the handle so the bottom glove stays wrapped around it. */
+function batTurns(idle) {
+	const clip = during("bat_twist", idle, 4.5);
+	const turn = curve([
+		// Chest yaw, lift, weight.
+		[0, 0, 0, 0],
+		[0.65, 0.18, 0.69, 0.027],
+		[1.36, 0.87, 1, 0.054],
+		[1.68, 0.78, 0.96, 0.035],
+		[2.27, -0.31, 0.83, -0.05],
+		[2.81, -0.74, 0.98, -0.055],
+		[3.62, 0.12, 0.65, 0.018],
+		[4.36, 0, 0, 0],
+	]);
+	shiftHips(clip, (t) => {
+		const [, lift, weight] = turn(t);
+		return vec(weight, -0.03 * lift, 0);
+	});
+	return clip.each((b, t) => {
+		const [yaw, lift] = turn(t);
+		const pivot = b.at("hand_L");
+		const raise = about(X, -0.62 * lift).multiply(about(Z, -0.45 * lift));
+		for (const side of ["L", "R"]) {
+			const hand = `hand_${side}`;
+			const wrist = b.at(hand).sub(pivot).applyQuaternion(raise).add(pivot);
+			wrist.addScaledVector(vec(0.09, 0.2, 0.095), lift);
+			b.reach(`arm_${side}`, wrist, {
+				rotation: raise.clone().multiply(b.R[B[hand]]),
+				pole: vec(side === "L" ? 1 : -1, -1, -0.5),
+				lean: lift,
+			});
+		}
+		b.turn(TRUNK, about(Y, yaw));
+		b.turn(["neck", "head"], about(Y, 0.68 * turn(t + 0.16)[0] - yaw));
+	});
+}
+
+/** Pull the throwing arm across the chest with the other forearm, then let it swing loose. */
+function shoulderStretch(idle, running) {
+	const clip = during("field_shoulder", idle, 4.5);
+	shiftHips(
+		clip,
+		path([
+			[0, 0, 0, 0],
+			[1.4, -0.045, -0.014, 0.01],
+			[2.6, -0.034, -0.01, 0],
+			[3.82, 0.02, -0.006, 0],
+			[4.5, 0, 0, 0],
+		]),
+	);
+	glance(clip, [
+		[0, 0, 0, 0],
+		[0.92, 0.25, 0.28, 0.08],
+		[1.9, -0.12, 0.08, 0.32],
+		[2.66, -0.22, 0.05, 0.29],
+		[3.74, 0.1, 0.18, -0.1],
+		[4.5, 0, 0, 0],
+	]);
+	const across = curve([
+		[0, 0],
+		[0.75, 0.54],
+		[1.61, 1],
+		[2.53, 0.96],
+		[3.45, 0.28],
+		[4.22, 0],
+	]);
+	clip.each((b, t) => {
+		const [pull] = across(t);
+		b.turn(["clavicle_R"], about(Y, 0.46 * pull).multiply(about(Z, -0.23 * pull)));
+	});
+	const arm = (wrist) =>
+		at("chest", { wrist, grip: running.R, fingers: [1, -0.13, 0.04], palm: [0, -0.38, -1], elbow: [-0.14, -0.34, 1] });
+	gesture(clip, "R", [
+		[0, null],
+		[
+			0.8,
+			at("chest", {
+				wrist: [-0.11, -0.04, 0.47],
+				fingers: [0.38, -0.44, 0.89],
+				palm: [1, -0.2, -0.3],
+				elbow: [-0.45, -1, 0],
+			}),
+		],
+		[1.62, arm([0.292, 0.16, 0.2])],
+		[2.57, arm([0.28, 0.145, 0.22])],
+		[3.96, null, [0, 0, 0.21]],
+	]);
+	const brace = (h) =>
+		at("chest", {
+			grip: running.L,
+			wrist: [-0.03, h, 0.36],
+			fingers: [-0.15, 1, -0.25],
+			palm: [0, -0.3, -1],
+			elbow: [0.8, -1, 0],
+		});
+	gesture(clip, "L", [
+		[0.48, null],
+		[1.72, brace(0.075), [0.09, 0, 0.22]],
+		[2.47, brace(0.063)],
+		[3.66, null, [0.15, 0, 0.19]],
+	]);
+	return smoothWarmupArms(clip);
+}
+
+/** Two low takes from a wide slip stance. Sit back on the heels, gather and give with the hands. */
+function catchingDrill(idle) {
+	const clip = during("field_crouch", idle, 4.5);
+	const dip = curve([
+		// Knee bend, lateral shift, hands coming together.
+		[0, 0, 0, 0],
+		[0.55, 0.32, 0.036, 0.08],
+		[1.07, 0.97, 0.105, 0.78],
+		[1.28, 0.86, 0.086, 1],
+		[1.96, 0.42, -0.01, 0.12],
+		[2.68, 1, -0.108, 0.76],
+		[2.91, 0.84, -0.092, 1],
+		[3.52, 0.34, 0.029, 0.18],
+		[4.38, 0, 0, 0],
+	]);
+	clip.each((b, t) => {
+		const [low, shift, gather] = dip(t);
+		b.root.set(shift, 0, -0.16 * low);
+		b.o[B.hips].y -= 0.045 + 0.18 * low;
+		b.solve();
+		const hinge = 0.35 * low;
+		b.turn(["hips"], about(X, hinge));
+		b.turn(TRUNK, about(Y, shift * 1.7).multiply(about(X, 0.43 * low)));
+		b.turn(["neck", "head"], about(X, -0.53 * low));
+		for (const [side, sign] of [
+			["L", 1],
+			["R", -1],
+		]) {
+			b.reach(`leg_${side}`, vec(sign * 0.29, 0.1066, sign * 0.025), {
+				pole: vec(sign * 0.4, 0, 1),
+				rotation: about(Y, sign * 0.19),
+			});
+			const hand = vec(sign * (0.13 - 0.263 * gather) + shift * 0.5, -0.43 + 0.11 * gather, 0.21 + 0.15 * low);
+			const wrist = b.at(`upperarm_${side}`).add(hand);
+			b.reach(`arm_${side}`, wrist, {
+				pole: vec(sign, -0.28, -0.82),
+				rotation: facing(side, vec(-sign * 0.18, -1, 0.37 + 0.53 * gather), vec(-sign * 0.6, 0.3, 1)),
+			});
+		}
+	});
+	return smoothWarmupArms(clip);
 }
 
 /** A shoulder swing at the mark. Load the back leg, round over the ball, then let the arms

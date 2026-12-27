@@ -1014,6 +1014,72 @@ it("turns to the partner before gesturing, with both bats low and clear of the t
 	expect(look(listener).y).toBeGreaterThan(-0.07);
 });
 
+it.each(["bat_stretch", "bat_twist", "field_shoulder", "field_crouch"])(
+	"keeps both feet planted throughout %s",
+	(name) => {
+		const { frame, point } = recorded(name);
+		frame(0);
+		const feet = ["foot_L", "foot_R", "toe_L", "toe_R"].map((joint) => [joint, point(joint)] as const);
+		for (let i = 1; i < info[name].rootMotion.length; i++) {
+			frame(i);
+			for (const [joint, start] of feet) expect(point(joint).distanceTo(start), joint).toBeLessThan(0.01);
+		}
+	},
+);
+
+it.each(["L", "R"])("keeps the bat clear and the free glove over the helmet in a %s-handed side stretch", (hand) => {
+	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+	const free = a.bones[names.indexOf(`hand_${hand}`)];
+	a.play("bat_stretch", { fade: 0 });
+	for (let i = 0; i < 270; i++) {
+		a.update(1 / 60);
+		const toe = bat.localToWorld(new THREE.Vector3(0, 0.86, 0));
+		expect(toe.y).toBeGreaterThan(0.08);
+		expect(Math.abs(toe.x)).toBeGreaterThan(0.25);
+		if (i >= 100 && i <= 165)
+			expect(free.getWorldPosition(new THREE.Vector3()).y).toBeGreaterThan(a.headPosition().y + 0.25);
+	}
+});
+
+it("turns both ways with both gloves together and the blade off the ground", () => {
+	const { frame, point } = recorded("bat_twist");
+	for (const [i, sign] of [
+		[41, 1],
+		[84, -1],
+	]) {
+		frame(i);
+		expect(point("hand_L").x * sign).toBeGreaterThan(0.2);
+		expect(point("socket_bat", new THREE.Vector3(0, 0.86, 0)).y).toBeGreaterThan(0.55);
+	}
+	for (let i = 0; i < info.bat_twist.rootMotion.length; i++) {
+		frame(i);
+		expect(point("hand_L").distanceTo(point("hand_R"))).toBeCloseTo(0.14, 2);
+	}
+});
+
+it("braces the throwing elbow through the hold and gathers low on both sides in the catching drill", () => {
+	const stretch = recorded("field_shoulder");
+	for (const i of [52, 63, 74]) {
+		stretch.frame(i);
+		expect(stretch.point("hand_R").x).toBeGreaterThan(0.2);
+		expect(stretch.point("middle_01_L").distanceTo(stretch.point("forearm_R"))).toBeLessThan(0.15);
+	}
+	const { frame, point } = recorded("field_crouch");
+	for (const [i, sign] of [
+		[38, 1],
+		[87, -1],
+	]) {
+		frame(i);
+		const left = point("hand_L");
+		const right = point("hand_R");
+		expect(left.distanceTo(right)).toBeLessThan(0.19);
+		const mid = left.lerp(right, 0.5);
+		expect(mid.x * sign).toBeGreaterThan(0.09);
+		expect(mid.y).toBeLessThan(0.85);
+	}
+});
+
 it("opens the shoulders twice and crosses the free arm above the ball between swings", () => {
 	const { frame, point } = recorded("bowl_warmup");
 	for (const i of [19, 63]) {

@@ -17,18 +17,27 @@ export function pickCutaway(rng: Rng, after: keyof typeof POOL, last?: Cutaway):
 }
 
 /** Something for them to be doing, and how far into it the picture opens. */
+const BATTER = { bat_gloves: 0.7, bat_helmet: 0.4, bat_look: 0.5, bat_stretch: 0.76, bat_twist: 1.22 };
 const BUSY = {
-	striker: { bat_gloves: 0.7, bat_helmet: 0.4, bat_look: 0.5, bat_rehearse: 0.3 },
-	partner: { bat_gloves: 0.7, bat_helmet: 0.4, bat_look: 0.5 },
+	striker: { ...BATTER, bat_rehearse: 0.3 },
+	partner: BATTER,
+	fielder: { field_shoulder: 0.65, field_crouch: 0.43 },
 	bowler: { bowl_wipe: 0.4 },
 } satisfies Partial<Record<Cutaway, Record<string, number>>>;
 
+/** Give the warm-ups room above the head or down towards the knees. */
+const FRAMING: Partial<Record<string, { span: number; drop: number }>> = {
+	bat_stretch: { span: 2.5, drop: 0.46 },
+	bat_twist: { span: 2, drop: 0.54 },
+	field_crouch: { span: 2.25, drop: 0.58 },
+};
+
 /** What they are up to between balls, or nothing: most of the time people just stand there. */
-export function pickBusy(rng: Rng, who: Cutaway): { clip: string; from: number } | undefined {
+export function pickBusy(rng: Rng, who: Cutaway) {
 	const clips = BUSY[who as keyof typeof BUSY] as Record<string, number> | undefined;
 	if (!clips || !rng.chance(who === "bowler" ? 0.45 : 0.7)) return undefined;
 	const [clip, from] = rng.pick(Object.entries(clips));
-	return { clip, from };
+	return { clip, from, framing: FRAMING[clip] };
 }
 
 /** Pictures of the ground at the end of an over. The low one has a batter's view of nothing, so not for a player batting. */
