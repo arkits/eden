@@ -94,32 +94,6 @@ export function modeScreens({ settings: s, set, step, begin, teams, home }: Host
 
 	// ---------------------------------------------------------------- scenarios
 
-	const scenarios = (at?: string) =>
-		step(
-			"Scenarios",
-			at ? `[data-id="${at}"]` : ".tile",
-			() => home("Scenarios"),
-			h(
-				"div",
-				{ class: "tiles scenarios" },
-				...SCENARIOS.map((x) =>
-					h(
-						"button",
-						{ type: "button", class: "tile", "data-id": x.id, onclick: () => briefing(x), onpointerenter: point },
-						h("img", { src: groundPicture(x.venue, x.time), alt: "" }),
-						h(
-							"span",
-							{ class: `team-${x.human}` },
-							h("small", { class: "where" }, where(x.venue, x.time)),
-							h("b", null, x.name),
-							h("small", null, challenge(x)),
-						),
-						badge(book.entries[x.id]?.medal),
-					),
-				),
-			),
-		);
-
 	const goals = (x: Scenario, got?: Medal) =>
 		h(
 			"ul",
@@ -134,32 +108,121 @@ export function modeScreens({ settings: s, set, step, begin, teams, home }: Host
 			),
 		);
 
-	const briefing = (x: Scenario) => {
-		const e = book.entries[x.id];
-		step(
-			x.name,
-			".play",
-			() => scenarios(x.id),
+	/** The scores when the player takes over, in the order the sides batted. */
+	const scores = (x: Scenario) => {
+		const row = (id: TeamId, runs: string, overs: string) =>
 			h(
 				"div",
-				{ class: "tiles" },
-				h(
-					"div",
-					{ class: "form" },
-					h("h3", { class: "fixture" }, challenge(x)),
-					h("p", { class: "lede" }, x.brief),
-					goals(x, e?.medal),
-					difficulty(),
-					button("Play", () => begin({ mode: "scenario", id: x.id }), "play"),
-				),
-				chosen(
-					x.venue,
-					x.time,
-					`${TEAMS[x.human].name} v ${TEAMS[x.opponent].name}`,
-					e ? `Won ${e.wins} of ${e.tries}` : `You play as ${TEAMS[x.human].name}`,
-				),
+				{ class: `team-${id} ${id === x.human ? "you" : ""}` },
+				h("i"),
+				h("span", null, TEAMS[id].name),
+				h("small", null, overs),
+				h("b", null, runs),
+			);
+		const { first, now } = x;
+		const [one, two] = x.task === "defend" ? [x.human, x.opponent] : [x.opponent, x.human];
+		const bowled = `${Math.floor(now.balls / 6)}${now.balls % 6 ? `.${now.balls % 6}` : ""}`;
+		return h(
+			"div",
+			{ class: "scores" },
+			row(one, `${first.runs}/${first.wickets}`, `${x.overs} overs`),
+			row(
+				two,
+				now.balls ? `${now.runs}/${now.wickets}` : "",
+				now.balls ? `${bowled} of ${x.overs} overs` : "Yet to bat",
 			),
 		);
+	};
+
+	/** Everything about one scenario, and the button that starts it. */
+	const details = (x: Scenario): HTMLElement[] => {
+		const e = book.entries[x.id];
+		return [
+			h(
+				"div",
+				{ class: `tile team-${x.human}` },
+				h("img", { src: groundPicture(x.venue, x.time), alt: "" }),
+				h(
+					"span",
+					null,
+					h("small", { class: "where" }, where(x.venue, x.time)),
+					h("h3", null, x.name),
+					h("small", null, `You play as ${TEAMS[x.human].name} against ${TEAMS[x.opponent].name}`),
+				),
+			),
+			h(
+				"div",
+				{ class: "facts" },
+				h("div", null, h("h4", { class: "fixture" }, challenge(x)), h("p", { class: "lede" }, x.brief), scores(x)),
+				h(
+					"div",
+					null,
+					h("p", { class: "record" }, e ? `Won ${e.wins} of ${e.tries}` : "Not played yet"),
+					goals(x, e?.medal),
+				),
+			),
+			h(
+				"div",
+				{ class: "go" },
+				difficulty(),
+				button("Play", () => begin({ mode: "scenario", id: x.id }), "play"),
+			),
+		];
+	};
+
+	/**
+	 * The list on the left and the chosen scenario on the right. Focus chooses, so the keys and a controller show each one
+	 * as they pass it. The mouse has to click: on its way to the right-hand side it crosses other rows.
+	 */
+	const scenarios = (at = SCENARIOS[0]?.id, focus = `[data-id="${at}"]`) => {
+		const pane = h("section", { class: "detail", "aria-label": "Scenario" });
+		let shown: Scenario | undefined;
+		const choose = (x: Scenario) => {
+			if (x === shown) return;
+			shown = x;
+			for (const r of rows) r.setAttribute("aria-current", String(r.dataset.id === x.id));
+			pane.replaceChildren(...details(x));
+		};
+		const play = (keys: boolean) => {
+			pane.querySelector<HTMLElement>(".play")?.focus({ preventScroll: true });
+			// Only a mouse or a finger can scroll the details, so show the rest of them if they don't all fit.
+			if (keys) pane.scrollTop = pane.scrollHeight;
+		};
+		const rows = SCENARIOS.map((x) =>
+			h(
+				"button",
+				{
+					type: "button",
+					class: `team-${x.human}`,
+					"data-id": x.id,
+					onfocus: () => {
+						choose(x);
+						pane.scrollTop = 0;
+					},
+					onclick: (e: MouseEvent) => {
+						choose(x);
+						play(e.detail === 0);
+					},
+					// Play is rarely level with the row, so moving right would miss it.
+					onstep: (e: CustomEvent) => {
+						if (e.detail !== "right") return;
+						e.preventDefault();
+						play(true);
+					},
+				},
+				h("img", { src: groundPicture(x.venue, x.time), alt: "" }),
+				h("span", null, h("b", null, x.name), h("small", null, `${VENUES[x.venue].city}. ${challenge(x)}`)),
+				book.entries[x.id]?.medal && badge(book.entries[x.id]?.medal),
+			),
+		);
+		choose(SCENARIOS.find((x) => x.id === at) ?? (SCENARIOS[0] as Scenario));
+		step(
+			"Scenarios",
+			focus,
+			() => home("Scenarios"),
+			h("div", { class: "panes" }, h("nav", { class: "picks", "aria-label": "Scenarios" }, ...rows), pane),
+		);
+		rows.find((r) => r.dataset.id === shown?.id)?.scrollIntoView({ block: "nearest" });
 	};
 
 	/** How the one they have just played went. */
@@ -471,7 +534,7 @@ export function modeScreens({ settings: s, set, step, begin, teams, home }: Host
 			if (to.mode === "nets") return home("Practice nets");
 			const x = scenarioById(to.id);
 			if (!x) return home();
-			return to.grade ? outcome(x, to.grade, to.text ?? "", to.best ?? false) : briefing(x);
+			return to.grade ? outcome(x, to.grade, to.text ?? "", to.best ?? false) : scenarios(x.id, ".play");
 		},
 	};
 }

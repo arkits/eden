@@ -1746,20 +1746,188 @@ kbd {
 	filter: none;
 }
 
-/* Scenarios */
-.scenarios {
-	grid-template-columns: repeat(4, minmax(0, 1fr));
-	grid-auto-rows: 1fr;
+/* Scenarios: the list on the left, the chosen one on the right. Each side scrolls by itself if it has to. */
+.setup .in:has(.panes) {
+	height: 100%;
+	grid-template-rows: auto minmax(0, 1fr);
 }
-.scenarios .tile {
-	padding-top: calc(var(--u) * 9);
-	scroll-margin: 6px;
+.panes {
+	display: grid;
+	grid-template-columns: minmax(0, 5fr) minmax(0, 9fr);
+	gap: calc(var(--u) * 2.4);
+	min-height: 0;
 }
-.scenarios .tile b {
-	font-size: calc(var(--u) * 3);
+.picks,
+.detail {
+	overflow: hidden auto;
+	overscroll-behavior: contain;
+	touch-action: pan-y;
+	scrollbar-width: thin;
+	scrollbar-color: #ffffff44 transparent;
 }
-.scenarios .tile img {
-	height: 75%;
+.picks {
+	display: grid;
+	grid-auto-rows: minmax(max-content, 1fr);
+	gap: 3px;
+}
+.picks button {
+	position: relative;
+	display: grid;
+	grid-template-columns: calc(var(--u) * 11) minmax(0, 1fr) auto;
+	align-items: center;
+	gap: calc(var(--u) * 1.6);
+	min-height: 52px;
+	padding: 0 calc(var(--u) * 1.4) 0 0;
+	text-align: left;
+	background: var(--ink-2);
+}
+.picks img {
+	/* Takes the height of the row, and never sets it. */
+	width: 100%;
+	height: 0;
+	min-height: 100%;
+	object-fit: cover;
+	object-position: 50% 45%;
+	filter: brightness(0.7) saturate(0.8);
+}
+.picks span {
+	display: grid;
+	gap: calc(var(--u) * 0.3);
+	padding-block: calc(var(--u) * 0.8);
+}
+.picks b {
+	font-weight: 800;
+	font-size: calc(var(--u) * 2.7);
+	line-height: 1;
+}
+.picks small {
+	font-weight: 600;
+	font-size: calc(var(--u) * 1.8);
+	line-height: 1.15;
+	color: var(--mute);
+}
+.picks button:hover {
+	background: var(--ink-3);
+}
+.picks [aria-current="true"]:not(#_) {
+	background: var(--t);
+}
+.picks [aria-current="true"] img {
+	filter: none;
+}
+.picks [aria-current="true"] small {
+	color: inherit;
+}
+/* Drawn inside the row and over its picture, since the list clips whatever is outside. */
+.picks button:focus {
+	outline: none;
+}
+.picks button:focus::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border: calc(var(--u) * 0.4) solid var(--ivory);
+}
+.detail {
+	display: grid;
+	grid-template-rows: minmax(max-content, 1fr) auto auto;
+	background: var(--ink-2);
+}
+.detail .tile {
+	grid-template-rows: minmax(0, 1fr) auto;
+	align-content: stretch;
+	padding-top: calc(var(--u) * 5);
+}
+.detail .tile img {
+	object-position: 50% 45%;
+	filter: none;
+}
+.detail .tile span {
+	grid-row: 2;
+}
+.detail h3 {
+	font-weight: 800;
+	font-size: calc(var(--u) * 4.6);
+	line-height: 1;
+}
+.facts {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: calc(var(--u) * 3);
+	padding: calc(var(--u) * 2) calc(var(--u) * 2) calc(var(--u) * 1);
+}
+.facts > div {
+	display: grid;
+	align-content: start;
+	gap: calc(var(--u) * 1.2);
+}
+.facts .fixture {
+	font-weight: 800;
+	line-height: 1;
+}
+.facts .record {
+	font-weight: 600;
+	font-size: calc(var(--u) * 1.9);
+	line-height: calc(var(--u) * 3.5);
+	color: var(--mute);
+}
+.facts .goals li {
+	background: var(--ink);
+}
+.scores {
+	display: grid;
+	gap: 3px;
+}
+.scores div {
+	display: grid;
+	grid-template-columns: calc(var(--u) * 0.6) 1fr auto minmax(calc(var(--u) * 6), auto);
+	align-items: center;
+	gap: calc(var(--u) * 1.2);
+	min-height: calc(var(--u) * 3.8);
+	padding-right: calc(var(--u) * 1.2);
+	background: var(--ink);
+	font-weight: 600;
+	font-size: calc(var(--u) * 2);
+}
+.scores i {
+	align-self: stretch;
+	background: var(--t2);
+}
+.scores small {
+	font-size: calc(var(--u) * 1.7);
+	color: var(--mute);
+}
+.scores b {
+	font-weight: 800;
+	font-size: 1.2em;
+	text-align: right;
+}
+.scores .you {
+	background: var(--ink-3);
+}
+.go {
+	position: sticky;
+	bottom: 0;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: end;
+	justify-content: space-between;
+	gap: calc(var(--u) * 1.2);
+	padding: calc(var(--u) * 1) calc(var(--u) * 2) calc(var(--u) * 2);
+	background: var(--ink-2);
+}
+.go fieldset {
+	border: 0;
+	padding: 0;
+	min-width: 0;
+}
+.go legend {
+	font-weight: 600;
+	color: var(--mute);
+	margin-bottom: calc(var(--u) * 0.5);
+}
+.go .opts button:not([aria-pressed="true"]) {
+	background: var(--ink-3);
 }
 .medal {
 	font-style: normal;
@@ -1782,14 +1950,6 @@ kbd {
 .medal.gold {
 	background: var(--gold);
 	color: var(--ink);
-}
-.tile .medal {
-	position: absolute;
-	top: 0;
-	right: 0;
-}
-.tile .medal.none {
-	display: none;
 }
 .goals {
 	list-style: none;
@@ -2915,20 +3075,30 @@ kbd.face {
 	.chosen {
 		display: none;
 	}
-	.scenarios {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+	/* The list above, the chosen one below. */
+	.panes {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+		gap: 12px;
 	}
-	.scenarios .tile {
-		padding-top: calc(var(--u) * 7);
+	.picks button {
+		grid-template-columns: 76px minmax(0, 1fr) auto;
 	}
-	.scenarios .tile b {
-		font-size: calc(var(--u) * 2.6);
+	.facts {
+		grid-template-columns: minmax(0, 1fr);
 	}
-	.scenarios .tile small {
-		font-size: max(13px, calc(var(--u) * 1.6));
+	/* The difficulty and Play on one line. */
+	.go {
+		align-items: center;
+		padding-block: 8px 12px;
 	}
-	.scenarios .tile span {
-		padding-inline: calc(var(--u) * 1.2);
+	.go legend {
+		position: absolute;
+		clip-path: inset(50%);
+	}
+	.go .opts button:not(#_) {
+		font-size: calc(var(--u) * 2.1);
+		padding-inline: calc(var(--u) * 1.3);
 	}
 	.cup {
 		grid-template-columns: minmax(0, 1fr);
@@ -3011,6 +3181,39 @@ kbd.face {
 	}
 	.setup .form {
 		gap: 10px;
+	}
+	.picks button {
+		min-height: 44px;
+	}
+	.picks b {
+		font-size: 18px;
+	}
+	.picks small {
+		font-size: 14px;
+	}
+	.detail .tile {
+		padding-top: 44px;
+	}
+	.detail .tile span {
+		padding: 5px 14px 7px;
+	}
+	.detail h3 {
+		font-size: 25px;
+	}
+	.facts {
+		padding: 10px 14px 6px;
+	}
+	.facts > div {
+		gap: 6px;
+	}
+	.go {
+		align-items: center;
+		padding-block: 6px;
+	}
+	/* The three choices speak for themselves, and there is no height to spare. */
+	.go legend {
+		position: absolute;
+		clip-path: inset(50%);
 	}
 	.choices .tile {
 		padding-top: 50px;

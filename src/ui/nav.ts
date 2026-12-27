@@ -6,7 +6,8 @@ const front = (root: HTMLElement) =>
 
 /** Where focus lands when nothing has it. */
 const first = (menu: HTMLElement) =>
-	menu.querySelector<HTMLElement>('.reel [aria-current="true"]') ?? menu.querySelector<HTMLElement>(".btn, .tile");
+	menu.querySelector<HTMLElement>(':is(.reel, .picks) [aria-current="true"]') ??
+	menu.querySelector<HTMLElement>(".btn, .tile");
 
 const controls = (menu: HTMLElement) =>
 	[...menu.querySelectorAll<HTMLElement>("button, a[href], input")].filter(
@@ -82,8 +83,8 @@ export function moveMenu(root: HTMLElement, move: MenuMove): boolean {
 			best = e;
 		}
 	}
-	// Stepping up or down into a row of options lands on the one that is set.
-	const row = horizontal ? null : best?.closest(".opts, .reel");
+	// Stepping up or down into a row of options, or any way into a list, lands on the one that is set.
+	const row = best?.closest(horizontal ? ".picks" : ".opts, .reel, .picks");
 	if (row && !row.contains(at))
 		best = row.querySelector<HTMLElement>('[aria-pressed="true"], [aria-current="true"]') ?? best;
 	best?.focus({ preventScroll: true });
