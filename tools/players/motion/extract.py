@@ -79,7 +79,17 @@ DVIDS_CLIPS = [
     ),
 ]
 
-# Map archive shot directories onto Eden's 14 active hitting shot names.
+DVIDS_BOWL_CLIPS = [
+    (
+        "raf.mp4",
+        "https://d34w7g4gy10iej.cloudfront.net/video/1506/DOD_102537635/DOD_102537635-1024x576-1769k.mp4",
+        "8164b6dba2754a1ae466e37216b77d963a4f938607a58fe7d915591b719a8e1c",
+        # Fast-bowling delivery stride & release from public-domain RAF Fairford match footage
+        [(1455, 1504, "bowl_fast")],
+    ),
+]
+
+# Map archive shot directories onto Eden's 15 active hitting shot names.
 FAMILY_TO_SHOTS: dict[str, tuple[str, ...]] = {
     "straight": ("drive_straight", "drive_on"),
     "cover": ("drive_cover",),
@@ -89,7 +99,7 @@ FAMILY_TO_SHOTS: dict[str, tuple[str, ...]] = {
     "pull": ("pull",),
     "hook": ("hook",),
     "flick": ("flick",),
-    "sweep": ("sweep",),
+    "sweep": ("sweep", "slog_sweep"),
     "defense": ("defend_front", "defend_back"),
 }
 
@@ -102,6 +112,7 @@ SHOTS = (
     "pull",
     "hook",
     "sweep",
+    "slog_sweep",
     "flick",
     "loft_straight",
     "loft_cover",
@@ -120,6 +131,7 @@ SHOT_ZONES: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {
     "pull": ((-0.48, 0.42), (0.62, 1.44)),
     "hook": ((-0.56, 0.28), (1.08, 1.82)),
     "sweep": ((-0.48, 0.28), (0.12, 0.62)),
+    "slog_sweep": ((-0.52, 0.26), (0.14, 0.72)),
     "flick": ((-0.62, 0.12), (0.16, 0.98)),
     "loft_straight": ((-0.28, 0.38), (0.18, 0.82)),
     "loft_cover": ((0.02, 0.78), (0.20, 0.84)),
@@ -1018,8 +1030,12 @@ def _between_vec(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return Q.from_rotvec(ax / np.maximum(sn, 1e-9) * np.arctan2(sn, np.clip((a_u * b_u).sum(-1, keepdims=True), -1.0, 1.0))).as_matrix()
 
 
-def build_corpus(out_path: pathlib.Path, include_video: bool = True) -> pathlib.Path:
-    """Build the 3D `rig.json` cricket stroke dataset from public-domain video + 3D pose archive + rig solvers."""
+def build_corpus(
+    out_path: pathlib.Path,
+    include_video: bool = True,
+    footage_dir: pathlib.Path | None = None,
+) -> pathlib.Path:
+    """Build the 3D `rig.json` cricket stroke & bowling dataset from public-domain video + 3D pose archive + rig solvers."""
     if not (OUT_MOTION / "anims.glb").exists():
         raise FileNotFoundError("Run `node tools/players/install.mjs unpack` before building the corpus.")
 
@@ -1031,10 +1047,11 @@ def build_corpus(out_path: pathlib.Path, include_video: bool = True) -> pathlib.
     print("    Extracted empirical 3D tracks per shot:", {k: len(v) for k, v in emp_by_shot.items()}, flush=True)
 
     video_tracks = []
+    bowl_video_tracks = []
     if include_video:
         from rtmlib import Wholebody3d
 
-        print("2/3 Running Wholebody3d + bat blade detector + spacetime IK on public-domain DVIDS cricket footage...", flush=True)
+        print("2/3 Running Wholebody3d + bat blade detector + spacetime IK on cricket footage...", flush=True)
         shared_pose = Wholebody3d(mode="balanced", backend="onnxruntime", device="cpu")
         for fname, url, sha, windows in DVIDS_CLIPS:
             vpath = fetch_verified(CACHE / fname, url, sha)
@@ -1048,16 +1065,46 @@ def build_corpus(out_path: pathlib.Path, include_video: bool = True) -> pathlib.
                     flush=True,
                 )
 
-    print("3/3 Building dense 2D (line x height) spacetime-IK stroke trajectories across all 14 shots...", flush=True)
-    # 5x5 grid per shot (25 variations x 14 shots = 350 clean trajectories) enriched with empirical 3D pose variance
+        # Extract public-domain bowling delivery trajectory (raf.mp4 frames 1455..1504).
+        for fname, url, sha, windows in DVIDS_BOWL_CLIPS:
+            vpath = fetch_verified(CACHE / fname, url, sha)
+            for f0, f1, bowl_label in windows:
+                ik = extract_video(vpath, start_frame=f0, end_frame=f1, pose_model=shared_pose)
+                loc30, off30, rm30 = _resample_clip_30hz(ik["local"], ik["off"], ik["root_motion"], target_n=50)
+                bowl_video_tracks.append((bowl_label, loc30, off30, rm30))
+                print(
+                    f"    {fname}[{f0}:{f1}] -> {bowl_label}: 68-bone bowling track {loc30.shape}",
+                    flush=True,
+                )
+
+        # Optional user-supplied cricket MP4 folder (`<shot_or_bowl>_*.mp4`, e.g. synced club net sessions).
+        if footage_dir and footage_dir.exists():
+            for mp4 in sorted(footage_dir.glob("*.mp4")):
+                stem = mp4.stem.lower()
+                label = next((s for s in (*SHOTS, "bowl_fast", "bowl_spin") if stem.startswith(s)), None)
+                if not label:
+                    continue
+                ik = extract_video(mp4, pose_model=shared_pose)
+                is_bowl = label.startswith("bowl_")
+                loc30, off30, rm30 = _resample_clip_30hz(
+                    ik["local"], ik["off"], ik["root_motion"], target_n=50 if is_bowl else 70
+                )
+                if is_bowl:
+                    bowl_video_tracks.append((label, loc30, off30, rm30))
+                else:
+                    video_tracks.append((label, loc30, off30, rm30, ik["contact_point"], float(ik["bat_confidence"].mean())))
+                print(f"    custom {mp4.name} -> {label}: {loc30.shape}", flush=True)
+
+    print("3/3 Building dense 2D (line x height) spacetime-IK stroke trajectories across all 15 shots...", flush=True)
     grid_uv = np.linspace(-1.0, 1.0, 5)
     all_loc, all_off, all_rm, all_cp, all_uv, all_shot_id = [], [], [], [], [], []
 
     for s_id, shot in enumerate(SHOTS):
+        if shot not in clips_all:
+            continue
         base_loc, base_off, _, base_info = clips_all[shot]
         feats = emp_by_shot.get(shot, [])
         sample_k = 0
-        # Add multiple empirical realizations across the 5x5 (line, height) manifold (2 passes = 50 per shot -> 700 total)
         for rep in range(2):
             for u in grid_uv:
                 for v in grid_uv:
@@ -1074,9 +1121,7 @@ def build_corpus(out_path: pathlib.Path, include_video: bool = True) -> pathlib.
                     all_shot_id.append(s_id)
                     sample_k += 1
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(
-        out_path,
+    payload = dict(
         shots=np.array(SHOTS),
         shot_id=np.array(all_shot_id, dtype=np.int32),
         uv=np.array(all_uv, dtype=np.float32),
@@ -1085,8 +1130,26 @@ def build_corpus(out_path: pathlib.Path, include_video: bool = True) -> pathlib.
         off=np.stack(all_off).astype(np.float32),
         root_xz=np.stack(all_rm).astype(np.float32),
         video_count=np.array(len(video_tracks), dtype=np.int32),
+        bowl_video_count=np.array(len(bowl_video_tracks), dtype=np.int32),
     )
-    print(f"Saved {len(all_loc)} 3D rig.json stroke trajectories (+ {len(video_tracks)} live video tracks) -> {out_path}", flush=True)
+    if video_tracks:
+        payload["video_shot"] = np.array([t[0] for t in video_tracks])
+        payload["video_local"] = np.stack([t[1] for t in video_tracks]).astype(np.float32)
+        payload["video_off"] = np.stack([t[2] for t in video_tracks]).astype(np.float32)
+        payload["video_rm"] = np.stack([t[3] for t in video_tracks]).astype(np.float32)
+    if bowl_video_tracks:
+        payload["bowl_video_label"] = np.array([t[0] for t in bowl_video_tracks])
+        payload["bowl_video_local"] = np.stack([t[1] for t in bowl_video_tracks]).astype(np.float32)
+        payload["bowl_video_off"] = np.stack([t[2] for t in bowl_video_tracks]).astype(np.float32)
+        payload["bowl_video_rm"] = np.stack([t[3] for t in bowl_video_tracks]).astype(np.float32)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out_path, **payload)
+    print(
+        f"Saved {len(all_loc)} 3D rig.json stroke trajectories "
+        f"(+ {len(video_tracks)} batting video + {len(bowl_video_tracks)} bowling video tracks) -> {out_path}",
+        flush=True,
+    )
     return out_path
 
 
@@ -1101,8 +1164,9 @@ def main():
     p_vid.add_argument("--creases", type=str, default="", help="8 comma-separated numbers x1,y1,...,x4,y4 for pitch crease corners")
     p_vid.add_argument("--out", type=pathlib.Path, default=WORK / "extracted_video.npz")
 
-    p_cor = sub.add_parser("corpus", help="Build full 3D cricket stroke corpus for Flow-Matching training.")
+    p_cor = sub.add_parser("corpus", help="Build full 3D cricket stroke & bowling corpus for model training.")
     p_cor.add_argument("--out", type=pathlib.Path, default=WORK / "cricket_corpus.npz")
+    p_cor.add_argument("--footage-dir", type=pathlib.Path, default=None, help="Optional directory of <label>_*.mp4 clips")
     p_cor.add_argument("--no-video", action="store_true")
 
     args = parser.parse_args()
@@ -1113,7 +1177,7 @@ def main():
         np.savez_compressed(args.out, **res)
         print(f"Saved extracted 68-bone trajectory ({len(res['local'])} frames) -> {args.out}")
     elif args.cmd == "corpus":
-        build_corpus(args.out, include_video=not args.no_video)
+        build_corpus(args.out, include_video=not args.no_video, footage_dir=args.footage_dir)
 
 
 if __name__ == "__main__":

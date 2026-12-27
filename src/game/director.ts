@@ -936,7 +936,26 @@ export class Director {
 		const total = timeToRelease(s.runUp, release);
 		const meter = s.spin ? METER.spin : METER.pace;
 		const pin = () => clamp(1 - (total - t) / meter, 0, 1);
-		b.play(s.spin ? "jog" : "bowl_run", { fade: 0.25, lean });
+		const bowlSpec = s.bowler.bowl;
+		const deliveryOpts = bowlSpec
+			? {
+					style: bowlSpec.style,
+					variation: plan.variation,
+					effort: plan.effort,
+					pace: bowlSpec.pace,
+					length: lengthName(plan.target.z),
+				}
+			: undefined;
+		if (deliveryOpts) {
+			// They run in where their usual ball leaves the hand on line. Any other ball leaves from wherever the hand then is,
+			// so that the run-up gives nothing away.
+			const usual = b.drift(s.clip, { ...deliveryOpts, variation: "stock", length: "good", effort: 0.5 });
+			const now = b.drift(s.clip, deliveryOpts);
+			b.group.position.x -= usual.x;
+			s.from.x += now.x - usual.x;
+			s.from.y += now.y;
+		}
+		b.play(s.spin ? "jog" : "bowl_run", { fade: 0.25, lean, delivery: deliveryOpts });
 		let pressed: number | undefined;
 		if (this.humanBowls) {
 			this.onAction = (a) => {
@@ -963,7 +982,7 @@ export class Director {
 				b.group.position.z += approachSpeed(s.runUp, t) * gdt;
 				if (b.group.position.z >= s.clipZ) {
 					b.group.position.z = s.clipZ;
-					b.play(s.clip, { fade: 0.12, speed: rate, lean, next: "bowl_follow_idle" });
+					b.play(s.clip, { fade: 0.12, speed: rate, lean, delivery: deliveryOpts, next: "bowl_follow_idle" });
 				}
 			} else if (b.time >= release) released = true;
 			for (const f of s.fielders) {

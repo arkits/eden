@@ -45,6 +45,8 @@ Batting follow-throughs use median wrist and elbow paths measured from [Mujtaba 
 
 The batters' arms and hands follow measurements taken from slow-motion film of Virat Kohli, Suryakumar Yadav and a coaching lesson on YouTube, listed in the [player spec](PLAYER_SPEC.md#arms-and-hands-from-film). Only a table of rounded directions and distances is kept. The films, their owners and the players have no part in this game.
 
+The neural runtime controllers in `public/models/players/neural.bin` (DeepPhase + MANN, Bowling Style MANN, AMP physics reactions, and Motion VQ-VAE) additionally train offline on anonymized 3D skeletal trajectories and aggregate per-style measurements extracted via `tools/players/motion/yt_corpus.py` from those batting films plus slow-motion bowling and fielding coaching clips on YouTube (listed in [TRAINING_VIDEOS.md](TRAINING_VIDEOS.md), cached locally in git-ignored `tools/.cache/cricket/yt/`). No video, audio, or individual player likenesses ship with the game.
+
 The remaining base motion was generated with [NVIDIA Kimodo](https://github.com/nv-tlabs/kimodo) (Kimodo-SOMA-RP v1.2, NVIDIA Open Model License) from key poses posed for each stroke, delivery and catch, then retargeted, planted and fitted with a bat by `tools/players/motion/`. Its text encoder is Built with Meta Llama 3. Meta Llama 3 is licensed under the Meta Llama 3 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved. The key poses were measured from reference sheets with RTMW3D through [rtmlib](https://github.com/Tau-J/rtmlib) (Apache 2.0). None of these models ship with the game.
 
 ## Sound

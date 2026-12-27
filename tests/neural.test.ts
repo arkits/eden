@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { TEAMS } from "../src/data/teams.ts";
+import { BowlingController } from "../src/render/bowling.ts";
 import { LifeController } from "../src/render/life.ts";
 import { type ClipInfo, Pose, rigOf } from "../src/render/motion.ts";
 import { NeuralMotion, rot6dToQuat } from "../src/render/neural.ts";
+import { applyPersonality, personalityOf } from "../src/render/personality.ts";
 import { ReactionController } from "../src/render/reaction.ts";
 
 const rigBones = (
@@ -451,5 +454,90 @@ describe("Phase 4 Motion VQ-VAE + Causal Micro-Transformer on-field life", () =>
 		let activeMag = 0;
 		for (let d = 0; d < 12; d++) activeMag += Math.abs(a.dof[d] as number);
 		expect(activeMag).toBeLessThan(1e-3);
+	});
+});
+
+describe("Bowling Style & Variation MANN + Per-Player Personalities", () => {
+	const at = Object.fromEntries(rig.names.map((n, i) => [n, i]));
+
+	it("packs the 4-expert Bowling MANN inside neural.bin and distinguishes pace/spin/variations", () => {
+		expect(neural.bowling).toBeDefined();
+		expect(neural.bowling?.styles).toEqual(["fast", "medium", "offspin", "legspin", "orthodox"]);
+		expect(neural.bowling?.dofs).toHaveLength(16);
+		expect(neural.bowling?.experts).toBe(4);
+
+		const bc = new BowlingController();
+		const pose = new Pose(rig.names.length);
+		const pFast = personalityOf(TEAMS.ind.players[8], 1);
+		const run = (
+			clip: string,
+			style: "fast" | "medium" | "offspin" | "legspin" | "orthodox",
+			variation: "stock" | "slower" | "offbreak" | "legbreak" | "googly",
+			length: "good" | "bouncer" | "yorker",
+			armSlot = 0,
+		) => {
+			pose.q.fill(0);
+			for (let i = 3; i < pose.q.length; i += 4) pose.q[i] = 1;
+			const ok = bc.apply(
+				pose,
+				clip,
+				0.5,
+				1.0,
+				{ style, variation, effort: 0.7, pace: style === "fast" ? 146 : 87, length, armSlot, sideOn: 0.5 },
+				pFast,
+				at,
+				false,
+				neural,
+			);
+			expect(ok).toBe(true);
+			return { dof: bc.dof.slice(), experts: bc.experts.slice() };
+		};
+
+		const fastBouncer = run("bowl_fast", "fast", "stock", "bouncer", -0.8);
+		const fastSlower = run("bowl_fast", "fast", "slower", "good", -0.2);
+		const fastSlingy = run("bowl_fast", "fast", "stock", "yorker", 0.9);
+		const legbreak = run("bowl_spin", "legspin", "legbreak", "good", 0.3);
+		const googly = run("bowl_spin", "legspin", "googly", "good", 0.3);
+		const offbreak = run("bowl_spin", "offspin", "offbreak", "good", -0.2);
+
+		// High-arm bouncer vs slingy yorker clearly shifts arm slot (`armR_z`, dof[12]).
+		expect((fastSlingy.dof[12] as number) - (fastBouncer.dof[12] as number)).toBeGreaterThan(0.18);
+		// Slower ball drops wrist/arm whip (`wristR_x` dof[13], `armR_x` dof[10]) relative to express bouncer.
+		expect((fastBouncer.dof[13] as number) - (fastSlower.dof[13] as number)).toBeGreaterThan(0.15);
+		// Legbreak vs googly inverts wrist flick (`wristR_x` dof[13] & `wristR_z` dof[14]).
+		expect((googly.dof[13] as number) - (legbreak.dof[13] as number)).toBeGreaterThan(0.2);
+		expect((legbreak.dof[14] as number) - (googly.dof[14] as number)).toBeGreaterThan(0.2);
+		// Legspin vs offspin separates shoulder axial rotation (`armR_y` dof[11]).
+		expect((legbreak.dof[11] as number) - (offbreak.dof[11] as number)).toBeGreaterThan(0.18);
+
+		// Multi-expert specialization across pace & spin.
+		const peakExp = new Float32Array(4);
+		for (const r of [fastBouncer, fastSlower, legbreak, offbreak]) {
+			const s = r.experts.reduce((a, b) => a + b, 0);
+			expect(s).toBeCloseTo(1, 4);
+			for (let k = 0; k < 4; k++) peakExp[k] = Math.max(peakExp[k] as number, r.experts[k] as number);
+		}
+		expect([...peakExp].filter((v) => v > 0.12).length).toBeGreaterThanOrEqual(2);
+	});
+
+	it("assigns deterministic distinct player personalities while fading cleanly to zero at bat-ball impact", () => {
+		const a = personalityOf(TEAMS.ind.players[0], 1);
+		const aAgain = personalityOf(TEAMS.ind.players[0], 1);
+		const b = personalityOf(TEAMS.aus.players[3], 2);
+		expect(a).toEqual(aAgain);
+		expect(
+			Math.abs(a.backlift - b.backlift) + Math.abs(a.stanceCrouch - b.stanceCrouch) + Math.abs(a.armSlot - b.armSlot),
+		).toBeGreaterThan(0.15);
+
+		// At exact contact time on a stroke, personality leaves the pose strictly untouched.
+		const pose = new Pose(rig.names.length);
+		const ref = pose.q.slice();
+		applyPersonality(pose, a, "drive_cover", 0.4, 2.33, 0.4, at, false);
+		for (let i = 0; i < ref.length; i++) expect(pose.q[i]).toBeCloseTo(ref[i] as number, 6);
+
+		// In bat_stance, personality visibly modulates stance posture without exceeding safe limits.
+		pose.hips.set([0, 0.85, 0]);
+		applyPersonality(pose, a, "bat_stance", 0.5, 3.0, undefined, at, false);
+		expect(pose.hips[1]).toBeGreaterThan(0.55);
 	});
 });

@@ -780,6 +780,12 @@ export class Arms {
 			}
 	}
 
+	/** Where a ball held in the bowling hand is. */
+	ball(p: Pose, lefty: boolean, out: THREE.Vector3) {
+		this.readPockets(p);
+		return out.copy(this.pockets[lefty ? 0 : 1]);
+	}
+
 	/** Sample the same two-handed reach used for a live diving take. */
 	pocket(p: Pose, out: THREE.Vector3) {
 		this.readPockets(p);

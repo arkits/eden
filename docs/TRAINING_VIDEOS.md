@@ -1,0 +1,51 @@
+# Training & Calibration Videos
+
+Offline video sources used to extract anonymized 3D skeletal trajectories (`Wholebody3d` + PyTorch spacetime IK onto `tools/players/rig.json`) and aggregate biomechanical measurements for Eden's motion pipeline (`public/models/players/neural.bin`, `tools/players/motion/*.json`).
+
+All downloaded videos live only in the git-ignored local cache (`tools/.cache/cricket/`). No video, audio, or individual player likeness ships with the game.
+
+## YouTube slow-motion & coaching videos (`tools/players/motion/yt_corpus.py`)
+
+Cached locally in `tools/.cache/cricket/yt/` and extracted into `~/.cache/eden-motion/yt_corpus.npz` for DeepPhase + MANN (`deepphase.py`), Bowling Style MANN (`bowling.py`), AMP physics discriminators (`amp.py`), and Motion VQ-VAE (`vqvae.py`).
+
+### Batting
+
+| Cache file           | Title & link                                                                                                            | Window(s) used                                                  | Domain / label                                            | Also used by                                             |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------- |
+| `drive_cover_yt.mp4` | [Right hand batsman (Virat Kohli) front foot off drive spin — slow motion](https://www.youtube.com/watch?v=Xy1ntclhkZM) | `11.5–22.0 s`                                                   | `batting:drive_cover`                                     | `swing.py` / `swing.json` (`16.66 s`)                    |
+| `strokes_yt.mp4`     | [Suryakumar Yadav's batting in slow motion](https://www.youtube.com/watch?v=PHSvFkki7Mk)                                | `21.0–26.0 s`, `33.5–37.2 s`, `37.0–41.0 s`                     | `batting:sweep`, `batting:drive_straight`, `batting:pull` | `swing.py` / `swing.json` (`23.12 s`, `35.42 s`, `38 s`) |
+| `coach_NA.mp4`       | [You MUST KNOW this about YOUR HANDS when BATTING (CoachCricXI)](https://www.youtube.com/watch?v=Z29GQ8E3rxs)           | `142–149 s`, `188–195 s` (clipped to `0.2–4.5 s`, `5.5–10.2 s`) | `batting:cut`, `batting:drive_straight`                   | `swing.py` / `swing.json` (`144–147 s`, `191.17 s`)      |
+
+### Bowling
+
+| Cache file               | Title & link                                                                                                     | Window(s) used                               | Domain / label         |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ---------------------- |
+| `bowl_fast_higharm.mp4`  | [Stuart Broad Bowling Action in (Slow Motion)](https://www.youtube.com/watch?v=E9bRui-_OGc)                      | `4.0–14.0 s`, `16.0–28.0 s`                  | `bowling:fast_higharm` |
+| `bowl_fast_sling.mp4`    | [Jasprit Bumrah Bowling action, Slow motion](https://www.youtube.com/watch?v=RcsNd_doXXw)                        | `1.0–14.0 s`                                 | `bowling:fast_sling`   |
+| `bowl_fast_cartel.mp4`   | [Basic Fast Bowling Action @TheFastBowlingCartel](https://www.youtube.com/watch?v=l--oUDMarWU)                   | `6.0–20.0 s`, `25.0–42.0 s`                  | `bowling:fast_stock`   |
+| `bowl_orthodox_side.mp4` | [Ravindra Jadeja side angle bowling action](https://www.youtube.com/watch?v=Q3B6V7MtxZo)                         | `1.0–14.0 s`                                 | `bowling:orthodox`     |
+| `bowl_legspin_yt.mp4`    | [Shane Warne Best Ever Leg Spin Masterclass — Amazing Bowling Tips](https://www.youtube.com/watch?v=GvX6H7qHM68) | `15–45 s` clip (`2.0–16.0 s`, `16.0–31.0 s`) | `bowling:legspin`      |
+| `bowl_offspin_yt.mp4`    | [Swann on Bowling — The Grip of the Off Spinner](https://www.youtube.com/watch?v=ovHMfdHvy30)                    | `6.0–24.0 s`, `25.0–44.0 s`                  | `bowling:offspin`      |
+
+### Fielding & diving
+
+| Cache file             | Title & link                                                                         | Window(s) used                               | Domain / label   |
+| ---------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------- | ---------------- |
+| `dive_fielding_yt.mp4` | [How to take a diving catch in cricket](https://www.youtube.com/watch?v=Ttaktire0iU) | `18.0–45.0 s`, `55.0–85.0 s`, `95.0–125.0 s` | `diving:dive_yt` |
+
+## Public-domain DVIDS videos (`tools/players/motion/extract.py`, `measure_field.py`, `boundary.py`)
+
+Cached locally in `tools/.cache/cricket/` with SHA-256 verification. Use of these measurements does not imply U.S. Department of Defense endorsement.
+
+| Cache file    | Title & page                                                                                                                                     | Direct MP4                                                                                                                          | Window(s) used                    | Domain / label                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------- |
+| `arifjan.mp4` | [Team America Takes on Cricket Tournament (DVIDS 342661)](https://www.dvidshub.net/video/342661/team-america-takes-cricket-tournament)           | [DOD_101733205-720x406-800k.mp4](https://d34w7g4gy10iej.cloudfront.net/video/1406/DOD_101733205/DOD_101733205-720x406-800k.mp4)     | Frames `2840–2910`; `95.4–98.4 s` | `batting:loft_straight`, boundary leap arms                      |
+| `raf.mp4`     | [BALTOPS Airmen, Fairford Locals Play Cricket (DVIDS 410900)](https://www.dvidshub.net/video/410900/baltops-airmen-fairford-locals-play-cricket) | [DOD_102537635-1024x576-1769k.mp4](https://d34w7g4gy10iej.cloudfront.net/video/1506/DOD_102537635/DOD_102537635-1024x576-1769k.mp4) | Frames `870–922`, `1455–1504`     | `batting:defend_front`, `bowling:bowl_fast`, keeper weight shift |
+
+## Companion pose & motion-capture datasets
+
+Used alongside the videos above during offline extraction and training (see [CREDITS.md](CREDITS.md#animation) for full license notes):
+
+- **3,000-track cricket batting pose archive** (MIT): [MujtabaJunaid/Cricket-Shot-Pose-Estimation](https://github.com/MujtabaJunaid/Cricket-Shot-Pose-Estimation/tree/13dfd6db475fcf4f398d9cebd86c6450099b4d8c/data/processed) (`extract.py`, `capture.py`)
+- **CMU Graphics Lab Motion Capture Database** (free for any use): [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu) via [MotionBuilder BVH conversion](https://sites.google.com/a/cgspeed.com/cgspeed/motion-capture/the-motionbuilder-friendly-bvh-conversion-release-of-cmus-motion-capture-database/readme-motionbuilder-2010-release) (`cmu.py`, `measure_field.py`, `reactions.py`, `boundary.py`, `umpire.py`)
+- **Goalkeeper diving dataset**: [Monteiro et al. DataDivingGoalkeepers](https://github.com/rafaellmmonteiro/DataDivingGoalkeepers/tree/84dacd525aa5cd53f1c0bc82d0559b5e28c3b694/data) ([Scientific Reports paper](https://www.nature.com/articles/s41598-022-21508-6)) (`measure_keeper.py`)

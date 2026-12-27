@@ -6,10 +6,11 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { expect, it } from "vitest";
 import { Rng } from "../src/core/math.ts";
-import { type Player, TEAMS } from "../src/data/teams.ts";
+import { isSpin, type Player, TEAMS } from "../src/data/teams.ts";
 import { BackingUp, LivePlay } from "../src/game/liveplay.ts";
 import { moved } from "../src/game/pairs.ts";
 import type { Stage } from "../src/game/stage.ts";
+import type { BowlingDeliveryOptions } from "../src/render/bowling.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf, rootAt } from "../src/render/motion.ts";
 import { FLESH, Muscles } from "../src/render/muscle.ts";
 import { NeuralMotion } from "../src/render/neural.ts";
@@ -2048,3 +2049,73 @@ it("keeps the arms out of the clothes for balls off the middle", async () => {
 		}
 	}
 }, 30_000);
+
+/** Every bowler, with the ball that changes their action most. */
+const bowlers = Object.values(TEAMS).flatMap((t) =>
+	t.players.flatMap((p) => {
+		if (!p.bowl) return [];
+		const spin = isSpin(p.bowl);
+		const delivery: BowlingDeliveryOptions = {
+			style: p.bowl.style,
+			variation: spin ? "googly" : "stock",
+			length: spin ? "good" : "bouncer",
+			effort: 0.8,
+			pace: p.bowl.pace,
+		};
+		return [{ p, delivery, run: spin ? "jog" : "bowl_run", clip: spin ? "bowl_spin" : "bowl_fast" }];
+	}),
+);
+
+it("runs from the approach into every bowler's own action without a jolt", () => {
+	const chest = names.indexOf("chest");
+	for (const { p, delivery, run, clip } of bowlers) {
+		const a = actor("fielder", p);
+		const was = new THREE.Quaternion();
+		const now = new THREE.Quaternion();
+		const turn = () => {
+			a.update(1 / 60);
+			a.group.updateMatrixWorld(true);
+			was.copy(now);
+			return was.angleTo(a.bones[chest].getWorldQuaternion(now));
+		};
+		a.play(run, { fade: 0.25, delivery });
+		for (let i = 0; i < 74; i++) turn();
+		const before = turn();
+		a.play(clip, { fade: 0.12, delivery });
+		expect(turn() - before, p.id).toBeLessThan(0.03);
+	}
+});
+
+it("lets the ball go from where the hand is, whatever the bowler's action", () => {
+	for (const { p, delivery, clip } of bowlers) {
+		const a = actor("fielder", p);
+		const hand = (own?: BowlingDeliveryOptions) => {
+			const from = info[clip].events.release;
+			a.place(0, 0, 0);
+			a.play("ready", { fade: 0 });
+			a.play(clip, { fade: 0, from, delivery: own, travel: false });
+			a.update(0);
+			a.group.updateMatrixWorld(true);
+			return a.handPosition();
+		};
+		const moved = hand(delivery).sub(hand());
+		const { x, y } = a.drift(clip, delivery);
+		expect(Math.hypot(moved.x - x, moved.y - y), p.id).toBeLessThan(0.03);
+	}
+});
+
+it("keeps every batter's feet on the ground in their own stance", () => {
+	const heights = Object.values(TEAMS).flatMap((t) =>
+		t.players.map((p) => {
+			const a = actor("batter", p);
+			a.play("bat_stance", { fade: 0 });
+			for (let i = 0; i < 20; i++) a.update(1 / 60);
+			a.group.updateMatrixWorld(true);
+			const up = ["foot_L", "foot_R"].map(
+				(n) => a.bones[names.indexOf(n)].getWorldPosition(new THREE.Vector3()).y / a.stature,
+			);
+			return Math.min(...up);
+		}),
+	);
+	expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(0.004);
+});
