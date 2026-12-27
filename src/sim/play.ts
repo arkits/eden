@@ -40,6 +40,9 @@ export interface Fielder {
 	/** The picture is carrying them through a pick-up or a dive, at this velocity. */
 	led?: boolean;
 	drawn?: { vx: number; vz: number };
+	/** Where the run would have carried them by the time they throw, if the picture has them pull up sooner to do it.
+	 * The throw takes as long to come in as it would from there. */
+	carried?: { x: number; z: number };
 	/** Next hands-on-ball moment, so the animation can start early and meet it. */
 	plan?: {
 		act: FielderAct;
@@ -165,14 +168,14 @@ const SWEEP = 0.2;
 /** A throw gathered farther than this from the stumps, in metres, has to be run back to them, at `CARRY` m/s. */
 const ARM = 1.2;
 const CARRY = 5;
-const THROW_SPEED = 29;
+export const THROW_SPEED = 29;
 
 /** Flat-out speed of the best fielder, and how long it takes to wind up to it. */
 const SPRINT = 8.2;
 const WINDUP = 0.6;
 /** Fastest anyone can be going and still pick a ball up off the grass cleanly. */
 const STOOP = 4.6;
-const BRAKE = 7;
+export const BRAKE = 7;
 /** How far in front of the hips the hands meet the ball. */
 const REACH: Record<FielderAct, number> = {
 	pickup: 0.63,
@@ -198,7 +201,7 @@ const LEAP_ZONE = 5;
 const FACE = 1.85;
 /** Room needed inside the rope: for the feet, and for a body at full stretch. */
 export const FEET = 0.25;
-const SPRAWL = 0.75;
+export const SPRAWL = 0.75;
 /** Nobody comes to a stop nearer the rope than this, on either side of it. */
 const CLEAR = 0.7;
 
@@ -969,7 +972,8 @@ export class Play {
 		}
 		const taker = this.fielders.find((x) => x.role === (end === 1 ? "keeper" : "bowler")) as Fielder;
 		const target = { x: 0, z: end * STUMPS_Z };
-		const d = dist2d(f, target);
+		const d = dist2d(f.carried ?? f, target);
+		f.carried = undefined;
 		f.hasBall = false;
 		this.holder = undefined;
 		f.heading = Math.atan2(target.x - f.x, target.z - f.z);
@@ -1003,8 +1007,9 @@ export class Play {
 
 	/** The end they will throw to: the nearer one with a run on. Undefined if they are there or can run it in themselves. */
 	throwEnd(f: Fielder): 1 | -1 | undefined {
-		const end = this.running && f.z < 0 ? -1 : 1;
-		const d = dist2d(f, { x: 0, z: end * STUMPS_Z });
+		const from = f.carried ?? f;
+		const end = this.running && from.z < 0 ? -1 : 1;
+		const d = dist2d(from, { x: 0, z: end * STUMPS_Z });
 		// Nobody is left at the stumps they should be at, so it goes to the other end.
 		const own = f.role === (end === 1 ? "keeper" : "bowler");
 		if (d < (!this.running ? 3 : own ? 6 : 0)) return undefined;

@@ -161,6 +161,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    `clear.mjs bowl_medium bowl_offspin bowl_legspin bowl_sling catch_slip_L catch_slip_R throw_turn` takes the arms out of their clothes.
    Run `node tools/players/motion/celebrations.mjs` to add the seven solo celebrations. It uses the installed
    idle, hand poses and walking grip. Only the seven new clips are written.
+   `node tools/players/motion/gathers.mjs` draws the clips under "From the pick-up to the throw", then `clear.mjs` on all of
+   them (`gather_*`). They start and end in other clips, so this comes last, and again after any change to those.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
@@ -297,7 +299,25 @@ Always follow it with `clear.mjs` as in step 7. The drawing is in `touch/archety
   gloves back towards the bails, on their feet. On either side of the wicket.
 - `throw_turn`, from `throw_over`: a spin on the back foot with the shoulders trailing the hips by 30 degrees. For a throw
   of 24 m or more, or a run-out chance from 8 m, that begins over 75 degrees away from its target. The clip faces the target
-  throughout and `liveplay.ts` brings the heading round in the first 0.32 s, towards the side that suits the throwing arm.
+  throughout and `liveplay.ts` brings the heading round by 0.32 s, starting in the gather, towards the side that suits the throwing arm.
+
+### From the pick-up to the throw
+
+A `gather_<pick-up>_<throw>` clip joins a pick-up, catch, slide or dive to `throw_over`, `throw_under` or `throw_turn`
+(`tools/players/motion/touch/gather.mjs`). It carries on from the pick-up at the same pose and speed, brings the fielder up out of
+the stoop, hops on to the back foot, puts the front foot out, and ends as the throw does when it is wound up with both feet
+down (`into` in `anims.json`). `events.grab` is when the ball was taken, on the clip's clock, so it is negative for a dive.
+
+- `LivePlay.windUp` starts it a moment after the ball is in the hand. `throwIn` then runs gather and throw off one clock that
+  reaches `release` exactly when the simulation lets go. The last 0.25 s always play at their own speed. The time before that is
+  stretched or hurried to fit, and the heading comes round to the target while the feet are off the ground.
+- The fielder now pulls up to throw. `Fielder.carried` is where the pick-up would have taken them otherwise, and `Play` times
+  the throw from there, so run-outs are as they were. If that is over the rope, the pick-up plays out as before.
+- If the ball goes dead first they finish shaping up and keep hold of it.
+- `catch_scoop`, `catch_slip_*`, the leaps and takes on the rope have no gather. They go straight into the throw with a blend.
+- `node tools/players/studio/fielding.mjs <out.jpg> <port> <x,y,z off the bat> [seed] [attack|defend] [frames]` makes a film strip
+  of any ball, played by the game's own code. A test holds the mean acceleration of the head, hands and feet down at 30, 60
+  and 120 fps.
 
 ### Touch-ups without a bake
 

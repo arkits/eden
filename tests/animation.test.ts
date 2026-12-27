@@ -23,7 +23,7 @@ import { Recorder } from "../src/render/replay.ts";
 import { STUMPS_Z } from "../src/sim/ballistics.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
 import { releaseReach } from "../src/sim/headless.ts";
-import { type Fielder, makeFielders, Play } from "../src/sim/play.ts";
+import { type Fielder, makeFielders, Play, THROW_SPEED } from "../src/sim/play.ts";
 
 // Exercise the shipped animation data and the same skeleton update used during
 // play, without loading textures or creating a WebGL context.
@@ -550,6 +550,8 @@ function recorded(name: string) {
 			// The clips of a blend space keep their travel elsewhere.
 			const c = info[name];
 			const [t, x, y, z] = !c || c.loop ? [i / 30, 0, 0, 0] : c.rootMotion[i];
+			// A clip that has been played to its end stops there, and would stay on its first frame ever after.
+			action.paused = false;
 			mixer.setTime(t);
 			model.position.set(x, y, z);
 			model.rotation.y = info[name]?.rootRotation?.[i]?.[1] ?? 0;
@@ -2900,11 +2902,16 @@ it.each([
 });
 
 /** A live ball with everybody in the field, seen a sixtieth of a second at a time. */
-function fielding(v: [number, number, number], team: Player[], see: (play: Play, a: Actor | undefined) => boolean) {
+function fielding(
+	v: [number, number, number],
+	team: Player[],
+	see: (play: Play, a: Actor | undefined) => boolean,
+	{ hz = 60, seed = 10, field = "attack" as "attack" | "defend", autoRun = undefined as number | undefined } = {},
+) {
 	const bowler = team.find((p) => p.bowl?.style === "legspin") as Player;
-	const fielders = makeFielders(team, bowler.id, placeField("attack", 2, 1), keeperSpot(false, 1));
+	const fielders = makeFielders(team, bowler.id, placeField(field, 2, 1), keeperSpot(false, 1));
 	const from = new THREE.Vector3(-0.2, 0.5, 8.7);
-	const play = new Play({ rng: new Rng(10), from, v: { x: v[0], y: v[1], z: v[2] }, fielders, slips: 0 });
+	const play = new Play({ rng: new Rng(seed), from, v: { x: v[0], y: v[1], z: v[2] }, fielders, slips: 0, autoRun });
 	const cast = new Map(
 		fielders.map((f) => {
 			const a = actor(f.role === "keeper" ? "keeper" : "fielder", f.player);
@@ -2921,8 +2928,8 @@ function fielding(v: [number, number, number], team: Player[], see: (play: Play,
 	const live = new LivePlay(stage, play, players[0], players[1], bowler.id, from);
 	let who = play.interceptor;
 	while (play.t < 9 && !play.dead) {
-		live.update(1 / 60);
-		for (const a of cast.values()) a.update(1 / 60);
+		live.update(1 / hz);
+		for (const a of cast.values()) a.update(1 / hz);
 		who = play.holder ?? play.thrown?.by ?? who;
 		if (see(play, who && cast.get(who.player.id))) break;
 	}
@@ -3057,7 +3064,8 @@ it.each([
 		a.bones[chest].getWorldQuaternion(now).normalize();
 		const step = was.angleTo(now);
 		was.copy(now);
-		if (a.clip === "throw_turn") {
+		// They start to come round as they gather it.
+		if (/^(gather_.*|throw)_turn$/.test(a.clip)) {
 			from ??= heading;
 			expect(a.lefty).toBe(hand === "L");
 			// Wound round fast, but never from one frame to the next.
@@ -3076,13 +3084,104 @@ it.each([
 		rate = step;
 		heading = a.heading;
 		place = a.group.position.clone();
-		return thrown && a.time > 0.9;
+		return thrown && a.clip === "throw_turn" && a.time > 0.9;
 	});
 	expect(from).toBeDefined();
 	expect(thrown).toBe(true);
 	expect(Math.abs(turned)).toBeGreaterThan(1.3);
 	// Never the long way round against the throwing arm.
 	expect(turned * (hand === "L" ? 1 : -1)).toBeLessThan(1.8);
+});
+
+// Mean acceleration of the head, hands and feet from the ball being in the hand to the throw, in m/s2. When the throw
+// was started from wherever the pick-up had got to these came to 98, 83, 85, 42, 43 and 96 over many balls.
+it.each([
+	["pickup_run", "over", [-12.44, 11.96, 7.24], 3, "attack", 80],
+	["pickup_run", "under", [-11.21, 0.48, 5.77], 44, "defend", 68],
+	["pickup_run", "turn", [-11.43, 12.14, 8.59], 6, "defend", 66],
+	["slide_stop", "over", [-4.5, 0.3, 13.14], 45, "attack", 36],
+	["dive_L", "under", [-17.04, 1.76, -17.7], 40, "defend", 38],
+	["pickup_still", "over", [-22, 2.9, -22.63], 20, "defend", 80],
+] as const)("goes from %s into a throw (%s) in one movement", (source, how, [x, y, z], seed, field, most) => {
+	const parts = ["head", "hand_L", "hand_R", "foot_L", "foot_R", "toe_L", "toe_R"].map((n) => names.indexOf(n));
+	for (const hz of [30, 60, 120]) {
+		const seen: string[] = [];
+		const path: THREE.Vector3[][] = [];
+		let due = 0;
+		let carried: Fielder["carried"];
+		let done = false;
+		fielding(
+			[x, y, z],
+			players,
+			(play, a) => {
+				if (!a || !(play.holder || play.thrown)) return false;
+				if (seen.at(-1) !== a.clip) seen.push(a.clip);
+				a.group.updateMatrixWorld(true);
+				path.push(parts.map((i) => a.bones[i].getWorldPosition(new THREE.Vector3())));
+				if (play.holder) {
+					due ||= play.releaseAt as number;
+					carried = play.holder.carried;
+					return false;
+				}
+				// The simulation says when, and the hand is where it lets go.
+				const thrown = play.thrown as NonNullable<Play["thrown"]>;
+				expect(thrown.start - due).toBeLessThan(1 / hz + 1e-6);
+				expect(a.time).toBeCloseTo(info[`throw_${how}`].events.release, 4);
+				// Pulling up to throw does not bring the ball in any later or sooner.
+				const from = carried as NonNullable<typeof carried>;
+				const speed = Math.hypot(from.x, from.z - thrown.end * STUMPS_Z) / thrown.time;
+				expect([THROW_SPEED, THROW_SPEED * 0.7].some((v) => Math.abs(v - speed) < 1e-6)).toBe(true);
+				done = true;
+				return true;
+			},
+			{ hz, seed, field, autoRun: 0.2 },
+		);
+		expect(done).toBe(true);
+		expect(seen).toEqual([source, expect.stringMatching(new RegExp(`^gather_.*_${how}$`)), `throw_${how}`]);
+		let [sum, n] = [0, 0];
+		for (let i = 1; i < path.length - 1; i++)
+			for (let k = 0; k < 5; k++) {
+				sum +=
+					path[i - 1][k]
+						.clone()
+						.add(path[i + 1][k])
+						.addScaledVector(path[i][k], -2)
+						.length() *
+					hz *
+					hz;
+				n++;
+			}
+		expect(sum / n, `${hz} fps`).toBeLessThan(most);
+		// Feet on the grass stay where they are, but for the ones that come down sliding.
+		if (source.startsWith("pickup") && how !== "turn")
+			for (let i = 1; i < path.length; i++)
+				for (const k of [5, 6])
+					if (path[i][k].y < 0.03 && path[i - 1][k].y < 0.03) {
+						const [p, q] = [path[i][k], path[i - 1][k]];
+						expect(Math.hypot(p.x - q.x, p.z - q.z), `${hz} fps, ${i}`).toBeLessThan(0.045);
+					}
+	}
+});
+
+it("draws every gather from its pick-up to its throw", () => {
+	const gathers = Object.keys(info).filter((n) => n.startsWith("gather_"));
+	expect(gathers.length).toBeGreaterThan(20);
+	for (const name of gathers) {
+		const how = name.split("_").at(-1);
+		const [a, b] = [recorded(name), recorded(`throw_${how}`)];
+		const last = info[name].rootMotion.length - 1;
+		a.frame(last);
+		b.frame(Math.round((info[name].into as number) * 60));
+		for (const j of ["head", "hand_L", "hand_R", "forearm_R", "foot_L", "foot_R"]) {
+			const off = a
+				.point(j)
+				.sub(a.point("hips"))
+				.sub(b.point(j).sub(b.point("hips")));
+			expect(off.length(), `${name} ${j}`).toBeLessThan(0.05);
+		}
+		// Both feet are down by then.
+		if (how !== "turn") for (const s of ["L", "R"]) expect(a.point(`toe_${s}`).y, name).toBeLessThan(0.06);
+	}
 });
 
 it("leads the throw on the turn with the hips, over a back foot that stays put", () => {

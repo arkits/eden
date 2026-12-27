@@ -5,7 +5,7 @@ import { BOWLS } from "../render/bowling.ts";
 import { type Actor, rootAt } from "../render/players.ts";
 import { CREASE_Z, STUMPS_Z } from "../sim/ballistics.ts";
 import { ALLEY, LANE } from "../sim/boundary.ts";
-import { FEET, type Fielder, type Play, type PlayEvent, type Race, type Spill } from "../sim/play.ts";
+import { BRAKE, FEET, type Fielder, type Play, type PlayEvent, type Race, SPRAWL, type Spill } from "../sim/play.ts";
 import { Follower, type Stage } from "./stage.ts";
 
 interface Act {
@@ -35,12 +35,31 @@ interface Act {
 	/** Whether the turf impact dust/grass/dew burst has already fired for this dive or slide. */
 	splashed?: boolean;
 }
+interface Wind {
+	how: "over" | "under" | "turn";
+	/** The clip that joins the two. Its clock runs on into the throw. */
+	clip: string;
+	time: number;
+	/** Where on that clock it began, how fast it was going, the seconds there were left, and when the ball goes. */
+	from: number;
+	rate: number;
+	left: number;
+	lets: number;
+	/** Speed still on from a dive or a slide. */
+	carry: THREE.Vector3;
+	/** Facing at the pick-up, and at the throw. */
+	heading: number;
+	to: number;
+	was: THREE.Vector3;
+}
 interface State {
 	f: Fielder;
 	actor: Actor;
 	act?: Act;
 	planned?: number;
 	throwing: boolean;
+	/** The one movement a pick-up and its throw are drawn as. */
+	wind?: Wind;
 	/** Which way they are throwing. */
 	aim?: number;
 	/** The way round to it for a throw on the turn, and how much of the clip's own travel is behind them. */
@@ -71,11 +90,29 @@ const PROUD: Record<string, { clip: string; at: number; from?: number; keeper?: 
 };
 /** Fielders whose place is within this many metres of the striker's stumps go for a low one on reflex. */
 const CLOSE = 18;
+/** What joins a pick-up to a throw, and the seconds after the ball is in the hand at which it takes over. */
+const GATHERS: Record<string, { name: string; at: number }> = {
+	pickup_run: { name: "run", at: 0.08 },
+	catch_run: { name: "catch", at: 0.08 },
+	pickup_still: { name: "still", at: 0.04 },
+	catch_low: { name: "low", at: 0.04 },
+	catch_high: { name: "high", at: 0.04 },
+	keep_take: { name: "keep", at: 0.04 },
+	slide_stop: { name: "slide", at: 0.24 },
+	dive_L: { name: "dive_L", at: 0.5 },
+	dive_R: { name: "dive_R", at: 0.5 },
+	keep_take_L: { name: "save_L", at: 0.5 },
+	keep_take_R: { name: "save_R", at: 0.5 },
+};
+/** The last seconds before the ball goes are never hurried or drawn out. */
+const DELIVERY = 0.25;
 /** Angle to the target from which a throw is made on the turn, and past which a right-hander goes round by their left. */
 const ON_THE_TURN = 1.3;
 const THE_LONG_WAY = 1.75;
 /** Seconds into `throw_turn` by which the feet have come round. */
 const ROUND = 0.32;
+/** Seconds they take to bring themselves round on the way into a throw. */
+const SWIVEL = 0.5;
 /** Batters dive when they would be home, or short, by less than this many seconds. */
 const DIVE = { short: 0.45, home: 0.17 };
 /** Seconds into the dive at which the bat is at full stretch, and how far ahead of the hips its toe is then. */
@@ -545,6 +582,7 @@ export class LivePlay {
 			f.z = pos.z;
 			f.heading = actor.heading;
 			const release = this.inHand === s ? play.releaseAt : undefined;
+			if (release !== undefined && this.windUp(s, act, release)) return;
 			const down = DOWN.test(act.clip);
 			// See the attempt through before setting off after a ball that got away.
 			const until = !act.spilled
@@ -569,6 +607,16 @@ export class LivePlay {
 			if (s.act) return;
 			// Somebody else has gone for it, so there is only the embarrassment.
 			if ((act.spilled === "drop" || act.spilled === "juggle") && !f.plan) s.shock = 0;
+		}
+		if (s.wind) {
+			if (this.throwIn(s, s.wind, dt)) return;
+			this.release(s, dt, s.wind.was);
+			// The simulation has not moved them this time round.
+			f.x += f.vx * dt;
+			f.z += f.vz * dt;
+			f.carried = undefined;
+			s.wind = undefined;
+			s.throwing = false;
 		}
 		// Throwing in: start the action so it lets go when the simulation does.
 		const release = this.inHand === s ? play.releaseAt : undefined;
@@ -644,6 +692,166 @@ export class LivePlay {
 		if (actor.clip === "hands_on_head" && !f.plan && f.speed < 1) return;
 		const chasing = !!f.plan && dist2d(f, f.plan) > 3 && f.plan.at - play.t > 0.65;
 		actor.locomote(f.speed, this.inHand === s ? "idle" : "ready", chasing);
+	}
+
+	/** Go from the pick-up into the throw without a break. Says whether they have. */
+	private windUp(s: State, act: Act, release: number) {
+		const { f, actor } = s;
+		const { play } = this;
+		const join = GATHERS[act.clip];
+		if (!join || act.landed === undefined || play.t - act.landed < join.at || actor.clip !== act.clip) return false;
+		const end = play.throwEnd(f);
+		const left = release - play.t;
+		if (!end || left < DELIVERY + 0.08) return false;
+		const d = Math.hypot(f.x, end * STUMPS_Z - f.z);
+		const { by, how } = this.aim(s, d, end);
+		// Only on the move, or with a high one, is there time to go round.
+		if (how === "turn" && !/^(run|catch|high)$/.test(join.name)) return false;
+		const clip = `gather_${join.name}_${how}`;
+		const info = actor.infoOf(clip);
+		const grab = info.events.grab as number;
+		const source = actor.infoOf(act.clip).events.grab as number;
+		const into = info.into as number;
+		const rate = Math.max(act.rate, 0.85);
+		const from = act.grab + (play.t - act.landed) * rate - source + grab;
+		// A low take in a dive is later in the clip.
+		if (from < 0) return false;
+		const lets = info.duration + (actor.infoOf(`throw_${how}`).events.release as number) - into;
+		const carried = this.carried(s, act, release, how === "turn" ? actor.heading + by : undefined);
+		// Too fast to stop short of the rope.
+		if (!carried) return false;
+		f.carried = carried;
+		s.act = undefined;
+		s.throwing = true;
+		s.wind = {
+			how,
+			clip,
+			time: from,
+			from,
+			rate,
+			left,
+			lets,
+			carry: act.carry.clone().multiplyScalar(Math.exp(-5 * (play.t - act.landed))),
+			heading: actor.heading,
+			to: actor.heading + by,
+			was: actor.group.position.clone(),
+		};
+		actor.play(clip, { from, fade: 0, travel: false, receive: { point: act.point, grab: act.grab - source + grab } });
+		actor.sync(from);
+		return true;
+	}
+
+	/** Where a pick-up played out to its last stride would have them when the ball goes. The simulation's throws are timed
+	 * from there. Undefined if that is over the rope. */
+	private carried({ actor }: State, act: Act, release: number, turned?: number) {
+		const { rope } = this.play;
+		const info = actor.infoOf(act.clip);
+		const rate = Math.max(act.rate, 0.85);
+		const landed = act.landed as number;
+		const near = DOWN.test(act.clip) ? SPRAWL : FEET;
+		const at = (t: number) => {
+			const m = rootAt(info, clamp(act.grab + (t - landed) * rate, 0, info.duration)).setY(0);
+			if (actor.lefty) m.x *= -1;
+			m.multiplyScalar(actor.width).applyAxisAngle(UP, act.heading).sub(act.root).add(act.to);
+			return m.addScaledVector(act.carry, (1 - Math.exp(-5 * (t - landed))) / 5);
+		};
+		const STEP = 1 / 60;
+		const off = Math.max(this.play.t, act.at + 0.16, release - 0.47);
+		for (let t = this.play.t; t < off; t += STEP) if (rope.gap(at(t)) < near) return undefined;
+		const p = at(off);
+		const v = p
+			.clone()
+			.sub(at(off - STEP))
+			.divideScalar(STEP)
+			.clampLength(0, 7);
+		mindRope(rope.gap, v, p, (room) => Math.sqrt(12 * room));
+		for (let t = off; t < release; t += STEP) {
+			v.setLength(Math.max(0, v.length() - (BRAKE + 2) * STEP));
+			p.addScaledVector(v, STEP);
+			if (rope.gap(p) < near) return undefined;
+		}
+		if (turned !== undefined) {
+			const throws = actor.infoOf("throw_turn");
+			const m = rootAt(throws, throws.events.release as number)
+				.setY(0)
+				.multiplyScalar(actor.width);
+			if (actor.lefty) m.x *= -1;
+			p.add(m.applyAxisAngle(UP, turned));
+		}
+		// The walls of the alley would have stopped them.
+		if (rope === ALLEY) p.x = clamp(p.x, FEET - LANE.x, LANE.x - FEET);
+		return { x: p.x, z: p.z };
+	}
+
+	/** Which throw it is to be, and how far round the target is. */
+	private aim({ f, actor }: State, d: number, end: number) {
+		let by = wrapAngle(Math.atan2(-f.x, end * STUMPS_Z - f.z) - actor.heading);
+		// Too far round to face it first, and no time to: the throw comes out of the turn.
+		const turning = Math.abs(by) > ON_THE_TURN && !DOWN.test(actor.clip) && (d >= 24 || (!!this.play.running && d > 8));
+		if (turning) {
+			// The back foot is the pivot, so the front shoulder has less far to go this way.
+			const way = actor.lefty ? -1 : 1;
+			if (by * way < -THE_LONG_WAY) by += 2 * Math.PI * way;
+		}
+		return { by, how: turning ? "turn" : d < 24 ? "under" : ("over" as Wind["how"]) };
+	}
+
+	/** Carry the pick-up through into the throw, so that the ball goes when the simulation lets go of it. */
+	private throwIn(s: State, w: Wind, dt: number) {
+		const { f, actor } = s;
+		const { play } = this;
+		const pos = actor.group.position;
+		const release = this.inHand === s && !this.released ? play.releaseAt : undefined;
+		const gone = this.inHand !== s || this.released;
+		const gather = actor.infoOf(w.clip);
+		// Nothing to throw for any more: they shape up, and hold on to it.
+		if (release === undefined && !gone && w.time >= gather.duration - 1e-3) return false;
+		w.was.copy(pos);
+		let time = w.time + dt;
+		if (release !== undefined) {
+			const end = play.throwEnd(f);
+			if (end) w.to += wrapAngle(Math.atan2(-pos.x, end * STUMPS_Z - pos.z) - w.to);
+			time = Math.max(w.time, w.lets - this.unwound(w, release - play.t));
+		} else if (!gone) time = Math.min(time, gather.duration - 1e-3);
+		else if (w.time < w.lets) time = w.lets;
+		const act = actor.infoOf(`throw_${w.how}`);
+		const into = (gather.into as number) - gather.duration;
+		const step = (info: typeof gather, from: number, to: number, heading: number) => {
+			const by = rootAt(info, to).sub(rootAt(info, from)).setY(0).multiplyScalar(actor.width);
+			if (actor.lefty) by.x *= -1;
+			pos.add(by.applyAxisAngle(UP, heading));
+		};
+		if (w.time < gather.duration) step(gather, w.time, Math.min(time, gather.duration), w.heading);
+		if (time > gather.duration) step(act, Math.max(w.time, gather.duration) + into, time + into, w.to);
+		pos.addScaledVector(w.carry, (1 - Math.exp(-5 * dt)) / 5);
+		w.carry.multiplyScalar(Math.exp(-5 * dt));
+		// Round while the feet are off the ground and over the back foot.
+		const until = w.how === "turn" ? gather.duration - (gather.into as number) + ROUND : gather.duration;
+		const round = (t: number) => smoothstep(Math.max(w.from, until - SWIVEL), until, t);
+		const rest = 1 - round(w.time);
+		if (rest > 1e-4) actor.heading += (w.to - actor.heading) * Math.min(1, (round(time) - round(w.time)) / rest);
+		else this.turn(actor, actor.heading + wrapAngle(w.to - actor.heading), dt, 3);
+		w.time = time;
+		if (time < gather.duration) actor.sync(time);
+		else {
+			if (actor.clip === w.clip) actor.play(`throw_${w.how}`, { fade: 0, travel: false });
+			actor.sync(time + into);
+		}
+		if (dt > 0) f.drawn = { vx: (pos.x - w.was.x) / dt, vz: (pos.z - w.was.z) / dt };
+		f.led = true;
+		f.x = pos.x;
+		f.z = pos.z;
+		if (!gone) f.heading = actor.heading;
+		return !(gone && actor.done);
+	}
+
+	/** Clip time still to go before the ball does, with this many seconds left: gently hurried or drawn out in between. */
+	private unwound(w: Wind, left: number) {
+		if (left <= DELIVERY) return Math.max(0, left);
+		const over = w.left - DELIVERY;
+		const all = w.lets - w.from - DELIVERY;
+		const k = Math.min(1, (left - DELIVERY) / over);
+		return DELIVERY + all * k * k * (3 - 2 * k) + over * (k * (1 - k) ** 2 - w.rate * k * k * (1 - k));
 	}
 
 	private turn(actor: Actor, to: number, dt: number, rate: number) {
@@ -782,7 +990,9 @@ export class LivePlay {
 			else if (actor.clip === "ready" && !actor.hidden)
 				actor.play((["clap", "idle_3"] as const)[near.indexOf(actor)] ?? "idle", { fade: 0.4 });
 		// Nobody else moves them from here, so a roll or a slide has to finish by itself.
-		for (const s of this.states) if (s.act && s.actor.clip === s.act.clip) s.actor.carryOn();
+		for (const s of this.states)
+			if (s.act && s.actor.clip === s.act.clip) s.actor.carryOn();
+			else if (s.wind) s.actor.carryOn("idle");
 		for (const { body } of this.runners)
 			if (body.actor.clip === "bat_run") body.actor.play("bat_idle", { fade: 0.35 });
 			else if (/^bat_(slide|run_in|turn)$/.test(body.actor.clip)) body.actor.carryOn();

@@ -37,6 +37,8 @@ export interface ClipInfo {
 	groundPoint?: [number, number, number];
 	/** Where the other person is at `touch`, from this one's place and heading: metres left, metres ahead, degrees round. */
 	pair?: [number, number, number];
+	/** How far into the throw that follows it a gather leaves off. */
+	into?: number;
 	rootMotion: [number, number, number, number][];
 	rootRotation?: [number, number][];
 	blendSpace?: BlendSpace;
@@ -416,6 +418,10 @@ export class Inertia {
 	remember(p: Pose) {
 		this.last.copy(p);
 	}
+	/** The same for a few bones, when the rest has been moved for reasons of its own. */
+	rememberOnly(p: Pose, bones: readonly number[]) {
+		for (const b of bones) for (let c = b * 4; c < b * 4 + 4; c++) this.last.q[c] = p.q[c] as number;
+	}
 
 	private capture(p: Pose) {
 		for (let b = 0; b < this.x.length; b++) {
@@ -598,6 +604,8 @@ export class Footing {
 
 export class Legs {
 	private readonly rig: Rig;
+	/** The bones that moving a foot turns. */
+	readonly bones: readonly number[];
 	private readonly sides: Chain[];
 	private readonly hips = V();
 	private readonly toe = V();
@@ -608,6 +616,7 @@ export class Legs {
 	constructor(rig: Rig) {
 		this.rig = rig;
 		this.sides = ["L", "R"].map((s) => new Chain(rig, s, ["thigh", "shin", "foot"]));
+		this.bones = ["L", "R"].flatMap((s) => ["thigh", "shin", "foot"].map((n) => rig.names.indexOf(`${n}_${s}`)));
 		this.soles = ["L", "R"].map((s) => {
 			const sole = rig.rest[rig.names.indexOf(`toe_${s}`)].clone();
 			sole.y -= 0.026;
