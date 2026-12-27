@@ -100,7 +100,8 @@ test("AI versus AI matches look like T20 cricket", () => {
 }, 300_000);
 
 test("AI versus AI matches over fifty overs look like one-day cricket", () => {
-	const N = 14;
+	// With fewer than this, luck alone takes the wickets past the limits now and then.
+	const N = 28;
 	let runs = 0;
 	let wickets = 0;
 	let balls = 0;
@@ -121,4 +122,4 @@ test("AI versus AI matches over fifty overs look like one-day cricket", () => {
 	expect(balls / N).toBeGreaterThan(280);
 	expect(chases).toBeGreaterThan(0);
 	expect(chases).toBeLessThan(N);
-}, 120_000);
+}, 240_000);
