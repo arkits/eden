@@ -121,6 +121,7 @@ export function simulateBall(
 		});
 		while (!play.dead) play.update(1 / 30);
 		trace.stop = play.stop;
+		trace.walls = play.walls;
 		const nicked = c.quality === "edge" && play.caught?.role === "keeper";
 		if (nicked && !settle(rng, m, nickAppeal(c), reviews)) return m.record({ runs: 0, kmh, extra });
 		return m.record(scorePlay(play, off ? undefined : c, d, off));

@@ -1,6 +1,7 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { BALL_R, ROPE_X, ROPE_Z, STUMPS_Z } from "../sim/ballistics.ts";
+import { LANE as STREET, WALL_RESTITUTION } from "../sim/boundary.ts";
 import { boardWalls, fly, TURF } from "./flight.ts";
 import { LANE } from "./lane.ts";
 import { rapier } from "./rapier.ts";
@@ -85,7 +86,19 @@ export class Arena {
 			"turf",
 		);
 		this.stadium = this.world.createRigidBody(R.RigidBodyDesc.fixed());
-		if (!street) {
+		if (street) {
+			for (const side of [-1, 1]) {
+				this.solid(
+					R.ColliderDesc.cuboid(0.08, 10, STREET.z)
+						.setTranslation(side * (STREET.x + 0.08), 10, 0)
+						.setRestitution(WALL_RESTITUTION)
+						.setRestitutionCombineRule(R.CoefficientCombineRule.Max)
+						.setFriction(0.15),
+					this.stadium,
+					"boards",
+				);
+			}
+		} else {
 			for (const w of boardWalls(R)) this.solid(w, this.stadium, "boards");
 			for (const w of this.rope()) this.solid(w, this.stadium, "turf");
 		}

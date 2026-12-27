@@ -317,9 +317,9 @@ export function timingCue(timing: number, spread: number): TimingCue {
 	return timing >= -reach - 0.25 ? "ready" : "wait";
 }
 
-/** A soft ball takes much of the pace off the stroke in the alley.
+/** A softer ball still needs enough pace to reach the ends after a rebound.
  * Apply this once at contact so replays, carry and the wagon wheel all see the same flight. */
-export const STREET_PACE = 0.32;
+export const STREET_PACE = 0.78;
 export function playShot(
 	rng: Rng,
 	d: Delivery,

@@ -47,7 +47,8 @@ const ballName = (b: BallTelemetry) => `${b.over}.${b.ball}`;
 /** A six is drawn on into the crowd, but stays in the picture. */
 const BEYOND = 1.17;
 const inPicture = (p: Spot, alley: boolean): Spot => {
-	const k = BEYOND / Math.sqrt(Math.max(alley ? ALLEY.ratio(p) : ropeRatio(p), BEYOND ** 2));
+	const k =
+		BEYOND / Math.sqrt(Math.max(alley ? Math.max((p.x / LANE.x) ** 2, ALLEY.ratio(p)) : ropeRatio(p), BEYOND ** 2));
 	return { x: p.x * k, z: p.z * k };
 };
 
@@ -67,10 +68,17 @@ export function wagonWheel(balls: readonly BallTelemetry[], label = "Wagon wheel
 		// The big hits go on top.
 		.sort((a, b) => a.kind - b.kind)
 		.map(({ b, kind, s }) => {
-			const to = inPicture(kind === 6 ? s.landing : s.end, alley);
+			const to = inPicture(kind === 6 && !alley ? s.landing : s.end, alley);
 			const far = kind === 6 ? `, ${Math.round(s.carry)} m` : "";
-			const from = s.contact;
-			return `<g class="r${kind}"><title>${ballName(b)}: ${plural(b.bat, "run")}${far}</title><line x1="${X(from)}" y1="${Y(from)}" x2="${X(to)}" y2="${Y(to)}"/><circle cx="${X(to)}" cy="${Y(to)}" r="${kind >= 4 ? 1.7 : 1.2}"/></g>`;
+			let from = s.contact;
+			const path = [...(s.walls ?? []), to]
+				.map((p) => {
+					const line = `<line x1="${X(from)}" y1="${Y(from)}" x2="${X(p)}" y2="${Y(p)}"/>`;
+					from = p;
+					return line;
+				})
+				.join("");
+			return `<g class="r${kind}"><title>${ballName(b)}: ${plural(b.bat, "run")}${far}</title>${path}<circle cx="${X(to)}" cy="${Y(to)}" r="${kind >= 4 ? 1.7 : 1.2}"/></g>`;
 		});
 	if (alley)
 		return svg(

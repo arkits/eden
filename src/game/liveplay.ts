@@ -3,6 +3,7 @@ import { clamp, damp, dist2d, smoothstep, type Vec3, wrapAngle } from "../core/m
 import type { Player } from "../data/teams.ts";
 import { type Actor, rootAt } from "../render/players.ts";
 import { CREASE_Z, STUMPS_Z } from "../sim/ballistics.ts";
+import { ALLEY, LANE } from "../sim/boundary.ts";
 import { FEET, type Fielder, type Play, type PlayEvent, type Race, type Spill } from "../sim/play.ts";
 import { Follower, type Stage } from "./stage.ts";
 
@@ -217,7 +218,15 @@ export class LivePlay {
 		play.update(gdt);
 		const events = play.drain();
 		for (const e of events) this.react(e);
-		for (const s of this.states) this.drawFielder(s, gdt);
+		for (const s of this.states) {
+			this.drawFielder(s, gdt);
+			// During dives the clip, rather than the running simulation, drives the feet.
+			if (play.rope === ALLEY) {
+				const edge = LANE.x - FEET;
+				s.actor.group.position.x = clamp(s.actor.group.position.x, -edge, edge);
+				s.f.x = clamp(s.f.x, -edge, edge);
+			}
+		}
 		this.drawRunners(gdt);
 		this.drawBall(gdt);
 		return events;

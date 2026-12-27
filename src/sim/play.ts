@@ -2,7 +2,7 @@ import { clamp, dist2d, type Rng, smoothstep, type Vec3, wrapAngle } from "../co
 import type { Player } from "../data/teams.ts";
 import { along, type Flight, flight } from "../physics/flight.ts";
 import { BALL_R, type Ball, CREASE_Z, newBall, type Sample, STUMPS_Z } from "./ballistics.ts";
-import { ALLEY, type Boundary, OVAL } from "./boundary.ts";
+import { ALLEY, type Boundary, LANE, OVAL } from "./boundary.ts";
 import type { Position } from "./field.ts";
 
 export type FielderRole = "field" | "keeper" | "bowler";
@@ -94,7 +94,7 @@ export interface Race {
 }
 
 export type PlayEvent =
-	| { type: "bounce"; speed: number }
+	| { type: "bounce" | "wall"; speed: number }
 	| { type: "grab"; fielder: Fielder }
 	/** Up in the air at the rope with the ball in reach. A catch, a parry or a drop follows at once. */
 	| { type: "leap"; fielder: Fielder }
@@ -348,6 +348,8 @@ export class Play {
 	private grabbedAt = 0;
 	/** Where the stroke ended: in somebody's hands for the first time, or over the rope. */
 	stop?: { x: number; z: number };
+	/** Side impacts before the first pickup, for the wagon wheel. */
+	walls?: { x: number; z: number }[];
 	private gather = 0.6;
 	private deadAt = Infinity;
 	readonly rope: Boundary;
@@ -709,7 +711,15 @@ export class Play {
 		}
 		along(this.air, flying, this.ball.p);
 		while (this.air.bounces[this.landed] && flying >= (this.air.bounces[this.landed] as { t: number }).t) {
-			this.events.push({ type: "bounce", speed: (this.air.bounces[this.landed] as { speed: number }).speed });
+			const hit = this.air.bounces[this.landed] as Flight["bounces"][number];
+			this.events.push({ type: hit.wall ? "wall" : "bounce", speed: hit.speed });
+			if (hit.wall) {
+				this.grounded = true;
+				if (!this.stop) {
+					this.walls ??= [];
+					this.walls.push(hit.wall);
+				}
+			}
 			this.ball.bounces++;
 			this.landed++;
 		}
@@ -1195,6 +1205,11 @@ export class Play {
 			f.vz += az * k;
 			f.speed = Math.hypot(f.vx, f.vz);
 			f.x += f.vx * dt;
+			if (this.rope === ALLEY && Math.abs(f.x) > LANE.x - FEET) {
+				f.x = Math.sign(f.x) * (LANE.x - FEET);
+				if (f.vx * f.x > 0) f.vx = 0;
+				f.speed = Math.hypot(f.vx, f.vz);
+			}
 			f.z += f.vz * dt;
 			const moving = f.speed > 0.6;
 			if (moving || !f.hasBall) {

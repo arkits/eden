@@ -19,6 +19,7 @@ export interface Stroke {
 	landing: Spot;
 	/** Where somebody first laid hands on it, or where it crossed the rope. */
 	end: Spot;
+	walls?: Spot[];
 	/** Metres in the air, along the ground from the striker's stumps. */
 	carry: number;
 	/** Degrees above the ground off the bat. */
@@ -61,6 +62,7 @@ export interface Trace {
 	contact: Contact;
 	/** Where the ball was first fielded or crossed the rope, when it was in play. */
 	stop?: Spot;
+	walls?: Spot[];
 }
 
 export interface SavedAnalytics {
@@ -98,7 +100,7 @@ function scored(m: Match, innings: number, n: number): BallTelemetry | undefined
 	};
 }
 
-function stroke({ contact: c, stop }: Partial<Trace>, r: BallResult): Stroke | undefined {
+function stroke({ contact: c, stop, walls }: Partial<Trace>, r: BallResult): Stroke | undefined {
 	if (!c?.v || r.byes || r.extra === "wide") return undefined;
 	const landing = flightPath(c.from, c.v).at(-1) as Vec3;
 	return {
@@ -106,6 +108,7 @@ function stroke({ contact: c, stop }: Partial<Trace>, r: BallResult): Stroke | u
 		angle: cm(c.angle),
 		landing: spot(landing),
 		end: spot(stop ?? landing),
+		walls: walls?.map(spot),
 		carry: r.metres ?? cm(carry(c.from, c.v)),
 		elevation: cm(c.elevation),
 		kmh: Math.round(exitSpeed(c.v)),
@@ -178,6 +181,7 @@ export class Analytics {
 					if (line && finite(line.x, line.y)) b.line = line;
 					if (
 						s &&
+						(s.walls === undefined || (Array.isArray(s.walls) && s.walls.every((p) => finite(p?.x, p?.z)))) &&
 						finite(s.angle, s.carry, s.elevation, s.kmh, ...[s.contact, s.landing, s.end].flatMap((p) => [p?.x, p?.z]))
 					)
 						b.stroke = s;

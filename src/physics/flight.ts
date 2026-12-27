@@ -1,6 +1,6 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
 import { BALL_R, type Ball, type Sample } from "../sim/ballistics.ts";
-import { type Boundary, OVAL } from "../sim/boundary.ts";
+import { ALLEY, type Boundary, LANE, OVAL, WALL_RESTITUTION } from "../sim/boundary.ts";
 import { rapier } from "./rapier.ts";
 
 export const STEP = 1 / 120;
@@ -53,7 +53,7 @@ export interface Flight {
 	path: Sample[];
 	/** x, y, z every `STEP` seconds, carrying on past the rope into the boards. */
 	track: Float32Array;
-	bounces: { t: number; speed: number }[];
+	bounces: { t: number; speed: number; wall?: { x: number; z: number } }[];
 	/** Seconds until it crosses the rope, if it does. */
 	rope?: number;
 }
@@ -97,11 +97,30 @@ export function flight(b: Ball, maxT = 9, boundary: Boundary = OVAL): Flight {
 	let count = b.bounces;
 	let rope: number | undefined;
 	let last = n;
+	const wall = boundary === ALLEY ? LANE.x - BALL_R : Infinity;
 	for (let i = 0; i <= n; i++) {
-		const x = track[i * 3] as number;
+		let x = track[i * 3] as number;
 		const y = track[i * 3 + 1] as number;
 		const z = track[i * 3 + 2] as number;
 		const t = i * STEP;
+		// Resolve the side hit here so free flight, rolling and a simultaneous
+		// ground bounce all use the same wall and the same predicted track.
+		if (rope === undefined && Math.abs(x) > wall && x * v.x > 0) {
+			const side = Math.sign(x);
+			const previousX = i ? (track[i * 3 - 3] as number) : x;
+			const fraction = x === previousX ? 0 : Math.max(0, (side * wall - previousX) / (x - previousX));
+			const previousZ = i ? (track[i * 3 - 1] as number) : z;
+			const hitZ = previousZ + (z - previousZ) * fraction;
+			// At a corner, let the first line crossed decide the play.
+			if (Math.abs(hitZ) < LANE.z) {
+				x = side * wall - (x - side * wall) * WALL_RESTITUTION;
+				track[i * 3] = x;
+				bounces.push({ t, speed: Math.abs(v.x), wall: { x: side * LANE.x, z: hitZ } });
+				count++;
+				v.x *= -WALL_RESTITUTION;
+				v.z *= 0.94;
+			}
+		}
 		const speed = Math.hypot(v.x, v.y, v.z);
 		// A ball lobbed back from hands beyond the rope is on its way in.
 		const outward = boundary.outward({ x, z }, v);

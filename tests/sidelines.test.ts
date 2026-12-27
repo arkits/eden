@@ -4,7 +4,7 @@ import { BOARDS } from "../src/physics/flight.ts";
 import { JETS } from "../src/render/pyro.ts";
 import { type Item, type Person, PLATFORMS, sidelines } from "../src/render/sidelines.ts";
 import { ROPE_X, ROPE_Z } from "../src/sim/ballistics.ts";
-import { ALLEY } from "../src/sim/boundary.ts";
+import { laneGap } from "../src/sim/boundary.ts";
 
 /** Metres outside an ellipse, near enough this close to it. */
 const beyond = (p: { x: number; z: number }, rx: number, rz: number) =>
@@ -15,7 +15,7 @@ for (const venue of Object.keys(VENUES) as VenueId[])
 		const { items, people } = sidelines(venue);
 		if (venue === "gully") {
 			for (const p of [...items, ...people]) {
-				expect(ALLEY.gap(p)).toBeLessThan(-1.4);
+				expect(laneGap(p)).toBeLessThan(-1.4);
 				expect(Math.abs(p.z)).toBeLessThan(20);
 			}
 		} else {

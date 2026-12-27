@@ -263,6 +263,7 @@ export interface Detail {
 	checked?: boolean;
 	/** Where the stroke ended. */
 	stop?: Spot;
+	walls?: Spot[];
 }
 type Miss = "bowled" | "pads" | "keeper" | "stumped" | "playedOn";
 
@@ -1867,7 +1868,7 @@ export class Director {
 				if (e.type === "catch" || e.type === "grab") {
 					const height = e.fielder.plan?.height ?? 1;
 					const bounced = e.type === "grab";
-					const claim = bounces === 1 && play.t - bouncedAt < 0.1 && height < 0.25 && c.elevation > 3;
+					const claim = !play.walls && bounces === 1 && play.t - bouncedAt < 0.1 && height < 0.25 && c.elevation > 3;
 					if (bounced ? claim : height < 0.35) {
 						low = { by: stage.fielder(e.fielder.player.id), at: stage.ball.position.clone(), height, bounced };
 						stage.recorder.mark("moment");
@@ -1892,14 +1893,14 @@ export class Director {
 
 		this.wander(s, 0);
 
-		const { stop } = play;
+		const { stop, walls } = play;
 		const result = scorePlay(play, loose ? undefined : c, d, loose?.off);
 		if (nick?.doubt && play.caught?.role === "keeper") {
 			const catcher = play.caught.player;
 			const { out, checked } = await this.decide(s, nick);
 			return out
-				? this.finishBall(s, result, { contact: c, delivery: d, edgeBehind: true, catcher, checked, stop })
-				: this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d, beaten: true, stop });
+				? this.finishBall(s, result, { contact: c, delivery: d, edgeBehind: true, catcher, checked, stop, walls })
+				: this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d, beaten: true, stop, walls });
 		}
 		let checked = false;
 		const { race } = play;
@@ -1944,6 +1945,7 @@ export class Director {
 			end: play.runout?.end,
 			checked,
 			stop,
+			walls,
 		});
 	}
 
@@ -1958,6 +1960,9 @@ export class Director {
 		const { audio, stage, hud } = this;
 		const pan = clamp(-stage.ball.position.x / 60, -0.7, 0.7);
 		switch (e.type) {
+			case "wall":
+				audio.sfx("pad", clamp(e.speed / 16, 0.14, 0.85), -Math.sign(stage.ball.position.x) * 0.65);
+				break;
 			case "bounce":
 				if (e.speed > 9) audio.sfx("bounce", 0.18, pan);
 				if (e.speed > 7) stage.fx.pitchBounce(stage.ball.position, e.speed, this.o.venue);
