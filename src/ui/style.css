@@ -433,10 +433,16 @@ button {
 	position: absolute;
 	left: 0;
 	bottom: 100%;
-	width: min(31vh, 42vw);
-	overflow: visible;
+	width: min(25vh, 38vw);
+	aspect-ratio: 1;
+	overflow: hidden;
 	transform: translateX(100vw);
 	filter: drop-shadow(0 2px 2px #0005);
+}
+
+.lower .duck img {
+	display: block;
+	width: 400%;
 }
 
 /* Keep the whole walk above the score on short screens. */
@@ -451,6 +457,9 @@ button {
 	}
 }
 @media (max-height: 520px) and (min-width: 540px) {
+	.strip:has(~ .lower .duck) {
+		top: max(calc(var(--u) * 2), env(safe-area-inset-top));
+	}
 	.lower:has(.duck) {
 		display: flex;
 	}

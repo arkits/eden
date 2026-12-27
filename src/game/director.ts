@@ -87,7 +87,7 @@ import {
 	type RecordOutcome,
 } from "../sim/rules.ts";
 import { FLIGHT_RATE, flightPath } from "../sim/stats.ts";
-import { duckWalk } from "../ui/duck.ts";
+import { DuckWalk } from "../ui/duck.ts";
 import type { FieldEditor } from "../ui/fieldEditor.ts";
 import { type Hud, howOut, reviewsLeft } from "../ui/hud.ts";
 import { Backlift } from "./backlift.ts";
@@ -3031,6 +3031,7 @@ export class Director {
 	private async wicket(s: BallScene, r: BallResult, card: BatterCard, x: Detail, hatTrick: boolean, strip?: Strip) {
 		const { stage, hud, audio, match: m, clock } = this;
 		const how = r.wicket?.how;
+		const duck = card.runs === 0 ? new DuckWalk() : undefined;
 		const team = s.i.bowling;
 		hud.skippable(true);
 		void audio.music("sting_wicket");
@@ -3137,7 +3138,7 @@ export class Director {
 					return this.skipped || Math.abs(gone.group.position.x) > 20;
 				})
 				.catch(() => {});
-			const duck = card.runs === 0 ? duckWalk(lower) : undefined;
+			if (duck) lower.append(duck.element);
 			const duration = 3.4;
 			const quackAt = 1.05;
 			let elapsed = 0;
@@ -3147,7 +3148,7 @@ export class Director {
 					if (this.skipped) return true;
 					if (duck && elapsed < quackAt && elapsed + dt >= quackAt) stopQuack = audio.sfx("quack", 0.48);
 					elapsed += dt;
-					duck?.(elapsed / duration, elapsed - quackAt);
+					duck?.step(elapsed / duration, elapsed - quackAt);
 					return elapsed >= duration;
 				});
 			} finally {
