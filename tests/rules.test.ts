@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dist2d } from "../src/core/math.ts";
 import { CREASE_Z, STUMPS_Z } from "../src/sim/ballistics.ts";
 import { type FieldPreset, keeperSpot, outsideCircle, type Position, placeField } from "../src/sim/field.ts";
-import { type BallResult, Match, oversText } from "../src/sim/rules.ts";
+import { type BallResult, ballLabel, Match, oversText } from "../src/sim/rules.ts";
 
 /** Bowl balls, changing the bowler whenever the laws require it. */
 function play(m: Match, ...balls: (number | BallResult)[]) {
@@ -21,6 +21,17 @@ const out = (how: "bowled" | "caught" | "runout", who: "striker" | "nonStriker" 
 });
 
 describe("scoring", () => {
+	it("counts the wide when a batter is stumped off one", () => {
+		const m = new Match(20, "ind");
+		play(m, { runs: 0, extra: "wide", wicket: { how: "stumped", who: "striker" } });
+		const i = m.current;
+		expect([i.runs, i.wickets, i.balls, i.extras.wides]).toEqual([1, 1, 0, 1]);
+		expect(i.batters[0]?.out?.how).toBe("stumped");
+	});
+	it("labels a bye nobody ran as a dot ball", () => {
+		expect(ballLabel({ runs: 0, byes: "legbye" })).toBe("•");
+		expect(ballLabel({ runs: 2, byes: "legbye" })).toBe("2lb");
+	});
 	it("counts runs, boundaries and balls", () => {
 		const m = new Match(20, "ind");
 		play(m, 1, 4, 6, 0, 2);

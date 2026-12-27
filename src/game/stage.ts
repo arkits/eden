@@ -136,6 +136,8 @@ export class Stage {
 		for (const a of this.batters.values()) a.dispose();
 		this.fielders.clear();
 		this.batters.clear();
+		// The same names may be back, but not the same bodies.
+		this.castKey = "";
 		TEAMS[team].players.forEach((p, i) => {
 			const a = this.kit.create(p.role === "wk" ? "keeper" : "fielder", team, p);
 			a.play("ready", { fade: 0, from: (i * 0.37) % 2 });

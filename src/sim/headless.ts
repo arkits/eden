@@ -119,7 +119,12 @@ export function simulateBall(
 		return m.record({ runs: 0, kmh, extra, wicket: { how: "bowled", who: "striker" } });
 	if (hit === "stumped" && m.canBeOut("stumped", extra)) {
 		const wk = TEAMS[i.bowling].players.find((p) => p.role === "wk") as Player;
-		return m.record({ runs: 0, kmh, extra, wicket: { how: "stumped", who: "striker", fielder: wk.short } });
+		return m.record({
+			runs: 0,
+			kmh,
+			extra: wide ? "wide" : undefined,
+			wicket: { how: "stumped", who: "striker", fielder: wk.short },
+		});
 	}
 	if (hit === "pads") {
 		const offered = c.shot !== "leave";

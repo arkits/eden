@@ -10,6 +10,7 @@ import {
 	playShot,
 	readBall,
 	steer,
+	suitability,
 	timingCue,
 	timingSpread,
 	UNUSUAL,
@@ -126,6 +127,14 @@ test("a ball lofted straight back is scooped when it is full and ramped when it 
 	// Up and square are what they always were.
 	for (const angle of [0, 45, -60, 90])
 		expect(chooseShot(steer("loft", angle, pace, [], 1), pace)).not.toMatch(UNUSUAL);
+});
+
+test("a ball at the batter's toes is too low to scoop", () => {
+	const ball: BallAtBat = { x: 0.1, y: 0.35, len: 1, speed: 36, kmh: 140 };
+	expect(suitability("scoop", ball)).toBe(1);
+	expect(suitability("scoop", { ...ball, y: 0.1 })).toBeLessThan(0.1);
+	// Driving it is still on.
+	expect(suitability("drive_straight", { ...ball, y: 0.1 })).toBe(1);
 });
 
 test("square on the off side a full ball from a spinner is reverse swept, or hit left-handed", () => {
