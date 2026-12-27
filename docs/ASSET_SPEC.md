@@ -99,7 +99,7 @@ start each one back by its own `rootMotion` at `touch`. For `hug_side` and `back
 
 ## Stadiums: `public/models/stadiums/<id>/`
 
-All five grounds support day and night matches. The last three adapt real venues to Eden’s field dimensions and use fictional names in the game.
+All six grounds support day and night matches. Grounds 3–5 adapt real venues to Eden’s field dimensions and use fictional names in the game.
 
 1. **`marine`** - "Marine Bay Stadium, Mumbai". Night by default. Modern two-tier concrete-and-steel bowl,
    white tensile cantilever roof with visible trusses, LED ribbon boards, glass media centre at one
@@ -115,9 +115,16 @@ All five grounds support day and night matches. The last three adapt real venues
 5. **`newlands`** - Table Mountain Oval, Cape Town. Low stands, lawn terraces and broadleaf trees
    frame a view of Table Mountain and Devil’s Peak.
 
-Per stadium:
+6. **`gully`** - Gully, Mumbai. A chalked asphalt lane runs through a market square. Shutters behind the
+   wickets serve as sight screens, and painted traffic barriers follow the 72/76 m board ellipse.
+   Spectators sit on shop steps, balconies and rooftops. This layout uses about 175k triangles and
+   1,500 spectator positions. After caching the shared textures, run
+   `blender -b --factory-startup --python-exit-code 1 -P tools/blender/env_gully.py` from the project root.
+   The shop signs use Pillow with DejaVu Sans Bold and Noto Sans Devanagari Bold.
 
-- `stadium.glb`: architecture only, **no playing surface** (the game draws grass, pitch, rope and sky).
+Shared stadium format, with the street layout exceptions above:
+
+- `stadium.glb`: architecture only, **no playing surface** (the game draws the playing surface, rope and sky).
   Ground outside the rope to the stands (concourse, brick path, drains) is included, starting from the
   72/76 ellipse. 300-450k tris, 12 MB max compressed, at most 40 materials and 80 draw calls: join by
   material. Trim sheets/tiling textures at real texel density. Bake ambient occlusion into vertex colour

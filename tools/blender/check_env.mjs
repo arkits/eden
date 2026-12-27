@@ -141,17 +141,16 @@ function checkUV(part, mode) {
 		}
 	}
 }
-for (const city of ["marine", "shalimar", "lords", "mcg", "newlands"]) {
+for (const city of ["marine", "shalimar", "lords", "mcg", "newlands", "gully"]) {
+	const street = city === "gully";
 	const path = base + "stadiums/" + city + "/";
 	const { groups, materials, calls, tris, size } = await load(path + "stadium.glb");
 	checkLighting(groups);
-	assert(materials <= 40 && calls <= 80 && tris >= 300000 && tris <= 450000 && size <= 12000000);
+	assert(materials <= 40 && calls <= 80 && tris >= (street ? 150000 : 300000) && tris <= 450000 && size <= 12000000);
 	const required = {
 		Screen_1: "Screen",
 		Screen_2: "Screen",
-		Boards_Inner: "Boards",
-		SightScreen_N: "Sight",
-		SightScreen_S: "Sight",
+		...(street ? { Precast: "Precast" } : { Boards_Inner: "Boards", SightScreen_N: "Sight", SightScreen_S: "Sight" }),
 		Lamps: "Lamps",
 		Glass: "Glass",
 		Flags: "Flags",
@@ -164,7 +163,7 @@ for (const city of ["marine", "shalimar", "lords", "mcg", "newlands"]) {
 	if (city === "marine") {
 		required.Ribbon = "Ribbon";
 		required.Bay = "Bay";
-	} else if (city === "shalimar") assert(!groups.has("Ribbon"));
+	} else if (city === "shalimar" || street) assert(!groups.has("Ribbon"));
 	else required.Ribbon = "Ribbon";
 	for (const [name, m] of Object.entries(required)) {
 		const g = groups.get(name);
@@ -207,7 +206,7 @@ for (const city of ["marine", "shalimar", "lords", "mcg", "newlands"]) {
 	const key = (x, z) => x * 1000 + z;
 	const seats = await readFile(path + "seats.bin");
 	const count = seats.length / 16;
-	assert(Number.isInteger(count) && count >= 18000 && count <= 28000);
+	assert(Number.isInteger(count) && (street ? count >= 1000 && count <= 2500 : count >= 18000 && count <= 28000));
 	const rows = [];
 	for (let i = 0; i < count; i++) {
 		const [x, y, z, yaw] = [0, 4, 8, 12].map((j) => seats.readFloatLE(i * 16 + j));
@@ -241,13 +240,14 @@ for (const city of ["marine", "shalimar", "lords", "mcg", "newlands"]) {
 						for (const row of bins.get(key(x, z)) || []) {
 							if (!covers(a, b, c, row.x, row.z)) continue;
 							if (name === "Seats" && Math.abs(row.y - a.y) < 0.01) row.pan = true;
-							if (name === "Precast" && Math.abs(row.y - a.y - 0.445) < 0.01) row.terrace = true;
+							// At Gully, spectators sit directly on the precast stoops and parapets.
+							if (name === "Precast" && Math.abs(row.y - a.y - (street ? 0 : 0.445)) < 0.01) row.terrace = true;
 						}
 			}
 		}
-	const missing = rows.filter((r) => !r.pan || !r.terrace);
+	const missing = rows.filter((r) => (!street && !r.pan) || !r.terrace);
 	assert(!missing.length, JSON.stringify([missing.length, ...missing.slice(0, 3)]));
-	console.log(`  ${count} occupied seat pans on terraces, ${lights.length} light banks, clear camera rays`);
+	console.log(`  ${count} spectator positions, ${lights.length} light banks, clear camera rays`);
 }
 for (const name of ["stumps", "sidelines"]) {
 	const { groups, tris } = await load(base + "props/" + name + ".glb");
