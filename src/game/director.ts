@@ -8,6 +8,7 @@ import { crowdSides, VENUES, type Venue, type VenueId } from "../data/venues.ts"
 import type { BallReport } from "../profile.ts";
 import { type BowlingClip, bowlingClip } from "../render/bowling.ts";
 import { type Actor, contactAt, rootAt } from "../render/players.ts";
+import { RATE } from "../render/replay.ts";
 import {
 	aiField,
 	aiPickBowler,
@@ -1882,6 +1883,22 @@ export class Director {
 					}
 				}
 				this.onPlayEvent(e, play, s, c, loose?.off);
+				if (e.type === "boundary" && !loose && stage.glass) {
+					const view = stage.glass.start(e, Math.random());
+					if (view) {
+						overhead = false;
+						stage.holdBall();
+						stage.ball.clearTrail();
+						stage.camera.cut(() => view);
+					}
+				}
+			}
+			if (stage.glass?.advance(gdt, stage.ball.position)) {
+				// Capture runs after this callback. Mark the first frame with the ball inside.
+				stage.recorder.mark("glass", 1 / RATE);
+				stage.ball.object.visible = false;
+				stage.camera.shake(0.25);
+				audio.glassBreak();
 			}
 			const p = stage.ball.position;
 			stage.world.setFocus(clamp(p.x, -74, 74), clamp(p.z, -76, 76), 16);
@@ -3042,7 +3059,10 @@ export class Director {
 		return {
 			shot: () => {
 				recorder.pose(contact);
-				const path = flightPath(stage.ball.position, v);
+				const impact = recorder.at("glass");
+				const path =
+					(impact !== undefined ? recorder.path(stage.ball.object, contact, impact, FLIGHT_RATE) : undefined) ??
+					flightPath(stage.ball.position, v);
 				const end = path.at(-1) as Vec3;
 				guides.showSixArc(path, metres);
 				hud.sixBadge({ metres, kmh: exitSpeed(v) });

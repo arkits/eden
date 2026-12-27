@@ -84,6 +84,18 @@ export class Recorder {
 		this.draw(f, f, 0);
 	}
 
+	/** Follow a loose object through a recorded collision without re-posing the cast. */
+	path(object: THREE.Object3D, from: number, to: number, rate: number) {
+		const at = this.loose.indexOf(object);
+		if (at < 0 || this.frames.length < 2 || to <= from) return;
+		const offset = this.stride - (this.loose.length - at) * 8;
+		const count = Math.ceil((to - from) * rate);
+		return Array.from({ length: count + 1 }, (_, i) => {
+			const [a, b, k] = this.around(Math.min(from + i / rate, to));
+			return new THREE.Vector3().fromArray(a, offset).lerp(new THREE.Vector3().fromArray(b, offset), k);
+		});
+	}
+
 	/** Pose everything as it was `t` seconds into the recording. */
 	pose(t: number) {
 		if (this.frames.length < 2) return;

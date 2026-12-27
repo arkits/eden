@@ -9,6 +9,7 @@ import { BallView } from "../render/ballview.ts";
 import { Field } from "../render/field.ts";
 import { FieldEffects } from "../render/fx.ts";
 import { Guides } from "../render/guides.ts";
+import { GullyGlass } from "../render/gullyGlass.ts";
 import { type Actor, OFFICIALS, PlayerKit } from "../render/players.ts";
 import { PracticeGround } from "../render/practice.ts";
 import type { Quality } from "../render/quality.ts";
@@ -53,6 +54,7 @@ export class Stage {
 	readonly wickets: { striker: Wicket; bowler: Wicket };
 	readonly ball: BallView;
 	readonly guides = new Guides();
+	readonly glass?: GullyGlass;
 	/** Physics for whatever is loose: ball, stumps, bails. */
 	readonly arena: Arena;
 	readonly camera: CameraRig;
@@ -102,6 +104,11 @@ export class Stage {
 			this.wickets.bowler.group,
 			this.guides.group,
 		);
+		if (this.venue === "gully") {
+			this.glass = new GullyGlass();
+			this.stadium.group.add(this.glass.frames);
+			scene.add(this.glass.damage);
+		}
 		TemporalScenePass.backdrop(this.stadium.group);
 		TemporalScenePass.backdrop(this.field.group);
 		if (this.stadium.pyro) scene.add(this.stadium.pyro.object);
@@ -266,6 +273,7 @@ export class Stage {
 			]);
 		}
 		this.filmedFar = this.farEnd;
+		this.glass?.reset();
 		this.recorder.start();
 	}
 	private dropFilmed() {
@@ -296,6 +304,7 @@ export class Stage {
 		this.time += dt;
 		if (this.replayAt !== undefined) {
 			this.recorder.pose(this.replayAt);
+			this.glass?.draw(this.replayAt - (this.recorder.at("glass") ?? Infinity));
 		} else {
 			const ball = this.ball.object.visible ? this.ball.position : undefined;
 			for (const a of this.allActors) {
@@ -315,6 +324,7 @@ export class Stage {
 				this.ball.clearTrail();
 			}
 			this.recorder.capture(gdt);
+			this.glass?.draw(this.inNets ? -1 : undefined);
 		}
 		this.wickets.striker.update(this.time);
 		this.wickets.bowler.update(this.time);

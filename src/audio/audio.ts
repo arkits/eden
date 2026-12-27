@@ -313,6 +313,25 @@ export class AudioDesk {
 		this.puff(this.filter("bandpass", s.slap, 0.9), s.seconds, s.gain);
 		this.knock(s.thump, s.seconds, s.gain * 0.7);
 	}
+	/** A hard snap followed by overlapping, high-pitched tinkles as the pieces scatter. */
+	glassBreak() {
+		const { ctx } = this;
+		if (!ctx) return;
+		this.knock(320, 0.09, 0.45);
+		this.puff(this.filter("highpass", 1850), 0.31, 0.65);
+		for (let i = 0; i < 26; i++) {
+			const ring = ctx.createOscillator();
+			ring.frequency.value = 1750 + Math.random() * 5900;
+			const start = ctx.currentTime + (i / 26) ** 2 * 0.63;
+			const end = start + 0.08 + Math.random() * 0.23;
+			const gain = ctx.createGain();
+			gain.gain.setValueAtTime(0.07 * (1 - i / 30), start);
+			gain.gain.exponentialRampToValueAtTime(0.0001, end);
+			ring.connect(gain).connect(this.buses.sfx);
+			ring.start(start);
+			ring.stop(end);
+		}
+	}
 	/** The bowler lets go of the ball. `kmh` is their usual pace. */
 	exertion(kmh: number, effort: number) {
 		const { ctx } = this;
