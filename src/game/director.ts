@@ -1788,6 +1788,8 @@ export class Director {
 			const p = stage.ball.position;
 			stage.world.setFocus(clamp(p.x, -74, 74), clamp(p.z, -76, 76), 16);
 			this.radar(s, this.o.human !== undefined, undefined, p);
+			const chance = human ? play.opening : undefined;
+			hud.runCue(chance && { chance, again: play.running || play.runs > 0 });
 			audio.footsteps(play.running ? 0.8 : play.interceptor && play.interceptor.speed > 4 ? 0.35 : 0);
 			return play.dead;
 		});
@@ -1795,6 +1797,7 @@ export class Director {
 		audio.footsteps(0);
 		live.settle();
 		hud.hints(undefined);
+		hud.runCue(undefined);
 		this.radar(s, false);
 
 		this.wander(s, 0);

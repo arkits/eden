@@ -553,6 +553,55 @@ button {
 	gap: calc(var(--u) * 0.8);
 	align-items: center;
 }
+/* There is a run to be had. Above the score, and below what the stroke was worth. */
+.run-cue {
+	position: absolute;
+	left: 50%;
+	bottom: calc(var(--u) * 13.5);
+	transform: translateX(-50%);
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 0.9);
+	padding: calc(var(--u) * 0.7) calc(var(--u) * 1.2);
+	background: #07130de0;
+	border-bottom: calc(var(--u) * 0.3) solid var(--cue);
+	white-space: nowrap;
+	--cue: var(--pak-2);
+}
+.run-cue.risky {
+	--cue: #ff8b7e;
+}
+.run-cue b {
+	font-weight: 800;
+	font-size: calc(var(--u) * 2.4);
+	line-height: 1;
+}
+.run-cue small {
+	font-weight: 700;
+	font-size: calc(var(--u) * 1.7);
+	line-height: 1;
+	color: var(--cue);
+}
+.run-cue kbd {
+	font-size: calc(var(--u) * 2);
+	background: var(--cue);
+}
+/* No room under what the stroke was worth, so it goes over it. */
+@media (max-height: 520px) {
+	.run-cue {
+		bottom: calc(var(--u) * 17.5);
+	}
+}
+.is-touch .run-cue .keys {
+	display: none;
+}
+:root:has(.run-cue) .pads button.run {
+	background: var(--pak-2);
+	color: var(--ink);
+}
+:root:has(.run-cue.risky) .pads button.run {
+	background: #ff8b7e;
+}
 kbd {
 	font: 700 calc(var(--u) * 1.5) / 1 var(--sans);
 	background: var(--ivory);
@@ -3045,7 +3094,10 @@ kbd.face {
 		right: 8px;
 		bottom: calc(var(--u) * 40);
 	}
-	.is-touch :is(.meter, .footwork) {
+	.run-cue {
+		bottom: calc(var(--u) * 21.5);
+	}
+	.is-touch :is(.meter, .footwork, .run-cue) {
 		bottom: calc(var(--u) * 20.5 + 146px);
 	}
 	.strip {

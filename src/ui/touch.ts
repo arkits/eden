@@ -56,7 +56,7 @@ export function touchControls(root: HTMLElement, input: Input): () => void {
 			{ class: "pads" },
 			pad("Defend", "defend"),
 			pad("Loft", "loft"),
-			pad("Run", "run"),
+			pad("Run", "run", "run"),
 			pad("Hit / Bowl", "ground", "main"),
 		),
 	);

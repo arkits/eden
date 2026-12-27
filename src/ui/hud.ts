@@ -69,6 +69,8 @@ export class Hud {
 	});
 	protected readonly emit: (a: Action) => void;
 	private readonly mode: HudMode;
+	/** The call for a run on screen, if there is one. */
+	private cued?: string;
 	/** Every ball of the match being shown, for the charts. */
 	analytics?: Analytics;
 
@@ -334,6 +336,23 @@ export class Hud {
 		this.show(
 			"hints",
 			rows && h("div", { class: "hints" }, ...rows.map(([k, t]) => h("div", null, key(k), h("span", null, t)))),
+		);
+	}
+	/** There is a run on: which key calls it, and whether it is a safe one. */
+	runCue(cue: { chance: "safe" | "risky"; again: boolean } | undefined) {
+		const now = cue && `${cue.chance} ${cue.again}`;
+		if (now === this.cued) return;
+		this.cued = now;
+		this.show(
+			"run",
+			cue &&
+				h(
+					"div",
+					{ class: `run-cue ${cue.chance}` },
+					key("run"),
+					h("b", null, cue.again ? "Run another" : "Run"),
+					h("small", null, cue.chance === "safe" ? "Safe" : "Risky"),
+				),
 		);
 	}
 	/** Which way the batter is going to move, until the ball is hit. */

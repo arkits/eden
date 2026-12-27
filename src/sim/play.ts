@@ -161,6 +161,11 @@ export interface PlayOptions {
 
 export const RUN_TIME = 3.05;
 const TURN_TIME = 0.32;
+/** How long the batters watch the ball before they think about a run. */
+const THINK = 0.35;
+/** Seconds in hand that leave the player time to react and still get home, and the fewest worth a try. */
+const SURE = 0.3;
+const PUSH = -0.2;
 /** Share of the run at which the bat is over the crease. */
 const HOME = 0.985;
 /** Seconds to sweep the bails off with the ball in hand. */
@@ -355,7 +360,7 @@ export class Play {
 	private deadAt = Infinity;
 	private readonly o: PlayOptions;
 	private readonly events: PlayEvent[] = [];
-	private thinkAt = 0.35;
+	private thinkAt = THINK;
 	/** Nobody makes a complete hash of it: this many mistakes in one passage of play. */
 	private mistakes = 2;
 	/** The catch being completed on the rope, if there is one. */
@@ -636,13 +641,28 @@ export class Play {
 		return this.gatherTime(c.p, heading, Math.min(STOOP, d * 1.5)) + (c.dive ? 0.85 : 0);
 	}
 
+	/** Seconds the batters would have in hand on the next run, as they judge it. */
+	private spare() {
+		if (this.boundary || this.headingForBoundary) return -Infinity;
+		if (this.catchable && !this.dropped && !this.holder) return -Infinity;
+		const left = this.running ? (1 - this.progress) * RUN_TIME + TURN_TIME : 0;
+		return this.threat() - left - RUN_TIME;
+	}
+
 	/** Should the batters take the next run? */
 	safeRun(margin: number) {
-		if (this.boundary || this.headingForBoundary) return false;
-		if (this.catchable && !this.dropped && !this.holder) return false;
-		const left = this.running ? (1 - this.progress) * RUN_TIME + TURN_TIME : 0;
 		// With their backs to the ball on the way back, they want to be surer.
-		return this.threat() > left + RUN_TIME + margin + (this.runs > 0 || this.running ? 1.2 : 0);
+		return this.spare() > margin + (this.runs > 0 || this.running ? 1.2 : 0);
+	}
+
+	/** Whether calling now would get them another run, for telling the player. Undefined if not, or if it is already called. */
+	get opening(): "safe" | "risky" | undefined {
+		if (this.t < THINK || this.dead || this.deadAt < Infinity || this.back || this.caught) return undefined;
+		if (this.wanted >= Math.min(this.runs + (this.running ? 2 : 1), 4)) return undefined;
+		// It is back at the stumps, in somebody's hands.
+		if (this.holder && !this.carrying && this.grabbedAt > this.t) return undefined;
+		const spare = this.spare();
+		return spare > SURE ? "safe" : spare > PUSH ? "risky" : undefined;
 	}
 
 	update(dt: number) {

@@ -298,3 +298,43 @@ test("a run out says who was short, at which end and by how long", () => {
 	expect(outs).toBeGreaterThan(5);
 	for (const [what, n] of Object.entries(seen)) expect(n, what).toBeGreaterThan(0);
 }, 60_000);
+
+test("a run called when the player is told it is safe is made, and a risky one sometimes is not", () => {
+	const [ours, rng] = [TEAMS.ind.players, new Rng(5)];
+	const bowler = ours.find((p) => p.bowl)?.id as string;
+	const tally = { safe: { calls: 0, out: 0 }, risky: { calls: 0, out: 0 } };
+	for (let seed = 0; seed < 1500; seed++) {
+		const [a, v] = [rng.range(0, Math.PI * 2), rng.range(6, 27)];
+		const play = new Play({
+			rng: new Rng(seed),
+			from: { x: 0, y: 0.5, z: 8.7 },
+			v: { x: Math.sin(a) * v, y: rng.range(-2, 3), z: Math.cos(a) * v },
+			fielders: makeFielders(ours, bowler, placeField("balanced", 5, 1), keeperSpot(false, 1)),
+		});
+		const want = seed % 2 ? "safe" : "risky";
+		/** Seconds the player takes to see it. */
+		let react = 0.25;
+		let called = 0;
+		while (!play.dead) {
+			play.update(1 / 60);
+			if (play.caught || play.boundary || play.runout) expect(play.opening).toBeUndefined();
+			if (called || (play.opening !== want && react === 0.25)) continue;
+			react -= 1 / 60;
+			if (react > 0 && want === "safe") continue;
+			// Too late if the ball went dead in the meantime.
+			if (!play.opening) break;
+			called = play.runs + (play.running ? 2 : 1);
+			play.call();
+			expect(play.opening).toBeUndefined();
+		}
+		if (!called || play.boundary || play.overthrown) continue;
+		tally[want].calls++;
+		if (play.runout) tally[want].out++;
+		else expect(play.runs, `seed ${seed}`).toBe(called);
+	}
+	expect(tally.safe.calls).toBeGreaterThan(100);
+	expect(tally.safe.out / tally.safe.calls).toBeLessThan(0.02);
+	expect(tally.risky.calls).toBeGreaterThan(100);
+	expect(tally.risky.out / tally.risky.calls).toBeGreaterThan(0.02);
+	expect(tally.risky.out / tally.risky.calls).toBeLessThan(0.5);
+}, 60_000);
