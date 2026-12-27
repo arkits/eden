@@ -451,6 +451,16 @@ export class Director {
 			stage.camera.cut(this.confer([s.batActor, partner], [0, 1.4, -1.4], [3, 0, -3]));
 			return this.beat(seconds + 0.6);
 		}
+		if (who === "dugout") {
+			const { at, from } = stage.stadium.sidelines.dugout(s.i.batting, stage.farEnd);
+			const look = at.toArray();
+			const [x, y, z] = from.toArray();
+			// Drifting along the bench.
+			const by = this.dice.pick([0.05, -0.05]);
+			const [dx, dz] = [(at.z - z) * by, (x - at.x) * by];
+			stage.camera.cut(shots.glide([x - dx, y, z - dz], [x + dx, y, z + dz], look, look, 32, 4));
+			return this.beat(seconds + 0.4);
+		}
 		// Not the ones on the rope, who are looking away from every lens.
 		const field = s.fielders
 			.filter((f) => f.role === "field" && Math.hypot(f.x, f.z) < 50)

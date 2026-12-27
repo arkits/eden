@@ -1,13 +1,13 @@
 import type { Rng } from "../core/math.ts";
 
-/** Who the director can cut to between balls. `chat` is the two batters talking in the middle. */
-export type Cutaway = "bowler" | "striker" | "partner" | "keeper" | "fielder" | "captain" | "crowd" | "chat";
+/** Who the director can cut to between balls. `chat` is the two batters talking in the middle, `dugout` the rest of their side. */
+export type Cutaway = "bowler" | "striker" | "partner" | "keeper" | "fielder" | "captain" | "crowd" | "dugout" | "chat";
 
 /** What just happened. Numbers are weights. */
 const POOL = {
-	ball: { bowler: 4, striker: 4, partner: 2, fielder: 2, captain: 2, keeper: 1, crowd: 2, chat: 2 },
+	ball: { bowler: 4, striker: 4, partner: 2, fielder: 2, captain: 2, keeper: 1, crowd: 2, dugout: 1, chat: 2 },
 	beaten: { bowler: 5, striker: 4, keeper: 2 },
-	boundary: { bowler: 5, crowd: 4, partner: 2, captain: 2, chat: 2 },
+	boundary: { bowler: 5, crowd: 4, dugout: 2, partner: 2, captain: 2, chat: 2 },
 } satisfies Record<string, Partial<Record<Cutaway, number>>>;
 
 /** The next picture to cut to, never the one shown last. */

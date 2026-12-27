@@ -146,7 +146,7 @@ it("never cuts to the same picture twice running", () => {
 		last = next;
 		over = end;
 	}
-	expect(seenShots.size).toBe(12);
+	expect(seenShots.size).toBe(13);
 });
 
 it("only gives players between balls something to do that they have a clip for", () => {
