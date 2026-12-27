@@ -1591,10 +1591,9 @@ export class Actor {
 		const { x, y, z } = this.socketBat.worldToLocal(V().copy(p));
 		return { across: x, down: y, off: z };
 	}
-	/** Which way across the blade points, in the world. */
-	batAcross() {
-		this.group.updateWorldMatrix(true, true);
-		return V().setFromMatrixColumn(this.socketBat.matrixWorld, 0).normalize();
+	/** Turn a direction across, down and off the bat into one in the world. */
+	fromBat(v: THREE.Vector3) {
+		return v.transformDirection(this.socketBat.matrixWorld);
 	}
 	batTip(out = V()) {
 		return this.socketBat.localToWorld(out.set(0, 0.62, 0));

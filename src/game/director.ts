@@ -143,8 +143,9 @@ const THROUGH: Partial<Record<ShotName, number>> = {
 const CHARGE = /^(loft|slog_mid|drive)/;
 /** Seconds a side has to ask for a review. */
 const REVIEW_TIME = 15;
-/** Metres of the drawn bat, from the top of the handle to the toe and across the blade. */
-const [BAT_LENGTH, BAT_WIDTH] = [0.86, 0.11];
+/** Metres across the drawn bat, and down it from the top of the handle to the part of the blade that a ball may pass. */
+const BAT_WIDTH = 0.11;
+const BLADE: [number, number] = [0.4, 0.8];
 /** A run-out goes upstairs when the batter is short, or home, by less than this many seconds. */
 const CHECK = { short: 0.12, home: 0.3 };
 
@@ -1218,6 +1219,8 @@ export class Director {
 		stage.guides.hideAll();
 		hud.hints(undefined);
 		stage.recorder.mark("contact");
+		// When the bat gets there, which is not when the ball does if the stroke was mistimed.
+		stage.recorder.mark("swing", swingEnd - t);
 		const c = contact as unknown as Contact;
 
 		if (c.v) return this.livePlay(s, d, c, hitAt);
@@ -2089,12 +2092,12 @@ export class Director {
 		hud.wipe(side);
 		await clock.wait(0.36);
 		const live = this.rewind("Third umpire");
-		const hit = settled ? this.besideBat(s, a.sound === "edge") : (recorder.at("contact") ?? 0);
+		const hit = settled ? this.besideBat(s, a.edge) : (recorder.at("contact") ?? 0);
 		recorder.pose(hit);
 		const { x, y, z } = ball.position;
 		stage.replayAt = hit - 0.12;
 		recorder.pose(stage.replayAt);
-		stage.camera.cut(shots.fixed(this.mainAt(s.arm), settled ? [x, y, z] : [x * 0.5, 0.7, z], 1.5));
+		stage.camera.cut(shots.fixed(this.mainAt(s.arm), settled ? [x, y, z] : [x * 0.5, 0.7, z], settled ? 0.8 : 1.5));
 		await this.until((dt) => {
 			const t = (stage.replayAt as number) + dt * 0.09;
 			stage.replayAt = t;
@@ -2120,25 +2123,33 @@ export class Director {
 	 * Put the edge of the bat against the ball in every replay, or a clear gap between them: the stroke was drawn before
 	 * it was known how close it had to be. Returns when the ball is level with the bat.
 	 */
-	private besideBat({ batActor, side }: BallScene, touch: boolean): number {
+	private besideBat({ batActor, side }: BallScene, touched: Appeal["edge"]): number {
 		const { recorder, ball } = this.stage;
-		let at = recorder.at("contact") ?? 0;
+		const contact = recorder.at("contact") ?? 0;
+		// A mistimed stroke comes through before the ball or after it, which no umpire would need to look at twice.
+		const moved = { actor: batActor, by: new THREE.Vector3(), later: (recorder.at("swing") ?? contact) - contact };
+		recorder.moved = moved;
+		const space = BAT_WIDTH / 2 + BALL_R + (touched ? -0.004 : 0.035);
+		let at = contact;
 		let least = Number.POSITIVE_INFINITY;
-		for (let t = at - 0.08, end = at + 0.06; t <= end; t += 1 / 480) {
+		const by = new THREE.Vector3();
+		const need = new THREE.Vector3();
+		for (let t = contact - 0.08, end = contact + 0.06; t <= end; t += 1 / 480) {
 			recorder.pose(t);
-			const { off, down } = batActor.atBat(ball.position);
-			const gap = Math.hypot(off, Math.max(0, -down, down - BAT_LENGTH));
-			if (gap < least) [at, least] = [t, gap];
+			const { across, down, off } = batActor.atBat(ball.position);
+			// Across the bat is towards its outside edge for a right-hander. If it missed, take the edge it is nearer to, or the
+			// outside one if it is in the middle.
+			const missed = Math.abs(across) > 0.03 ? Math.sign(across) : side;
+			const edge = touched ? (touched === "outside" ? side : -side) : missed;
+			need.set(across - edge * space, down - clamp(down, ...BLADE), off);
+			const far = need.length();
+			if (far >= least) continue;
+			[at, least] = [t, far];
+			by.copy(batActor.fromBat(need)).multiplyScalar(far);
 		}
-		recorder.pose(at);
-		const { across } = batActor.atBat(ball.position);
-		const way = batActor.batAcross();
-		// The edge it is nearer to, or the outside one if it is in the middle.
-		const edge = Math.sign(Math.abs(across) > 0.03 ? across : way.x * side) || 1;
-		const want = edge * (BAT_WIDTH / 2 + BALL_R + (touch ? -0.004 : 0.035));
-		const by = way.multiplyScalar(across - want).clampLength(0, 0.35);
+		by.clampLength(0, 0.35);
 		by.y = clamp(by.y, -0.12, 0.12);
-		recorder.moved = { actor: batActor, by };
+		moved.by = by;
 		return at;
 	}
 

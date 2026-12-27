@@ -17,8 +17,8 @@ export class Recorder {
 	recording = false;
 	/** Named moments, in recorded seconds. */
 	readonly marks = new Map<string, number>();
-	/** Someone to show a little to one side of where they were, so that a close look agrees with the decision. */
-	moved?: { actor: Actor; by: THREE.Vector3 };
+	/** Someone to show a little to one side of where they were, and as they were `later`, so that a close look agrees with the decision. */
+	moved?: { actor: Actor; by: THREE.Vector3; later: number };
 
 	constructor(actors: Actor[], loose: THREE.Object3D[], seconds = 14) {
 		this.actors = actors;
@@ -38,8 +38,9 @@ export class Recorder {
 	stop() {
 		this.recording = false;
 	}
-	mark(name: string) {
-		if (this.recording && !this.marks.has(name)) this.marks.set(name, this.recorded);
+	/** Name this moment, or the one this many seconds later. */
+	mark(name: string, later = 0) {
+		if (this.recording && !this.marks.has(name)) this.marks.set(name, this.recorded + later);
 	}
 	get duration() {
 		return (this.frames.length - 1) / RATE;
@@ -84,12 +85,25 @@ export class Recorder {
 
 	/** Pose everything as it was `t` seconds into the recording. */
 	pose(t: number) {
-		const n = this.frames.length;
-		if (n < 2) return;
-		const f = Math.min(Math.max(t * RATE, 0), n - 1.001);
+		if (this.frames.length < 2) return;
+		this.draw(...this.around(t));
+		if (!this.moved) return;
+		const { actor, by, later } = this.moved;
+		const before = this.actors.slice(0, this.actors.indexOf(actor));
+		const [A, B, k] = this.around(t + later);
+		actor.loadPose(
+			A,
+			B,
+			before.reduce((s, a) => s + a.poseSize, 0),
+			k,
+		);
+		actor.group.position.add(by);
+	}
+	/** The frames before and after a time, and how far it is from one to the other. */
+	private around(t: number): [Float32Array, Float32Array, number] {
+		const f = Math.min(Math.max(t * RATE, 0), this.frames.length - 1.001);
 		const i = Math.floor(f);
-		this.draw(this.frames[i] as Float32Array, this.frames[i + 1] as Float32Array, f - i);
-		if (this.moved) this.moved.actor.group.position.add(this.moved.by);
+		return [this.frames[i] as Float32Array, this.frames[i + 1] as Float32Array, f - i];
 	}
 	private draw(A: Float32Array, B: Float32Array, k: number) {
 		const L = (j: number) => (A[j] as number) + ((B[j] as number) - (A[j] as number)) * k;

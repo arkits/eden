@@ -83,6 +83,8 @@ test("a thick edge is given at once, and a feather can be missed", () => {
 	const edge = (c: Partial<Contact>) => nickAppeal(contact({ quality: "edge", ...c }));
 	expect(edge({ error: 1.5 })).toMatchObject({ sound: "edge", truth: "out", given: 1, doubt: 0 });
 	expect(edge({ error: 1.9, elevation: 45 }).doubt).toBe(0);
+	expect(edge({ angle: 170 }).edge).toBe("outside");
+	expect(edge({ angle: -150 }).edge).toBe("inside");
 	const thin = edge({ error: 1.94 });
 	expect(thin.doubt).toBeGreaterThan(0.9);
 	expect(thin.given).toBeGreaterThan(0.6);

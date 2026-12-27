@@ -20,6 +20,8 @@ export type Sound = "edge" | "late" | "nothing";
 export interface Appeal {
 	kind: "lbw" | "behind";
 	sound: Sound;
+	/** The edge of the bat that the ball touched, if it touched one. */
+	edge?: "inside" | "outside";
 	/** Too close to overturn on umpire's call: whatever was given stands. */
 	truth: "out" | "not out" | "umpire's call";
 	/** Chance of the umpire raising the finger, with the naked eye. */
@@ -44,7 +46,8 @@ export function lbwAppeal(rng: Rng, c: Contact, track: LbwCheck): Appeal | undef
 	if (!track.out && !call && !rng.chance(0.22)) return undefined;
 	const lbw = { kind: "lbw", track, doubt: track.out || call ? 1 : 0.6 } as const;
 	// Now and then only the batter knows that there was bat on it first.
-	if (rng.chance(0.25 * near(c))) return { ...lbw, sound: "edge", truth: "not out", given: track.out ? 0.45 : 0.05 };
+	if (rng.chance(0.25 * near(c)))
+		return { ...lbw, sound: "edge", edge: "inside", truth: "not out", given: track.out ? 0.45 : 0.05 };
 	if (track.out) return { ...lbw, sound: "late", truth: "out", given: 0.9 };
 	return { ...lbw, sound: "late", truth: call ? "umpire's call" : "not out", given: call ? 0.5 : 0.05 };
 }
@@ -52,7 +55,8 @@ export function lbwAppeal(rng: Rng, c: Contact, track: LbwCheck): Appeal | undef
 /** An edge into the keeper's gloves. One that goes up in the air is nobody's idea of a doubtful one. */
 export function nickAppeal(c: Contact): Appeal {
 	const doubt = c.elevation > 20 ? 0 : clamp((c.error - PLAIN) / (MISSED - PLAIN), 0, 1);
-	return { kind: "behind", sound: "edge", truth: "out", given: 1 - 0.3 * doubt, doubt };
+	const edge = c.angle < 0 ? "inside" : "outside";
+	return { kind: "behind", sound: "edge", edge, truth: "out", given: 1 - 0.3 * doubt, doubt };
 }
 
 /** Past the bat and into the gloves. If it was close, the fielders may think that they heard something. */

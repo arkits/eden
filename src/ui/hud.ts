@@ -433,10 +433,10 @@ export class Hud {
 		el.querySelectorAll("i").forEach((b, k) => {
 			b.classList.toggle("on", k <= to);
 		});
-		(el.querySelector("p") as HTMLElement).textContent =
-			note ?? (to < N * 0.75 ? "" : heard === "edge" ? "Spike at the bat" : "No bat");
+		const p = el.querySelector("p") as HTMLElement;
+		p.textContent = note ?? (to < N * 0.75 ? "" : heard === "edge" ? "Spike at the bat" : "No bat");
 		if (verdict && !el.querySelector(".verdict"))
-			el.append(h("div", { class: `verdict shown ${verdict === "Out" ? "r" : "g"}` }, verdict));
+			p.before(h("div", { class: `verdict shown ${verdict === "Out" ? "r" : "g"}` }, verdict));
 	}
 	/** Seconds left to ask for a review, on a clock of its own or in the prompt. */
 	countdown(team: TeamId | undefined, seconds = 0, left = 0) {
