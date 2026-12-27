@@ -1,6 +1,7 @@
 import { defaultOpponent, TEAMS, type TeamId } from "../data/teams.ts";
 import type { TimeOfDay, VenueId } from "../data/venues.ts";
 import type { Difficulty } from "./ai.ts";
+import { Analytics, type SavedAnalytics } from "./analytics.ts";
 import { freshReviews, REVIEWS, type Reviews } from "./reviews.ts";
 import { type BallResult, Match } from "./rules.ts";
 
@@ -23,10 +24,12 @@ export interface SavedMatch {
 	reviewsEach?: number;
 	/** Every ball so far, one list per innings: who bowled it and what came of it. */
 	innings: [bowler: string, result: BallResult][][];
+	/** Where every ball went. Absent on saves from before it was kept. */
+	analytics?: SavedAnalytics;
 	/** Shown on the title screen. */
 	summary: string;
 }
-export type SaveContext = Pick<SavedMatch, "venue" | "time" | "difficulty" | "human" | "reviews">;
+export type SaveContext = Pick<SavedMatch, "venue" | "time" | "difficulty" | "human" | "reviews" | "analytics">;
 
 /** The scorebook is the save: a match is rebuilt by scoring the same balls again. */
 export function saveMatch(m: Match, c: SaveContext): SavedMatch {
@@ -44,6 +47,7 @@ export function saveMatch(m: Match, c: SaveContext): SavedMatch {
 		reviews: { ...c.reviews },
 		reviewsEach: REVIEWS,
 		innings: m.innings.map((x) => x.log.map((b) => [b.bowler, b.result])),
+		analytics: c.analytics,
 		summary: `${TEAMS[i.batting].code} ${i.runs}/${i.wickets} (${Math.floor(i.balls / 6)}.${i.balls % 6} of ${i.maxOvers}) v ${TEAMS[i.bowling].code}`,
 	};
 }
@@ -59,7 +63,9 @@ function restoreReviews(s: SavedMatch): Reviews {
  * Returns undefined for a save this version cannot follow. `midOver` means the bowler still has balls left. Take
  * `reviews` from here, not from the save, which may be from when there were fewer.
  */
-export function restoreMatch(s: SavedMatch): { match: Match; midOver: boolean; reviews: Reviews } | undefined {
+export function restoreMatch(
+	s: SavedMatch,
+): { match: Match; midOver: boolean; reviews: Reviews; analytics: Analytics } | undefined {
 	try {
 		if (s.v !== 1 || !s.innings.length) return undefined;
 		const match = new Match(s.overs, s.first, s.second);
@@ -74,12 +80,13 @@ export function restoreMatch(s: SavedMatch): { match: Match; midOver: boolean; r
 			}
 		}
 		if (match.result) return undefined;
+		const analytics = Analytics.restore(match, s.analytics);
 		// Saved during the break: the next innings is what there is to come back to.
 		if (match.current.complete) {
 			match.nextInnings();
-			return { match, midOver: false, reviews: freshReviews(match.current) };
+			return { match, midOver: false, reviews: freshReviews(match.current), analytics };
 		}
-		return { match, midOver, reviews: restoreReviews(s) };
+		return { match, midOver, reviews: restoreReviews(s), analytics };
 	} catch {
 		return undefined;
 	}

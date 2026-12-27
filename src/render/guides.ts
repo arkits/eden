@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import type { Vec3 } from "../core/math.ts";
+import { lengthShare } from "../sim/analytics.ts";
+import { STUMPS_Z } from "../sim/ballistics.ts";
 import { canvas, canvasTexture } from "./textures.ts";
 
 const flat = (map: THREE.Texture, w: number, h: number, color = 0xffffff) => {
@@ -20,7 +22,10 @@ const flat = (map: THREE.Texture, w: number, h: number, color = 0xffffff) => {
 	return m;
 };
 
-/** On-pitch graphics: landing marker, shot direction, and ball-tracking for reviews. */
+/** Metres between the marks on the grass under a six. */
+const MARKS = 20;
+
+/** On-pitch graphics: landing marker, shot direction, ball-tracking for reviews, and the flight of a six. */
 export class Guides {
 	readonly group = new THREE.Group();
 	private readonly marker: THREE.Mesh;
@@ -28,6 +33,8 @@ export class Guides {
 	private readonly line: THREE.Mesh;
 	private readonly fan: THREE.Mesh;
 	private readonly track = new THREE.Group();
+	private readonly six = new THREE.Group();
+	private sixPath: Vec3[] = [];
 	private clock = 0;
 	private cueSize = 1;
 
@@ -91,7 +98,7 @@ export class Guides {
 		fg.lineTo(-40, -196);
 		fg.fill();
 		this.fan = flat(canvasTexture(f), 4.6, 4.6);
-		this.group.add(this.marker, this.cue, this.line, this.fan, this.track);
+		this.group.add(this.marker, this.cue, this.line, this.fan, this.track, this.six);
 	}
 
 	showMarker(p: { x: number; z: number } | undefined, color = 0xffb42e) {
@@ -172,11 +179,76 @@ export class Guides {
 		});
 	}
 	clearTrack() {
-		for (const o of this.track.children) {
+		this.empty(this.track);
+	}
+	private empty(g: THREE.Group) {
+		for (const o of g.children) {
 			(o as THREE.Mesh).geometry.dispose();
 			((o as THREE.Mesh).material as THREE.Material).dispose();
 		}
-		this.track.clear();
+		g.clear();
+	}
+
+	/**
+	 * The flight of a six, glowing, over a line on the grass with a mark every twenty metres. `path` is evenly spaced in
+	 * time, from the bat to the ground. Nothing shows until `revealSixArc`.
+	 */
+	showSixArc(path: Vec3[], carryMetres: number) {
+		this.clearSixArc();
+		if (path.length < 4) return;
+		this.sixPath = path;
+		const add = (geometry: THREE.BufferGeometry, color: number, opacity: number, glow = false) => {
+			const m = new THREE.Mesh(
+				geometry,
+				new THREE.MeshBasicMaterial({
+					color,
+					transparent: true,
+					opacity,
+					depthWrite: false,
+					toneMapped: false,
+					blending: glow ? THREE.AdditiveBlending : THREE.NormalBlending,
+				}),
+			);
+			m.renderOrder = glow ? 6 : 7;
+			this.six.add(m);
+		};
+		const step = Math.max(1, Math.floor(path.length / 60));
+		const curve = new THREE.CatmullRomCurve3(
+			path.filter((_, i) => i % step === 0 || i === path.length - 1).map((p) => new THREE.Vector3(p.x, p.y, p.z)),
+		);
+		add(new THREE.TubeGeometry(curve, 160, 0.13, 8), 0xffd98a, 1);
+		// Fainter further out, so that it glows without the bloom that low graphics go without.
+		for (const [radius, opacity] of [
+			[0.26, 0.4],
+			[0.45, 0.2],
+			[0.75, 0.1],
+		] as const)
+			add(new THREE.TubeGeometry(curve, 160, radius, 10), 0xff9d1e, opacity, true);
+		// Out from the striker's stumps, where the distance is measured from.
+		const end = path.at(-1) as Vec3;
+		const heading = Math.atan2(end.x, end.z - STUMPS_Z);
+		const flat = (width: number, length: number, along: number) =>
+			new THREE.PlaneGeometry(width, length)
+				.rotateX(-Math.PI / 2)
+				.translate(0, 0.03, along)
+				.rotateY(heading)
+				.translate(0, 0, STUMPS_Z);
+		add(flat(0.16, carryMetres, carryMetres / 2), 0xffffff, 0.35);
+		for (let d = MARKS; d < carryMetres; d += MARKS) add(flat(2.4, 0.3, d), 0xffffff, 0.6);
+		this.revealSixArc(0);
+	}
+	/** Draw the arc as far as the ball has got, `k` being how much of its time in the air has gone. */
+	revealSixArc(k: number) {
+		const share = lengthShare(this.sixPath, k);
+		for (const m of this.six.children as THREE.Mesh[]) {
+			if (!(m.geometry instanceof THREE.TubeGeometry)) continue;
+			const { radialSegments, tubularSegments } = m.geometry.parameters;
+			m.geometry.setDrawRange(0, Math.round(share * tubularSegments) * radialSegments * 6);
+		}
+	}
+	clearSixArc() {
+		this.empty(this.six);
+		this.sixPath = [];
 	}
 	hideAll() {
 		this.showMarker(undefined);
@@ -184,6 +256,7 @@ export class Guides {
 		this.showLine();
 		this.showAim(undefined);
 		this.clearTrack();
+		this.clearSixArc();
 	}
 	update(dt: number) {
 		this.clock += dt;

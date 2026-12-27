@@ -2,6 +2,7 @@ import type { Rng, Vec3 } from "../core/math.ts";
 import { isSpin, type Player, TEAMS } from "../data/teams.ts";
 import type { Venue } from "../data/venues.ts";
 import { aiField, aiPickBowler, aiPlan, aiRunMargin, aiShot, aiTiming, DIFFICULTY, type Difficulty } from "./ai.ts";
+import type { Trace } from "./analytics.ts";
 import { STUMPS_Z } from "./ballistics.ts";
 import { byeChance, type Contact, lbwCheck, offPads, pastKeeper, playShot, resolveMiss } from "./batting.ts";
 import { conditions, slippery } from "./conditions.ts";
@@ -51,7 +52,7 @@ export function scorePlay(play: Play, c: Contact | undefined, d: Delivery, off?:
 
 /**
  * Bowl one complete AI-versus-AI ball, with no rendering. `slips` is how error-prone the fielders are. `reviews` is
- * updated when a side loses one; without it nobody runs out.
+ * updated when a side loses one; without it nobody runs out. `trace` is filled in with where the ball went.
  */
 export function simulateBall(
 	rng: Rng,
@@ -60,6 +61,7 @@ export function simulateBall(
 	difficulty: Difficulty = "medium",
 	slips = 1,
 	reviews?: Reviews,
+	trace: Partial<Trace> = {},
 ): RecordOutcome {
 	const i = m.current;
 	const needsBowler = !i.bowler || (i.balls % 6 === 0 && i.bowler === i.previousBowler);
@@ -88,6 +90,7 @@ export function simulateBall(
 		window: 1,
 		settled,
 	});
+	Object.assign(trace, { delivery: d, contact: c });
 	const extra = d.noball ? "noball" : undefined;
 	const kmh = Math.round(d.kmh);
 
@@ -107,6 +110,7 @@ export function simulateBall(
 			slips: slips * slippery(m, venue),
 		});
 		while (!play.dead) play.update(1 / 30);
+		trace.stop = play.stop;
 		const nicked = c.quality === "edge" && play.caught?.role === "keeper";
 		if (nicked && !settle(rng, m, nickAppeal(c), reviews)) return m.record({ runs: 0, kmh, extra });
 		return m.record(scorePlay(play, off ? undefined : c, d, off));

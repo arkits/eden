@@ -349,6 +349,8 @@ export class Play {
 	/** When the last run was completed. */
 	private homeAt = -Infinity;
 	private grabbedAt = 0;
+	/** Where the stroke ended: in somebody's hands for the first time, or over the rope. */
+	stop?: { x: number; z: number };
 	private gather = 0.6;
 	private deadAt = Infinity;
 	private readonly o: PlayOptions;
@@ -710,6 +712,7 @@ export class Play {
 	private cross(v: Vec3, by?: Fielder) {
 		this.boundary = this.grounded || this.overthrown ? 4 : 6;
 		if (this.overthrown) this.runs = this.overthrown.runs;
+		else this.stop = { x: this.ball.p.x, z: this.ball.p.z };
 		this.caught = undefined;
 		this.events.push({
 			type: "boundary",
@@ -928,6 +931,7 @@ export class Play {
 
 	private hold(f: Fielder) {
 		this.holder = f;
+		this.stop ??= { x: this.ball.p.x, z: this.ball.p.z };
 		f.hasBall = true;
 		f.goal = undefined;
 		this.grabbedAt = this.t;

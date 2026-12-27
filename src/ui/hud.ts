@@ -2,10 +2,12 @@ import { clamp } from "../core/math.ts";
 import { type Player, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
 import type { Action, Prompt } from "../game/input.ts";
 import type { Strip } from "../game/strips.ts";
+import type { Analytics } from "../sim/analytics.ts";
 import { CREASE_Z, ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 import type { VariationInfo } from "../sim/delivery.ts";
 import type { Sound } from "../sim/reviews.ts";
 import { type BatterCard, type BowlerCard, type Innings, type Match, oversText } from "../sim/rules.ts";
+import { CHART_VIEWS, type ChartView, chartView, wagonPanel } from "./charts.ts";
 import { h } from "./dom.ts";
 import { key, padBar } from "./prompts.ts";
 
@@ -62,6 +64,8 @@ export class Hud {
 		style: { position: "absolute", width: "1px", height: "1px", overflow: "hidden", opacity: "0" },
 	});
 	private readonly emit: (a: Action) => void;
+	/** Every ball of the match being shown, for the charts. */
+	analytics?: Analytics;
 
 	constructor(root: HTMLElement, emit: (a: Action) => void) {
 		this.root = root;
@@ -254,6 +258,35 @@ export class Hud {
 	}
 	clearLower() {
 		this.show("lower", undefined);
+	}
+	/** Where a batter's runs came, beside the picture. Nothing shows if none of them were followed. */
+	wagon(team: TeamId, b: BatterCard | undefined, seconds = 4.5) {
+		const balls = (b && this.analytics?.of(this.analytics.innings, { batter: b.player.id })) ?? [];
+		if (!b || !balls.some((x) => x.bat && x.stroke)) return this.show("wagon", undefined);
+		this.show(
+			"wagon",
+			h(
+				"div",
+				{ class: `wagon charts team-${team}` },
+				h("header", null, h("h3", null, "Wagon wheel"), h("p", null, `${b.player.short} ${b.runs} (${b.balls})`)),
+				...wagonPanel(balls, b.player.name),
+			),
+			seconds,
+		);
+	}
+	/** How far a six went and how fast it left the bat, during its replay. */
+	sixBadge(s: { metres: number; kmh: number } | undefined) {
+		this.show(
+			"six",
+			s &&
+				h(
+					"div",
+					{ class: "six-badge" },
+					h("h3", null, "Six"),
+					h("p", null, h("b", null, s.metres), h("span", null, "metres")),
+					h("p", null, h("b", null, Math.round(s.kmh)), h("span", null, "km/h off the bat")),
+				),
+		);
 	}
 
 	/** Streaks of light, then a card that fills the picture from 0.3 to 0.6 seconds. Cut behind it. */
@@ -660,8 +693,15 @@ export class Hud {
 	): Promise<void> {
 		return this.ask("", (done) => {
 			const holder = h("div", { style: { display: "contents" } });
+			let view: ChartView | "card" = "card";
+			const open = (v: typeof view, k: number) => {
+				view = v;
+				draw(k);
+				holder.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+			};
 			const draw = (k: number) => {
 				const i = m.innings[k] as Innings;
+				const views = [["card", "Scorecard"], ...CHART_VIEWS] as const;
 				const tabs = m.innings.map((x, n) =>
 					h(
 						"button",
@@ -701,7 +741,17 @@ export class Hud {
 								),
 							),
 						),
-						this.innings(i),
+						this.analytics &&
+							h(
+								"div",
+								{ class: "tabs", role: "tablist" },
+								key("back"),
+								...views.map(([v, name]) =>
+									h("button", { role: "tab", "aria-selected": String(v === view), onclick: () => open(v, k) }, name),
+								),
+								key("review"),
+							),
+						view === "card" || !this.analytics ? this.innings(i) : chartView(view, this.analytics, m, k),
 					),
 				);
 			};

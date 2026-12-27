@@ -303,7 +303,14 @@ class App {
 					: {
 							ball: (b, m, reviews) => {
 								if (b) this.career.ball(b);
-								const saved = saveMatch(m, { venue, time, difficulty, human, reviews });
+								const saved = saveMatch(m, {
+									venue,
+									time,
+									difficulty,
+									human,
+									reviews,
+									analytics: director.analytics.toJSON(),
+								});
 								save("match", m.result ? undefined : saved);
 								desktop?.presence("#Status_Match", { score: saved.summary, ground: VENUES[venue].name });
 							},
