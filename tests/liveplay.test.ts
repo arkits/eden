@@ -23,16 +23,18 @@ class Puppet {
 	width = 1;
 	lefty = false;
 	played = new Set<string>();
+	private next?: string;
 	infoOf(clip: string) {
 		const info = clips[clip];
 		if (!info) throw new Error(`no clip ${clip}`);
 		return info;
 	}
-	play(clip: string, o: { from?: number; receive?: unknown } = {}) {
+	play(clip: string, o: { from?: number; receive?: unknown; next?: string } = {}) {
 		this.infoOf(clip);
 		if (clip === this.clip && !o.receive) return;
 		this.clip = clip;
 		this.time = o.from ?? 0;
+		this.next = o.next;
 		this.done = false;
 		this.played.add(clip);
 	}
@@ -51,6 +53,8 @@ class Puppet {
 		this.time += dt;
 		const info = this.infoOf(this.clip);
 		if (!info.loop && this.time >= info.duration) this.done = true;
+		// Like the real one, on to what comes next a shade before the end.
+		if (!info.loop && this.time >= info.duration - 0.02 && this.next) this.play(this.next);
 	}
 	grasp() {}
 	pivot() {}
@@ -171,6 +175,31 @@ test("with time to spare the bat is run in over the crease, and they turn on it 
 	expect(home).toBeGreaterThan(30);
 	expect(turns).toBeGreaterThan(5);
 }, 60_000);
+
+test("batters who turn for another run get to the other end, rather than running on the spot", () => {
+	const rng = new Rng(3);
+	let twos = 0;
+	for (let seed = 0; seed < 300; seed++) {
+		const spot = { striker: { z: 0, still: 0 }, nonStriker: { z: 0, still: 0 } };
+		let runs = 0;
+		watch(spray(rng, [7, 27], [-2, 2]), seed, (play, cast) => {
+			const z = play.runnerZ();
+			for (const who of ["striker", "nonStriker"] as const) {
+				const [a, s] = [cast[who] as Puppet, spot[who]];
+				const at = a.group.position.z;
+				s.still = a.clip === "bat_run" && Math.abs(at - s.z) < 0.01 ? s.still + 1 : 0;
+				s.z = at;
+				expect(s.still, `seed ${seed}, ${who} on the spot after ${play.runs}`).toBeLessThan(10);
+				// Halfway down the pitch on a later run, the picture has caught up with the score.
+				if (play.runs > 0 && play.running && play.progress > 0.5 && a.clip === "bat_run")
+					expect(Math.abs(at - z[who]), `seed ${seed}, ${who} left behind`).toBeLessThan(1.5);
+			}
+			if (play.runs > runs && play.runs > 1) twos++;
+			runs = play.runs;
+		});
+	}
+	expect(twos).toBeGreaterThan(20);
+});
 
 test("the non-striker sets off from behind the crease and wanders back to it when there is no run", () => {
 	const { all, play } = watch({ x: 1, y: 0, z: -12 }, 3, () => {});

@@ -723,7 +723,8 @@ export class LivePlay {
 		/** When the bat is at its furthest. */
 		const down = act.clip === "bat_slide" ? STRETCH : (actor.infoOf(act.clip).events.ground as number);
 		if (act.clip === "bat_turn") {
-			if (act.t >= actor.infoOf(act.clip).duration) return false;
+			// The actor sets off a shade before the clip is over. From then on the simulation moves them again.
+			if (actor.clip !== act.clip || act.t >= actor.infoOf(act.clip).duration) return false;
 		} else if (play.running) {
 			const off = play.runs > act.run || (play.progress < 0.3 && !play.turningBack);
 			const home = act.clip === "bat_run_in" && act.t < down + 0.4;
