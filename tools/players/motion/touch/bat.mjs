@@ -1,5 +1,5 @@
 // Strokes: footwork without skating, and the fastest moment of the swing on the ball.
-import { about, B, clamp, ease, NAMES, path, vec, window } from "./body.mjs";
+import { about, B, basis, clamp, ease, NAMES, path, REST, vec, window } from "./body.mjs";
 import { blank } from "./grid.mjs";
 import { clearTurf, shiftHips, step, TRUNK } from "./moves.mjs";
 
@@ -51,18 +51,41 @@ function tempo(clip, { t0, t1, peak }) {
 	return clip;
 }
 
-/** Walking with the bat, its toe went 9 cm into the turf at the back of each swing. Bend the elbow a little and cock the
- * wrist to carry it over. */
-export const carry = (clip) =>
-	clip.each((b) => {
-		const [grip, toe] = [b.at("socket_bat"), b.at("socket_bat", TOE)];
-		const short = 0.05 - toe.y;
-		const lift = (short + Math.hypot(short, 0.02)) / 2;
-		const out = toe.sub(grip);
-		const across = vec(-out.z, 0, out.x).normalize();
-		const hand = about(across, (0.65 * lift) / Math.hypot(out.x, out.z)).multiply(b.R[B.hand_L]);
-		b.reach("arm_L", b.at("hand_L").add(vec(0, 0.35 * lift, 0)), { rotation: hand, keep: true });
+/** Both walks use the same left fist. The game mirrors the whole pose for a left-handed batter. */
+export function carry(clip) {
+	const fingers = REST[B.middle_01_L].clone().normalize();
+	const palm = REST[B.pinky_01_L].clone().sub(REST[B.index_01_L]).cross(fingers).normalize();
+	const across = palm.clone().cross(fingers);
+
+	// Run the handle from the heel of the glove to the index finger, 45 mm off the bones of the palm.
+	const shaft = across.clone().addScaledVector(fingers, 0.38).normalize();
+	const centre = fingers.clone().multiplyScalar(0.09).addScaledVector(palm, 0.045);
+	const grip = basis(shaft, palm).invert();
+	// The broad face points in towards the pad, along the palm normal.
+	const bat = basis(vec().crossVectors(shaft, palm), palm);
+
+	// Flexion in degrees at the three joints, fitted to the padded glove and 31 mm handle.
+	const curl = { index: [32, 30, 28], middle: [52, 36, 36], ring: [60, 24, 24], pinky: [48, 22, 20] };
+	const rad = Math.PI / 180;
+	return clip.each((b) => {
+		for (const [digit, angles] of Object.entries(curl))
+			for (const [i, angle] of angles.entries()) b.q[B[`${digit}_0${i + 1}_L`]].setFromAxisAngle(across, -angle * rad);
+		b.q[B.thumb_01_L].premultiply(about(fingers, 12 * rad));
+		b.q[B.thumb_02_L].premultiply(about(fingers, -10 * rad));
+		b.o[B.socket_bat].copy(centre).addScaledVector(shaft, -0.09);
+		b.q[B.socket_bat].copy(bat);
+
+		// Let the original arm swing steer the bat. Keep the wrist outside the pad and the toe above the grass.
+		const wrist = b.at("hand_L");
+		const swing = wrist.z - b.at("upperarm_L").z;
+		const axis = vec(0.105 - swing * 0.28, -1, 0.47 + swing).normalize();
+		const hand = basis(axis, vec(-1, 0, -0.1)).multiply(grip);
+		wrist.x = 0.316 + 0.16 * (wrist.x - 0.25);
+		wrist.y = 0.833 + 0.24 * (wrist.y - 0.83);
+		wrist.z = 0.58 * swing - 0.137;
+		b.reach("arm_L", wrist, { rotation: hand, pole: vec(0, 0, -1) });
 	});
+}
 
 /** The bake slides the front foot back until the feet touch or cross, then jumps them apart. Step back and across with
  * the back foot, then open the front one, with the hips travelling between them and back on the bake's own line at the

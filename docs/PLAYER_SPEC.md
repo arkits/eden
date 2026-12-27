@@ -321,7 +321,8 @@ without the motion model. It takes a few seconds.
   nine nodes stay in step, so a blend of neighbors keeps its feet planted. The other strokes keep their baked variants.
 - `slog_sweep` (new): the legs of `sweep` under the swing of `slog_mid`, with the turn after the ball cut to what a kneeling
   batter can do. It has a blend-space like the others.
-- `bat_walk`, `bat_dejected`: the bat no longer dips into the turf behind the batter.
+- `bat_walk`, `bat_dejected`: the handle lies across the palm, with each padded finger curled around it. The broad face
+  of the blade points towards the pad. The wrist follows the arm swing and keeps the toe off the turf.
 - `bat_slide`, `bat_ground` (`touch/run.mjs`): the lunge held the bat 0.3 m off the turf; its toe now slides along it.
   `bat_ground` (new) is the same for a run with time to spare: the legs of `run_stop`, with the toe down from 0.3 to 0.65 s.
 - New clips for the time between balls (`touch/life.mjs`), all on the spot. They start and end in the idle, so they can cut

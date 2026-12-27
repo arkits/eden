@@ -757,6 +757,44 @@ it("puts the hand on the strap, the helmet and the brow", () => {
 	}
 });
 
+it.each(["R", "L"])("carries the bat across a closed glove, clear of the pad and turf, on both walks (%s)", (hand) => {
+	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+	const side = hand === "R" ? "L" : "R";
+	const out = side === "L" ? 1 : -1;
+	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+	const point = (name: string) => a.bones[names.indexOf(`${name}_${side}`)].getWorldPosition(new THREE.Vector3());
+	for (const clip of ["bat_walk", "bat_dejected"]) {
+		a.play(clip, { fade: 0 });
+		for (let i = 0; i <= info[clip].duration * 60; i++) {
+			a.update(1 / 60);
+			const at = `${clip} frame ${i}`;
+			// Each curled finger ends just outside the 16 mm grip radius, allowing for the padding.
+			for (const digit of ["index", "middle", "ring", "pinky", "thumb"]) {
+				const tip = bat.worldToLocal(point(`${digit}_03`));
+				const radius = Math.hypot(tip.x, tip.z);
+				expect(radius, `${at} ${digit}`).toBeGreaterThan(0.025);
+				expect(radius, `${at} ${digit}`).toBeLessThan(0.04);
+				expect(tip.y, at).toBeGreaterThan(0);
+				expect(tip.y, at).toBeLessThan(0.2);
+			}
+			const toe = bat.localToWorld(new THREE.Vector3(0, 0.86, 0));
+			expect(toe.y, at).toBeGreaterThan(0.025);
+			expect(toe.y, at).toBeLessThan(0.17);
+			const blade = bat.localToWorld(new THREE.Vector3(0, 0.5, 0));
+			expect((blade.x - point("shin").x) * out, at).toBeGreaterThan(0.14);
+			// The wide face of the blade and the palm should both point in towards the leg.
+			const face = bat.getWorldDirection(new THREE.Vector3());
+			expect(face.x * out, at).toBeLessThan(-0.95);
+			const palm = point("pinky_01")
+				.sub(point("index_01"))
+				.cross(point("middle_01").sub(point("hand")))
+				.normalize()
+				.multiplyScalar(out);
+			expect(palm.dot(face), at).toBeGreaterThan(0.98);
+		}
+	}
+});
+
 it("keeps the bat out of the turf", () => {
 	for (const n of Object.keys(info).filter((k) => k.startsWith("bat_") || info[k].contactPoint)) {
 		const { frame, point } = recorded(n);
