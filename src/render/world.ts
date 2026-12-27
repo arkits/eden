@@ -17,6 +17,7 @@ import { Dissolve } from "./dissolve.ts";
 import { Focus } from "./focus.ts";
 import { Pipeline } from "./pipeline.ts";
 import type { Quality } from "./quality.ts";
+import { Resolution } from "./resolution.ts";
 import { shadowProxies, softShadowEdges } from "./shading.ts";
 import { sky } from "./sky.ts";
 import type { Stadium } from "./stadium.ts";
@@ -111,9 +112,7 @@ export class World {
 	private readonly lastEye = { at: new THREE.Vector3(), dir: new THREE.Vector3() };
 	/** Frame rate the resolution scaling tries to hold. */
 	targetFps = 60;
-	private dpr: number;
-	private slow = 0;
-	private fast = 0;
+	private readonly resolution: Resolution;
 	/** The canvas no longer suits the window or the frame rate, and the next frame puts it right. */
 	private outgrown = false;
 	private readonly host: HTMLElement;
@@ -136,7 +135,7 @@ export class World {
 		softShadowEdges();
 		renderer.toneMapping = THREE.NoToneMapping;
 		renderer.info.autoReset = false;
-		this.dpr = Math.min(devicePixelRatio, quality.maxDpr);
+		this.resolution = new Resolution(Math.min(devicePixelRatio, quality.maxDpr));
 
 		this.composer = new Pipeline(renderer, quality.msaa);
 		this.picture = new TemporalScenePass(this.scene, this.camera, quality.name !== "low");
@@ -193,7 +192,7 @@ export class World {
 		this.outgrown = false;
 		const w = this.host.clientWidth || innerWidth;
 		const h = this.host.clientHeight || innerHeight;
-		this.renderer.setPixelRatio(this.dpr);
+		this.renderer.setPixelRatio(this.resolution.scale);
 		this.composer.setSize(w, h);
 		this.camera.aspect = w / h;
 		this.camera.updateProjectionMatrix();
@@ -437,7 +436,8 @@ export class World {
 	}
 
 	render(dt: number) {
-		this.adapt(dt);
+		const max = Math.min(devicePixelRatio, this.quality.maxDpr);
+		if (this.resolution.step(dt, this.targetFps, max)) this.outgrown = true;
 		if (this.outgrown) this.resize();
 		this.skyTime += Math.min(dt, 0.1);
 		for (const s of this.skies) {
@@ -492,25 +492,8 @@ export class World {
 		this.mixer.hold(this.renderer, seconds);
 	}
 
-	/** Trade resolution for frame rate, slowly and with hysteresis. */
-	private adapt(dt: number) {
-		if (dt > 0.2) return;
-		this.slow = dt > 1.43 / this.targetFps ? this.slow + dt : Math.max(0, this.slow - dt * 0.6);
-		this.fast = dt < 1.06 / this.targetFps ? this.fast + dt : 0;
-		const max = Math.min(devicePixelRatio, this.quality.maxDpr);
-		if (this.slow > 1.6 && this.dpr > 0.55) {
-			this.dpr = Math.max(0.55, this.dpr * 0.86);
-			this.slow = 0;
-			this.outgrown = true;
-		} else if (this.fast > 9 && this.dpr < max) {
-			this.dpr = Math.min(max, this.dpr * 1.1);
-			this.fast = 0;
-			this.outgrown = true;
-		}
-	}
-
 	get resolutionScale() {
-		return this.dpr;
+		return this.resolution.scale;
 	}
 
 	dispose() {
