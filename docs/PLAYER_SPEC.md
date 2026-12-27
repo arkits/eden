@@ -157,6 +157,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    `node tools/players/motion/clear.mjs <clip> ...` takes hands and forearms out of the clothes in any installed clip.
    In a stroke both gloves and the bat move as one. It writes `anims.glb` itself and leaves every other clip alone. Without a
    name it only measures them all.
+   `node tools/players/motion/archetypes.mjs` then adds the actions and movements described under "Archetypes" below, and
+   `clear.mjs bowl_legspin bowl_sling catch_slip_L catch_slip_R throw_turn` takes the arms out of their clothes.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
@@ -238,6 +240,27 @@ To retrain and export `public/models/players/neural.bin` after updating `anims.g
 `node tools/players/studio/strip.mjs <out> <costume> <clip>` draws a film strip of a clip on the finished model, with the dev server running on port 5199.
 For any other port, put its number last.
 `hands.mjs` in the same folder films close-ups of the arms and hands.
+
+### Archetypes
+
+`tools/players/motion/archetypes.mjs` draws movements that belong to one kind of player over the finished clip closest to
+each, and adds them to the installed files. The other clips and `neural.bin` stay as they are, so it can be run at any time.
+Always follow it with `clear.mjs` as in step 7. The drawing is in `touch/archetypes.mjs`.
+
+- `bowl_legspin`, from `bowl_spin`: side-on with the shoulders wound 26 degrees past the hips, the arm about 30 degrees out
+  from upright, and a pivot on the ball of the front foot until the back hip leads. Every leg-spinner uses it.
+- `bowl_sling`, from `bowl_fast`: the hips open about 50 degrees ahead of the shoulders, and the arm comes round 55 degrees
+  out from upright. `bowlingClip()` in `bowling.ts` gives it to fast bowlers whose `armSlot` is above 0.45. The two clips
+  have a slot of their own, which the controller takes off the bowler's before adding the rest. The first 0.4 s of both are
+  those of the clip underneath, so they follow the run-up in the same way.
+  The ball leaves from the same line as anybody else's. A lower arm puts the bowler's body further from the stumps.
+- `catch_slip_L/R`, from `dive_L`: the near knee folds, the far leg drives and both hands take the ball 0.3 s after the first
+  move, 0.34 m off the grass. For fielders within 18 m of the striker's stumps when the ball is below 0.8 m.
+- `keep_leg_L/R`, from `keep_take`: a keeper up at the stumps steps across to a ball about 0.3 to 1 m wide and brings the
+  gloves back towards the bails, on their feet. On either side of the wicket.
+- `throw_turn`, from `throw_over`: a spin on the back foot with the shoulders trailing the hips by 30 degrees. For a throw
+  of 24 m or more, or a run-out chance from 8 m, that begins over 75 degrees away from its target. The clip faces the target
+  throughout and `liveplay.ts` brings the heading round in the first 0.32 s, towards the side that suits the throwing arm.
 
 ### Touch-ups without a bake
 

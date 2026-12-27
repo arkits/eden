@@ -4,7 +4,7 @@ import { at, facing, gesture, grips } from "./life.mjs";
 import { ankleOver, BALL, look, sole, TRUNK } from "./moves.mjs";
 
 /** Where the ball sits in the right hand, or between both. */
-function pocket(b, both) {
+export function pocket(b, both) {
 	const p = b.at("socket_ball");
 	const o = REST[B.socket_ball];
 	return both ? p.add(b.at("hand_L", vec(-o.x, o.y, o.z))).multiplyScalar(0.5) : p;
