@@ -12,6 +12,8 @@ import { BackingUp, LivePlay } from "../src/game/liveplay.ts";
 import { moved } from "../src/game/pairs.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { type BowlingDeliveryOptions, bowlingClip } from "../src/render/bowling.ts";
+import { fitShirt } from "../src/render/build.ts";
+import { longSleeves, necktie } from "../src/render/dress.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf, rootAt } from "../src/render/motion.ts";
 import { FLESH, Muscles } from "../src/render/muscle.ts";
 import { NeuralMotion } from "../src/render/neural.ts";
@@ -172,6 +174,35 @@ async function undressed() {
 	const body = readFileSync("public/models/players/body.glb");
 	return (await loader.parseAsync(new Uint8Array(body).buffer, "")).scene;
 }
+
+it("fits the long-sleeved umpire's cuffs to both wrists on all three shirt meshes", async () => {
+	const scene = await undressed();
+	for (const [level, lod] of ["", "_LOD1", "_LOD2"].entries()) {
+		const { geometry, skeleton } = scene.getObjectByName(`Shirt${lod}`) as THREE.SkinnedMesh;
+		const shirt = geometry.clone();
+		fitShirt(shirt, names);
+		const sleeves = longSleeves(shirt, rig, skeleton.boneInverses, level);
+		const p = sleeves.getAttribute("position");
+		for (const side of ["L", "R"]) {
+			const wrist = new THREE.Vector3().setFromMatrixPosition(
+				skeleton.boneInverses[names.indexOf(`hand_${side}`)].clone().invert(),
+			);
+			const distances = Array.from({ length: p.count }, (_, i) =>
+				new THREE.Vector3().fromBufferAttribute(p, i).distanceTo(wrist),
+			);
+			expect(Math.min(...distances)).toBeLessThan(0.045);
+			expect(Math.min(...distances)).toBeGreaterThan(0.033);
+		}
+		for (const g of [shirt, sleeves, necktie(shirt)]) {
+			const w = g.getAttribute("skinWeight");
+			let error = 0;
+			for (let i = 0; i < w.count; i++)
+				error = Math.max(error, Math.abs(w.getX(i) + w.getY(i) + w.getZ(i) + w.getW(i) - 1));
+			expect(error).toBeLessThan(0.001);
+			expect(g.getAttribute("position").array.every(Number.isFinite)).toBe(true);
+		}
+	}
+});
 
 it("keeps the shirt sleeves open around both upper arms during replay recovery", async () => {
 	// Load the actual skin weights. A perfect glove position can still hide a
@@ -1255,6 +1286,34 @@ it("folds the umpire's hands and keeps the body moving over planted feet", () =>
 	expect(range(seen.hips)).toBeGreaterThan(0.05);
 	expect(range(seen.turn)).toBeGreaterThan(0.35);
 	expect(Math.max(...seen.feet)).toBeLessThan(0.004);
+});
+
+it.each(["ump_wide", "ump_six"])("keeps the main umpire upright and lifts his shoulders for %s", (name) => {
+	const model = gltf.scene.clone();
+	const a = new Actor(kit, model, joints(model), {
+		costume: "umpire",
+		side: "ump",
+		heavy: true,
+		details: [{ always: [], bare: [], hat: [], face: [] }],
+		shadows: [],
+		own: [],
+		blob: new THREE.Texture(),
+	});
+	const point = (bone: string) => a.bones[names.indexOf(bone)].getWorldPosition(new THREE.Vector3());
+	a.play(name, { fade: 0 });
+	for (let i = 0; i < 90; i++) {
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		if (i < 44) continue;
+		expect(Math.abs(point("neck").z - point("hips").z)).toBeLessThan(0.1);
+		for (const side of ["L", "R"]) {
+			const shoulder = point(`upperarm_${side}`);
+			const wrist = point(`hand_${side}`);
+			expect(shoulder.y).toBeGreaterThan(1.39);
+			if (name === "ump_six") expect(wrist.y - shoulder.y).toBeGreaterThan(0.45);
+			else expect(Math.abs(wrist.y - shoulder.y)).toBeLessThan(0.04);
+		}
+	}
 });
 
 it.each(["ump_wide", "ump_noball"])("holds the correct number of arms horizontal for %s", (name) => {

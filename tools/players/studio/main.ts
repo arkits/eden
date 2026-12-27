@@ -8,7 +8,7 @@ import { Arena } from "../../../src/physics/arena.ts";
 import { loadPhysics } from "../../../src/physics/rapier.ts";
 import { Loader } from "../../../src/render/assets.ts";
 import { Field } from "../../../src/render/field.ts";
-import { type Actor, type Costume, PlayerKit } from "../../../src/render/players.ts";
+import { type Actor, type Costume, OFFICIALS, PlayerKit } from "../../../src/render/players.ts";
 import { QUALITY, type QualityName } from "../../../src/render/quality.ts";
 import { Stadium } from "../../../src/render/stadium.ts";
 
@@ -85,7 +85,7 @@ const studio = {
 		watch?: [number, number, number],
 	) {
 		const player = side === "ump" ? undefined : TEAMS[side].players[index];
-		const a = kit.create(costume, side, player, side === "ump" ? (index ? "E" : "H") : undefined);
+		const a = kit.create(costume, side, player, side === "ump" ? (index ? OFFICIALS.leg : OFFICIALS.main) : undefined);
 		if (costume === "batter") a.giveBat();
 		world.scene.add(a.group);
 		a.place(x, z, heading);

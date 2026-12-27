@@ -6,7 +6,8 @@ import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import { BatBlur } from "./batblur.ts";
 import { BowlingController, type BowlingDeliveryOptions } from "./bowling.ts";
-import { faceSculpt, fullArms, fullFace, heavyBuild, sculpt } from "./build.ts";
+import { faceSculpt, fitShirt, fullArms, fullFace, heavyBuild, sculpt } from "./build.ts";
+import { longSleeves, necktie } from "./dress.ts";
 import { LifeController, type LifeRole } from "./life.ts";
 import {
 	Arms,
@@ -39,6 +40,7 @@ import { canvas, canvasTexture } from "./textures.ts";
 export { type BlendWeights, type ClipInfo, contactAt, rootAt };
 export type Costume = "batter" | "fielder" | "keeper" | "umpire";
 type Side = TeamId | "ump";
+export const OFFICIALS = { main: "classic", leg: "H" } as const;
 
 /** Everything worn in each role, as mesh names in body.glb and gear.glb. */
 const WEAR: Record<Costume, string[]> = {
@@ -121,7 +123,8 @@ export class PlayerKit {
 	private readonly baked = new Map<string, Part[]>();
 	private readonly heads: Record<string, HeadInfo>;
 	private readonly shaved: Map<string, THREE.Texture>;
-	private readonly kits = new Map<Side, { shirt: THREE.Texture; trousers: THREE.Texture }>();
+	private readonly official: THREE.Texture;
+	private readonly kits = new Map<Side | "classic", { shirt: THREE.Texture; trousers: THREE.Texture }>();
 	private readonly folds: Record<"shirt" | "trousers" | "raise" | "twist" | "bend" | "masks" | "tense", THREE.Texture>;
 	private readonly materials = new Map<string, THREE.Material>();
 	private readonly foldBones: FoldBones;
@@ -187,6 +190,8 @@ export class PlayerKit {
 		for (const [i, side] of [...p.sides, "ump" as const].entries()) {
 			this.kits.set(side, { shirt: tex(2 * i), trousers: tex(2 * i + 1) });
 		}
+		this.official = tex(13);
+		this.kits.set("classic", { shirt: tex(14), trousers: tex(15) });
 		this.folds = {
 			shirt: tex(6),
 			trousers: tex(7),
@@ -231,6 +236,9 @@ export class PlayerKit {
 			image("trousers_fold_bend"),
 			image("body_masks"),
 			image("arms_flex"),
+			image("official", true),
+			image("kit_classic_shirt", true),
+			image("kit_classic_trousers", true),
 		]);
 		return new PlayerKit({
 			models: [body.scene, heads.scene, gear.scene],
@@ -291,7 +299,8 @@ export class PlayerKit {
 		const isSkin = n === "M_Skin" || n.startsWith("M_Skin_");
 		const perActor = !!wear && (isCloth || isSkin);
 		const scope = /Shirt|Trousers|Headwear|Pads/.test(n) ? side : n === "M_Skin" ? head : "all";
-		const key = `${n}:${scope}`;
+		const classic = head === OFFICIALS.main;
+		const key = `${n}:${classic ? "classic" : scope}`;
 		if (!perActor) {
 			const found = this.materials.get(key);
 			if (found) return found;
@@ -300,17 +309,22 @@ export class PlayerKit {
 		m.envMapIntensity = 0.9;
 		if (isCloth) {
 			const shirt = n === "M_Shirt";
-			const kit = this.kits.get(side);
+			const kit = this.kits.get(classic ? "classic" : side);
 			if (!kit) throw new Error(`Kit unavailable for ${side}`);
 			m.map = shirt ? kit.shirt : kit.trousers;
 			m.normalMap = shirt ? this.folds.shirt : this.folds.trousers;
-			m.normalScale.setScalar(shirt ? 1.7 : 1.25);
+			m.normalScale.setScalar(shirt ? (classic ? 0.88 : 1.7) : 1.25);
 			cloth(m, shirt ? "shirt" : "trousers", this.foldBones, this.folds, wear?.dirt);
 		} else if (n === "M_Headwear" || n === "M_Pads") teamTint(m, new THREE.Color(TINT[side]), n === "M_Pads");
 		else if (isSkin) {
 			// Dye from each texture’s own swatch to one complexion in linear light.
-			const base = new THREE.Color(this.heads[head].skin);
-			const target = wear?.player ? new THREE.Color(wear.player.complexion) : base;
+			const base = new THREE.Color(this.heads[classic ? "D" : head].skin);
+			if (classic && n !== "M_Skin") m.map = this.official;
+			const target = classic
+				? new THREE.Color("#d49e89")
+				: wear?.player
+					? new THREE.Color(wear.player.complexion)
+					: base;
 			const source = n === "M_Skin" ? ARM : base;
 			m.color.setRGB(target.r / source.r, target.g / source.g, target.b / source.b);
 			if (n !== "M_Skin" && wear?.player?.details.includes("bald")) m.map = this.shaved.get(head) ?? m.map;
@@ -401,11 +415,6 @@ export class PlayerKit {
 				}
 				g.setAttribute("position", new THREE.BufferAttribute(to, 3));
 			}
-			if (heavy) {
-				if (name.startsWith("Arms")) sculpt(g, fullArms);
-				else if (name.startsWith("Shirt")) sculpt(g, (v) => fullArms(heavyBuild(v)));
-				else sculpt(g, heavyBuild);
-			}
 			// Farther levels of detail leave out the shapes too small to see.
 			const keys = live.filter((l) => names.includes(l));
 			for (const kind of ["position", "normal"] as const) {
@@ -418,23 +427,28 @@ export class PlayerKit {
 					return a;
 				});
 			}
+			if (heavy) {
+				if (name.startsWith("Arms")) sculpt(g, fullArms);
+				else if (name.startsWith("Trousers")) sculpt(g, heavyBuild);
+				else if (name.startsWith("Shirt")) fitShirt(g, this.rig.names);
+			}
 			return { geometry: g, source, keys };
 		});
 		this.baked.set(key, out);
 		return out;
 	}
 
-	private head(name: string, hat: string, live: readonly string[], player?: Player): Part[] {
+	private head(name: string, hat: string, live: readonly string[], player?: Player, classic = false): Part[] {
 		const bald = player?.details.includes("bald");
-		const key = `${name}|${hat}|${player?.shape}|${bald}|worn`;
+		const key = `${name}|${hat}|${player?.shape}|${bald}|${classic}|worn`;
 		const done = this.baked.get(key);
 		if (done) return done;
 		const lod = /_LOD\d$/.exec(name)?.[0] ?? "";
 		// Hats differ in shape, so each cuts its own copy.
 		const fresh = this.part(name, hat ? ["hat"] : [], live)
-			.filter((p) => !bald || !/Hair|Crop/.test(p.source.name))
+			.filter((p) => (!bald || !/Hair|Crop/.test(p.source.name)) && (!classic || !/Beard/.test(p.source.name)))
 			.map((p) => ({ ...p, geometry: shallow(p.geometry) }));
-		const shape = name.startsWith("Head_H") ? fullFace : faceSculpt(player?.shape ?? "oval");
+		const shape = classic ? fullFace : faceSculpt(player?.shape ?? "oval");
 		if (shape) for (const p of fresh) if (/Skin|Mouth|Beard/.test(p.source.name)) sculpt(p.geometry, shape);
 		const out = hat ? this.tuck(fresh, hat + lod) : fresh;
 		this.baked.set(key, out);
@@ -554,8 +568,8 @@ export class PlayerKit {
 		const model = new THREE.Group();
 		model.add(root);
 		const own: (THREE.Material | THREE.Texture)[] = [];
-		// The grey-haired official at the bowler’s end.
-		const heavy = costume === "umpire" && face === "H";
+		// The long-sleeved official at the bowler’s end.
+		const heavy = costume === "umpire" && face === OFFICIALS.main;
 		const batting = costume === "batter";
 		const gloved = batting || costume === "keeper";
 		const { headwear, clothes } = equipment(costume, player);
@@ -602,6 +616,27 @@ export class PlayerKit {
 				),
 				...this.outfit(clothes, lod),
 			];
+			if (heavy) {
+				const key = `classic${lod}`;
+				let finish = this.baked.get(key);
+				if (!finish) {
+					const shirt = body.find((p) => p.source.name === "M_Shirt");
+					if (!shirt) throw new Error("Missing umpire shirt");
+					const tie = new THREE.MeshStandardMaterial({
+						name: "Tie",
+						color: 0x203565,
+						roughness: 0.55,
+						side: THREE.DoubleSide,
+					});
+					this.materials.set(key, tie);
+					finish = [
+						{ geometry: longSleeves(shirt.geometry, this.rig, this.inverses, level), source: shirt.source, keys: [] },
+						{ geometry: necktie(shirt.geometry), source: tie, keys: [] },
+					];
+					this.baked.set(key, finish);
+				}
+				body.push(...finish);
+			}
 			wearing(d.always, body);
 			if (letters) add(d.always, this.decals(lod), letters).renderOrder = 1;
 			for (const hat of [true, false]) {
@@ -610,10 +645,11 @@ export class PlayerKit {
 					...(hat ? this.outfit(headwear, lod) : []),
 					// Tears and lashes are too small to see past arm's length.
 					...this.head(
-						`Head_${face}${lod}`,
+						`Head_${heavy ? "D" : face}${lod}`,
 						hat ? (headwear[0] as string) : "",
 						level === 0 ? FACE : [],
 						player,
+						heavy,
 					).filter((p) => level === 0 || !/Water|Lash/.test(p.source.name)),
 				];
 				for (const m of wearing(hat ? d.hat : d.bare, top)) if (level === 0 && m.morphTargetInfluences) d.face.push(m);
@@ -1356,6 +1392,7 @@ export class Actor {
 			if (this.duck.age >= this.duck.duration) this.duck = undefined;
 		}
 		this.balance(dt);
+		if (this.parts.heavy && /^ump_(wide|six|noball|out)$/.test(this.clip)) this.signalPosture();
 		// Breathing, deeper and slightly quicker after exertion.
 		const fatigue = this.sweat;
 		const breath = Math.sin(this.life * (1.9 + fatigue * 1.1)) * (0.011 + fatigue * 0.008);
@@ -1558,6 +1595,42 @@ export class Actor {
 		if (!crab.moving && crab.phase < dt * 3) crab.phase = 0;
 		crab.moving = false;
 		this.kit.legs.sidle(this.pose, crab.phase, crab.way, CRAB / this.width);
+	}
+
+	/** Lift the shoulder girdle with the arms. The source signals leave the
+	 * clavicles dropped and tip the chest back to clear the upper arms.
+	 * Keep the signal direction and the eyeline when adjusting the spine. */
+	private signalPosture() {
+		const { q } = this.pose;
+		const { hips, spine, spine2, chest, neck } = this.at;
+		const trunk = () =>
+			q1
+				.fromArray(q, hips * 4)
+				.multiply(q2.fromArray(q, spine * 4))
+				.multiply(q2.fromArray(q, spine2 * 4))
+				.multiply(q2.fromArray(q, chest * 4));
+		headInChest.copy(trunk());
+		const lean = -v1.copy(UP).applyQuaternion(headInChest).z;
+		const straighten = 0.41 * smoothstep(0.09, 0.56, lean);
+		turn(q, spine, X, straighten * 0.7);
+		turn(q, spine2, X, straighten * 0.3);
+		headInChest.premultiply(trunk().invert());
+		for (const b of [neck, this.at.clavicle_L, this.at.clavicle_R])
+			q1.fromArray(q, 4 * b)
+				.premultiply(headInChest)
+				.toArray(q, 4 * b);
+		for (const side of ["L", "R"]) {
+			const clav = this.at[`clavicle_${side}`],
+				arm = this.at[`upperarm_${side}`];
+			q1.fromArray(q, 4 * clav).multiply(q2.fromArray(q, 4 * arm));
+			const height = v1.copy(this.axes[`arm${side}`]).applyQuaternion(q1).y;
+			const open = smoothstep(-0.65, -0.11, height);
+			const up = smoothstep(0, 0.87, height);
+			const delta = v1.copy(this.kit.rig.rest[arm]).applyQuaternion(q2.fromArray(q, 4 * clav));
+			const raise = open * clamp(0.04 + up * 0.25 - Math.atan2(delta.y, Math.abs(delta.x)), -0.18, 0.62);
+			pre(q, clav, Z, side === "L" ? raise : -raise);
+			q1.premultiply(q2.fromArray(q, 4 * clav).invert()).toArray(q, 4 * arm);
+		}
 	}
 
 	/** Lean into a change of pace or direction. */

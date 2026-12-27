@@ -293,6 +293,21 @@ def plates(m, g, sheet):
     shade = mix(skin * 0.95, rgb(m.hair) + 10, stubble[:, :, None])
     shade += (noise * (3 + stubble * 4) * ramp(edge, 0.37, 0.08))[:, :, None]
     color = mix(color, shade, hair_zone[:, :, None] * ramp(edge, -0.123, -0.017)[:, :, None])
+    if m.letter == "D":
+        # The long-sleeved official shares the eye sockets and UV layout of D.
+        # Blend out the dark follicle shadow around the mouth, preserving the
+        # lip edge and the shadow under the nose. Add warmth over the cheeks.
+        lip = ramp(abs(y - g.raw[0, 474, 1]), 6, 11) + ramp(X, 19, 27)
+        jaw = ramp(y, -46, -58) * ramp(y, -128, -104) * ramp(z, 57, 91)
+        jaw *= np.minimum(1, lip) * ramp(lum, skin.mean() * 1.05, skin.mean() * 0.58)
+        clean = mix(color, fill * 0.95, (jaw * 0.84)[:, :, None])
+        blush = ramp(y, -67, -43) * ramp(y, -11, -29) * ramp(z, 90, 118) * ramp(X, 16, 36)
+        clean += blush[:, :, None] * np.array([7, -4, -3], dtype="f")
+        clean = pad(clean, ok)
+        clean += (clean - blur(clean, 1.8)) * 0.52
+        clean[~ok] = skin
+        clean[abs(uv[:, :, 12] - 2) < 0.4] = [61, 23, 24]
+        Image.fromarray(pad(byte(clean), ok)).save(PUBLIC / "official.webp", quality=92)
     if m.letter in "AEG":
         # A shaved variant keeps the beard, brows and ears. Continue the skin
         # grain over the crown, with a little follicle shadow at the nape.

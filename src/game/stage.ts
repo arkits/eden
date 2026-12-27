@@ -9,7 +9,7 @@ import { BallView } from "../render/ballview.ts";
 import { Field } from "../render/field.ts";
 import { FieldEffects } from "../render/fx.ts";
 import { Guides } from "../render/guides.ts";
-import { type Actor, PlayerKit } from "../render/players.ts";
+import { type Actor, OFFICIALS, PlayerKit } from "../render/players.ts";
 import { PracticeGround } from "../render/practice.ts";
 import type { Quality } from "../render/quality.ts";
 import { Recorder } from "../render/replay.ts";
@@ -119,7 +119,7 @@ export class Stage {
 			scene.add(a.group);
 			return a;
 		};
-		this.umpires = { main: ump(-0.35, -12.9, 0, "H"), leg: ump(-21, 9, Math.PI / 2, "E", 5) };
+		this.umpires = { main: ump(-0.35, -12.9, 0, OFFICIALS.main), leg: ump(-21, 9, Math.PI / 2, OFFICIALS.leg, 5) };
 		this.recorder = new Recorder([], []);
 	}
 

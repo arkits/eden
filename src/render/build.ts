@@ -39,7 +39,7 @@ export function sculpt(g: THREE.BufferGeometry, shape: Sculpt) {
 	if (t) g.setAttribute("tangent", t);
 }
 
-/** The older official's cheeks and jaw carry weight down to the neck.
+/** The official's cheeks and jaw carry weight down to the neck.
  * Keep the eyelids, lips, ears, hat line and base of the collar fitted. */
 export function fullFace(v: THREE.Vector3) {
 	const { x, y, z } = v;
@@ -50,44 +50,56 @@ export function fullFace(v: THREE.Vector3) {
 	const front = smoothstep(0.035, 0.115, z);
 	const jowl = smoothstep(0.015, 0.052, side);
 	const chin = smoothstep(1.52, 1.566, y) * smoothstep(1.61, 1.57, y);
-	v.x += x * (0.148 * neck + 0.19 * jaw * (0.43 + 0.57 * front));
-	v.y -= front * (0.005 * jaw * jowl + 0.004 * chin);
+	v.x += x * (0.14 * neck + 0.181 * jaw * (0.5 + 0.5 * front) + 0.031 * cheek);
+	v.y -= front * (0.005 * jaw * jowl + 0.008 * chin);
 	v.z +=
-		0.145 * neck * (z - 0.031) +
-		front * (0.009 * chin + jowl * 0.009 * cheek) -
-		0.012 * chin * smoothstep(0.102, 0.137, z);
+		0.083 * neck * (z - 0.031) +
+		front * (0.026 * chin + jowl * 0.008 * cheek) -
+		0.031 * chin * smoothstep(0.09, 0.14, z);
 	return v;
 }
 
-/** Follow the upper arm and forearm axes in the bind pose. The sleeve
- * gets the same extra room as the arm, tapering before the wrist. */
-export function fullArms(v: THREE.Vector3) {
+/** Follow the upper arm and forearm axes in the bind pose. Give the
+ * sleeves ease and keep the concealed skin inside even on deep bends. */
+export function fullArms(v: THREE.Vector3, cloth = false) {
 	const x = Math.abs(v.x),
 		side = Math.sign(v.x);
 	const upper = (x - 0.204) * 0.661 - (v.y - 1.438) * 0.75;
-	const sleeve = smoothstep(0.215, 0.29, x) * smoothstep(0.29, 0.18, upper);
-	const radial = ((x - 0.204) * 0.75 + (v.y - 1.438) * 0.661) * 0.105 * sleeve;
+	const sleeve = (cloth ? 1 : -1) * smoothstep(0.215, 0.29, x) * smoothstep(0.29, 0.18, upper);
+	const radial = ((x - 0.204) * 0.75 + (v.y - 1.438) * 0.661) * 0.19 * sleeve;
 	const fore = (x - 0.374) * 0.51 - (v.y - 1.246) * 0.48 + (v.z - 0.016) * 0.72;
-	const arm = 0.095 * smoothstep(0.31, 0.37, x) * smoothstep(0, 0.07, fore) * smoothstep(0.25, 0.125, fore);
+	const arm = cloth
+		? 0
+		: -0.24 * smoothstep(0.29, 0.335, x) * smoothstep(-0.065, 0, fore) * smoothstep(0.254, 0.205, fore);
 	v.x += side * (0.75 * radial + arm * (x - 0.374 - fore * 0.51));
 	v.y += 0.661 * radial + arm * (v.y - 1.246 + fore * 0.48);
-	v.z += 0.105 * sleeve * (v.z - 0.017) + arm * (v.z - 0.016 - fore * 0.72);
+	v.z += 0.19 * sleeve * (v.z - 0.017) + arm * (v.z - 0.016 - fore * 0.72);
 	return v;
 }
 
-/** Fill out the rib cage and flanks. The polo falls from the chest, then
+/** Fill out the rib cage and flanks. The shirt falls from the chest, then
  * gathers over the waistband. Use the same cut at the top of the trousers. */
 export function heavyBuild(v: THREE.Vector3) {
 	const { x, y, z } = v;
 	const side = smoothstep(0.29, 0.19, Math.abs(x));
-	const body = smoothstep(0.52, 0.94, y) * smoothstep(1.5, 1.34, y) * side;
-	const waist = smoothstep(0.965, 1.16, y) * smoothstep(1.355, 1.2, y);
+	const body = smoothstep(0.52, 0.94, y) * smoothstep(1.48, 1.24, y) * side;
+	const waist = smoothstep(0.965, 1.16, y) * smoothstep(1.385, 1.168, y);
 	const front = smoothstep(0.93, 1.12, y) * smoothstep(1.41, 1.2, y);
 	const back = smoothstep(1, 1.11, y) * smoothstep(1.32, 1.12, y);
-	// Leave the chest print square, taking up the extra width at the side seams.
-	const panel = smoothstep(0.075, 0.138, z) * smoothstep(1.11, 1.234, y) * smoothstep(1.39, 1.31, y);
-	v.x += x * body * (0.094 + 0.056 * smoothstep(0.81, 0.99, y) + 0.184 * waist) * (1 - 0.89 * panel);
-	v.z += body * (z * 0.195 + 0.026 * front * smoothstep(0, 0.13, z) - 0.022 * back * smoothstep(0, -0.085, z));
+	v.x += x * body * (0.12 + 0.1 * smoothstep(0.81, 0.99, y) + 0.244 * waist);
+	v.z += body * (z * 0.195 + 0.065 * front * smoothstep(0, 0.13, z) - 0.022 * back * smoothstep(0, -0.085, z));
+	return v;
+}
+
+/** Gather the hem just over the belt with extra room for the front panel. */
+function shirt(v: THREE.Vector3) {
+	const { x, y, z } = v;
+	fullArms(v, true);
+	heavyBuild(v);
+	const hem = smoothstep(1.16, 0.99, y);
+	v.y += 0.025 * hem;
+	v.x += 0.041 * x * hem;
+	v.z += z * hem * 0.17;
 	return v;
 }
 
@@ -122,4 +134,124 @@ export function faceSculpt(shape: FaceShape): Sculpt | undefined {
 			smoothstep(0.135, 0.158, z);
 		return v;
 	};
+}
+
+/** The larger shirt needs a longer transition from sleeve to yoke. Carry the
+ * front panels on the chest and roll the fabric over the collarbone before
+ * letting it follow the turning upper arm. Match duplicate seam vertices by
+ * position, including where the sleeve meets the torso. */
+export function fitShirt(g: THREE.BufferGeometry, names: string[]) {
+	const p = g.getAttribute("position"),
+		w = g.getAttribute("skinWeight").clone(),
+		j = g.getAttribute("skinIndex").clone();
+	// Blend with the original rig, retaining the four strongest influences.
+	function rebind(i: number, strength: number, weights: Map<number, number>) {
+		for (let k = 0; k < 4; k++) {
+			const bone = j.getComponent(i, k);
+			weights.set(bone, (weights.get(bone) ?? 0) + w.getComponent(i, k) * (1 - strength));
+		}
+		const best = [...weights].sort((a, b) => b[1] - a[1]).slice(0, 4);
+		while (best.length < 4) best.push([0, 0]);
+		const total = best.reduce((sum, entry) => sum + entry[1], 0);
+		best.forEach(([bone, weight], k) => {
+			j.setComponent(i, k, bone);
+			w.setComponent(i, k, weight / total);
+		});
+	}
+	for (const [side, sign] of [
+		["L", 1],
+		["R", -1],
+	] as const) {
+		const chest = names.indexOf("chest"),
+			clav = names.indexOf(`clavicle_${side}`);
+		const arm = names.indexOf(`upperarm_${side}`),
+			twist = names.indexOf(`upperarm_twist_${side}`);
+		for (let i = 0; i < p.count; i++) {
+			const x = p.getX(i) * sign,
+				y = p.getY(i);
+			if (x < 0.07 || y < 1.22) continue;
+			const reach = (x - 0.204) * 0.661 - (y - 1.438) * 0.75;
+			const strength = smoothstep(0.07, 0.13, x) * smoothstep(1.22, 1.31, y) * smoothstep(0.19, 0.134, reach);
+			if (!strength) continue;
+			const high = smoothstep(1.32, 1.51, y);
+			const sleeve = smoothstep(0.156, 0.27 + 0.037 * high, x);
+			const shoulder = smoothstep(0.109, 0.2, x) * smoothstep(1.26, 1.476, y);
+			const roll = 0.8 * smoothstep(0.028, 0.154, reach);
+			const weights = new Map([
+				[chest, (1 - sleeve) * (1 - shoulder) * strength],
+				[clav, (1 - sleeve) * shoulder * strength],
+				[arm, sleeve * (1 - roll) * strength],
+				[twist, sleeve * roll * strength],
+			]);
+			rebind(i, strength, weights);
+		}
+	}
+	g.setAttribute("skinIndex", j);
+	g.setAttribute("skinWeight", w);
+	sculpt(g, shirt);
+	// Finish this cut with a continuous elbow seam. The short sleeve's
+	// turned-back facing is only used on the short-sleeved version.
+	const uv = g.getAttribute("uv"),
+		pos = g.getAttribute("position");
+	const ix = g.index as THREE.BufferAttribute;
+	const keep: number[] = [];
+	for (let i = 0; i < ix.count; i += 3) {
+		const a = ix.getX(i);
+		if (uv.getY(a) > 0.955 && pos.getY(a) > 1.16) continue;
+		keep.push(a, ix.getX(i + 1), ix.getX(i + 2));
+	}
+	g.setIndex(keep);
+	for (let i = 0; i < pos.count; i++) {
+		const row = uv.getY(i);
+		if (row < 0.688 || row > 0.89) continue;
+		const s = pos.getX(i) > 0 ? 1 : -1;
+		const a = ((uv.getX(i) - (s > 0 ? 0.25 : 0.75)) * Math.PI * 2) / 0.48;
+		const along = 0.211 - (0.884 - row) * (0.907 + 0.28 * Math.cos(a));
+		const r = 0.066 + 0.009 * (1 - smoothstep(0.712, 0.878, row));
+		const ease = smoothstep(0.688, 0.81, row);
+		pos.setXYZ(
+			i,
+			pos.getX(i) * (1 - ease) + ease * s * (0.2037 + along * 0.661 + 0.75 * Math.cos(a) * r),
+			pos.getY(i) * (1 - ease) + ease * (1.4384 - along * 0.75 + 0.661 * Math.cos(a) * r),
+			pos.getZ(i) * (1 - ease) + ease * (0.0182 - along * 0.009 - s * Math.sin(a) * r),
+		);
+		const side = s > 0 ? "L" : "R";
+		const upper = names.indexOf(`upperarm_${side}`),
+			twist = names.indexOf(`upperarm_twist_${side}`);
+		const bind = smoothstep(0.689, 0.793, row);
+		rebind(
+			i,
+			bind,
+			new Map([
+				[upper, 0.18 * bind],
+				[twist, 0.82 * bind],
+			]),
+		);
+		const normal = g.getAttribute("normal");
+		const n = new THREE.Vector3()
+			.fromBufferAttribute(normal, i)
+			.lerp(new THREE.Vector3(s * 0.75 * Math.cos(a), 0.661 * Math.cos(a), -s * Math.sin(a)), ease)
+			.normalize();
+		normal.setXYZ(i, n.x, n.y, n.z);
+	}
+	// The side seam pulls up as each arm rises. The existing shoulder
+	// targets also carry this tension in replays and during transitions.
+	const deltas = g.morphAttributes.position ?? [];
+	for (const [i, delta] of deltas.entries()) {
+		const shoulder = delta.name.startsWith("shoulder_");
+		const sign = delta.name.endsWith("_L") ? 1 : -1;
+		const pull = delta.clone();
+		pull.name = delta.name;
+		for (let k = 0; k < p.count; k++) {
+			const x = p.getX(k) * sign;
+			const lift = smoothstep(-0.15, 0.15, x) * smoothstep(1.34, 1.02, p.getY(k)) * smoothstep(0.224, 0.163, x);
+			if (shoulder) pull.setY(k, delta.getY(k) + lift * 0.007);
+			const row = uv.getY(k);
+			if (row > 0.76 && row < 0.89) {
+				const scale = 1 - smoothstep(0.76, 0.88, row);
+				pull.setXYZ(k, pull.getX(k) * scale, pull.getY(k) * scale, pull.getZ(k) * scale);
+			}
+		}
+		deltas[i] = pull;
+	}
 }

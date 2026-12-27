@@ -100,7 +100,51 @@ def chest_art(image, code, dark, flash):
     image.paste(tag, (0, 0), tag)
 
 
+def classic(shirt):
+    """Poplin shirt and belted khaki trousers for the bowler's end umpire."""
+    N = 2048
+    if shirt:
+        im = Image.new("RGB", (N, N), "#adc3d7")
+        d = ImageDraw.Draw(im)
+        # Topstitched button stand and breast pocket on the front panel.
+        d.line([(488, 50), (488, 1288)], "#b1c4d5", 2)
+        d.line([(536, 50), (536, 1288)], "#b1c4d5", 2)
+        for y in range(344, 1280, 182):
+            d.ellipse((505, y, 520, y + 18), fill="#9eafc1")
+            d.ellipse((505, y, 519, y + 14), fill="#e1edf5")
+        pocket = [(599, 216), (763, 220), (766, 408), (694, 438), (608, 410)]
+        d.polygon([(x + 3, y + 6) for x, y in pocket], fill="#99afc4")
+        d.polygon(pocket, fill="#afc5d9", outline="#a4b8c9", width=2)
+        d.line([(600, 245), (763, 249)], "#99aebf", 3)
+        d.line([(600, 241), (763, 245)], "#dfedf5", 2)
+        # A dark pen clipped through the pocket welt.
+        d.rounded_rectangle((625, 187, 642, 216), 5, fill="#202633")
+        d.rounded_rectangle((631, 202, 637, 264), 3, fill="#746141")
+        d.line([(632, 205), (632, 260)], "#ecd9a2", 2)
+        patch = Image.new("RGBA", (220, 240))
+        crest(patch, 110, 120, "#fcf7ee", "#263665", "#788fbd")
+        patch = patch.resize((82, 90), Image.Resampling.LANCZOS)
+        im.paste(patch, (655, 284), patch)
+        d.rectangle((0, 1840, 1380, 1990), "#bcd0de")
+        d.line([(0, 1930), (1360, 1930)], "#adbecd", 2)
+    else:
+        im = Image.new("RGB", (N, N), "#716955")
+        d = ImageDraw.Draw(im)
+        for x in (512, 1536):
+            d.line([(x, 100), (x, 1990)], "#716858", 3)
+        d.rectangle((0, 0, N, 184), "#392e29")
+        for y in (116, 178):
+            d.line([(0, y), (N, y)], "#625140", 3)
+        for x in range(90, N, 256):
+            d.rectangle((x, 84, x + 35, 194), "#7c7363", outline="#5e564a", width=2)
+        for x in (20, 1004, 1044, 2028):
+            d.rectangle((x-24, 112, x+24, 179), outline="#c1b294", width=8)
+    im.save(PUBLIC / ("kit_classic_" + ("shirt" if shirt else "trousers") + ".webp"), quality=96)
+
+
 def paint(code, shirt):
+    if code == "classic":
+        return classic(shirt)
     palette = dict(
         ind=("#1657bf", "#092d82", "#ff782a", "#ffc16c", "#53b6ff"),
         pak=("#006344", "#003a31", "#75bd55", "#deee84", "#2fa884"),
@@ -209,6 +253,6 @@ def paint(code, shirt):
 
 if __name__ == "__main__":
     boards()
-    for team in sys.argv[1:] or [*NATIONS, "ump"]:
+    for team in sys.argv[1:] or [*NATIONS, "ump", "classic"]:
         for shirt in [True, False]:
             paint(team, shirt)
