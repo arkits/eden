@@ -44,6 +44,8 @@ interface ShotNeeds {
 	/** Metres the ball pitched in front of the crease. */
 	len: [number, number];
 	power: number;
+	/** Cost of each metre below the lowest height, where the bat cannot get under the ball. */
+	low?: number;
 }
 const NEEDS: Record<ShotName, ShotNeeds> = {
 	drive_straight: { x: [-0.2, 0.35], y: [0, 0.75], len: [-1, 5.2], power: 1 },
@@ -59,7 +61,7 @@ const NEEDS: Record<ShotName, ShotNeeds> = {
 	loft_cover: { x: [0, 0.8], y: [0, 0.85], len: [-0.6, 5.6], power: 1.01 },
 	slog_mid: { x: [-0.55, 0.35], y: [0, 1.15], len: [-0.4, 7.5], power: 1.06 },
 	slog_sweep: { x: [-0.5, 0.4], y: [0, 0.8], len: [-0.4, 5.2], power: 1.05 },
-	scoop: { x: [-0.45, 0.4], y: [0.35, 1.05], len: [-1, 7], power: 0.85 },
+	scoop: { x: [-0.45, 0.4], y: [0.35, 1.05], len: [-1, 7], power: 0.85, low: 4 },
 	ramp: { x: [0, 0.85], y: [0.95, 1.75], len: [5, 14], power: 0.8 },
 	reverse_sweep: { x: [-0.45, 0.4], y: [0, 0.75], len: [-0.5, 4.6], power: 0.86 },
 	switch_hit: { x: [-0.5, 0.35], y: [0, 0.95], len: [-0.5, 5.6], power: 1 },
@@ -101,7 +103,8 @@ const NERVE = 0.11;
 /** 0-1: how well a stroke suits this ball. */
 export function suitability(shot: ShotName, b: BallAtBat): number {
 	const n = NEEDS[shot];
-	return clamp(1 - outside(b.x, n.x) * 1.5 - outside(b.y, n.y) * 1.3 - outside(b.len, n.len) * 0.16, 0, 1);
+	const height = b.y < n.y[0] ? (n.low ?? 1.3) : 1.3;
+	return clamp(1 - outside(b.x, n.x) * 1.5 - outside(b.y, n.y) * height - outside(b.len, n.len) * 0.16, 0, 1);
 }
 
 /** Aimed finer than this, a lofted ball is meant to go over the keeper. */

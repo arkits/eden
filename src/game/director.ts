@@ -1947,7 +1947,11 @@ export class Director {
 			const by = (s.fielders[0] as Fielder).player.short;
 			return this.finishBall(
 				s,
-				{ runs: 0, extra, wicket: asks ? undefined : { how: "stumped", who: "striker", fielder: by } },
+				{
+					runs: 0,
+					extra: extra ?? (wide ? "wide" : undefined),
+					wicket: asks ? undefined : { how: "stumped", who: "striker", fielder: by },
+				},
 				{ contact: c, delivery: d, checked },
 			);
 		}
@@ -2379,7 +2383,7 @@ export class Director {
 					r.extra === "wide" ? "Wide" : "No-ball",
 					r.extra === "wide"
 						? `${r.runs ? `${r.runs + 1} runs` : "One run"}, ball to be bowled again`
-						: "One run and a free hit",
+						: `${r.runs ? `${r.runs + 1} runs` : "One run"} and a free hit`,
 					[],
 					1.8,
 				);
@@ -2444,7 +2448,8 @@ export class Director {
 			// The chase can also end with a scampered single or a wide.
 			if (when === "won" && (r.extra || !r.boundary)) await this.victory(s);
 		}
-		if (out.milestone) await this.milestone(s, strikerCard, out.milestone);
+		// Run out going for another, the batter has already walked off.
+		if (out.milestone && !strikerCard.out) await this.milestone(s, strikerCard, out.milestone);
 		if (out.hatTrick) {
 			hud.event("Hat-trick", s.bowler.name, "out");
 			audio.sfx("roar", 1);
@@ -2722,8 +2727,10 @@ export class Director {
 		this.delighted = delight(this.dice, kind, this.delighted, !apart);
 		const party = new Rejoicing(this.dice, stage.fieldingSide, hero, s.bowlerActor, kind, this.delighted, stood);
 		const { away } = party;
-		clock.each((gdt) => stage.replayAt !== undefined || party.step(gdt) || this.skipped).catch(() => {});
-		this.trudge(gone, away);
+		// If the scene is skipped before this has taken a step, the next ball must not find it still going.
+		const over = () => this.skipped || this.scene !== s;
+		clock.each((gdt) => over() || stage.replayAt !== undefined || party.step(gdt)).catch(() => {});
+		this.trudge(gone, away, over);
 		await this.beat(0.25);
 		// The taker on the run with everyone after them, the bowler, the stands, then the batter.
 		stage.camera.cut(
@@ -2817,16 +2824,17 @@ export class Director {
 	}
 
 	/** Whoever is out stands there for a moment, then goes, on the other side from the celebrations. */
-	private trudge(gone: Actor, away: number) {
+	private trudge(gone: Actor, away: number, over: () => boolean) {
 		const to = Math.sin(away) > 0 ? -Math.PI / 2 : Math.PI / 2;
 		const p = gone.group.position;
 		let t = 0;
 		let pace = 0;
 		this.clock
 			.each((gdt) => {
+				if (over()) return true;
 				if (this.stage.replayAt !== undefined) return;
 				// Until the picture cuts to the walk itself.
-				if (this.skipped || t > 6) return true;
+				if (t > 6) return true;
 				t += gdt;
 				if (t < 1.1 || (/slide|run_in|turn/.test(gone.clip) && !gone.done)) return;
 				gone.play("bat_dejected", { fade: 0.4 });
