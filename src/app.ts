@@ -30,6 +30,7 @@ import { boot } from "./ui/boot.ts";
 import { h } from "./ui/dom.ts";
 import { Hud } from "./ui/hud.ts";
 import type { Destination } from "./ui/modes.ts";
+import { Monitor } from "./ui/monitor.ts";
 import { moveMenu } from "./ui/nav.ts";
 import { NetsHud } from "./ui/nets.ts";
 import { usePrompts } from "./ui/prompts.ts";
@@ -68,6 +69,7 @@ class App {
 	private readonly ui = document.querySelector("#ui") as HTMLElement;
 	private readonly host = document.querySelector("#stage") as HTMLElement;
 	private readonly renderer: THREE.WebGLRenderer;
+	private readonly monitor: Monitor;
 	private readonly input = new Input();
 	private readonly audio = new AudioDesk();
 	private readonly settings: Settings = loadSettings();
@@ -92,6 +94,7 @@ class App {
 			powerPreference: "high-performance",
 			stencil: false,
 		});
+		this.monitor = new Monitor(this.renderer);
 		this.auto = detectQuality(this.renderer.getContext());
 		canvas.addEventListener("webglcontextlost", (e) => {
 			e.preventDefault();
@@ -106,6 +109,7 @@ class App {
 		addEventListener("keydown", wake);
 		document.addEventListener("visibilitychange", () => {
 			this.audio.suspend(document.hidden);
+			this.monitor.restart();
 			if (document.hidden) void this.pause();
 		});
 		usePrompts(this.input);
@@ -147,6 +151,7 @@ class App {
 		document.documentElement.style.setProperty("--map", String(MAP_SCALE[s.mapSize] ?? 1));
 		document.documentElement.classList.toggle("auto-position", s.autoPosition);
 		this.director?.assist(s);
+		this.monitor.show(s.monitor);
 	};
 
 	async run() {
@@ -321,6 +326,8 @@ class App {
 		this.started = true;
 		this.stage = stage;
 		this.stageKey = key;
+		// Loading holds up frames, and that says nothing about how the match runs.
+		this.monitor.restart();
 		this.loaded = { venue, time, team: sides[0], opponent: sides[1] };
 		this.apply();
 		log("Stadium ready", { venue, quality, seconds: Math.round((performance.now() - t) / 100) / 10 });
@@ -588,11 +595,13 @@ class App {
 		const { fps } = this.settings;
 		if (fps && !turbo && now - this.last < 1000 / fps - 3) return;
 		this.input.poll(now);
-		const dt = Math.min((now - this.last) / 1000, 0.25);
+		const interval = now - this.last;
+		const dt = Math.min(interval / 1000, 0.25);
 		this.last = now;
 		const { stage } = this;
 		if (!stage) return;
 		this.busy = true;
+		this.monitor.begin(interval);
 		try {
 			const d = this.director;
 			if (d && turbo) {
@@ -611,6 +620,7 @@ class App {
 			this.stage = undefined;
 			this.fail("Drawing the match failed.", e);
 		} finally {
+			this.monitor.end(this.stage?.world, fps || 60);
 			this.busy = false;
 		}
 	};

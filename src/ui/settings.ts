@@ -6,6 +6,7 @@ import { desktop, load, save } from "../platform.ts";
 import type { QualityName } from "../render/quality.ts";
 import type { Difficulty } from "../sim/ai.ts";
 import { h } from "./dom.ts";
+import type { MonitorMode } from "./monitor.ts";
 import { key, padBar, refreshPrompts } from "./prompts.ts";
 import { canFill, leaveFull } from "./sideways.ts";
 
@@ -28,6 +29,8 @@ export interface Settings {
 	quality: QualityName | "auto";
 	/** Frames per second to aim for. 0 follows the display. */
 	fps: number;
+	/** Frame rate counter, or rendering statistics as well. */
+	monitor: MonitorMode;
 	fullscreen: boolean;
 	uiScale: number;
 	captions: boolean;
@@ -52,6 +55,7 @@ const DEFAULTS: Settings = {
 	mapSize: "medium",
 	quality: "auto",
 	fps: 0,
+	monitor: "off",
 	fullscreen: true,
 	uiScale: desktop?.deck ? 1.2 : 1,
 	captions: false,
@@ -240,6 +244,16 @@ export function settingsScreen(root: HTMLElement, s: Settings, o: SettingsHooks)
 					],
 					s.fps,
 					pick("fps"),
+				),
+				options(
+					"Performance monitor",
+					[
+						{ value: "off", label: "Off" },
+						{ value: "fps", label: "FPS" },
+						{ value: "full", label: "Full stats" },
+					],
+					s.monitor,
+					pick("monitor"),
 				),
 			],
 			Sound: () => [

@@ -2661,6 +2661,64 @@ kbd.face {
 	font-weight: 600;
 }
 
+/* Performance monitor. It is under the rest of the interface, for screens too small to have a free corner. */
+.monitor {
+	/* Between the score and the map, or above the score where that leaves no room. */
+	--map-w: calc(var(--u) * 17 * var(--map, 1));
+	position: fixed;
+	right: calc(var(--u) * 4.8 + var(--map-w));
+	bottom: calc(
+		max(calc(var(--u) * 2.4), env(safe-area-inset-bottom)) +
+		clamp(0px, calc((var(--u) * 109 + var(--map-w) - 100vw) * 99), calc(var(--u) * 6.8))
+	);
+	pointer-events: none;
+	background: #07130de0;
+	padding: calc(var(--u) * 0.5) calc(var(--u) * 1);
+	font-weight: 600;
+	font-size: calc(var(--u) * 1.4);
+	font-variant-numeric: tabular-nums;
+}
+.monitor p {
+	display: flex;
+	align-items: baseline;
+	gap: 0.3em;
+}
+.monitor b {
+	font-size: 1.6em;
+	font-weight: 800;
+	line-height: 1.1;
+}
+.monitor p span {
+	margin-left: 0.6em;
+	color: var(--mute);
+}
+.monitor canvas {
+	display: block;
+	width: calc(var(--u) * 23);
+	height: calc(var(--u) * 4);
+	margin: calc(var(--u) * 0.4) 0;
+	background: #ffffff0d;
+}
+.monitor dl {
+	display: grid;
+	grid: repeat(6, auto) / auto-flow 1fr;
+	column-gap: calc(var(--u) * 1.4);
+}
+.monitor dl div {
+	display: flex;
+	justify-content: space-between;
+	white-space: nowrap;
+}
+.monitor dt {
+	color: var(--mute);
+}
+.is-touch .monitor {
+	inset: max(calc(var(--u) * 2), env(safe-area-inset-top)) auto auto calc(var(--u) * 2.4);
+}
+:root:has(.title) .monitor {
+	inset: auto calc(var(--u) * 2.4) max(calc(var(--u) * 2.4), env(safe-area-inset-bottom)) auto;
+}
+
 /* Settings and career */
 .settings {
 	min-height: min(100%, calc(var(--u) * 56));
@@ -2937,6 +2995,9 @@ kbd.face {
 	}
 }
 @media (max-width: 760px) {
+	.monitor {
+		inset: max(calc(var(--u) * 2), env(safe-area-inset-top)) auto auto 8px;
+	}
 	.base {
 		left: 8px;
 		right: 8px;

@@ -75,6 +75,8 @@ Git hooks run Biome and the type checker before each commit, and the tests befor
 - `tools/blender` builds the stadiums, `tools/trees` and `tools/crowd` what fills them, and `tools/players` the cricketers: heads, kit, and animation in `tools/players/motion`.
 - `tools/store` makes the store art, achievement icons and trailer from the running game.
 
+To see the frame rate, frame times and rendering statistics while you play, set the performance monitor in Settings, Picture.
+
 To play a full match at high speed in headless Chromium, start the dev server and run:
 
 ```sh
