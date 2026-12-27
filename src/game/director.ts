@@ -20,9 +20,11 @@ import {
 import { Analytics, exitSpeed, type Spot, type Trace } from "../sim/analytics.ts";
 import { BALL_R, CREASE_Z, newBall, ROPE_X, ROPE_Z, STUMPS_Z, stepAir } from "../sim/ballistics.ts";
 import {
+	atFeet,
 	byeChance,
 	type Contact,
 	chooseShot,
+	type Footwork,
 	LEAN,
 	lbwCheck,
 	offPads,
@@ -33,6 +35,7 @@ import {
 	type ShotIntent,
 	type ShotName,
 	steer,
+	stride,
 	suitability,
 	type TimingCue,
 	timingCue,
@@ -49,7 +52,15 @@ import {
 	lengthName,
 	variationsFor,
 } from "../sim/delivery.ts";
-import { type FieldPreset, keeperSpot, keeperUp, type Position, placeField } from "../sim/field.ts";
+import {
+	type FieldPreset,
+	keeperSpot,
+	keeperUp,
+	type Position,
+	PRESETS,
+	placeField,
+	validateField,
+} from "../sim/field.ts";
 import { type Extras, releaseReach, scorePlay, settledness, sideOf, simulateBall } from "../sim/headless.ts";
 import { type Fielder, makeFielders, Play, type PlayEvent } from "../sim/play.ts";
 import {
@@ -75,6 +86,7 @@ import {
 	type RecordOutcome,
 } from "../sim/rules.ts";
 import { FLIGHT_RATE, flightPath } from "../sim/stats.ts";
+import type { FieldEditor } from "../ui/fieldEditor.ts";
 import { type Hud, howOut, reviewsLeft } from "../ui/hud.ts";
 import { Backlift } from "./backlift.ts";
 import {
@@ -91,6 +103,7 @@ import {
 import { celebration, type Delight, delight, type Gesture, joy, occasion, type Solo, winners } from "./celebration.ts";
 import { Clock } from "./clock.ts";
 import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from "./cutaway.ts";
+import { Feet } from "./footwork.ts";
 import type { Action, Input, Prompt } from "./input.ts";
 import { DIVE_LEAD, KeeperTake, passes } from "./keeper.ts";
 import { BackingUp, bailsOff, DOWN, LivePlay } from "./liveplay.ts";
@@ -189,8 +202,10 @@ export interface BallScene {
 	backing: BackingUp;
 	/** The striker's bat before the swing. */
 	lift: Backlift;
-	/** Where the player has moved the striker to, before the swing. */
+	/** Where the player has moved the striker across the crease, before the swing. */
 	shuffle: Shuffle;
+	/** Where the striker goes down/back the pitch before the stroke. */
+	feet: Feet;
 	/** Set once the keeper goes for the ball. */
 	take?: KeeperTake;
 	runUp: RunUp;
@@ -261,6 +276,8 @@ export class Director {
 	private readonly unsubscribe: () => void;
 	private readonly reviews: Reviews = {};
 	private preset: FieldPreset = "balanced";
+	/** A field set by hand, which stays until the innings is over: positions for a right-hander. */
+	private ownField?: Position[];
 	private aiPreset: FieldPreset = "balanced";
 	private variation = 0;
 	private readonly marker = { x: 0.12, z: LENGTHS.good as number };
@@ -613,6 +630,7 @@ export class Director {
 		Object.assign(this.reviews, freshReviews(i));
 		this.marker.x = 0.12;
 		this.marker.z = LENGTHS.good;
+		this.ownField = undefined;
 	}
 	private syncBatters() {
 		const m = this.match;
@@ -739,6 +757,7 @@ export class Director {
 		this.stage.guides.hideAll();
 		this.hud.hints(undefined);
 		this.hud.bowlMenu(undefined);
+		this.hud.footwork(undefined);
 		this.hud.meter(undefined);
 		this.syncBatters();
 		this.stage.camera.cut(shots.glide([-43, 34, 60], [-36, 30, 56], [0, 3, -6], [0, 2, -2], 46, 4));
@@ -857,8 +876,7 @@ export class Director {
 		const side = sideOf(striker);
 		const spin = isSpin(bowler.bowl as NonNullable<Player["bowl"]>);
 		const arm = bowler.bowl?.arm === "L" ? -1 : 1;
-		const preset = this.humanBowls ? this.preset : this.aiPreset;
-		const spots = placeField(preset, m.maxOutside, side, spin);
+		const spots = this.humanBowls ? this.field(side, spin) : placeField(this.aiPreset, m.maxOutside, side, spin);
 		const up = keeperUp(bowler.bowl as NonNullable<Player["bowl"]>, m.inPowerplay);
 		const keeperAt = keeperSpot(up, side);
 		const fielders = makeFielders(TEAMS[i.bowling].players, bowler.id, spots, keeperAt);
@@ -881,14 +899,11 @@ export class Director {
 				continue;
 			}
 			a.setSweat(clamp(matchProg * 0.35 + (f.role === "keeper" ? 0.18 : 0), 0, 0.75));
-			const h = Math.atan2(-f.x, CREASE_Z - f.z);
 			if (f.role === "keeper") {
 				a.place(f.x, f.z, Math.PI);
 				a.play("keep_crouch", { fade: 0 });
 			} else {
-				// Start a few paces deep and walk in with the bowler.
-				const back = f.z > STUMPS_Z ? 0 : 2.4;
-				a.place(f.x - Math.sin(h) * back, f.z - Math.cos(h) * back, h);
+				this.station(f);
 				a.loiter({ fade: 0 });
 			}
 		}
@@ -947,6 +962,7 @@ export class Director {
 			backing: new BackingUp(ns),
 			lift: new Backlift(batActor, striker),
 			shuffle: new Shuffle(batActor, side),
+			feet: new Feet(batActor),
 			runUp: approach,
 			from,
 			clip,
@@ -954,6 +970,65 @@ export class Director {
 			clipZ,
 			runZ,
 		};
+	}
+
+	/** Start a few paces deep, to walk in with the bowler. */
+	private station(f: Fielder) {
+		const h = Math.atan2(-f.x, CREASE_Z - f.z);
+		const back = f.z > STUMPS_Z ? 0 : 2.4;
+		this.stage.fielder(f.player.id).place(f.x - Math.sin(h) * back, f.z - Math.cos(h) * back, h);
+	}
+	/** The player's field for whoever is on strike: their own, or the plan they chose. */
+	private field(side: 1 | -1, spin: boolean): Position[] {
+		const own = this.ownField?.map((p) => ({ ...p, x: p.x * side }));
+		return own ?? placeField(this.preset, this.match.maxOutside, side, spin);
+	}
+	/** Send everyone to a different field while the bowler waits. */
+	private moveField(s: BallScene, spots: Position[]) {
+		s.spots = spots;
+		const field = s.fielders.filter((f) => f.role === "field");
+		field.forEach((f, i) => {
+			const to = spots[i] as Position;
+			if (f.x === to.x && f.z === to.z) return;
+			f.home = to;
+			f.x = to.x;
+			f.z = to.z;
+			f.heading = Math.atan2(-to.x, STUMPS_Z - to.z);
+			this.station(f);
+		});
+	}
+	/** Let the player set the field, on a picture of the whole ground. */
+	private editField(s: BallScene, closed: () => void): FieldEditor {
+		const { hud, stage, match: m } = this;
+		stage.guides.hideAll();
+		this.radar(s, false);
+		// High behind the bowler, with the ground to the right of the card.
+		stage.world.setFocus(0, 0, 80);
+		stage.camera.cut(shots.glide([36, 108, -92], [36, 104, -90], [36, 0, -10], [36, 0, -10], 62, 6));
+		return hud.editField({
+			spots: s.spots,
+			preset: this.ownField ? undefined : this.preset,
+			names: s.fielders.filter((f) => f.role === "field").map((f) => f.player.name),
+			keeper: s.keeperAt,
+			side: s.side,
+			plan: (p) => placeField(p, m.maxOutside, s.side, s.spin),
+			check: (spots) => validateField(spots, m.inPowerplay, m.oneDay, s.side, m.maxOutside),
+			change: (spots, chosen) => {
+				this.moveField(s, spots);
+				// Big enough to find from up here.
+				stage.guides.showCue(spots[chosen], 0xffb42e, 7);
+			},
+			done: (field) => {
+				if (field?.preset) this.preset = field.preset;
+				if (field) this.ownField = field.preset ? undefined : field.spots.map((p) => ({ ...p, x: p.x * s.side }));
+				hud.closePanel();
+				stage.guides.hideAll();
+				stage.world.setFocus(0, 4, 21);
+				stage.camera.cut(shots.still(this.mainAt(s.arm)));
+				this.radar(s, true);
+				closed();
+			},
+		});
 	}
 
 	/** The non-striker makes their own way back to the crease while everyone else gets on with things. */
@@ -1007,8 +1082,15 @@ export class Director {
 		// Aiming the ball needs a closer look at the pitch than the run-up does.
 		stage.camera.cut(this.humanBowls ? shots.still(this.mainAt(s.arm)) : this.playShotCamera(s));
 
+		if (this.humanBats) {
+			this.onAction = (a) => this.sendFeet(s, a);
+			hud.footwork(s.feet.choice);
+		}
 		const plan = await this.preBall(s);
-		if (!plan) return undefined;
+		if (!plan) {
+			this.onAction = undefined;
+			return undefined;
+		}
 		this.scene = s;
 		if (plan.noball) {
 			// Overstep where everyone can see it.
@@ -1091,6 +1173,7 @@ export class Director {
 			if (total - t < BackingUp.LEAD) s.backing.forward();
 			s.lift.step(total - t, dt);
 			this.shuffle(s, dt);
+			s.feet.step(total - t, dt);
 			if (this.humanBowls) hud.meter(pressed ?? pin(), IDEAL);
 			if (this.humanBats) this.showAim(s);
 			if (cam !== this.batCam) {
@@ -1212,18 +1295,30 @@ export class Director {
 
 		const menu = variationsFor(s.bowler.bowl as NonNullable<Player["bowl"]>);
 		let go = false;
-		const draw = () => hud.bowlMenu(menu, this.variation, this.preset);
+		let editor: FieldEditor | undefined;
+		const plan = () => (this.ownField ? "Your own" : PRESETS.find((p) => p.id === this.preset)?.label);
+		const draw = () => hud.bowlMenu(editor ? undefined : menu, this.variation, plan());
 		draw();
 		if (this.ballsSeen <= 10)
 			hud.hints([
 				["aim", "Move the landing spot"],
 				["ground", "Start the run-up"],
 				["ground", "Press again on the gold band"],
+				["back", "Set the field"],
 			]);
 		else hud.hints(undefined);
 		this.radar(s, true);
 		this.onAction = (a) => {
-			if (a.startsWith("pick")) {
+			if (editor) {
+				if (a === "back") editor.done();
+				else if (a === "field") editor.next();
+			} else if (a === "back") {
+				editor = this.editField(s, () => {
+					editor = undefined;
+					draw();
+				});
+				draw();
+			} else if (a.startsWith("pick")) {
 				const k = Number(a.slice(4)) - 1;
 				if (k < menu.length) this.variation = k;
 				draw();
@@ -1231,14 +1326,16 @@ export class Director {
 				this.variation = (this.variation + (a === "next" ? 1 : menu.length - 1)) % menu.length;
 				draw();
 			} else if (a === "field") {
-				const order: FieldPreset[] = ["attack", "balanced", "defend"];
-				this.preset = order[(order.indexOf(this.preset) + 1) % 3] as FieldPreset;
-				Object.assign(s, this.setScene(s.bowler));
+				const at = this.ownField ? -1 : PRESETS.findIndex((p) => p.id === this.preset);
+				this.preset = (PRESETS[(at + 1) % PRESETS.length] as (typeof PRESETS)[number]).id;
+				this.ownField = undefined;
+				this.moveField(s, this.field(s.side, s.spin));
 				this.radar(s, true);
 				draw();
 			} else if (a === "ground" || a === "loft") go = true;
 		};
 		await clock.each((_, dt) => {
+			if (editor) return this.simTo !== undefined;
 			const aim = this.worldAim();
 			this.marker.x = clamp(this.marker.x + aim.x * dt * 1.5, -1.2, 1.2);
 			this.marker.z = clamp(this.marker.z + aim.z * dt * 5, CREASE_Z - 10.5, CREASE_Z + 0.3);
@@ -1249,6 +1346,7 @@ export class Director {
 			return go || this.simTo !== undefined;
 		});
 		this.onAction = undefined;
+		if (editor) hud.closePanel();
 		stage.guides.hideAll();
 		hud.bowlMenu(undefined);
 		hud.hints(undefined);
@@ -1277,9 +1375,17 @@ export class Director {
 		const right = this.stage.world.camera.matrixWorld.elements[0] as number;
 		s.shuffle.step(this.input.step() * Math.sign(right), dt);
 	}
+	/** Send the striker down the pitch or back into the crease, if that is what was pressed. */
+	private sendFeet(s: BallScene, a: Action, flown = 0) {
+		const f = this.input.footwork(a);
+		if (f && s.feet.choose(f, flown)) this.hud.footwork(s.feet.choice);
+	}
 	protected showAim(s: BallScene) {
 		const a = this.worldAim();
-		const at = { x: s.shuffle.moved * s.side, z: STANCE_Z - 0.2 };
+		const { shift, moved } = s.feet;
+		const at = { x: s.shuffle.moved * s.side, z: STANCE_Z - 0.2 + moved };
+		const beside = { x: 1.25 * s.side + s.shuffle.moved * s.side, z: STANCE_Z - 0.2 + shift / 2 };
+		this.stage.guides.showFeet(shift ? beside : undefined, shift > 0 ? 1 : -1);
 		this.stage.guides.showAim(at, a.on ? Math.atan2(a.x, a.z) : Math.PI, a.on);
 		this.radar(s, true, a.on ? Math.atan2(a.x, a.z) : undefined);
 	}
@@ -1307,7 +1413,11 @@ export class Director {
 		stage.ball.clearTrail();
 
 		const lead = SWING * scale;
-		const ideal = d.atBat.t - lead;
+		/** Metres the feet put between the batter and the stance, and when the ball gets that far. */
+		const { feet } = s;
+		const level = (z: number) => path.findIndex((p) => p.z >= z) / 480;
+		const due = () => d.atBat.t - lead + (level(d.atBat.p.z + feet.shift) - level(d.atBat.p.z));
+		let ideal = due();
 		let contact: Contact | undefined;
 		let meets = d.atBat.t;
 		let hitAt = V(d.atBat.p);
@@ -1324,6 +1434,8 @@ export class Director {
 
 		const decide = (intent: ShotIntent, timing: number, window: number) => {
 			const stance = this.stance(s);
+			const { shift, moved } = feet;
+			const rest = shift - moved;
 			contact = playShot(rng, d, intent, timing, { batter: s.striker, side: s.side, window, settled, stance });
 			const a = s.batActor;
 			const info = a.infoOf(contact.shot);
@@ -1332,7 +1444,7 @@ export class Director {
 			const at0 = rootAt(info, when);
 			// Meet the ball at the depth this stroke is played, not at one fixed plane.
 			const reach0 = (cp0[2] + at0.z) * a.width;
-			const z0 = clamp(STANCE_Z - reach0, CREASE_Z - 1.05, CREASE_Z + 0.35);
+			const z0 = clamp(STANCE_Z - reach0, CREASE_Z - 1.05, CREASE_Z + 0.35) + shift;
 			let k = path.findIndex((p) => p.z >= z0);
 			if (k < 0) k = path.length - 1;
 			hitAt = V(path[k] as Vec3);
@@ -1342,7 +1454,7 @@ export class Director {
 			const cp = contactAt(info, blend);
 			const at = rootAt(info, when, undefined, blend);
 			if (blend) {
-				const z = clamp(STANCE_Z - (cp[2] + at.z) * a.width, CREASE_Z - 1.05, CREASE_Z + 0.35);
+				const z = clamp(STANCE_Z - (cp[2] + at.z) * a.width, CREASE_Z - 1.05, CREASE_Z + 0.35) + shift;
 				k = path.findIndex((p) => p.z >= z);
 				if (k < 0) k = path.length - 1;
 				hitAt = V(path[k] as Vec3);
@@ -1374,7 +1486,7 @@ export class Director {
 			nudge = new THREE.Vector3(
 				clamp(hitAt.x - want.x - root.x, -lean, lean),
 				0,
-				clamp(hitAt.z - want.z - root.z, -0.3, 0.3),
+				clamp(hitAt.z - want.z - root.z, rest - 0.3, rest + 0.3),
 			);
 			if (contact.shot === "leave") {
 				nudge.set(0, 0, 0);
@@ -1382,7 +1494,7 @@ export class Director {
 				if (d.atBat.p.y > 1.32 && d.kmh > 118) a.duckBouncer(0.85, hitAt.x >= 0 ? 1 : -1);
 			}
 			// Down the pitch to a spinner and beaten: that takes them out of their ground.
-			else if (!hit && s.spin && CHARGE.test(contact.shot)) nudge.z = -0.45;
+			else if (!hit && !shift && s.spin && CHARGE.test(contact.shot)) nudge.z = -0.45;
 			swingStart = t;
 			swingEnd = t + remaining;
 			nudged = 0;
@@ -1391,10 +1503,15 @@ export class Director {
 
 		if (this.humanBats) {
 			this.onAction = (a) => {
-				if (contact || (a !== "ground" && a !== "loft" && a !== "defend")) return;
+				if (contact) return;
+				if (a !== "ground" && a !== "loft" && a !== "defend") {
+					this.sendFeet(s, a, t / d.atBat.t);
+					ideal = due();
+					return;
+				}
 				const timing = (t - ideal) / scale;
 				decide(this.humanIntent(a, d, s), timing, this.tune.window);
-				this.feedback(contact as unknown as Contact);
+				this.feedback(contact as unknown as Contact, stride(feet.choice, readBall(d, s.side)).error, feet.choice);
 			};
 		}
 		const ai = this.humanBats ? undefined : aiShot(rng, d, m, s.side, wide, s.spots);
@@ -1403,7 +1520,9 @@ export class Director {
 
 		const showSpot = this.humanBats && this.o.difficulty !== "hard" && d.pitched;
 		const cued = this.humanBats && this.o.difficulty === "easy";
-		const spread = timingSpread({ batter: s.striker, window: this.tune.window, settled });
+		const spread = () =>
+			timingSpread({ batter: s.striker, window: this.tune.window, settled }) *
+			stride(feet.choice, readBall(d, s.side)).window;
 		let bounced = false;
 		let keeperReady = false;
 		const place = (time: number) => {
@@ -1441,10 +1560,11 @@ export class Director {
 			if (!contact) {
 				s.lift.step(-t / scale, dt);
 				this.shuffle(s, dt);
+				feet.step(-t / scale, dt);
 			}
 			if (cued) {
 				// Stays up past the bounce, and holds the colour the shot was played on.
-				if (!contact) stage.guides.showCue(d.pitched ?? d.atBat.p, ...CUES[timingCue((t - ideal) / scale, spread)]);
+				if (!contact) stage.guides.showCue(d.pitched ?? d.atBat.p, ...CUES[timingCue((t - ideal) / scale, spread())]);
 			} else if (showSpot && d.pitched && t < d.pitched.t) stage.guides.showMarker(d.pitched, 0xff4d3d);
 			else stage.guides.showMarker(undefined);
 			if (this.humanBats) {
@@ -1464,6 +1584,7 @@ export class Director {
 		this.onAction = undefined;
 		stage.guides.hideAll();
 		hud.hints(undefined);
+		hud.footwork(undefined);
 		stage.recorder.mark("contact");
 		// When the bat gets there, which is not when the ball does if the stroke was mistimed.
 		stage.recorder.mark("swing", swingEnd - t);
@@ -1501,24 +1622,29 @@ export class Director {
 	}
 	private humanIntent(a: "ground" | "loft" | "defend", d: Delivery, s: BallScene): ShotIntent {
 		const aim = this.worldAim();
-		const ball = readBall(d, s.side, this.stance(s));
-		if (a === "defend") return { kind: "defend", angle: ball.x > 0.1 ? 18 : -12 };
-		if (aim.on) return steer(a, (Math.atan2(aim.x * s.side, -aim.z) * 180) / Math.PI, ball, s.fielders, s.side);
+		const footwork = s.feet.choice;
+		const ball = atFeet(readBall(d, s.side, this.stance(s)), footwork);
+		if (a === "defend") return { kind: "defend", angle: ball.x > 0.1 ? 18 : -12, footwork };
+		if (aim.on)
+			return { ...steer(a, (Math.atan2(aim.x * s.side, -aim.z) * 180) / Math.PI, ball, s.fielders, s.side), footwork };
 		// No direction held: play the natural stroke for the ball.
 		const options = a === "loft" ? [0, -38, 40, -70, 88] : [0, 38, -30, -62, 80, 125];
 		const angle = options.reduce((best, x) => {
 			const fits = (v: number) => suitability(chooseShot({ kind: a, angle: v }, ball), ball);
 			return fits(x) > fits(best) + 0.04 ? x : best;
 		});
-		return steer(a, angle, ball, s.fielders, s.side);
+		return { ...steer(a, angle, ball, s.fielders, s.side), footwork };
 	}
-	private feedback(c: Contact) {
+	/** `astray` is how badly the feet were wrong for the ball. */
+	private feedback(c: Contact, astray: number, feet: Footwork) {
 		const late = c.timing > 0;
 		if (c.quality === "perfect") this.hud.timing("Perfect", "perfect");
 		else if (c.quality === "good")
 			this.hud.timing(Math.abs(c.timing) < 0.03 ? "Good" : late ? "Good, a touch late" : "Good, a touch early", "good");
 		else if (Math.abs(c.astray ?? 0) > 0.1)
 			this.hud.timing((c.astray ?? 0) > 0 ? "Too wide to reach" : "Too close, no room", "bad");
+		else if (astray > 0.25)
+			this.hud.timing(feet === "back" ? "Too full to go back to" : "Too short to go down to", "bad");
 		else if (Math.abs(c.timing) > 0.05) this.hud.timing(late ? "Late" : "Early", "bad");
 		else this.hud.timing("Wrong shot for that ball", "bad");
 	}
@@ -1951,7 +2077,7 @@ export class Director {
 	): Promise<RecordOutcome> {
 		const { stage, clock, match: m, rng, audio } = this;
 		const extra = d.noball ? ("noball" as const) : undefined;
-		let how: Miss = c.playedOn ? "playedOn" : resolveMiss(rng, d, c.shot, s.side, s.up, this.stance(s));
+		let how: Miss = c.playedOn ? "playedOn" : resolveMiss(rng, d, c.shot, s.side, s.up, this.stance(s), s.feet.choice);
 		if (how === "stumped" && (!m.canBeOut("stumped", extra) || !s.up || s.take?.dive)) how = "keeper";
 		this.wander(s, 0.9);
 		let t = t0;
@@ -2025,7 +2151,7 @@ export class Director {
 		}
 
 		if (how === "pads") {
-			await step(Math.min(t + 0.05, zAt(STANCE_Z - 0.15)));
+			await step(Math.min(t + 0.05, zAt(STANCE_Z + s.feet.shift - 0.15)));
 			const p = stage.ball.position.clone();
 			s.batActor.reactToImpact({
 				quality: "mistimed",
@@ -2060,11 +2186,13 @@ export class Director {
 			how === "keeper" &&
 			!past &&
 			s.up &&
+			s.feet.choice !== "advance" &&
 			CHARGE.test(c.shot) &&
 			!wide &&
 			m.canBeOut("stumped", extra) &&
 			this.dice.chance(0.6);
-		const tight = asks || (how === "stumped" && this.dice.chance(0.55));
+		// Nobody needs to look twice at somebody halfway down the pitch.
+		const tight = asks || (how === "stumped" && s.feet.choice !== "advance" && this.dice.chance(0.55));
 		// The back foot has to be where the decision says it is when the bails come off.
 		const foot = CREASE_Z + (asks ? 0.2 : tight ? -0.17 : -0.35);
 		const drag = (dt: number) => {

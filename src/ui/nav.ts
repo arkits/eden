@@ -41,6 +41,8 @@ export function moveMenu(root: HTMLElement, move: MenuMove): boolean {
 		(first(menu) ?? all[0])?.focus();
 		return true;
 	}
+	// Something that has been picked up moves instead of the focus.
+	if (!at.dispatchEvent(new CustomEvent("step", { detail: move, cancelable: true }))) return true;
 	if (at instanceof HTMLInputElement && at.type === "range" && (move === "left" || move === "right")) {
 		if (move === "left") at.stepDown();
 		else at.stepUp();

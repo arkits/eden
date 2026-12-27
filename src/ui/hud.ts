@@ -4,11 +4,13 @@ import type { Action, Prompt } from "../game/input.ts";
 import type { Strip } from "../game/strips.ts";
 import type { Analytics } from "../sim/analytics.ts";
 import { CREASE_Z, ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
+import type { Footwork } from "../sim/batting.ts";
 import type { VariationInfo } from "../sim/delivery.ts";
 import type { Sound } from "../sim/reviews.ts";
 import { type BatterCard, type BowlerCard, type Innings, type Match, oversText } from "../sim/rules.ts";
 import { CHART_VIEWS, type ChartView, chartView, wagonPanel } from "./charts.ts";
 import { h } from "./dom.ts";
+import { type FieldEdit, FieldEditor } from "./fieldEditor.ts";
 import { key, padBar } from "./prompts.ts";
 
 export const howOut = (b: BatterCard): string => {
@@ -334,6 +336,33 @@ export class Hud {
 			rows && h("div", { class: "hints" }, ...rows.map(([k, t]) => h("div", null, key(k), h("span", null, t)))),
 		);
 	}
+	/** Which way the batter is going to move, until the ball is hit. */
+	footwork(on: Footwork | undefined) {
+		const button = (f: Footwork, k: Prompt, a: Action, label: string) =>
+			h(
+				"button",
+				{ class: f === on ? "on" : "", "aria-pressed": String(f === on), onclick: () => this.emit(a) },
+				key(k),
+				label,
+			);
+		this.show(
+			"footwork",
+			on &&
+				h(
+					"div",
+					{ class: "footwork", role: "group", "aria-label": "Footwork" },
+					button("back", "deep", "prev", "Back foot"),
+					button("advance", "advance", "next", "Down the pitch"),
+				),
+		);
+	}
+	/** Set the field by hand. It stays up until `closePanel`. */
+	editField(o: FieldEdit): FieldEditor {
+		const editor = new FieldEditor(o);
+		this.show("panel", editor.el);
+		editor.focus();
+		return editor;
+	}
 	bowlMenu(menu: VariationInfo[] | undefined, chosen = 0, field = "") {
 		this.show(
 			"bowlmenu",
@@ -354,7 +383,7 @@ export class Hud {
 						),
 					),
 					h("p", { class: "pad-only" }, key("prev"), key("next"), "Change ball"),
-					h("button", { class: "fld", onclick: () => this.emit("field") }, key("field"), `Field: ${field}`),
+					h("button", { class: "fld", onclick: () => this.emit("back") }, key("back"), `Field: ${field}`),
 				),
 		);
 	}

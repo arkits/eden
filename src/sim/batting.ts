@@ -26,6 +26,11 @@ export type ShotName =
 	| "defend_back"
 	| "leave";
 
+/** Where the batter goes before the stroke: the usual stride, deep in the crease, or down the pitch to the ball. */
+export type Footwork = "front" | "back" | "advance";
+/** Metres each takes the batter from their stance, negative towards the bowler. */
+export const FOOT_SHIFT: Record<Footwork, number> = { front: 0, back: 0.45, advance: -1.4 };
+
 export interface ShotIntent {
 	kind: ShotKind;
 	/**
@@ -35,6 +40,8 @@ export interface ShotIntent {
 	angle: number;
 	/** Ready to scoop, ramp, reverse sweep or switch hands when that is what the ball asks for. */
 	bold?: boolean;
+	/** Left out, it is the usual stride. */
+	footwork?: Footwork;
 }
 
 /** What each stroke wants from the ball. `x` is metres outside off stump's line, `y` height at the bat. */
@@ -101,6 +108,59 @@ export function readBall(d: Delivery, side: 1 | -1, stance?: number): BallAtBat 
 	};
 }
 
+/** The ball as a batter who has moved finds it: further down the pitch it has pitched nearer and risen less. */
+export function atFeet(b: BallAtBat, feet: Footwork = "front"): BallAtBat {
+	const shift = FOOT_SHIFT[feet];
+	if (!shift) return b;
+	// One that has not pitched yet is met on the full.
+	const len = Math.max(b.len + shift, Math.min(b.len, 0));
+	return { ...b, len, y: b.len > 0 ? b.y * clamp(len / b.len, 0.35, 1.15) : b.y };
+}
+
+/** What the feet do to a stroke, on top of where they put the ball. */
+export interface Stride {
+	/** Multiplies the timing window. */
+	window: number;
+	/** Multiplies the speed off the bat. */
+	power: number;
+	/** Multiplies the trouble that swing, seam and spin give. */
+	movement: number;
+	/** Multiplies the trouble that sheer pace gives. */
+	hurry: number;
+	/** Added to the error of any stroke at this ball. */
+	error: number;
+}
+const STILL: Stride = { window: 1, power: 1, movement: 1, hurry: 1, error: 0 };
+
+export function stride(feet: Footwork | undefined, b: BallAtBat): Stride {
+	if (feet === "advance") {
+		// Near the pitch of it nothing has time to turn. Quicker or shorter than that, the ball is on them too soon.
+		const smothered = clamp((6.4 - b.len) / 1.6, 0, 1);
+		const quick = clamp((b.kmh - 100) / 45, 0, 1);
+		const short = clamp((b.len - 6) / 2.4, 0, 1);
+		return {
+			window: (0.92 + 0.08 * smothered) * (1 - 0.28 * quick) * (1 - 0.15 * short),
+			power: 1 + 0.08 * smothered,
+			movement: 1 - 0.75 * smothered,
+			hurry: 1.5,
+			error: 0.6 * short,
+		};
+	}
+	if (feet === "back") {
+		// Deep in the crease there is longer to see a short ball, and no way to reach a full one.
+		const short = clamp((b.len - 4.8) / 2, 0, 1);
+		const full = clamp((4 - b.len) / 3, 0, 1);
+		return {
+			window: (1 + 0.28 * short) * (1 - 0.25 * full),
+			power: 1 + 0.08 * short - 0.15 * full,
+			movement: 1 + 0.25 * full,
+			hurry: 1 - 0.7 * short,
+			error: 0.65 * full,
+		};
+	}
+	return STILL;
+}
+
 /** Strokes that take some nerve, played across or underneath the ball. */
 export const UNUSUAL = /scoop|ramp|reverse|switch/;
 /** What they add to the error of an average batter. */
@@ -144,8 +204,9 @@ export function suitability(shot: ShotName, b: BallAtBat): number {
 const OVER_KEEPER = 120;
 
 /** Pick the stroke a real batter would use to send this ball in that direction. */
-export function chooseShot(intent: ShotIntent, b: BallAtBat): ShotName {
+export function chooseShot(intent: ShotIntent, ball: BallAtBat): ShotName {
 	const a = intent.angle;
+	const b = atFeet(ball, intent.footwork);
 	if (intent.kind === "leave") return "leave";
 	if (intent.kind === "defend") return b.len > 5.6 ? "defend_back" : "defend_front";
 	const short = b.len > 5.8;
@@ -273,9 +334,11 @@ export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: numb
 	if (shot === "leave") return base;
 
 	const skill = c.batter.bat / 100;
+	const feet = stride(intent.footwork, ball);
+	const movedBall = atFeet(ball, intent.footwork);
 	// Out of reach costs a planted batter more than an awkward ball does, and is added on its own.
-	const fit = ball.planted ? clamp(1 - awkward(shot, ball), 0, 1) : suitability(shot, ball);
-	const sigma = timingSpread(c);
+	const fit = movedBall.planted ? clamp(1 - awkward(shot, movedBall), 0, 1) : suitability(shot, movedBall);
+	const sigma = timingSpread(c) * feet.window;
 	const defend = intent.kind === "defend";
 	const loft = intent.kind === "loft";
 	// Movement off the pitch or through the air pulls the ball away from where the bat is going.
@@ -285,10 +348,11 @@ export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: numb
 	let error =
 		(Math.abs(timing) / sigma) * TIMING_WEIGHT * (loft ? 1.45 : 1) +
 		(1 - fit) * 1.15 +
-		(deviation + hurry) * (1.35 - skill) +
+		(deviation * feet.movement + hurry * feet.hurry) * (1.35 - skill) +
 		Math.abs(rng.gauss()) * 0.3 * (1.45 - skill) +
 		(loft ? 0.06 : 0) +
-		(UNUSUAL.test(shot) ? NERVE * (1.8 - skill) : 0);
+		(UNUSUAL.test(shot) ? NERVE * (1.8 - skill) : 0) +
+		feet.error;
 	if (defend) error *= 0.58;
 	error += misplaced(shot, ball);
 	base.error = error;
@@ -330,7 +394,7 @@ export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: numb
 				: 0.98 - error * 0.36;
 	// Glances and late cuts use the bowler's pace instead of the batter's power.
 	const behind = clamp((Math.abs(angle) - 85) / 60, 0, 1);
-	const hit = 30.8 * power * n.power * middle;
+	const hit = 30.8 * power * n.power * middle * feet.power;
 	let speed = hit * (1 - behind * 0.45) + pace * behind * 0.42;
 	let elevation: number;
 	if (loft) {
@@ -438,14 +502,28 @@ export function pastKeeper(rng: Rng, d: Delivery): Vec3 {
 export type MissOutcome = "bowled" | "pads" | "keeper" | "stumped";
 
 /** The bat missed it. What does the ball hit? `stance` is how far the batter has moved towards the off side. */
-export function resolveMiss(rng: Rng, d: Delivery, shot: ShotName, side: 1 | -1, up: boolean, stance = 0): MissOutcome {
+export function resolveMiss(
+	rng: Rng,
+	d: Delivery,
+	shot: ShotName,
+	side: 1 | -1,
+	up: boolean,
+	stanceOrFeet: number | Footwork = 0,
+	feetArg?: Footwork,
+): MissOutcome {
+	const stance = typeof stanceOrFeet === "number" ? stanceOrFeet : 0;
+	const feet: Footwork = typeof stanceOrFeet === "string" ? stanceOrFeet : (feetArg ?? "front");
 	const x = d.atBat.p.x * side - stance;
 	const y = d.atBat.p.y;
 	const padsInLine = x > -0.5 && x < 0.28 && y < 0.68;
 	// Above the pads it finds the hip or the ribs.
 	if (x > -0.6 && x < 0.2 && y >= 0.68 && y < 1.3 && rng.chance(0.84)) return "pads";
-	if (padsInLine && rng.chance(PAD_CHANCE[shot] ?? 0.35)) return "pads";
+	// Pinned on the crease the back leg is in front of everything. On the move, the ball finds a way past.
+	const pads = (PAD_CHANCE[shot] ?? 0.35) * { front: 1, back: 1.2, advance: 0.5 }[feet];
+	if (padsInLine && rng.chance(pads)) return "pads";
 	if (d.hittingStumps) return "bowled";
+	// Stranded down the pitch, whatever the stroke. A keeper who is up only has to take it.
+	if (feet === "advance" && up) return "stumped";
 	const outOfGround = shot.startsWith("loft") || shot === "slog_mid" || shot.startsWith("drive");
 	return up && outOfGround && rng.chance(0.3) ? "stumped" : "keeper";
 }

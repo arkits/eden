@@ -1,3 +1,5 @@
+import type { Footwork } from "../sim/batting.ts";
+
 /** Everything the player can ask for, whichever device it came from. */
 export type Action =
 	| "ground"
@@ -20,10 +22,16 @@ type Side = "prev" | "next";
 /** Anything a key can be bound to. */
 export type Bind = Action | Aim;
 /** What an on-screen prompt can be for. */
-export type Prompt = Bind | "aim" | "step";
+export type Prompt = Bind | "aim" | "step" | "advance" | "deep";
 export type Bindings = Partial<Record<Bind, string>>;
 export type Device = "keys" | "touch" | "xbox" | "playstation" | "nintendo";
 export type MenuMove = Aim | "accept" | "back" | "tab-prev" | "tab-next";
+
+/**
+ * Down the pitch / back foot use review (V / RB) and back (F / LB), which are otherwise free
+ * before the ball is struck — leaving Q/E (and LT/RT) dedicated to lateral crease movement.
+ */
+const FEET: Partial<Record<Action, Footwork>> = { review: "advance", back: "back" };
 
 /** First key in each list is the one shown on screen, and the one the player can change. */
 const DEFAULTS: Record<Bind, string[]> = {
@@ -204,7 +212,8 @@ export class Input {
 		return this.bindings[b] ?? free ?? (DEFAULTS[b][0] as string);
 	}
 	/** Text for an on-screen prompt, for whatever the player last touched. */
-	prompt(b: Prompt): string[] {
+	prompt(p: Prompt): string[] {
+		const b = p === "advance" ? "review" : p === "deep" ? "back" : p;
 		if (this.device === "keys" || this.device === "touch")
 			return b === "aim"
 				? (["up", "left", "down", "right"] as const).map((x) => keyName(this.key(x)))
@@ -226,6 +235,11 @@ export class Input {
 		if (this.device === "keys" || this.device === "touch") return undefined;
 		const n = PAD_NAMES[this.device];
 		return { accept: n[0], back: n[1] };
+	}
+
+	/** The footwork this asks for, if it comes before the ball is hit. */
+	footwork(a: Action): Footwork | undefined {
+		return FEET[a];
 	}
 
 	private use(d: Device) {

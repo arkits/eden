@@ -26,21 +26,22 @@ The players, kits, sponsors and in-game ground names are fictional. All five gro
 
 ## Controls
 
-|                                                  | Keyboard           | Gamepad    |
-| ------------------------------------------------ | ------------------ | ---------- |
-| Aim a shot, move the landing marker              | WASD or arrow keys | Left stick |
-| Hit along the ground, start and release the ball | Space              | A          |
-| Loft                                             | K                  | B          |
-| Defend                                           | L                  | X          |
-| Move the batter across the crease                | Q, E (hold)        | LT, RT     |
-| Run, send back                                   | R, F               | Y, LB      |
-| Choose a ball                                    | 1 to 5             | D-pad      |
-| Change the field                                 | G                  |            |
-| Review a decision                                | V                  | RB         |
-| Switch batting camera                            | C                  | Back       |
-| Skip a replay                                    | Enter              | A          |
-| Simulate the over                                | N                  |            |
-| Pause                                            | Esc                | Start      |
+|                                                  | Keyboard           | Gamepad      |
+| ------------------------------------------------ | ------------------ | ------------ |
+| Aim a shot, move the landing marker              | WASD or arrow keys | Left stick   |
+| Hit along the ground, start and release the ball | Space              | A            |
+| Loft                                             | K                  | B            |
+| Defend                                           | L                  | X            |
+| Move the batter across the crease                | Q, E (hold)        | LT, RT       |
+| Down the pitch, back foot                        | V, F               | RB, LB       |
+| Run, send back                                   | R, F               | Y, LB        |
+| Choose a ball                                    | 1 to 5             | D-pad        |
+| Set the field, next field plan                   | F, G               | LB, D-pad up |
+| Review a decision                                | V                  | RB           |
+| Switch batting camera                            | C                  | Back         |
+| Skip a replay                                    | Enter              | A            |
+| Simulate the over                                | N                  |              |
+| Pause                                            | Esc                | Start        |
 
 In the practice nets, V or RB changes the bowler, Q and E or the D-pad change the ball, and G or up on the D-pad changes the length. Keys 1 to 5 go straight to a kind of bowler.
 
