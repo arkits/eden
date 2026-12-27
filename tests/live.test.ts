@@ -5,10 +5,10 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { expect, test } from "vitest";
 import { Rng } from "../src/core/math.ts";
 import { type Player, TEAMS } from "../src/data/teams.ts";
-import type { Joy } from "../src/game/celebration.ts";
+import type { Delight, Joy } from "../src/game/celebration.ts";
 import { LivePlay } from "../src/game/liveplay.ts";
-import { meeting } from "../src/game/pairs.ts";
-import { Rejoicing, Triumph } from "../src/game/rejoice.ts";
+import { ONE_SIDED, touchOf } from "../src/game/pairs.ts";
+import { Farewell, Rejoicing, Triumph } from "../src/game/rejoice.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf } from "../src/render/motion.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
@@ -106,7 +106,7 @@ test("everything that can happen at the rope plays out on screen, and the ball a
 				seen[key] = (seen[key] ?? 0) + 1;
 				thrown ||= e.type === "throw";
 				if (e.type === "ropeMiss" && e.how === "dive")
-					expect(stage.fielder(e.fielder.player.id).clip, `ball ${k}`).toMatch(/^dive_/);
+					expect(stage.fielder(e.fielder.player.id).clip, `ball ${k}`).toBe("rope_dive");
 			}
 			const f = p.holder;
 			if (!f || p.boundary || thrown) return;
@@ -140,7 +140,7 @@ test("a leap at the rope gets a hand to the ball, and whoever holds on comes dow
 			const plan = play.fielders.find((f) => f.player.id === who)?.plan;
 			if (plan?.act === "leap") ball.set(plan.x, plan.height, plan.z);
 			if (events.some((e) => e.type === "leap")) {
-				expect(a.clip).toBe("catch_leap");
+				expect(a.clip).toBe("catch_leap_back");
 				expect(a.handPosition(new THREE.Vector3()).distanceTo(ball), `ball ${k}`).toBeLessThan(0.25);
 			}
 			if (play.caught) expect(ropeGap(a.group.position), `ball ${k}`).toBeGreaterThan(0.2);
@@ -150,17 +150,26 @@ test("a leap at the rope gets a hand to the ball, and whoever holds on comes dow
 	expect(held).toBeGreaterThan(2);
 }, 120_000);
 
+/** What two people do when they meet, and how far apart they are to be as they touch. */
+const MEET = /^(high_five|handshake|hug_front|hug_side|back_pat)$/;
 /** Metres between the palms of two people meeting for a high five. */
 const handGap = (a: Actor, b: Actor) =>
 	a.handPosition(new THREE.Vector3()).distanceTo(b.handPosition(new THREE.Vector3()));
-/** Watch them until all is done, and tell of every pair of hands at the moment they meet. */
+/** How far two people are from where they should be as they touch: palm to palm, or one beside the other. */
+function amiss(a: Actor, b: Actor) {
+	if (/^(high_five|handshake)$/.test(a.clip)) return handGap(a, b);
+	const [x, z] = (info[a.clip] as ClipInfo).pair as [number, number, number];
+	return Math.abs(a.group.position.distanceTo(b.group.position) - Math.hypot(x, z) * a.width);
+}
+/** Watch them until all is done, and tell of every two people at the moment they touch. */
 function watch(cast: Actor[], step: (dt: number) => boolean, limit: number) {
 	const dt = 1 / 60;
 	const was = cast.map((a) => a.group.position.clone());
 	const clips = cast.map((a) => a.clip);
 	const changes = cast.map(() => 0);
 	const gaps: number[] = [];
-	const { touch } = meeting(cast[0] as Actor, "high_five");
+	const seen = new Set<string>();
+	const places: THREE.Vector3[] = [];
 	/** How near anyone else comes to the middle of two with their hands up. */
 	let between = Infinity;
 	let t = 0;
@@ -172,17 +181,28 @@ function watch(cast: Actor[], step: (dt: number) => boolean, limit: number) {
 			a.update(dt);
 			a.group.updateMatrixWorld(true);
 		}
-		const meet = cast.filter(
-			(a, k) => a.clip === "high_five" && (before[k] as number) < touch && a.time >= touch && a.time < touch + 0.05,
-		);
-		for (const a of meet) gaps.push(Math.min(...meet.filter((b) => b !== a).map((b) => handGap(a, b))));
-		const [mid, up] = [new THREE.Vector3(), cast.filter((a) => a.clip === "high_five" && a.time < touch + 0.5)];
-		for (const a of up)
-			for (const b of up) {
-				if (a === b || a.group.position.distanceTo(b.group.position) > 1.4) continue;
-				mid.lerpVectors(a.group.position, b.group.position, 0.5);
-				for (const c of cast) if (c !== a && c !== b) between = Math.min(between, mid.distanceTo(c.group.position));
-			}
+		const touch = (a: Actor) => (MEET.test(a.clip) ? touchOf(a, a.clip) : -1);
+		const meet = cast.filter((a, k) => a.clip === clips[k] && (before[k] as number) < touch(a) && a.time >= touch(a));
+		const other = (a: Actor) => {
+			const others = cast.filter((b) => b !== a && (ONE_SIDED.test(a.clip) || b.clip === a.clip));
+			return others.reduce((p, q) =>
+				a.group.position.distanceTo(p.group.position) < a.group.position.distanceTo(q.group.position) ? p : q,
+			);
+		};
+		for (const a of meet) {
+			// One for each of the two.
+			gaps.push(...Array(ONE_SIDED.test(a.clip) ? 2 : 1).fill(amiss(a, other(a))));
+			seen.add(a.clip);
+			places.push(a.group.position.clone());
+		}
+		const mid = new THREE.Vector3();
+		for (const a of cast) {
+			if (!MEET.test(a.clip) || a.time > touch(a) + 0.5) continue;
+			const b = other(a);
+			if (a.group.position.distanceTo(b.group.position) > 1.4) continue;
+			mid.lerpVectors(a.group.position, b.group.position, 0.5);
+			for (const c of cast) if (c !== a && c !== b) between = Math.min(between, mid.distanceTo(c.group.position));
+		}
 		cast.forEach((a, k) => {
 			const p = was[k] as THREE.Vector3;
 			// Nobody jumps from one place to another.
@@ -192,14 +212,16 @@ function watch(cast: Actor[], step: (dt: number) => boolean, limit: number) {
 			clips[k] = a.clip;
 		});
 	}
-	return { gaps, changes, between };
+	return { gaps, changes, between, seen, places };
 }
 
 test("team-mates run to whoever took the wicket, and their hands meet", () => {
 	const side = [...actors.values()];
 	const field = makeFielders(players, bowler.id, placeField("balanced", 5, 1), keeperSpot(true, 1));
 	const kinds: Joy[] = ["clap", "five", "sprint"];
-	for (let k = 0; k < 24; k++) {
+	const DELIGHTS: Delight[] = ["stroll", "fist", "roar", "jump", "wings", "dash", "small", "kneel", "sendoff"];
+	const met = new Set<string>();
+	for (let k = 0; k < 36; k++) {
 		const rng = new Rng(k);
 		for (const f of field) {
 			const a = actors.get(f.player.id) as Actor;
@@ -207,11 +229,19 @@ test("team-mates run to whoever took the wicket, and their hands meet", () => {
 			a.play("ready", { fade: 0 });
 		}
 		const bowled = actors.get(bowler.id) as Actor;
-		bowled.place(0.8, -CREASE_Z + 4, 0);
+		// Now and then the bowler has run right up to the batter.
+		const close = k % 4 === 0;
+		bowled.place(0.8, close ? CREASE_Z - 1.4 : -CREASE_Z + 4, 0);
+		const out = batters[0] as Actor;
+		out.place(-0.2, CREASE_Z - 0.4, Math.PI);
 		const hero = k % 3 === 2 ? rng.pick(side) : bowled;
-		const delight = rng.pick(["stroll", "fist", "roar", "jump", "wings", "dash"] as const);
-		const party = new Rejoicing(rng, side, hero, bowled, kinds[k % 3] as Joy, delight);
-		const { gaps, changes, between } = watch(side, (dt) => party.step(dt), 25);
+		const wanted = DELIGHTS[k % DELIGHTS.length] as Delight;
+		// A send-off comes from the bowler, from a way off.
+		const delight = wanted === "sendoff" && (close || hero !== bowled) ? "roar" : wanted;
+		const party = new Rejoicing(rng, side, hero, bowled, kinds[k % 3] as Joy, delight, [out]);
+		const { gaps, changes, between, seen, places } = watch(side, (dt) => party.step(dt), 25);
+		for (const p of places) expect(p.distanceTo(out.group.position), `wicket ${k}`).toBeGreaterThan(1.6);
+		for (const clip of seen) met.add(clip);
 		expect(gaps.length, `wicket ${k}`).toBeGreaterThanOrEqual(4);
 		for (const gap of gaps) expect(gap, `wicket ${k}`).toBeLessThan(0.16);
 		expect(between, `wicket ${k}`).toBeGreaterThan(0.9);
@@ -221,6 +251,7 @@ test("team-mates run to whoever took the wicket, and their hands meet", () => {
 			for (const b of side)
 				if (a !== b) expect(a.group.position.distanceTo(b.group.position), `wicket ${k}`).toBeGreaterThan(0.5);
 	}
+	expect(met).toEqual(new Set(["high_five", "back_pat", "hug_side", "hug_front"]));
 }, 120_000);
 
 test("the winners close their huddle once the last of them have met", () => {
@@ -233,4 +264,24 @@ test("the winners close their huddle once the last of them have met", () => {
 		expect(a.clip).toBe("huddle");
 		expect(Math.hypot(a.group.position.x, a.group.position.z)).toBeLessThan(1.3);
 	}
+});
+
+test("both sides shake hands when it is over, and the winners move along the line", () => {
+	const side = [...actors.values()];
+	const others = TEAMS.aus.players.slice(0, 6).map((p) => actor("fielder", p));
+	const party = new Farewell(side, others, 0, 0);
+	let nearest = 9;
+	const step = (dt: number) => {
+		const over = party.step(dt);
+		for (const [i, a] of side.entries())
+			for (const b of side.slice(i + 1)) nearest = Math.min(nearest, a.group.position.distanceTo(b.group.position));
+		return over;
+	};
+	const { gaps, seen } = watch([...others, ...side], step, 9);
+	expect(seen).toEqual(new Set(["handshake"]));
+	// Nobody walks into the one in front.
+	expect(nearest).toBeGreaterThan(0.6);
+	// Six, then five more.
+	expect(gaps.length).toBe(22);
+	for (const gap of gaps) expect(gap).toBeLessThan(0.16);
 });

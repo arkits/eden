@@ -33,6 +33,10 @@ export interface ClipInfo {
 	releasePoint?: [number, number, number];
 	grabPoint?: [number, number, number];
 	touchPoint?: [number, number, number];
+	/** Where the toe of the bat is on the grass at `ground`. */
+	groundPoint?: [number, number, number];
+	/** Where the other person is at `touch`, from this one's place and heading: metres left, metres ahead, degrees round. */
+	pair?: [number, number, number];
 	rootMotion: [number, number, number, number][];
 	rootRotation?: [number, number][];
 	blendSpace?: BlendSpace;

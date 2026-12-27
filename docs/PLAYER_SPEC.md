@@ -261,6 +261,15 @@ without the motion model. It takes a few seconds.
   just off the turf. `catch_prone_hold` is `dive_R` up to 0.85 s, then stays down and holds the ball up, so the game can
   swap to it at the same time once a dive has worked.
 
+- How `src/game/liveplay.ts` uses the clips between the wickets and at the rope: a batter with time to spare plays
+  `bat_run_in` from where its `groundPoint` ends up 15 cm past the crease, and goes into `bat_turn` there for another run.
+  A tight run still ends in `bat_slide`. The non-striker starts `bat_backup` 0.75 s before release, which is as long as the
+  toe of the bat stays behind the crease. A catch inside the rope is `catch_leap_back`, a six that is out of reach or
+  knocked back is `rope_parry`, and a four that beats the dive is `rope_dive`. Once a catch is safe, `PROUD` says what
+  comes next: `lie_ball_up` after a dive to the left, `keep_rise` for the keeper.
+- `scoop`, `ramp`, `reverse_sweep` and `switch_hit` have no variants. The game moves the batter and the hands to the ball
+  instead, and the neural controller leaves them alone.
+
 ### Markerless cricket capture
 
 The bake reads `tools/players/motion/follow.json` offline. To refresh the measurements, run
@@ -366,9 +375,12 @@ The game loads only the packed clips and their motion tables.
   however it was scored.
 - `src/game/rejoice.ts` moves the fielding side after a wicket and at the end of a match. Two team-mates meet the hero one
   after the other, a pair meets behind, and the rest gather or clap from where they are.
-- To add a clip for two people, give it a `touch` event and a `touchPoint`, then name it under the right moods in
-  `GREETINGS`. `src/game/pairs.ts` stands the two so that their hands are in the same place at the touch. It also holds
-  both values for `high_five`, which has no event of its own.
+  How much the wicket matters picks both what the hero does and how people greet: a pat on the back for a tail-ender, a hug
+  for a big one. When it is all over the two sides shake hands in a line.
+- To add a clip for two people, give it a `touch` event and a `pair`, then name it under the right moods in `GREETINGS`.
+  `src/game/pairs.ts` stands the two so that they are that far apart at the touch. A clip in `ONE_SIDED` is only for the one
+  who comes up, and the other stands still. People shake hands and hug the same way round whichever hand they bowl with, so
+  those two clips are never mirrored.
 - These are general motion captures adapted to cricket. In play, the bowler turns towards the main
   umpire and the keeper and close fielders join in at slightly different times.
 

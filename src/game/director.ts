@@ -83,7 +83,7 @@ import { DIVE_LEAD, KeeperTake, passes } from "./keeper.ts";
 import { BackingUp, bailsOff, DOWN, LivePlay } from "./liveplay.ts";
 import { Opening, type Scene } from "./opening.ts";
 import { standFor } from "./pairs.ts";
-import { Rejoicing, Triumph } from "./rejoice.ts";
+import { Farewell, Rejoicing, Triumph } from "./rejoice.ts";
 import { drawScreens } from "./scoreboard.ts";
 import { STANCE_Z, type Stage } from "./stage.ts";
 import { pickStrip, type Strip } from "./strips.ts";
@@ -126,8 +126,6 @@ const METER = { pace: 15 / 5.4 + 1.2, spin: 4.6 / 3.3 + 1.43 };
 const IDEAL = 0.86;
 /** Seconds from the ball reaching the keeper's gloves to the bails coming off. */
 const STUMPING = 0.2;
-/** Seconds before release at which the non-striker starts to back up. */
-const BACK_UP = 1.1;
 /** How fast the bat comes up after a hard hit, for the strokes whose clips are slower than the real thing. */
 const THROUGH: Partial<Record<ShotName, number>> = {
 	loft_straight: 1.7,
@@ -399,7 +397,12 @@ export class Director {
 		width: number,
 		who: readonly Actor[],
 	): [number, number, number] {
-		const others = this.stage.allActors.filter((a) => !a.hidden && !who.includes(a)).map((a) => a.group.position);
+		// Somebody on the move is in the way of where they are going too.
+		const others = this.stage.allActors
+			.filter((a) => !a.hidden && !who.includes(a))
+			.flatMap(({ group: { position: p }, velocity: v }) =>
+				v.lengthSq() > 0.25 ? [p, { x: p.x + v.x * 0.8, z: p.z + v.z * 0.8 }] : [p],
+			);
 		let best = wanted;
 		let least = Number.POSITIVE_INFINITY;
 		for (let k = 0; k <= 24; k++) {
@@ -861,7 +864,7 @@ export class Director {
 		let t = 0;
 		clock
 			.each((gdt) => {
-				if (backing.ran || this.scene !== s || !/^bat_(walk|idle)$/.test(backing.actor.clip)) return true;
+				if (backing.ran || this.scene !== s || !/^bat_(walk|idle|backup)$/.test(backing.actor.clip)) return true;
 				if (stage.replayAt !== undefined) return;
 				t += gdt;
 				if (t < after) backing.wait(gdt);
@@ -966,7 +969,7 @@ export class Director {
 				a.group.position.set(f.x - Math.sin(h) * k, 0, f.z - Math.cos(h) * k);
 				if (k === 0) a.play("ready", { fade: 0.3 });
 			}
-			if (total - t < BACK_UP) s.backing.forward(gdt);
+			if (total - t < BackingUp.LEAD) s.backing.forward();
 			s.lift.step(total - t, dt);
 			if (this.humanBowls) hud.meter(pressed ?? pin(), IDEAL);
 			if (this.humanBats) this.showAim(s);
@@ -1304,7 +1307,7 @@ export class Director {
 				if (!contact && t > ideal + 0.2 * scale) decide({ kind: "leave", angle: 0 }, 0, 1);
 			} else if (!contact && t >= aiAt) decide(ai as ShotIntent, aiOff, 1);
 			this.moment.toBat = Math.max(0, meets - t) / scale;
-			s.backing.forward(gdt);
+			s.backing.forward();
 			place(contact?.v || contact?.playedOn ? Math.min(t, meets) : t);
 			common();
 			// The keeper goes for a wide as soon as it is clear that the batter will not reach it.
@@ -2712,10 +2715,15 @@ export class Director {
 					? stage.fielder(x.thrower.id)
 					: s.bowlerActor;
 		const kind = joy(this.dice, m, { runs: card.runs, hatTrick, special: DOWN.test(hero.clip) });
-		this.delighted = delight(this.dice, kind, this.delighted);
-		const party = new Rejoicing(this.dice, stage.fieldingSide, hero, s.bowlerActor, kind, this.delighted);
+		const gone = stage.batter(card.player.id);
+		const stood = [gone, ...[s.batActor, stage.batter(s.nonStriker.id)].filter((a) => a !== gone), stage.umpires.main];
+		// A send-off is given from the other end, not into somebody's face.
+		const apart = hero === s.bowlerActor && hero.group.position.distanceTo(gone.group.position) > 5;
+		this.delighted = delight(this.dice, kind, this.delighted, !apart);
+		const party = new Rejoicing(this.dice, stage.fieldingSide, hero, s.bowlerActor, kind, this.delighted, stood);
 		const { away } = party;
 		clock.each((gdt) => stage.replayAt !== undefined || party.step(gdt) || this.skipped).catch(() => {});
+		this.trudge(gone, away);
 		await this.beat(0.25);
 		// The taker on the run with everyone after them, the bowler, the stands, then the batter.
 		stage.camera.cut(
@@ -2729,7 +2737,6 @@ export class Director {
 		await this.beat(1.3);
 		stage.camera.cut(this.crowdShot());
 		await this.beat(1.4);
-		const gone = stage.batter(card.player.id);
 		// The focus runs on to the crowd as the wipe comes in.
 		stage.camera.cut(shots.pullFocus(this.closeUp(gone, { span: 1.5, angle: 0.35 }), 1.25));
 		this.lastCut = "striker";
@@ -2754,7 +2761,9 @@ export class Director {
 		// The long walk.
 		if (!this.skipped) {
 			hud.strip(strip);
-			gone.place(8, 6, Math.PI / 2);
+			// Still the way they set off.
+			const off = Math.sin(away) > 0 ? -1 : 1;
+			gone.place(8 * off, 6, (Math.PI / 2) * off);
 			gone.play("bat_dejected", { fade: 0 });
 			stage.camera.cut(this.closeUp(gone, { span: 1.9, angle: 0.35 }));
 			hud.lower(
@@ -2771,8 +2780,8 @@ export class Director {
 			); // prettier-ignore
 			clock
 				.each((gdt) => {
-					gone.group.position.x += gdt * 1.28;
-					return this.skipped || gone.group.position.x > 20;
+					gone.group.position.x += off * gdt * 1.28;
+					return this.skipped || Math.abs(gone.group.position.x) > 20;
 				})
 				.catch(() => {});
 			await this.beat(3.4);
@@ -2805,6 +2814,28 @@ export class Director {
 				hud.clearLower();
 			}
 		}
+	}
+
+	/** Whoever is out stands there for a moment, then goes, on the other side from the celebrations. */
+	private trudge(gone: Actor, away: number) {
+		const to = Math.sin(away) > 0 ? -Math.PI / 2 : Math.PI / 2;
+		const p = gone.group.position;
+		let t = 0;
+		let pace = 0;
+		this.clock
+			.each((gdt) => {
+				if (this.stage.replayAt !== undefined) return;
+				// Until the picture cuts to the walk itself.
+				if (this.skipped || t > 6) return true;
+				t += gdt;
+				if (t < 1.1 || (/slide|run_in|turn/.test(gone.clip) && !gone.done)) return;
+				gone.play("bat_dejected", { fade: 0.4 });
+				pace = damp(pace, 1.28, 3, gdt);
+				gone.heading += clamp(wrapAngle(to - gone.heading), -2.6 * gdt, 2.6 * gdt);
+				p.x += Math.sin(gone.heading) * pace * gdt;
+				p.z += Math.cos(gone.heading) * pace * gdt;
+			})
+			.catch(() => {});
 	}
 
 	private async milestone(s: BallScene, card: BatterCard, n: 50 | 100) {
@@ -2865,10 +2896,20 @@ export class Director {
 		stage.ball.object.visible = false;
 		stage.ballHolder = undefined;
 		const triumph = new Triumph(this.dice, stage.fieldingSide, 6, 0);
-		this.clock.each((gdt) => triumph.step(gdt)).catch(() => {});
+		let party: { step(dt: number): unknown } = triumph;
+		this.clock.each((gdt) => void party.step(gdt)).catch(() => {});
 		stage.camera.cut(this.fromRope(() => new THREE.Vector3(6, 1.2, 0), Math.PI / 2, 6, stage.fieldingSide, 0.45));
 		hud.skippable(true);
-		await this.beat(7);
+		await this.beat(6);
+		if (!this.skipped) {
+			const l = m.innings.map((i) => i.batting).find((t) => t !== w) as TeamId;
+			const others = stage.bringOut(l, TEAMS[l].players.slice(0, 6));
+			party = new Farewell(stage.fieldingSide, others, 6, 0);
+			const line = [...stage.fieldingSide, ...others];
+			// Down the line, so that every pair of hands can be seen.
+			stage.camera.cut(this.fromRope(() => new THREE.Vector3(6.55, 1.2, 0.6), 0.45, 3.6, line, 0.35));
+			await this.beat(5.5);
+		}
 		this.endSkip();
 		hud.visible(false);
 		void audio.music("theme", true);

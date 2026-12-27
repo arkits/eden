@@ -11,6 +11,8 @@ export interface BattingStyle {
 	/** How far the bat pumps while it waits, in seconds of the clip that lifts it, and how fast, in radians a second. */
 	pump: number;
 	beat: number;
+	/** 0-1: how readily they scoop, ramp, reverse sweep or switch hands. */
+	tricks: number;
 }
 export interface RunUp {
 	/** Metres from the bowler's mark to where the bowling action starts. */
@@ -64,6 +66,7 @@ export function battingStyle(p: Player): BattingStyle {
 		pickup: r(1, 1.4),
 		pump: r(0.01, 0.05),
 		beat: r(5, 8),
+		tricks: p.bat < 60 ? 0 : r(0, 0.75) + hitter * 0.25,
 		...BATTING[p.id],
 	};
 }

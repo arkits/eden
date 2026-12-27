@@ -1,7 +1,8 @@
-import { clamp, type Rng, type Vec3 } from "../core/math.ts";
+import { clamp, DEG, type Rng, type Vec3 } from "../core/math.ts";
+import { battingStyle } from "../data/styles.ts";
 import { isSpin, type Player } from "../data/teams.ts";
 import { CREASE_Z, STUMPS_Z } from "./ballistics.ts";
-import { type BallAtBat, chooseShot, readBall, type ShotIntent, SLOW_KMH, suitability } from "./batting.ts";
+import { type BallAtBat, chooseShot, readBall, type ShotIntent, SLOW_KMH, suitability, UNUSUAL } from "./batting.ts";
 import type { Pitch } from "./conditions.ts";
 import { aimLine, type Delivery, type DeliveryPlan, LENGTHS, SEAMERS, variationsFor } from "./delivery.ts";
 import type { FieldPreset, Position } from "./field.ts";
@@ -114,12 +115,42 @@ function aiLine(rng: Rng, kind: "ground" | "loft", ball: BallAtBat, batter: Play
 	return best;
 }
 
+/** Something out of the ordinary, for the ball it was made for: over the keeper off pace, round to the off side off spin. */
+const TRICKS: ShotIntent[] = [
+	{ kind: "loft", angle: -165, bold: true },
+	{ kind: "loft", angle: 160, bold: true },
+	{ kind: "ground", angle: 108, bold: true },
+	{ kind: "loft", angle: 80, bold: true },
+];
+
+/** Mostly for the last few overs, or once the spinners are on, and only by batters who are set and like to. */
+function trick(rng: Rng, ball: BallAtBat, m: Match, side: 1 | -1, field: Position[]): ShotIntent | undefined {
+	const { player, balls } = m.striker;
+	const phase = m.current.balls / (m.current.maxOvers * 6);
+	const late = clamp((phase - (ball.kmh <= SLOW_KMH ? 0.3 : 0.65)) / 0.2, 0, 1);
+	if (balls < 6 || !rng.chance(battingStyle(player).tricks * (0.012 + 0.17 * late))) return undefined;
+	const fits = TRICKS.filter((t) => {
+		const shot = chooseShot(t, ball);
+		// Nobody goes over the keeper without some pace to work with.
+		if (!UNUSUAL.test(shot) || (Math.abs(t.angle) > 135 && ball.kmh <= SLOW_KMH)) return false;
+		const free = field.every((f) => {
+			const by = Math.abs(Math.atan2(f.x * side, STUMPS_Z - f.z) / DEG - t.angle);
+			return Math.min(by, 360 - by) > 14 || (t.kind === "loft" && Math.hypot(f.x, STUMPS_Z - f.z) < 32);
+		});
+		return free && suitability(shot, ball) > 0.9;
+	});
+	return fits.length ? rng.pick(fits) : undefined;
+}
+
 export function aiShot(rng: Rng, d: Delivery, m: Match, side: 1 | -1, wide: boolean, field: Position[]): ShotIntent {
 	const ball = readBall(d, side);
 	const a = aggression(m) + temper(m) + (m.current.freeHit ? 0.45 : 0);
 	const batter = m.striker.player;
 	if (wide && rng.chance(0.82)) return { kind: "leave", angle: 0 };
 	if (!d.hittingStumps && ball.x > 0.5 && a < 0.4 && rng.chance(0.3)) return { kind: "leave", angle: 0 };
+
+	const surprise = trick(rng, ball, m, side, field);
+	if (surprise) return surprise;
 
 	const loftChance = clamp((a - 0.36) * 0.74 * (0.4 + batter.power / 130), 0.015, 0.8);
 	const up = rng.chance(loftChance) ? aiLine(rng, "loft", ball, batter, side, field) : undefined;

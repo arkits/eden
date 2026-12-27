@@ -179,6 +179,15 @@ export class Stage {
 			this.batters.set(p.id, a);
 		}
 	}
+	/** Some of the side that batted last, without pads or bat, to shake hands. */
+	bringOut(team: TeamId, players: Player[]) {
+		return players.map((p) => {
+			const a = this.kit.create("fielder", team, p);
+			this.world.scene.add(a.group);
+			this.batters.set(p.id, a);
+			return a;
+		});
+	}
 	batter(id: string): Actor {
 		const a = this.batters.get(id);
 		if (!a) throw new Error(`${id} is not batting`);

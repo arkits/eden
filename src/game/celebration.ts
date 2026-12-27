@@ -95,14 +95,17 @@ export function joy(rng: Rng, m: Match, o: { runs: number; hatTrick?: boolean; s
 	return roll < (i.wickets <= 2 ? 0.45 : 0.25) ? "sprint" : roll < 0.8 ? "five" : "clap";
 }
 
-/** What the one who took it does first: a few steps and a fist, a roar on the spot, arms out like wings, a long sprint. */
-export type Delight = "stroll" | "fist" | "roar" | "jump" | "wings" | "dash";
+/**
+ * What the one who took it does first: a few steps and a fist, a roar on the spot or on their knees, arms out like wings,
+ * a long sprint, or a word with the batter about the way to the pavilion.
+ */
+export type Delight = "stroll" | "small" | "fist" | "roar" | "jump" | "wings" | "dash" | "kneel" | "sendoff";
 /** Repeats are weights. */
 const DELIGHT: Record<Joy, Delight[]> = {
-	clap: ["stroll", "fist"],
-	five: ["stroll", "stroll", "fist", "roar", "roar", "jump", "wings"],
-	sprint: ["dash", "dash", "wings", "roar", "jump"],
+	clap: ["stroll", "small", "small", "fist"],
+	five: ["stroll", "stroll", "small", "fist", "roar", "roar", "jump", "wings"],
+	sprint: ["dash", "dash", "dash", "wings", "wings", "roar", "roar", "jump", "jump", "kneel", "kneel", "sendoff"],
 };
-/** Never the same twice running. */
-export const delight = (rng: Rng, kind: Joy, last?: Delight): Delight =>
-	rng.pick(DELIGHT[kind].filter((d) => d !== last));
+/** Never the same twice running, and nobody shouts a batter off from the other side of the ground. */
+export const delight = (rng: Rng, kind: Joy, last?: Delight, far = false): Delight =>
+	rng.pick(DELIGHT[kind].filter((d) => d !== last && !(far && d === "sendoff")));

@@ -137,7 +137,7 @@ describe("the fielding side after a wicket", () => {
 			seen.add(next);
 			last = next;
 		}
-		expect(seen.size).toBe(6);
+		expect(seen.size).toBe(9);
 	});
 	const wicket: BallResult = { runs: 0, wicket: { how: "bowled", who: "striker" } };
 	/** How often each of them comes up. */
