@@ -51,11 +51,22 @@ export function sinceBoundary(i: Innings): number {
 	return i.log.slice(at + 1).filter((l) => isLegal(l.result)).length;
 }
 
+/** Points a second on a `flightPath`. */
+export const FLIGHT_RATE = 120;
+/** Everywhere a hit goes until it comes down, if nothing gets in the way. */
+export function flightPath(from: Vec3, v: Vec3): Vec3[] {
+	const b = newBall(from, v);
+	const path = [{ ...b.p }];
+	while ((b.p.y > 0 || b.v.y > 0) && b.age < 12) {
+		stepAir(b, 1 / FLIGHT_RATE);
+		path.push({ ...b.p });
+	}
+	return path;
+}
 /** How far a hit would carry if nothing got in the way: metres along the ground from the striker's stumps. */
 export function carry(from: Vec3, v: Vec3): number {
-	const b = newBall(from, v);
-	while ((b.p.y > 0 || b.v.y > 0) && b.age < 12) stepAir(b, 1 / 120);
-	return Math.hypot(b.p.x, b.p.z - STUMPS_Z);
+	const p = flightPath(from, v).at(-1) as Vec3;
+	return Math.hypot(p.x, p.z - STUMPS_Z);
 }
 
 /** The ball that took the last wicket: its speed in km/h, and who bowled it. Undefined before one has fallen. */

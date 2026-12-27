@@ -17,6 +17,7 @@ import {
 	DIFFICULTY,
 	type Difficulty,
 } from "../sim/ai.ts";
+import { Analytics, exitSpeed, type Spot, type Trace } from "../sim/analytics.ts";
 import { BALL_R, CREASE_Z, newBall, ROPE_X, ROPE_Z, STUMPS_Z, stepAir } from "../sim/ballistics.ts";
 import {
 	byeChance,
@@ -72,9 +73,20 @@ import {
 	oversText,
 	type RecordOutcome,
 } from "../sim/rules.ts";
+import { FLIGHT_RATE, flightPath } from "../sim/stats.ts";
 import { type Hud, howOut, reviewsLeft } from "../ui/hud.ts";
 import { Backlift } from "./backlift.ts";
-import { crowding, type Framing, lens, type Moment, type Push, type Shot, shots, toRope } from "./camera.ts";
+import {
+	acrossFrom,
+	crowding,
+	type Framing,
+	lens,
+	type Moment,
+	type Push,
+	type Shot,
+	shots,
+	toRope,
+} from "./camera.ts";
 import { celebration, type Delight, delight, type Gesture, joy, occasion, type Solo, winners } from "./celebration.ts";
 import { Clock } from "./clock.ts";
 import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from "./cutaway.ts";
@@ -100,7 +112,7 @@ export interface MatchOptions {
 	/** Shots to open with, instead of a random choice. */
 	opening?: Scene[];
 	/** A match picked up from a save. */
-	resume?: { match: Match; midOver: boolean; reviews: Reviews };
+	resume?: { match: Match; midOver: boolean; reviews: Reviews; analytics?: Analytics };
 	/** Told about every ball and the result, for saves, records and achievements. */
 	watch?: {
 		ball(report: BallReport | undefined, match: Match, reviews: Reviews): void;
@@ -211,6 +223,8 @@ interface Detail {
 	end?: 1 | -1;
 	/** The third umpire has been through it already, so it needs no other replay. */
 	checked?: boolean;
+	/** Where the stroke ended. */
+	stop?: Spot;
 }
 type Miss = "bowled" | "pads" | "keeper" | "stumped" | "playedOn";
 
@@ -223,6 +237,7 @@ const V = (p: Vec3) => new THREE.Vector3(p.x, p.y, p.z);
 export class Director {
 	readonly clock = new Clock();
 	readonly match: Match;
+	readonly analytics: Analytics;
 	private readonly stage: Stage;
 	private readonly hud: Hud;
 	private readonly audio: AudioDesk;
@@ -280,6 +295,8 @@ export class Director {
 		this.dice = new Rng(o.seed);
 		this.match = o.resume?.match ?? new Match(o.overs, ...sides);
 		if (o.resume) this.midOver = o.resume.midOver;
+		this.analytics = o.resume?.analytics ?? Analytics.restore(this.match);
+		hud.analytics = this.analytics;
 		const c = stage.stadium.info.cameras;
 		const [S, N] = c.end_S[2] < 0 ? [c.end_S, c.end_N] : [c.end_N, c.end_S];
 		const [E, W] = c.side_E[0] > 0 ? [c.side_E, c.side_W] : [c.side_W, c.side_E];
@@ -659,7 +676,9 @@ export class Director {
 		const to = this.simTo;
 		if (i.balls % 6 === 0 && i.bowler && i.bowler !== i.previousBowler && !i.thisOver.length) m.setBowler(i.bowler);
 		for (;;) {
-			const r = simulateBall(this.rng, m, this.venue, this.o.difficulty, this.slips, this.reviews);
+			const trace: Partial<Trace> = {};
+			const r = simulateBall(this.rng, m, this.venue, this.o.difficulty, this.slips, this.reviews, trace);
+			this.analytics.record(m, trace);
 			if (r.overComplete || r.inningsComplete) this.o.watch?.ball(undefined, m, this.reviews);
 			if (r.inningsComplete || (r.overComplete && to === "over")) break;
 		}
@@ -1574,13 +1593,14 @@ export class Director {
 
 		this.wander(s, 0);
 
+		const { stop } = play;
 		const result = scorePlay(play, loose ? undefined : c, d, loose?.off);
 		if (nick?.doubt && play.caught?.role === "keeper") {
 			const catcher = play.caught.player;
 			const { out, checked } = await this.decide(s, nick);
 			return out
-				? this.finishBall(s, result, { contact: c, delivery: d, edgeBehind: true, catcher, checked })
-				: this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d, beaten: true });
+				? this.finishBall(s, result, { contact: c, delivery: d, edgeBehind: true, catcher, checked, stop })
+				: this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d, beaten: true, stop });
 		}
 		let checked = false;
 		const { race } = play;
@@ -1624,6 +1644,7 @@ export class Director {
 			thrower: play.runout?.fielder.player,
 			end: play.runout?.end,
 			checked,
+			stop,
 		});
 	}
 
@@ -2414,6 +2435,7 @@ export class Director {
 		const bowlerCard = m.bowlerCard as BowlerCard;
 		r.kmh ??= Math.round(x.delivery.kmh);
 		const out = m.record(r);
+		this.analytics.record(m, x);
 		if (this.o.human) this.played++;
 		this.o.watch?.ball(
 			this.o.human
@@ -2483,11 +2505,16 @@ export class Director {
 					else await this.afterFour(s);
 					for (const g of gestures) await (g === "bat_punch" ? this.punchGloves(s) : this.savour(s, g));
 				}
-				if (six || this.dice.chance(0.45))
+				if (six || this.dice.chance(0.45)) {
+					const arc = six && x.contact.v && r.metres ? [this.sixArc(x.contact.v, r.metres)] : [];
 					// A lofted ball would take the camera up into an empty sky.
 					await this.replay(s.i.batting, [
 						this.low(s, [x.contact.elevation < 10 ? "chase" : "bowler", "side", "keeper"]),
+						...arc,
 					]);
+					stage.guides.clearSixArc();
+					hud.sixBadge(undefined);
+				}
 				ump.play(six ? "ump_six" : "ump_four", { fade: 0, next: "ump_idle" });
 				if (!this.skipped && (six || this.dice.chance(0.5))) {
 					stage.camera.cut(this.closeUp(ump, { span: 2.7, angle: 0.22, drop: 0.35 }));
@@ -2675,6 +2702,32 @@ export class Director {
 		const gone = () => (stage.replayAt ?? 0) - (recorder.at("contact") ?? 0);
 		const after = { ball: () => ball.position, gone };
 		return this.slowly(() => shots.low(from(), () => middle, width, after), "contact", 0.85, 2.5, 1);
+	}
+	/** The whole flight of a six from up in the stands, with its path drawn in behind the ball and how far it went. */
+	private sixArc(v: Vec3, metres: number): Angle {
+		const { stage, hud } = this;
+		const { recorder, guides } = stage;
+		const contact = recorder.at("contact") ?? 0;
+		const over = (recorder.at("moment") ?? contact + 3) + 0.8;
+		return {
+			shot: () => {
+				recorder.pose(contact);
+				const path = flightPath(stage.ball.position, v);
+				const end = path.at(-1) as Vec3;
+				guides.showSixArc(path, metres);
+				hud.sixBadge({ metres, kmh: exitSpeed(v) });
+				const { S, N, E, W } = this.gantry;
+				return shots.flight(acrossFrom([S, N, E, W], path[0] as Vec3, end), path, () => {
+					const k = clamp((((stage.replayAt ?? 0) - contact) * FLIGHT_RATE) / (path.length - 1), 0, 1);
+					guides.revealSixArc(k);
+					return k;
+				});
+			},
+			from: contact - 0.3,
+			to: over + 0.6,
+			// The last of it slower, with time to read the distance.
+			rate: (t) => (t < over ? 1 : 0.35),
+		};
 	}
 	/** Level with the crease from the rope, for a run-out or a stumping. */
 	private atCrease(end: 1 | -1, mark: string, width: number, side: 1 | -1): Angle {
@@ -2955,8 +3008,10 @@ export class Director {
 		this.cheer(s.i.batting, 6);
 		stage.camera.cut(this.closeUp(a, { span: 2.6, angle: 0.3, drop: 0.2 }));
 		hud.batterCard(s.i.batting, card, 4.4);
+		hud.wagon(s.i.batting, card, 4.4);
 		await this.beat(4.2);
 		hud.clearLower();
+		hud.wagon(s.i.batting, undefined);
 	}
 
 	private async inningsBreak() {

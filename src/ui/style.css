@@ -761,6 +761,314 @@ kbd {
 	padding: calc(var(--u) * 1.1) 0;
 }
 
+/* Charts */
+.charts {
+	--one: var(--ivory);
+	--two: #63dd95;
+	--three: #15885a;
+	--four: #2f7bff;
+	--emerald: #1faa6b;
+}
+.charts figure {
+	min-width: 0;
+	display: grid;
+	gap: calc(var(--u) * 0.4);
+}
+.charts figcaption {
+	font-weight: 700;
+	font-size: calc(var(--u) * 1.8);
+}
+.chart {
+	display: block;
+	width: 100%;
+	max-height: calc(var(--u) * 42);
+	font: 600 13px var(--sans);
+	fill: var(--mute);
+}
+.chart .turf {
+	fill: var(--ink-2);
+}
+.wheel .turf {
+	stroke: var(--ivory);
+	stroke-width: 0.7;
+}
+.wheel .ring {
+	fill: none;
+	stroke: #f4f1e640;
+	stroke-width: 0.4;
+}
+.wheel .strip-turf {
+	fill: #c9ad7d;
+}
+.wheel line {
+	stroke: var(--c);
+	stroke-width: 0.6;
+	stroke-linecap: round;
+}
+.wheel :is(.r4, .r6) line {
+	stroke-width: 1;
+}
+.wheel circle {
+	fill: var(--c);
+}
+.charts .r1 {
+	--c: var(--one);
+}
+.charts .r2 {
+	--c: var(--two);
+}
+.charts .r3 {
+	--c: var(--three);
+}
+.charts .r4 {
+	--c: var(--four);
+}
+.charts .r6 {
+	--c: var(--gold);
+}
+.charts .k-dot {
+	--c: var(--mute);
+}
+.charts .k-runs {
+	--c: var(--emerald);
+}
+.charts .k-boundary {
+	--c: var(--gold);
+}
+.charts .k-wicket {
+	--c: var(--red);
+}
+.charts .s0 {
+	--c: var(--gold);
+}
+.charts .s1 {
+	--c: var(--emerald);
+}
+.charts .out {
+	--c: var(--red);
+}
+.chart [class^="k-"] circle {
+	fill: var(--c);
+	stroke: var(--ink);
+	stroke-width: 1.5;
+}
+.chart [class^="k-"] path {
+	stroke: var(--ink);
+	stroke-width: 1.8;
+	stroke-linecap: round;
+}
+.chart.pitch {
+	max-height: calc(var(--u) * 37);
+}
+.body + .tabs {
+	margin-top: calc(var(--u) * 1.4);
+}
+.pitch .band {
+	fill: #c9ad7d;
+	opacity: 0.14;
+}
+.pitch .band.b2 {
+	opacity: 0.3;
+}
+.pitch .band.b1 {
+	opacity: 0.2;
+}
+.pitch .band-name {
+	font-size: 15px;
+	fill: var(--ivory);
+}
+.pitch .crease {
+	stroke: var(--ivory);
+	stroke-width: 1.5;
+	opacity: 0.6;
+}
+.chart .stump {
+	fill: var(--ivory);
+}
+.chart .grid {
+	stroke: #ffffff1a;
+}
+.chart .axis {
+	stroke: #ffffff55;
+}
+.chart :is(.s0, .s1) > g > path {
+	fill: var(--c);
+}
+.chart .line {
+	fill: none;
+	stroke: var(--c);
+	stroke-width: 2.5;
+	stroke-linejoin: round;
+	stroke-linecap: round;
+}
+.chart .out {
+	fill: var(--c);
+	stroke: var(--ink);
+	stroke-width: 1.5;
+}
+.chart .hit {
+	fill: transparent;
+}
+.chart .end {
+	fill: var(--ivory);
+	font-size: 14px;
+	font-weight: 700;
+}
+.charts .key {
+	list-style: none;
+	padding: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: calc(var(--u) * 0.6) calc(var(--u) * 2);
+	font-weight: 600;
+	font-size: calc(var(--u) * 1.8);
+}
+.charts .key li {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 0.7);
+}
+.charts .key i {
+	width: calc(var(--u) * 1.2);
+	height: calc(var(--u) * 1.2);
+	border-radius: 50%;
+	background: var(--c);
+}
+.charts .key b {
+	font-weight: 800;
+}
+.charts .side-note {
+	display: grid;
+	align-content: center;
+	gap: calc(var(--u) * 1.6);
+}
+.charts .side-note .key {
+	display: grid;
+}
+.charts .side-note .key b {
+	margin-left: auto;
+}
+.charts .side-note p {
+	display: grid;
+	gap: calc(var(--u) * 0.3);
+	color: var(--mute);
+	font-weight: 600;
+}
+.charts .side-note p b {
+	color: var(--ivory);
+	font-weight: 800;
+}
+.charts .split {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) calc(var(--u) * 24);
+	gap: calc(var(--u) * 2.4);
+}
+.charts .who button {
+	font-size: calc(var(--u) * 1.6);
+	padding: calc(var(--u) * 0.4) calc(var(--u) * 1);
+	min-height: 32px;
+}
+.charts .who small {
+	font-size: calc(var(--u) * 1.3);
+}
+.wagon {
+	position: absolute;
+	right: calc(var(--u) * 4);
+	top: 50%;
+	transform: translateY(-50%);
+	width: calc(var(--u) * 26);
+	background: var(--ink);
+	animation: fade 0.4s;
+}
+.wagon header {
+	background: var(--t, var(--ink-2));
+	border-left: calc(var(--u) * 0.7) solid var(--t2, var(--gold));
+	padding: calc(var(--u) * 0.6) calc(var(--u) * 1.3);
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	font-weight: 600;
+}
+.wagon h3 {
+	font-weight: 800;
+	font-size: calc(var(--u) * 2.4);
+}
+.wagon figure {
+	padding: calc(var(--u) * 0.8);
+}
+.wagon .side-note {
+	padding: 0 calc(var(--u) * 1.3) calc(var(--u) * 1.1);
+	gap: calc(var(--u) * 0.6);
+}
+.wagon .side-note .key {
+	display: flex;
+	gap: calc(var(--u) * 0.2) calc(var(--u) * 1.4);
+	font-size: calc(var(--u) * 1.6);
+}
+.wagon .side-note p {
+	display: flex;
+	justify-content: space-between;
+}
+.six-badge {
+	position: absolute;
+	left: calc(var(--u) * 5);
+	bottom: max(calc(var(--u) * 4), env(safe-area-inset-bottom));
+	display: flex;
+	align-items: stretch;
+	background: var(--ink);
+	white-space: nowrap;
+	animation: slide-l 0.5s var(--ease);
+}
+.six-badge h3 {
+	display: grid;
+	place-items: center;
+	background: var(--gold);
+	color: var(--ink);
+	font-weight: 800;
+	font-size: calc(var(--u) * 3.4);
+	padding: 0 calc(var(--u) * 1.6);
+}
+.six-badge p {
+	display: flex;
+	align-items: baseline;
+	gap: calc(var(--u) * 0.7);
+	padding: calc(var(--u) * 0.6) calc(var(--u) * 1.8);
+	font-weight: 600;
+	font-size: calc(var(--u) * 1.8);
+	color: var(--mute);
+}
+.six-badge b {
+	color: var(--ivory);
+	font-weight: 800;
+	font-size: calc(var(--u) * 4.4);
+	line-height: 1;
+}
+@media (max-width: 760px) {
+	.charts .split {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.wagon {
+		right: 8px;
+		top: calc(var(--u) * 8);
+		transform: none;
+		width: calc(var(--u) * 20);
+	}
+	/* The batter's own card is right below, with most of the same numbers. */
+	.wagon .side-note {
+		display: none;
+	}
+	.chart:is(.manhattan, .worm) {
+		font-size: 19px;
+		overflow: visible;
+	}
+	.chart .end {
+		font-size: 19px;
+	}
+	.six-badge {
+		left: 8px;
+	}
+}
+
 /* Panels */
 .panel {
 	position: absolute;

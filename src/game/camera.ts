@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { clamp, DEG, damp, lerp, smoothstep } from "../core/math.ts";
+import { clamp, DEG, damp, lerp, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import type { World } from "../render/world.ts";
 import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 
@@ -53,6 +53,21 @@ export function crowding(
 		if (off < ((width / 2) * along) / d + 0.7) sum += 1 / (1 + Math.max(0, along - d) / 15);
 	}
 	return sum;
+}
+
+/** Whichever of these positions is most nearly side on to a hit, and not behind where it comes down. */
+export function acrossFrom<T extends readonly [number, number, number]>(
+	places: readonly T[],
+	from: { x: number; z: number },
+	to: { x: number; z: number },
+): T {
+	const [dx, dz] = [to.x - from.x, to.z - from.z];
+	const cost = ([x, , z]: T) => {
+		const [px, pz] = [x - (from.x + to.x) / 2, z - (from.z + to.z) / 2];
+		const along = (px * dx + pz * dz) / (Math.hypot(px, pz) * Math.hypot(dx, dz) || 1);
+		return Math.abs(along) + along * 0.3;
+	};
+	return places.reduce((a, b) => (cost(b) < cost(a) ? b : a));
 }
 
 type Table = readonly (readonly [at: number, value: number])[];
@@ -445,6 +460,31 @@ export const shots = {
 				.addScaledVector(ahead, -10)
 				.setY(pos.y + tilt * 10);
 			return { pos, look, fov, stiff: 1e5, handheld: 0.7, roll };
+		};
+	},
+	/** A flight seen from the stands, widening to keep in everything the ball has done so far. `gone` runs from 0 to 1. */
+	flight(from: [number, number, number], path: readonly Vec3[], gone: () => number): Shot {
+		const pos = v(...from);
+		const start = path[0] as Vec3;
+		// Angles from the lens: straight ahead is the batter, whose feet are in the picture throughout.
+		const ahead = Math.atan2(start.x - pos.x, start.z - pos.z);
+		const angles = [{ ...start, y: 0 }, ...path].map((p) => {
+			const flat = Math.hypot(p.x - pos.x, p.z - pos.z);
+			return [wrapAngle(Math.atan2(p.x - pos.x, p.z - pos.z) - ahead), Math.atan2(p.y - pos.y, flat)] as const;
+		});
+		const middle = (list: number[]) => {
+			const [lo, hi] = [Math.min(...list), Math.max(...list)];
+			return [(lo + hi) / 2, (hi - lo) / 2] as const;
+		};
+		return () => {
+			const seen = angles.slice(0, 2 + Math.round(gone() * (path.length - 1)));
+			const [yaw, across] = middle(seen.map((a) => a[0]));
+			const [tilt, up] = middle(seen.map((a) => a[1]));
+			const look = v(Math.sin(ahead + yaw), Math.tan(tilt), Math.cos(ahead + yaw))
+				.multiplyScalar(60)
+				.add(pos);
+			const half = Math.max(Math.tan(up), (Math.tan(Math.min(across, 1.2)) * 9) / 16) * 1.25;
+			return { pos, look, fov: clamp((2 * Math.atan(half)) / DEG, 16, 80), stiff: 12 };
 		};
 	},
 	fixed(pos: [number, number, number], look: At | [number, number, number], fov: number, dof = false): Shot {
