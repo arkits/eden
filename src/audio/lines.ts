@@ -151,6 +151,8 @@ const HIS = {
 	after_wicket: ["That changes things.", "Just what the captain needed.", "The new batter has some work to do."],
 
 	// ------------------------------------------------------------ grounds, by day and by night
+	intro_gully_day: ["Good afternoon from Mumbai!"],
+	intro_gully_night: ["Good evening from Mumbai!"],
 	intro_marine_day: [
 		"Good afternoon from Mumbai! The sun is beating down on Marine Bay Stadium, and the stands are full!",
 	],
@@ -334,6 +336,8 @@ const HERS: Partial<Record<Line, string[]>> = {
 		"You can see what that means to them.",
 		"They needed that one badly.",
 	],
+	intro_gully_day: ["Hello from Mumbai!"],
+	intro_gully_night: ["Welcome to Mumbai!"],
 	intro_marine_day: ["Hello from Mumbai! It's hot, it's loud, and it's a beautiful day at Marine Bay!"],
 	intro_marine_night: ["Welcome to Mumbai! It's a warm night at Marine Bay Stadium, and this place is buzzing!"],
 	intro_shalimar_day: [

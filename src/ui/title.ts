@@ -211,7 +211,7 @@ export function titleScreen(
 					"stadium",
 					Object.values(VENUES).map((v) => ({
 						id: v.id,
-						tab: v.city,
+						tab: v.id === "gully" ? v.name : v.city,
 						body: [
 							h("img", { src: picture(v.id), alt: "" }),
 							h(

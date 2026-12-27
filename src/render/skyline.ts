@@ -11,6 +11,7 @@ const DISTRICTS = {
 	marine: { seed: 54, peaks: [0.2, 2.94, 4.6], height: 138, tint: "#a2c1d0" },
 	lords: { seed: 31, peaks: [2.5, 1.7, 5.8], height: 94, tint: "#adc0cf" },
 	shalimar: { seed: 83, peaks: [1.4, 2.43, 4.0, 5.2], height: 72, tint: "#efbb90" },
+	gully: { seed: 273, peaks: [0.16, 2.0, 3.27, 5.1], height: 149, tint: "#e8cebb" },
 	newlands: { seed: 19, peaks: [0.35, 1.8, 3.28], height: 69, tint: "#c3cdda" },
 };
 

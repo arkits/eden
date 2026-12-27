@@ -43,6 +43,7 @@ const MAIN: Record<VenueId, [number, number]> = {
 	shalimar: [AD.limora, AD.ridgeline],
 	lords: [AD.northwick, WHITE.vayora],
 	mcg: [AD.flarejet, WHITE.flarejet],
+	gully: [AD.limora, AD.flarejet],
 	newlands: [AD.sunveld, AD.peak],
 };
 

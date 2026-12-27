@@ -8,6 +8,7 @@ const WEATHER = {
 	shalimar: { cloud: 0.55, wind: 1.6, day: "#f5d6ac", night: "#48334a", amount: 0.00078 },
 	lords: { cloud: 0.43, wind: 3.7, day: "#dae4ef", night: "#303859", amount: 0.00085 },
 	mcg: { cloud: 0.51, wind: 4.2, day: "#d1ecff", night: "#252d53", amount: 0.0012 },
+	gully: { cloud: 0.54, wind: 1.7, day: "#ffe4c0", night: "#472e48", amount: 0.00115 },
 	newlands: { cloud: 0.54, wind: 2.6, day: "#bcd9ea", night: "#1a3149", amount: 0.00095 },
 };
 

@@ -3,6 +3,7 @@ import { Rng } from "../core/math.ts";
 import type { VenueId } from "../data/venues.ts";
 import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 import { NOISE, TURF } from "./glsl.ts";
+import { street } from "./gully.ts";
 import type { Quality } from "./quality.ts";
 import { ADS, canvas, canvasTexture, PITCH_L, PITCH_W, pitchTextures, SOIL, type TurfTextures } from "./textures.ts";
 
@@ -12,7 +13,7 @@ const ROPE_ADS = [0, 5, 8, 3, 2, 9, 4, 1];
 /** The sun is far stronger than the lamps. This keeps pale soil from burning out by day. */
 const SUNLIT = 0.84;
 /** Colour of the grass at each ground against the shared mix. */
-const SWARD: Record<VenueId, [number, number, number]> = {
+const SWARD: Record<Exclude<VenueId, "gully">, [number, number, number]> = {
 	marine: [0.95, 1, 1.02],
 	shalimar: [1.12, 1, 0.94],
 	lords: [1.1, 0.98, 0.98],
@@ -28,7 +29,7 @@ function ellipseDisc(rx: number, rz: number, seg: number) {
 }
 
 /** How worn each strip of the square is, 0-1, from -X to +X. Above a half its footholes have been repaired. */
-export const STRIPS: Record<VenueId, number[]> = {
+export const STRIPS: Record<Exclude<VenueId, "gully">, number[]> = {
 	marine: [0.1, 0.36, 0.78, 0.3, 0.14, 0.58, 0.24],
 	shalimar: [0.4, 0.66, 0.45, 0.4, 0.88, 0.3, 0.42],
 	lords: [0.22, 0.44, 0.16, 0.3, 0.6, 0.3, 0.72],
@@ -50,7 +51,6 @@ function paintedLogo() {
 export class Field {
 	readonly group = new THREE.Group();
 	readonly textures: TurfTextures;
-	private readonly turf: THREE.MeshStandardMaterial;
 	private blades?: THREE.InstancedMesh;
 	private pitchSurface?: {
 		map: THREE.CanvasTexture;
@@ -77,6 +77,14 @@ export class Field {
 	constructor(venue: VenueId, quality: Quality, turf: TurfTextures, boards: THREE.Texture, night: boolean) {
 		this.textures = turf;
 		for (const t of Object.values(turf)) t.anisotropy = quality.anisotropy;
+		if (venue === "gully") {
+			const { mat, surface } = street(quality.anisotropy, this.uniforms.uDew);
+			this.pitchSurface = surface;
+			const road = new THREE.Mesh(ellipseDisc(72.6, 76.6, 160), mat);
+			road.receiveShadow = true;
+			this.group.add(road, this.rope(), this.circle(), this.litter());
+			return;
+		}
 		this.uniforms.uMow.value = venue === "marine" || venue === "lords" || venue === "mcg" ? 1 : 0;
 		this.uniforms.uFloodlit.value = night;
 		this.uniforms.uSward.value.set(...SWARD[venue]);
@@ -85,10 +93,10 @@ export class Field {
 		this.uniforms.uGrass.value = turf.grass;
 		this.uniforms.uLogo.value = paintedLogo();
 
-		this.turf = new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0, envMapIntensity: 0.35 });
-		this.turf.normalMap = turf.grassNormal;
-		this.turf.normalScale.set(0.9, 0.9);
-		this.turf.onBeforeCompile = (s) => {
+		const lawn = new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0, envMapIntensity: 0.35 });
+		lawn.normalMap = turf.grassNormal;
+		lawn.normalScale.set(0.9, 0.9);
+		lawn.onBeforeCompile = (s) => {
 			Object.assign(s.uniforms, this.uniforms);
 			s.vertexShader = s.vertexShader
 				.replace("#include <common>", "#include <common>\nvarying vec3 vW;")
@@ -142,7 +150,7 @@ export class Field {
 					reflectedLight.indirectSpecular *= 0.4 + eDew * 0.7;`,
 				);
 		};
-		const ground = new THREE.Mesh(ellipseDisc(72.6, 76.6, 160), this.turf);
+		const ground = new THREE.Mesh(ellipseDisc(72.6, 76.6, 160), lawn);
 		ground.receiveShadow = true;
 		this.group.add(ground);
 		this.group.add(this.pitch(venue, quality, turf, night), this.rope(boards), this.circle(), this.litter());
@@ -212,7 +220,7 @@ export class Field {
 		return mesh;
 	}
 
-	private rope(boards: THREE.Texture) {
+	private rope(boards?: THREE.Texture) {
 		// Individual padded wedges with rounded shoulders, crimped ends and a
 		// recessed seam. Map a complete ad to each, facing the pitch, four alike in a row.
 		const count = 208;
@@ -244,7 +252,9 @@ export class Field {
 					pos.push(x + nx * scale * o, y * (seam ? 0.87 : 1), z + nz * scale * o);
 					uv.push(((ROPE_ADS[Math.floor(i / 4) % ROPE_ADS.length] as number) + 0.01 + t * 0.98) / ADS, 1 - v);
 					const tone = seam ? 0.21 : 0.64 + y * 1.8;
-					colors.push(tone, tone, tone);
+					if (boards) colors.push(tone, tone, tone);
+					else if (i % 2) colors.push(tone * 0.85, tone * 0.34, tone * 0.035);
+					else colors.push(tone * 0.87, tone * 0.81, tone * 0.66);
 					if (t > 0 && k > 0) {
 						const prev = b - profile.length;
 						idx.push(prev - 1, prev, b - 1, prev, b, b - 1);
@@ -261,7 +271,7 @@ export class Field {
 		const mesh = new THREE.Mesh(
 			geo,
 			new THREE.MeshStandardMaterial({
-				map: boards,
+				map: boards ?? null,
 				vertexColors: true,
 				roughness: 0.72,
 				side: THREE.DoubleSide,
@@ -448,5 +458,6 @@ export class Field {
 
 	dispose() {
 		this.uniforms.uLogo.value?.dispose();
+		this.pitchSurface?.map.dispose();
 	}
 }

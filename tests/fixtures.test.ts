@@ -23,7 +23,9 @@ describe("international fixtures", () => {
 	});
 	it("ships a picture and the complete ground for each menu entry", () => {
 		for (const { id } of [...teams, ...grounds]) expect(existsSync(`public/menu/${id}.webp`)).toBe(true);
-		for (const { id } of grounds) {
+		for (const { id, time } of grounds) {
+			const alternate = time === "day" ? "night" : "day";
+			expect(existsSync(`public/menu/${id}-${alternate}.webp`)).toBe(true);
 			for (const file of ["stadium.glb", "stadium.json", "seats.bin", "trees.json"])
 				expect(existsSync(`public/models/stadiums/${id}/${file}`)).toBe(true);
 		}

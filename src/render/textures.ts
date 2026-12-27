@@ -69,6 +69,7 @@ export const SOIL: Record<VenueId, { seed: number; base: [number, number, number
 	shalimar: { seed: 34, base: [202, 179, 136], grass: 7000, cracks: 260 },
 	lords: { seed: 59, base: [188, 178, 134], grass: 36500, cracks: 48 },
 	mcg: { seed: 71, base: [202, 187, 150], grass: 16000, cracks: 85 },
+	gully: { seed: 163, base: [123, 121, 117], grass: 0, cracks: 96 },
 	newlands: { seed: 127, base: [185, 170, 131], grass: 21000, cracks: 148 },
 };
 

@@ -43,6 +43,7 @@ const GROUND: Record<VenueId, { open: number; drums: number; buzz: number; pulse
 	shalimar: { open: 3600, drums: 1, buzz: 0.9, pulse: 1.9 },
 	lords: { open: 2200, drums: 0.35, buzz: 0.55, pulse: 1.4 },
 	mcg: { open: 4800, drums: 0.45, buzz: 1, pulse: 1.7 },
+	gully: { open: 5500, drums: 0.65, buzz: 0.6, pulse: 2.3 },
 	newlands: { open: 2900, drums: 0.55, buzz: 0.75, pulse: 1.8 },
 };
 /** The crowd at this ground, from settled (0) to unable to watch (1), with a cheer of `swell` on top. */

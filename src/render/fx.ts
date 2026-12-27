@@ -216,7 +216,7 @@ export class FieldEffects {
 
 	/** Dust & crease-chalk puff when a delivery or throw bounces on the pitch or turf. */
 	pitchBounce(pos: { x: number; z: number }, speed: number, venue: VenueId) {
-		const onPitch = Math.abs(pos.x) < 1.65 && Math.abs(pos.z) < 11.4;
+		const onPitch = venue === "gully" || (Math.abs(pos.x) < 1.65 && Math.abs(pos.z) < 11.4);
 		const nearCrease =
 			Math.abs(pos.x) < 1.85 &&
 			(Math.abs(Math.abs(pos.z) - CREASE_Z) < 0.24 || Math.abs(Math.abs(pos.z) - 10.06) < 0.16);
@@ -256,7 +256,7 @@ export class FieldEffects {
 
 	/** Grass clippings, soil flecks, dew spray, and skid decal for dives, slide-stops, and bat-slides. */
 	turfImpact(pos: { x: number; z: number }, heading: number, speed: number, dew = 0, venue: VenueId = "marine") {
-		const onPitch = Math.abs(pos.x) < 1.65 && Math.abs(pos.z) < 11.4;
+		const onPitch = venue === "gully" || (Math.abs(pos.x) < 1.65 && Math.abs(pos.z) < 11.4);
 		const nearCrease = Math.abs(pos.x) < 1.85 && Math.abs(Math.abs(pos.z) - CREASE_Z) < 0.5;
 		const power = clamp(speed / 6.5, 0.45, 1.25);
 		const fx = Math.sin(heading);

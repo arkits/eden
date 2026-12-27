@@ -32,6 +32,7 @@ const NIGHT_SHADOW: Record<VenueId, { dark: number; blur: number }> = {
 	mcg: { dark: 0.58, blur: 5 },
 	shalimar: { dark: 0.8, blur: 4 },
 	lords: { dark: 0.8, blur: 4 },
+	gully: { dark: 0.86, blur: 3.8 },
 	newlands: { dark: 1, blur: 3.2 },
 };
 
