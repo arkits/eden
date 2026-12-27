@@ -55,6 +55,16 @@ export const CREWS = [-128, -52, -32, 34, 77, 126, 148];
 const spill = (y: number) => 1.3 - 1.1 * THREE.MathUtils.smoothstep(y, 2.5, 13);
 const SPILL = "(1.3 - 1.1 * smoothstep(2.5, 13.0, (modelMatrix * vec4(position, 1.0)).y))";
 
+/**
+ * A pixel half on a thin rail is shaded at its middle, off the edge of the shape, where a colour that changes along
+ * the rail runs on to thousands or below nothing. Centroid values stay on the shape.
+ */
+const BAKED = "centroid varying vec3 vBakedLight;";
+const INSIDE = /* glsl */ `
+	#if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
+		centroid varying vec4 vColor;
+	#endif`;
+
 /** Cycles bakes white Lambertian radiance, excluding the direct sun.
  * Decode before interpolation. Supply the diffuse irradiance to Three's PBR
  * shader while keeping the live environment for view-dependent reflections. */
@@ -75,7 +85,8 @@ function bakedLight(m: THREE.MeshStandardMaterial, night: boolean, detail: boole
 			);
 		}
 		shader.vertexShader = shader.vertexShader
-			.replace("#include <common>", "#include <common>\nattribute vec4 _gi; varying vec3 vBakedLight;")
+			.replace("#include <common>", `#include <common>\nattribute vec4 _gi; ${BAKED}`)
+			.replace("#include <color_pars_vertex>", INSIDE)
 			.replace(
 				"#include <begin_vertex>",
 				`#include <begin_vertex>
@@ -85,7 +96,8 @@ function bakedLight(m: THREE.MeshStandardMaterial, night: boolean, detail: boole
 				vBakedLight = ${night ? `3.2 * ${SPILL}` : "4.0"} * lightRGB * lightRGB;`,
 			);
 		shader.fragmentShader = shader.fragmentShader
-			.replace("#include <common>", "#include <common>\nvarying vec3 vBakedLight;")
+			.replace("#include <common>", `#include <common>\n${BAKED}`)
+			.replace("#include <color_pars_fragment>", INSIDE)
 			.replace(
 				"#include <lights_fragment_end>",
 				/* glsl */ `// Cycles includes the local lamp banks at night.

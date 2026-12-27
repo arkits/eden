@@ -140,10 +140,11 @@ export class Trees {
 				uDirect: { value: night ? 0.3 : 1 },
 				uLampUp: { value: night ? new THREE.Color(1.5, 0.86, 0.4) : new THREE.Color(0, 0, 0) },
 			});
+			// Centroid, as a leaf seen edge on is otherwise shaded well outside its own shape and flares.
 			s.vertexShader = s.vertexShader
 				.replace(
 					"#include <common>",
-					"#include <common>\nattribute vec3 aLeaf; uniform float uWindTime; varying vec3 vLeaf;",
+					"#include <common>\nattribute vec3 aLeaf; uniform float uWindTime; centroid varying vec3 vLeaf;",
 				)
 				.replace(
 					"#include <begin_vertex>",
@@ -167,7 +168,7 @@ export class Trees {
 			s.fragmentShader = s.fragmentShader
 				.replace(
 					"#include <common>",
-					"#include <common>\nvarying vec3 vLeaf; uniform float uDirect; uniform vec3 uLampUp;",
+					"#include <common>\ncentroid varying vec3 vLeaf; uniform float uDirect; uniform vec3 uLampUp;",
 				)
 				.replace(
 					"#include <lights_fragment_end>",
