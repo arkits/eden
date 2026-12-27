@@ -3,15 +3,14 @@
 import { chromium } from "playwright";
 
 const [base, team, bat, overs, seed, turbo = "40", shot, opponent, venue] = process.argv.slice(2);
+// Each system's own graphics. A Mac has no Vulkan, so asking for it there means drawing in software, too slowly to finish.
+const angle = { darwin: ["--use-angle=metal"], win32: ["--use-angle=d3d11"] }[process.platform] ?? [
+	"--use-angle=vulkan",
+	"--enable-features=Vulkan",
+];
 const browser = await chromium.launch({
 	channel: "chromium",
-	args: [
-		"--use-angle=vulkan",
-		"--enable-features=Vulkan",
-		"--enable-gpu",
-		"--ignore-gpu-blocklist",
-		"--enable-unsafe-swiftshader",
-	],
+	args: [...angle, "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"],
 });
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const problems = [];
