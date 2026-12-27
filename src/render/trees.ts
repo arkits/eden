@@ -213,6 +213,22 @@ export class Trees {
 		return m;
 	}
 
+	/** For the sun's one-off depth pass, include trees behind the playing camera too. */
+	shadowScene() {
+		const scene = new THREE.Scene();
+		for (const tree of this.trees) {
+			for (const part of tree.shape.levels[0] as THREE.InstancedMesh[]) {
+				const { map, alphaTest, side } = part.material as THREE.MeshStandardMaterial;
+				const depth = new THREE.MeshDepthMaterial({ map, alphaTest, side, colorWrite: false });
+				const caster = new THREE.Mesh(part.geometry, depth);
+				caster.matrixAutoUpdate = false;
+				caster.matrix.multiplyMatrices(tree.matrix, part.userData.local as THREE.Matrix4);
+				scene.add(caster);
+			}
+		}
+		return scene;
+	}
+
 	/** Deal the trees out between levels of detail. `turn` is -1 while the ground is turned round. */
 	frame(cam: THREE.PerspectiveCamera, height: number, turn: number) {
 		const l = this.last;

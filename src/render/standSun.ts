@@ -13,6 +13,7 @@ export class StandSun {
 		others: THREE.Object3D[],
 		sun: THREE.Vector3,
 		quality: Quality,
+		grove?: THREE.Scene,
 	) {
 		const width = Math.min(
 			renderer.capabilities.maxTextureSize,
@@ -23,7 +24,9 @@ export class StandSun {
 		depth.compareFunction = THREE.LessEqualCompare;
 		depth.minFilter = depth.magFilter = THREE.LinearFilter;
 		this.target = new THREE.WebGLRenderTarget(width, height, { format: THREE.RedFormat, depthTexture: depth });
-		const camera = new THREE.OrthographicCamera(-116, 116, 72.5, -72.5, 1, 400);
+		// The entire alley fits in a much tighter crop. Resolve individual leaves and railings.
+		const span = grove ? 58 : 116;
+		const camera = new THREE.OrthographicCamera(-span, span, span * 0.625, -span * 0.625, 1, 400);
 		const center = new THREE.Vector3(0, 12, 0);
 		camera.position.copy(center).addScaledVector(sun, 200);
 		camera.lookAt(center);
@@ -31,13 +34,21 @@ export class StandSun {
 		const scene = new THREE.Scene();
 		const parent = shell.parent;
 		const previous = renderer.getRenderTarget();
+		const autoClear = renderer.autoClear;
 		scene.overrideMaterial = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, colorWrite: false });
 		scene.add(shell);
 		try {
 			renderer.setRenderTarget(this.target);
 			renderer.clearDepth();
 			renderer.render(scene, camera);
+			if (grove) {
+				// Use the leaves' alpha cutouts, retaining the depth of the buildings.
+				renderer.autoClear = false;
+				renderer.render(grove, camera);
+			}
 		} finally {
+			renderer.autoClear = autoClear;
+			for (const mesh of grove?.children ?? []) ((mesh as THREE.Mesh).material as THREE.Material).dispose();
 			renderer.setRenderTarget(previous);
 			scene.remove(shell);
 			parent?.add(shell);
@@ -49,7 +60,7 @@ export class StandSun {
 			uStandClip: { value: new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse) },
 			uStandSun: { value: sun },
 			uStandTurn: this.turn,
-			uStandTexel: { value: 232 / width },
+			uStandTexel: { value: (2 * span) / width },
 		};
 		const materials = new Set<THREE.MeshStandardMaterial>();
 		for (const root of [shell, ...others])

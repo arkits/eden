@@ -229,6 +229,7 @@ export class World {
 				[field, stadium.sidelines.group],
 				s,
 				this.quality,
+				this.venue === "gully" ? stadium.trees.shadowScene() : undefined,
 			);
 			const studio = new THREE.Scene();
 			studio.add(
