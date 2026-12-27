@@ -255,3 +255,43 @@ export function fitShirt(g: THREE.BufferGeometry, names: string[]) {
 		deltas[i] = pull;
 	}
 }
+
+/** Take up the slack under a raised arm. In the bind pose the sleeve slopes
+ * down, so lifting the underarm seam also draws it in as the arm rotates.
+ * Work by position so the front, back and sleeve share the same seam. */
+export function liftSleeves(g: THREE.BufferGeometry) {
+	g.morphTargetsRelative = true;
+	const p = g.getAttribute("position");
+	g.morphAttributes.position ??= [];
+	for (const sign of [1, -1]) {
+		const pull = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
+		pull.name = sign === 1 ? "sleeve_L" : "sleeve_R";
+		for (let k = 0; k < p.count; k++) {
+			const x = p.getX(k) * sign,
+				y = p.getY(k);
+			if (x < 0.1 || y < 1.18) continue;
+			// Keep the chest lettering flat and taper to zero before the cuff.
+			const side = smoothstep(0.11, 0.031, Math.abs(p.getZ(k) - 0.016));
+			const seam =
+				side *
+				smoothstep(0.12, 0.184, x) *
+				smoothstep(0.268, 0.195, x) *
+				smoothstep(1.18, 1.321, y) *
+				smoothstep(1.489, 1.315, y);
+			const cap = smoothstep(0.125, 0.215, x) * smoothstep(0.313, 0.204, x) * smoothstep(1.398, 1.503, y);
+			const sleeve = smoothstep(0.176, 0.218, x);
+			pull.setXYZ(
+				k,
+				sign * (seam * (0.045 * sleeve - 0.028) + cap * 0.034),
+				seam * 0.077 + cap * (0.029 - 0.038 * smoothstep(0.17, 0.254, x)),
+				0,
+			);
+		}
+		g.morphAttributes.position.push(pull);
+		if (g.morphAttributes.normal) {
+			const normal = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
+			normal.name = pull.name;
+			g.morphAttributes.normal.push(normal);
+		}
+	}
+}

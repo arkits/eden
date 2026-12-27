@@ -12,10 +12,10 @@ import { BackingUp, LivePlay } from "../src/game/liveplay.ts";
 import { moved } from "../src/game/pairs.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { type BowlingDeliveryOptions, bowlingClip } from "../src/render/bowling.ts";
-import { fitShirt } from "../src/render/build.ts";
+import { fitShirt, liftSleeves } from "../src/render/build.ts";
 import { longSleeves, necktie } from "../src/render/dress.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf, rootAt } from "../src/render/motion.ts";
-import { FLESH, Muscles } from "../src/render/muscle.ts";
+import { FLESH, Muscles, SHAPES } from "../src/render/muscle.ts";
 import { NeuralMotion } from "../src/render/neural.ts";
 import { personalityOf } from "../src/render/personality.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
@@ -200,6 +200,47 @@ it("fits the long-sleeved umpire's cuffs to both wrists on all three shirt meshe
 				error = Math.max(error, Math.abs(w.getX(i) + w.getY(i) + w.getZ(i) + w.getW(i) - 1));
 			expect(error).toBeLessThan(0.001);
 			expect(g.getAttribute("position").array.every(Number.isFinite)).toBe(true);
+		}
+	}
+});
+
+it("draws both underarm seams up and in during the victory V", async () => {
+	const scene = await undressed();
+	const a = actor("fielder", players[0]);
+	a.play("celebrate_v", { fade: 0 });
+	const pose = new Float32Array(a.poseSize);
+	const shape = (side: string) => pose[20 + names.length * 4 + SHAPES.indexOf(`sleeve_${side}`)];
+	a.update(0);
+	a.savePose(pose, 0);
+	for (const side of ["L", "R"]) expect(shape(side)).toBeLessThan(0.01);
+	for (let i = 0; i < 45; i++) a.update(1 / 30);
+	a.group.updateMatrixWorld(true);
+	a.savePose(pose, 0);
+	for (const lod of ["", "_LOD1", "_LOD2"]) {
+		const shirt = scene.getObjectByName(`Shirt${lod}`) as THREE.SkinnedMesh;
+		liftSleeves(shirt.geometry);
+		shirt.updateMorphTargets();
+		shirt.skeleton = new THREE.Skeleton(
+			shirt.skeleton.bones.map((b) => a.bones[names.indexOf(b.name)]),
+			shirt.skeleton.boneInverses,
+		);
+		const p = shirt.geometry.getAttribute("position");
+		for (const [side, sign] of [
+			["L", 1],
+			["R", -1],
+		] as const) {
+			const slot = shirt.morphTargetDictionary?.[`sleeve_${side}`];
+			const seam = new THREE.Vector3(0.193 * sign, 1.318, 0.018);
+			let nearest = 0;
+			const vertex = new THREE.Vector3();
+			const distance = (i: number) => vertex.fromBufferAttribute(p, i).distanceToSquared(seam);
+			for (let i = 1; i < p.count; i++) if (distance(i) < distance(nearest)) nearest = i;
+			const free = shirt.getVertexPosition(nearest, new THREE.Vector3());
+			if (slot === undefined || !shirt.morphTargetInfluences) throw Error("Missing shirt shape");
+			shirt.morphTargetInfluences[slot] = shape(side);
+			const lift = shirt.getVertexPosition(nearest, new THREE.Vector3()).sub(free);
+			expect(lift.y).toBeGreaterThan(0.02);
+			expect(sign * lift.x).toBeLessThan(-0.015);
 		}
 	}
 });
@@ -1961,7 +2002,7 @@ it("ships every muscle shape the game asks for, close up and at mid range", asyn
 
 it("swells and slackens the arm as the elbow bends and the hand closes", () => {
 	const muscles = new Muscles(rig);
-	const level = (n: string) => muscles.state[Object.values(FLESH).flat().indexOf(n)] as number;
+	const level = (n: string) => muscles.state[SHAPES.indexOf(n)] as number;
 	const at = (n: string) => rig.rest[names.indexOf(n)].clone();
 	const pose = (bend: number, curl: number) => {
 		const q = new Float32Array(names.length * 4).map((_, i) => (i % 4 === 3 ? 1 : 0));
@@ -2001,7 +2042,7 @@ it("keeps soft tissue close to the bone and replays it as it was", () => {
 		a.savePose(frame, 0);
 		const flesh = frame.subarray(20 + names.length * 4);
 		expect(flesh.every(Number.isFinite)).toBe(true);
-		const loose = flesh.subarray(Object.values(FLESH).flat().length);
+		const loose = flesh.subarray(SHAPES.length);
 		for (let k = 0; k < loose.length; k += 3) most = Math.max(most, Math.hypot(...loose.subarray(k, k + 3)));
 	}
 	expect(most).toBeGreaterThan(0.001);

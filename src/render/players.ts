@@ -6,7 +6,7 @@ import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import { BatBlur } from "./batblur.ts";
 import { BowlingController, type BowlingDeliveryOptions } from "./bowling.ts";
-import { faceSculpt, fitShirt, fullArms, fullFace, heavyBuild, sculpt } from "./build.ts";
+import { faceSculpt, fitShirt, fullArms, fullFace, heavyBuild, liftSleeves, sculpt } from "./build.ts";
 import { longSleeves, necktie } from "./dress.ts";
 import { LifeController, type LifeRole } from "./life.ts";
 import {
@@ -431,6 +431,9 @@ export class PlayerKit {
 				if (name.startsWith("Arms")) sculpt(g, fullArms);
 				else if (name.startsWith("Trousers")) sculpt(g, heavyBuild);
 				else if (name.startsWith("Shirt")) fitShirt(g, this.rig.names);
+			} else if (name.startsWith("Shirt") || name.startsWith("Decal_")) {
+				liftSleeves(g);
+				keys.push("sleeve_L", "sleeve_R");
 			}
 			return { geometry: g, source, keys };
 		});

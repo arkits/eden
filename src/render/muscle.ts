@@ -9,8 +9,8 @@ export const FLESH: Record<string, string[]> = {
 	Shirt: [...pair("biceps", "shoulder", "pec"), "belly"],
 	Trousers: pair("quad", "ham", "calf"),
 };
-const ALL = Object.values(FLESH).flat();
-const at = Object.fromEntries(ALL.map((n, i) => [n, i])) as Record<string, number>;
+export const SHAPES = [...Object.values(FLESH).flat(), ...pair("sleeve")];
+const at = Object.fromEntries(SHAPES.map((n, i) => [n, i])) as Record<string, number>;
 const DEG = Math.PI / 180;
 /** Hinge angles from the rest pose at which the sculpted elbows are fully bent and fully straight. */
 const BENT = 73.5 * DEG;
@@ -62,8 +62,8 @@ interface Loose {
  * blend or reach drives it without extra animation data.
  */
 export class Muscles {
-	/** How far each shape is on, in the order of `ALL`, followed by the offsets of the loose flesh. */
-	readonly state = new Float32Array(ALL.length + LOOSE.length * 3);
+	/** How far each shape is on, in the order of `SHAPES`, followed by the offsets of the loose flesh. */
+	readonly state = new Float32Array(SHAPES.length + LOOSE.length * 3);
 	private readonly rig: Rig;
 	private readonly arms: Arm[];
 	private readonly legs: Leg[];
@@ -148,6 +148,9 @@ export class Muscles {
 			// The upper arm as the chest sees it.
 			v1.copy(a.along).applyQuaternion(q1.fromArray(q, a.clavicle * 4).multiply(q2.fromArray(q, a.upper * 4)));
 			set("shoulder", i, smoothstep(-0.3, 0.8, v1.y) * tone);
+			// Take up the side seam when reaching high and wide. A forward
+			// reach or a vertical bowling arm pulls the fabric differently.
+			set("sleeve", i, smoothstep(-0.26, 0.48, v1.y) * smoothstep(0.35, 0.79, v1.x * side));
 			const across = 0.75 * v1.z - 0.65 * v1.x * side;
 			set(
 				"pec",
@@ -212,7 +215,7 @@ export class Muscles {
 			v3.addScaledVector(f.axis, -v3.dot(f.axis));
 			const l = v3.length();
 			if (l > 1e-7) v3.multiplyScalar((f.give * heavy * Math.tanh((l * 0.16) / f.give)) / l);
-			v3.toArray(this.state, ALL.length + n * 3);
+			v3.toArray(this.state, SHAPES.length + n * 3);
 		});
 		const g = this.gut;
 		const y = (bones[this.rig.hips] as THREE.Object3D).matrixWorld.elements[13] as number;
@@ -241,7 +244,7 @@ export class Muscles {
 			for (let i = 0; i < slots.length; i++) on[i] = this.state[slots[i] as number] as number;
 		}
 		this.loose.forEach((f, n) => {
-			const i = ALL.length + n * 3;
+			const i = SHAPES.length + n * 3;
 			const { x, y, z } = this.rig.rest[f.bone] as THREE.Vector3;
 			(bones[f.bone] as THREE.Object3D).position.set(
 				x + (this.state[i] as number),
