@@ -270,8 +270,17 @@ test("both sides shake hands when it is over, and the winners move along the lin
 	const side = [...actors.values()];
 	const others = TEAMS.aus.players.slice(0, 6).map((p) => actor("fielder", p));
 	const party = new Farewell(side, others, 0, 0);
-	const { gaps, seen } = watch([...others, ...side], (dt) => party.step(dt), 9);
+	let nearest = 9;
+	const step = (dt: number) => {
+		const over = party.step(dt);
+		for (const [i, a] of side.entries())
+			for (const b of side.slice(i + 1)) nearest = Math.min(nearest, a.group.position.distanceTo(b.group.position));
+		return over;
+	};
+	const { gaps, seen } = watch([...others, ...side], step, 9);
 	expect(seen).toEqual(new Set(["handshake"]));
+	// Nobody walks into the one in front.
+	expect(nearest).toBeGreaterThan(0.6);
 	// Six, then five more.
 	expect(gaps.length).toBe(22);
 	for (const gap of gaps) expect(gap).toBeLessThan(0.16);

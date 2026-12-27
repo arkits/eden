@@ -506,11 +506,14 @@ export class Triumph {
 export class Farewell {
 	private readonly greetings: Greeting[][] = [];
 	private readonly hosts: Spot[];
+	/** Where the winner who has met the last of them waits, out of the next one's way. */
+	private readonly end: Spot;
 
 	/** `x`, `z` is the middle of the line, which runs along z. */
 	constructor(winners: Actor[], losers: Actor[], x: number, z: number) {
 		const at = (k: number) => z + (k - (losers.length - 1) / 2) * 1.35;
 		this.hosts = losers.map((_, k) => ({ x, z: at(k), heading: Math.PI / 2 }));
+		this.end = { x: x + 1.5, z: at(losers.length + 0.1), heading: -2.6 };
 		winners.forEach((a, k) => {
 			const guest = new Walker(a, 1.5);
 			if (losers[k]) {
@@ -531,7 +534,9 @@ export class Farewell {
 	step(dt: number) {
 		this.greetings.forEach(([one, two], k) => {
 			if (one && !one.done) one.step(this.hosts[k] as Spot, true, dt, []);
-			else if (two && this.greetings[k + 1]?.[0]?.done) two.step(this.hosts[k + 1] as Spot, true, dt, []);
+			else if (two) {
+				if (this.greetings[k + 1]?.[0]?.done) two.step(this.hosts[k + 1] as Spot, true, dt, []);
+			} else if (one?.guest.go(this.end, dt, [])) one.guest.actor.play("clap", { fade: 0.3 });
 		});
 		return this.greetings.flat().every((g) => g.done);
 	}
