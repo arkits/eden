@@ -63,6 +63,7 @@ export function personalityOf(player?: Player, seed = 0): PlayerPersonality {
 }
 
 /**
+ * How far the hips are to sink, in metres, comes back for the legs to take up.
  * Layer subtle upper-body batting & run-up personality traits onto `pose` before `gaze()` and `contacts()`.
  * Strictly preserves exact contact alignment and planted feet (fades cleanly to zero through impact).
  */
@@ -75,7 +76,7 @@ export function applyPersonality(
 	contactTime: number | undefined,
 	at: Record<string, number>,
 	lefty: boolean,
-) {
+): number {
 	const pq = pose.q;
 	const flip = lefty ? -1 : 1;
 
@@ -93,10 +94,8 @@ export function applyPersonality(
 		const armLift = -lift * 0.125;
 		addAxis(pq, at.upperarm_L as number, X_AXIS, armLift);
 		addAxis(pq, at.upperarm_R as number, X_AXIS, armLift * 0.85);
-		if (!isIdle) {
-			pose.hips[1] = Math.max(0.55, (pose.hips[1] as number) - crouch * 0.028);
-		}
-		return;
+		// The front leg is all but straight already, so nobody stands any taller.
+		return isIdle ? 0 : Math.max(0, crouch) * 0.028;
 	}
 
 	if (contactTime !== undefined) {
@@ -121,7 +120,7 @@ export function applyPersonality(
 			addAxis(pq, at.upperarm_L as number, X_AXIS, -fl * 0.07);
 			addAxis(pq, at.upperarm_R as number, X_AXIS, -fl * 0.07);
 		}
-		return;
+		return 0;
 	}
 
 	if (clip === "bowl_run") {
@@ -130,6 +129,7 @@ export function applyPersonality(
 		addEuler(pq, at.chest as number, lean * 0.8, 0, 0);
 		addEuler(pq, at.neck as number, -lean * 0.9, 0, 0);
 	}
+	return 0;
 }
 
 function addEuler(pq: Float32Array, bone: number, x: number, y: number, z: number) {

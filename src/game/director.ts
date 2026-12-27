@@ -936,6 +936,15 @@ export class Director {
 					length: lengthName(plan.target.z),
 				}
 			: undefined;
+		if (deliveryOpts) {
+			// They run in where their usual ball leaves the hand on line. Any other ball leaves from wherever the hand then is,
+			// so that the run-up gives nothing away.
+			const usual = b.drift(s.clip, { ...deliveryOpts, variation: "stock", length: "good", effort: 0.5 });
+			const now = b.drift(s.clip, deliveryOpts);
+			b.group.position.x -= usual.x;
+			s.from.x += now.x - usual.x;
+			s.from.y += now.y;
+		}
 		b.play(s.spin ? "jog" : "bowl_run", { fade: 0.25, lean, delivery: deliveryOpts });
 		let pressed: number | undefined;
 		if (this.humanBowls) {

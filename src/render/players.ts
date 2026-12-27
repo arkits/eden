@@ -1127,6 +1127,8 @@ export class Actor {
 		this.applyNeural(info, dt);
 		if (info.speed && Math.abs(this.stride - 1) > 0.015) this.kit.legs.stretch(this.pose, this.stride);
 		if (this.flips(this.clip)) mirror(this.pose, this.kit.rig);
+		// Before the blend, which would otherwise not smooth these over from clip to clip.
+		this.character(this.pose, this.clip, this.time, this.options.delivery);
 		this.inertia.apply(this.pose, dt);
 		this.settle(dt);
 		if (!info.loop && this.time >= info.duration - 0.02 && !this.finished) {
@@ -1236,6 +1238,30 @@ export class Actor {
 		this.transitionAge += dt;
 	}
 
+	/** The player's own way of standing, batting and bowling this ball. */
+	private character(pose: Pose, clip: string, time: number, delivery?: BowlingDeliveryOptions) {
+		const { at, kit, lefty, personality } = this;
+		const name = this.variant(clip);
+		const { duration, events } = this.infoOf(clip);
+		const sink = applyPersonality(pose, personality, name, time, duration, events.contact, at, lefty);
+		// The knees bend, so that the feet stay on the ground.
+		if (sink) kit.legs.stretch(pose, 1, sink);
+		if (delivery) this.bowlingModel.apply(pose, name, time, duration, delivery, personality, at, lefty, kit.neural);
+	}
+
+	/** How far bowling this ball in their own way moves the hand from where the clip lets go, in metres across and up. */
+	drift(clip: string, delivery: BowlingDeliveryOptions) {
+		const { kit, lefty } = this;
+		const release = this.infoOf(clip).events.release as number;
+		const pose = new Pose(this.bones.length);
+		(kit.motions.get(this.variant(clip)) as Motion).sample(release, pose);
+		if (this.flips(clip)) mirror(pose, kit.rig);
+		const was = kit.arms.ball(pose, lefty, V());
+		this.character(pose, clip, release, delivery);
+		const { x, y } = kit.arms.ball(pose, lefty, V()).sub(was);
+		return { x: x * this.width, y: y * this.stature };
+	}
+
 	/** Layer the living details over the clip and hand the result to the bones. */
 	private settle(dt: number) {
 		const { at, pose, bones } = this;
@@ -1246,34 +1272,10 @@ export class Actor {
 		const breath = Math.sin(this.life * 1.9) * 0.011;
 		turn(q, at.chest as number, X, breath);
 		turn(q, at.neck as number, X, -breath * 0.8);
-		const { shake, delivery } = this.options;
+		const { shake } = this.options;
 		if (shake)
 			for (const b of ["spine", "spine2", "chest"]) turn(q, at[b] as number, UP, (shake.turn * shake.weight) / 3);
 		const clipName = this.variant(this.clip);
-		const clipInfo = this.infoOf(this.clip);
-		applyPersonality(
-			pose,
-			this.personality,
-			clipName,
-			this.time,
-			clipInfo.duration,
-			clipInfo.events.contact,
-			at,
-			this.lefty,
-		);
-		if (delivery) {
-			this.bowlingModel.apply(
-				pose,
-				clipName,
-				this.time,
-				clipInfo.duration,
-				delivery,
-				this.personality,
-				at,
-				this.lefty,
-				this.kit.neural,
-			);
-		}
 		const lifeMood = clamp(this.ambientMood + this.personality.idleEnergy * 0.14, 0, 1);
 		this.lifeModel.step(dt, clipName, lifeMood, this.kit.neural);
 		this.lifeModel.apply(pose, clipName, at, this.lefty);

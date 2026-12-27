@@ -201,8 +201,9 @@ and `src/render/life.ts`:
   follow-through.
 - **Per-player motion personalities (`src/render/personality.ts`)**: deterministic fictional player style vectors
   (`stanceCrouch`, `stanceOpen`, `backlift`, `followThrough`, `armSlot`, `sideOn`, `runUpLean`, `idleEnergy`) derived
-  from player attributes and IDs. Layered before `gaze()` and `contacts()` and faded cleanly to zero through exact
-  bat-ball contact so planted feet and `< 5 mm` glove grip stay intact.
+  from player attributes and IDs. Applied with the bowling actions in `Actor.character()`, before the blend between clips, and faded
+  to zero through exact bat-ball contact so planted feet and `< 5 mm` glove grip stay intact. A crouch bends the knees.
+  `Actor.drift()` tells the director how far an action moves the bowling hand, so that the ball leaves from it.
 - **AMP dynamic contacts & dives (`ReactionController` in `src/render/reaction.ts`)**: two 14-DOF PD-control policies
   trained with Peng et al. (2021) LSGAN + R1 gradient-penalty discriminators over differentiable semi-implicit Euler
   physics rollouts (`tools/players/motion/amp.py`). On the active striker, `Actor.reactToImpact` drives physical axial
