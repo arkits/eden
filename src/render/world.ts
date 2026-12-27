@@ -384,6 +384,21 @@ export class World {
 		for (const { light } of lights) light.intensity *= this.floodlit / ground;
 	}
 
+	/** Compile the shaders for everything in the scene, hidden or not, and for the close-up blur. */
+	async warmUp() {
+		const { renderer } = this;
+		// A shader is built for the colours of the target it draws into, and the match is drawn into this buffer, not
+		// straight on to the canvas. Only starting the work looks at the target. The rest is waiting.
+		renderer.setRenderTarget(this.composer.inputBuffer);
+		const ready = renderer.compileAsync(this.scene, this.camera);
+		renderer.setRenderTarget(null);
+		await ready;
+		if (!this.dof) return;
+		this.setDof(new THREE.Vector3());
+		this.composer.render(0);
+		this.setDof();
+	}
+
 	render(dt: number) {
 		this.adapt(dt);
 		if (this.outgrown) this.resize();

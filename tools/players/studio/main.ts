@@ -163,7 +163,7 @@ const studio = {
 		frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
 		for (const a of cast) a.cull(camera, frustum, quality);
 		stadium.frame(camera, renderer.domElement.height, false);
-		field.update(1, camera);
+		field.update(1, camera, renderer);
 		world.render(1 / 60);
 	},
 };

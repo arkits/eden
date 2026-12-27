@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { Rng } from "../core/math.ts";
+import { clamp, Rng } from "../core/math.ts";
 import type { VenueId } from "../data/venues.ts";
 import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 import { NOISE, TURF } from "./glsl.ts";
@@ -9,6 +9,9 @@ import { ADS, canvas, canvasTexture, PITCH_L, PITCH_W, pitchTextures, SOIL, type
 import { wornTexture } from "./worn.ts";
 
 const CIRCLE = 27.4;
+/** Pixels across the piece of pitch redrawn for one mark. The longest, a footmark, is 52. */
+const PATCH = 64;
+const AT = new THREE.Vector2();
 /** Adverts on the rope, by place in boards.webp. */
 const ROPE_ADS = [0, 5, 8, 3, 2, 9, 4, 1];
 /** The sun is far stronger than the lamps. This keeps pale soil from burning out by day. */
@@ -66,7 +69,10 @@ export class Field {
 		ctx: CanvasRenderingContext2D;
 		width: number;
 		height: number;
-		dirty: boolean;
+		/** Marks drawn on the canvas that the graphics card has not seen yet: the middle of each, in pixels. */
+		fresh: [number, number][];
+		/** A piece of the canvas big enough for one mark. */
+		patch: THREE.CanvasTexture;
 		stamps: number;
 	};
 	private readonly uniforms = {
@@ -90,7 +96,7 @@ export class Field {
 		for (const t of Object.values(turf)) t.anisotropy = quality.anisotropy;
 		if (venue === "gully") {
 			const { mat, surface } = street(quality.anisotropy, this.uniforms.uDew);
-			this.pitchSurface = surface;
+			this.pitchSurface = { ...surface, fresh: [], patch: canvasTexture(canvas(PATCH, PATCH)[0]) };
 			const road = new THREE.Mesh(new THREE.PlaneGeometry(96, 108).rotateX(-Math.PI / 2), mat);
 			road.receiveShadow = true;
 			this.group.add(road, sideWalls(), this.litter(true));
@@ -179,7 +185,8 @@ export class Field {
 			ctx,
 			width: pitchCanvas.width,
 			height: pitchCanvas.height,
-			dirty: false,
+			fresh: [],
+			patch: canvasTexture(canvas(PATCH, PATCH)[0]),
 			stamps: 0,
 		};
 		map.anisotropy = normal.anisotropy = quality.anisotropy;
@@ -443,7 +450,26 @@ export class Field {
 		}
 		ctx.restore();
 		s.stamps++;
-		s.dirty = true;
+		s.fresh.push([px, py]);
+	}
+
+	/** Send only the ground around each new mark. The whole canvas takes long enough to miss a few frames. */
+	private sendMarks(renderer: THREE.WebGLRenderer) {
+		const s = this.pitchSurface;
+		if (!s?.fresh.length) return;
+		const { patch, map } = s;
+		const c = patch.image as HTMLCanvasElement;
+		const g = c.getContext("2d") as CanvasRenderingContext2D;
+		for (const [x, y] of s.fresh) {
+			const left = Math.round(clamp(x - PATCH / 2, 0, s.width - PATCH));
+			const top = Math.round(clamp(y - PATCH / 2, 0, s.height - PATCH));
+			g.globalCompositeOperation = "copy";
+			g.drawImage(s.ctx.canvas, -left, -top);
+			// The picture is stored upside down if it is flipped.
+			AT.set(left, map.flipY ? s.height - top - PATCH : top);
+			renderer.copyTextureToTexture(patch, map, null, AT);
+		}
+		s.fresh.length = 0;
 	}
 
 	/** 0-1 evening dew sheen across the outfield grass. */
@@ -452,12 +478,9 @@ export class Field {
 	}
 
 	/** Grow the blade patch around the spot in view. A wide or high camera does not need it. */
-	update(time: number, camera: THREE.PerspectiveCamera) {
+	update(time: number, camera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer) {
 		this.uniforms.uTime.value = time;
-		if (this.pitchSurface?.dirty) {
-			this.pitchSurface.map.needsUpdate = true;
-			this.pitchSurface.dirty = false;
-		}
+		this.sendMarks(renderer);
 		if (!this.blades) return;
 		const near = camera.position.y < 4.5;
 		this.blades.visible = near;

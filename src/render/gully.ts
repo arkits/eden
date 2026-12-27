@@ -196,7 +196,7 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 					roughnessFactor-= (1.0-shoulder)*(0.07+uDew*0.17);`,
 			);
 	};
-	return { mat, surface: { map: marks, ctx, width: sheet.width, height: sheet.height, dirty: false, stamps: 0 } };
+	return { mat, surface: { map: marks, ctx, width: sheet.width, height: sheet.height, stamps: 0 } };
 }
 
 /** Wind pushes fallen leaves into little drifts against the brickwork. */
