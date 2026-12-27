@@ -57,12 +57,13 @@ npm install
 npm run dev
 ```
 
-| Command         | What it does                                                             |
-| --------------- | ------------------------------------------------------------------------ |
-| `npm run build` | Type-check and build to `dist`                                           |
-| `npm test`      | Rules tests, plus 100 simulated matches to check scoring stays realistic |
-| `npm run lint`  | Biome lint and format check. `npm run format` fixes what it can          |
-| `npm run music` | Rebuild the soundtrack from `tools/audio/compose.mjs`                    |
+| Command              | What it does                                                             |
+| -------------------- | ------------------------------------------------------------------------ |
+| `npm run build`      | Type-check and build to `dist`                                           |
+| `npm test`           | Rules tests, plus 100 simulated matches to check scoring stays realistic |
+| `npm run lint`       | Biome lint and format check. `npm run format` fixes what it can          |
+| `npm run commentary` | Refresh the [commentary recordings](docs/COMMENTARY.md) catalog          |
+| `npm run music`      | Rebuild the soundtrack from `tools/audio/compose.mjs`                    |
 
 Git hooks run Biome and the type checker before each commit, and the tests before each push.
 

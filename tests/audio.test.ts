@@ -1,16 +1,20 @@
 import { execFile, spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { ALL_LINES, about, linesFor, takes, versus } from "../src/audio/lines.ts";
 import { TEAMS, type TeamId } from "../src/data/teams.ts";
 import { VENUES } from "../src/data/venues.ts";
+import { commentaryCatalog } from "../tools/audio/commentary.ts";
 
 const dir = "public/audio/";
 const files = readdirSync(dir).flatMap((d) => readdirSync(dir + d).map((f) => `${d}/${f}`));
 const ffmpeg = !spawnSync("ffmpeg", ["-version"]).error;
 
 describe("sound files", () => {
+	it("lists every take and caption in the recording catalog", () => {
+		expect(readFileSync("docs/COMMENTARY.md", "utf8"), "Run npm run commentary").toBe(commentaryCatalog());
+	});
 	it("has a recording for every line, and a line for every recording", () => {
 		const said = ALL_LINES.flatMap((l) => [...takes(l, "his"), ...takes(l, "hers")]).map((t) => t.file);
 		expect(files.filter((f) => f.startsWith("vo/")).sort()).toEqual(said.sort());
