@@ -241,35 +241,46 @@ export class PlayerKit {
 		return a + ((table[(i + 1) % table.length] as number) - a) * (f - i);
 	}
 
-	/** Shared materials: one set per side or face, so 15 players stay cheap to draw. */
-	private material(src: THREE.MeshStandardMaterial, side: Side, head: string): THREE.Material {
+	/** Shared materials by default; pass per-actor `wear` for individual kit dirt & sweat gloss (reuses compiled programs). */
+	private material(
+		src: THREE.MeshStandardMaterial,
+		side: Side,
+		head: string,
+		wear?: { dirt: THREE.IUniform<number>; sweat: THREE.IUniform<number>; own: (THREE.Material | THREE.Texture)[] },
+	): THREE.Material {
 		const n = src.name;
+		const isCloth = n === "M_Shirt" || n === "M_Trousers";
+		const isSkin = n === "M_Skin" || n.startsWith("M_Skin_");
+		const perActor = !!wear && (isCloth || isSkin);
 		const scope = /Shirt|Trousers|Headwear|Pads/.test(n) ? side : n === "M_Skin" ? head : "all";
 		const key = `${n}:${scope}`;
-		const found = this.materials.get(key);
-		if (found) return found;
+		if (!perActor) {
+			const found = this.materials.get(key);
+			if (found) return found;
+		}
 		const m = src.clone();
 		m.envMapIntensity = 0.9;
-		if (n === "M_Shirt" || n === "M_Trousers") {
+		if (isCloth) {
 			const shirt = n === "M_Shirt";
 			const kit = this.kits.get(side);
 			if (!kit) throw new Error(`Kit unavailable for ${side}`);
 			m.map = shirt ? kit.shirt : kit.trousers;
 			m.normalMap = shirt ? this.folds.shirt : this.folds.trousers;
 			m.normalScale.setScalar(shirt ? 1.7 : 1.25);
-			cloth(m, shirt ? "shirt" : "trousers", this.foldBones, this.folds);
+			cloth(m, shirt ? "shirt" : "trousers", this.foldBones, this.folds, wear?.dirt);
 		} else if (n === "M_Headwear" || n === "M_Pads") teamTint(m, new THREE.Color(TINT[side]), n === "M_Pads");
 		else if (n === "M_Skin") {
 			const want = new THREE.Color((this.heads[head] as HeadInfo).skin);
 			m.color.setRGB(want.r / ARM.r, want.g / ARM.g, want.b / ARM.b);
-			skin(m, { map: this.folds.tense, shapes: FLESH.Arms as string[] });
-		} else if (n.startsWith("M_Skin_")) skin(m);
+			skin(m, { map: this.folds.tense, shapes: FLESH.Arms as string[] }, wear?.sweat);
+		} else if (n.startsWith("M_Skin_")) skin(m, undefined, wear?.sweat);
 		else if (/Hair|Beard|Crop|Lash/.test(n)) hair(m);
 		else if (n.startsWith("M_Eyes")) {
 			m.envMapIntensity = 1.4;
 			eye(m);
 		}
-		this.materials.set(key, m);
+		if (perActor && wear) wear.own.push(m);
+		else this.materials.set(key, m);
 		return m;
 	}
 
@@ -511,10 +522,22 @@ export class PlayerKit {
 		};
 		const letters = player && this.lettering(player, side);
 		if (letters) own.push(letters, letters.map as THREE.Texture);
+		const actorWear = costume === "umpire" ? undefined : { dirt: { value: 0 }, sweat: { value: 0 }, own };
+		const actorMats = new Map<string, THREE.Material>();
+		const matFor = (src: THREE.MeshStandardMaterial) => {
+			if (!actorWear) return this.material(src, side, face);
+			const key = src.name;
+			let mat = actorMats.get(key);
+			if (!mat) {
+				mat = this.material(src, side, face, actorWear);
+				actorMats.set(key, mat);
+			}
+			return mat;
+		};
 		LODS.forEach((lod, level) => {
 			const d = details[level] as Detail;
 			const wearing = (list: THREE.SkinnedMesh[], parts: Part[]) =>
-				parts.map((p) => add(list, p.geometry, this.material(p.source, side, face)));
+				parts.map((p) => add(list, p.geometry, matFor(p.source)));
 			const body = [
 				...BODY.flatMap((n) =>
 					this.part(
@@ -551,7 +574,16 @@ export class PlayerKit {
 				shadows.push({ mesh: caster, far: level === 2, hat });
 			}
 		});
-		return new Actor(this, model, bones, { costume, side, player, details, shadows, own, blob: this.blob });
+		return new Actor(this, model, bones, {
+			costume,
+			side,
+			player,
+			details,
+			shadows,
+			own,
+			blob: this.blob,
+			wear: actorWear ? { dirt: actorWear.dirt, sweat: actorWear.sweat } : undefined,
+		});
 	}
 }
 
@@ -666,6 +698,7 @@ interface ActorParts {
 	shadows: { mesh: THREE.SkinnedMesh; far: boolean; hat: boolean }[];
 	own: (THREE.Material | THREE.Texture)[];
 	blob: THREE.Texture;
+	wear?: { dirt: THREE.IUniform<number>; sweat: THREE.IUniform<number> };
 }
 
 /** Loose cloth: a point on a spring that lags behind the bone it hangs from. */
@@ -710,6 +743,7 @@ export class Actor {
 	private readonly kit: PlayerKit;
 	private readonly seed: number;
 	private readonly parts: ActorParts;
+	private readonly wear: { dirt: THREE.IUniform<number>; sweat: THREE.IUniform<number> };
 	private readonly pose: Pose;
 	private readonly neuralPose: Pose;
 	private readonly prevCanonPose: Pose;
@@ -763,11 +797,17 @@ export class Actor {
 	private interest = 0;
 	private life: number;
 	private blinkAt: number;
+	private saccadeAt = 0;
+	private saccadeYaw = 0;
+	private saccadePitch = 0;
+	private flinchLevel = 0;
+	private duck?: { age: number; duration: number; sway: number };
 	private readonly mood = { blink: 0, jawOpen: 0, smile: 0, effort: 0 };
 
 	constructor(kit: PlayerKit, model: THREE.Object3D, bones: THREE.Bone[], parts: ActorParts) {
 		this.kit = kit;
 		this.parts = parts;
+		this.wear = parts.wear ?? { dirt: { value: 0 }, sweat: { value: 0 } };
 		this.player = parts.player;
 		this.costume = parts.costume;
 		this.lefty = (parts.costume === "batter" ? parts.player?.hand : parts.player?.bowl?.arm) === "L";
@@ -924,7 +964,35 @@ export class Actor {
 		this.finished = false;
 		this.startHeading = this.heading;
 		rootAt(info, from, this.lastRoot, this.blend);
+		// Diving and sliding accumulate grass & clay stains on the kit.
+		if (/^(dive_|rope_dive|catch_prone_hold)$/.test(name)) this.soil(0.36);
+		else if (/^(slide_stop|bat_slide|keep_take_[LR])$/.test(name)) this.soil(0.28);
 		return this;
+	}
+
+	/** Accumulate turf/clay dirt on this player's kit (0..1). */
+	soil(amount: number) {
+		this.wear.dirt.value = clamp(this.wear.dirt.value + amount, 0, 1);
+	}
+	/** Current accumulated kit dirt (0..1). */
+	get dirt(): number {
+		return this.wear.dirt.value;
+	}
+	/** Set skin sweat sheen (0..1) from bowling workload or innings duration. */
+	setSweat(amount: number) {
+		this.wear.sweat.value = clamp(amount, 0, 1);
+	}
+	get sweat(): number {
+		return this.wear.sweat.value;
+	}
+	/** Trigger a brief close-up grimace/flinch on edges, drops, beaten deliveries, or bouncers. */
+	flinch(intensity = 0.85) {
+		this.flinchLevel = Math.max(this.flinchLevel, clamp(intensity, 0, 1));
+	}
+	/** Trigger a biomechanical bouncer duck & sway when leaving a high short-pitched delivery. */
+	duckBouncer(duration = 0.85, sway = 1) {
+		this.duck = { age: 0, duration: Math.max(0.35, duration), sway };
+		this.flinch(0.7);
 	}
 	/** Step round on the spot rather than swivel. `by` is the angle still to turn. */
 	pivot(by: number) {
@@ -1247,6 +1315,23 @@ export class Actor {
 		// The knees bend, so that the feet stay on the ground.
 		if (sink) kit.legs.stretch(pose, 1, sink);
 		if (delivery) this.bowlingModel.apply(pose, name, time, duration, delivery, personality, at, lefty, kit.neural);
+		if (this.duck) {
+			const u = clamp(this.duck.age / this.duck.duration, 0, 1);
+			const env = smoothstep(0, 0.24, u) * (1 - smoothstep(0.55, 1, u));
+			if (env > 1e-3) {
+				const flip = lefty ? -1 : 1;
+				const sway = this.duck.sway * flip;
+				kit.legs.stretch(pose, 1, 0.22 * env);
+				turn(pose.q, at.spine as number, X, 0.34 * env);
+				turn(pose.q, at.spine2 as number, X, 0.24 * env);
+				turn(pose.q, at.chest as number, Z, 0.26 * env * sway);
+				turn(pose.q, at.neck as number, X, 0.22 * env);
+				turn(pose.q, at.head as number, Z, -0.18 * env * sway);
+				// Keep bat & hands tucked safely low while ducking under a bouncer.
+				turn(pose.q, at.upperarm_L as number, X, 0.24 * env);
+				turn(pose.q, at.upperarm_R as number, X, 0.24 * env);
+			}
+		}
 	}
 
 	/** How far bowling this ball in their own way moves the hand from where the clip lets go, in metres across and up. */
@@ -1267,9 +1352,14 @@ export class Actor {
 		const { at, pose, bones } = this;
 		const { q } = pose;
 		this.life += dt;
+		if (this.duck) {
+			this.duck.age += dt;
+			if (this.duck.age >= this.duck.duration) this.duck = undefined;
+		}
 		this.balance(dt);
-		// Breathing, a touch deeper after exertion.
-		const breath = Math.sin(this.life * 1.9) * 0.011;
+		// Breathing, deeper and slightly quicker after exertion.
+		const fatigue = this.sweat;
+		const breath = Math.sin(this.life * (1.9 + fatigue * 1.1)) * (0.011 + fatigue * 0.008);
 		turn(q, at.chest as number, X, breath);
 		turn(q, at.neck as number, X, -breath * 0.8);
 		const { shake } = this.options;
@@ -1290,9 +1380,22 @@ export class Actor {
 			this.kit.arms.shake(pose, this.toClip(v1.copy(shake.at)), v2, shake.weight);
 			this.inertia.remember(pose);
 		}
-		if (STRIDES.test(this.clip) || /^(pickup_run|catch_run|run_stop)$/.test(this.clip)) {
-			this.kit.legs.plant(pose, this.feet, this.group.position, this.heading, this.width);
-		} else this.feet.reset();
+		if (
+			STRIDES.test(this.clip) ||
+			/^(pickup_run|catch_run|run_stop|turn_left|turn_right|throw_over|throw_under|pickup_still)$/.test(this.clip)
+		) {
+			const maxSlide = /^(turn_|throw_|pickup_still)/.test(this.clip) ? 0.07 : 0.11;
+			this.kit.legs.plant(pose, this.feet, this.group.position, this.heading, this.width, maxSlide);
+		} else {
+			this.feet.reset();
+			if (
+				/^(bat_stance|bat_trigger|bat_idle|ready|ready_2|keep_crouch|ump_idle|leave|defend_front|defend_back|idle)/.test(
+					this.clip,
+				)
+			) {
+				this.kit.legs.ground(pose);
+			}
+		}
 
 		for (const [twist, bone, axis] of [
 			["upperarm_twist_L", "upperarm_L", "armL"],
@@ -1485,8 +1588,25 @@ export class Actor {
 		turn(q, head, UP, look.yaw * 0.82);
 		turn(q, head, X, look.pitch * 0.82);
 		const e = 1 - Math.exp(-28 * dt);
-		look.eyeYaw += ((far ? 0 : clamp(yaw - look.yaw * 0.82, -0.42, 0.42)) - look.eyeYaw) * e;
-		look.eyePitch += ((far ? 0 : clamp(pitch - look.pitch * 0.82, -0.3, 0.3)) - look.eyePitch) * e;
+		// Subtle natural eye micro-saccades in idle/stance/close-up moments so gazes never feel frozen.
+		let sacYaw = 0;
+		let sacPitch = 0;
+		if (dt > 0 && /^(bat_stance|bat_idle|ready|ready_2|idle|ump_idle|keep_crouch)/.test(this.clip)) {
+			if (this.life >= this.saccadeAt) {
+				const h1 = Math.sin(this.life * 12.9898 + this.seed * 0.13) * 43758.5453;
+				const h2 = Math.sin(this.life * 78.233 + this.seed * 0.37) * 43758.5453;
+				const r1 = h1 - Math.floor(h1);
+				const r2 = h2 - Math.floor(h2);
+				this.saccadeAt = this.life + 0.85 + r1 * 1.65;
+				this.saccadeYaw = (r1 - 0.5) * 0.08;
+				this.saccadePitch = (r2 - 0.5) * 0.045;
+			}
+			sacYaw = this.saccadeYaw;
+			sacPitch = this.saccadePitch;
+		}
+		look.eyeYaw += ((far ? sacYaw : clamp(yaw - look.yaw * 0.82 + sacYaw * 0.45, -0.42, 0.42)) - look.eyeYaw) * e;
+		look.eyePitch +=
+			((far ? sacPitch : clamp(pitch - look.pitch * 0.82 + sacPitch * 0.45, -0.3, 0.3)) - look.eyePitch) * e;
 		q1.setFromAxisAngle(UP, look.eyeYaw).multiply(q2.setFromAxisAngle(X, look.eyePitch));
 		q1.toArray(q, (at.eye_L as number) * 4);
 		q1.toArray(q, (at.eye_R as number) * 4);
@@ -1520,13 +1640,17 @@ export class Actor {
 		setTurn(this.pose.q, f.bone, v3, a);
 	}
 
-	/** Blinks, and a face to match the moment. */
+	/** Blinks, concentration blink suppression, fatigue breathing, and micro-expressions to match the moment. */
 	private express(dt: number) {
 		const meshes = (this.parts.details[0] as Detail).face;
 		if (!meshes[0]?.visible && !meshes.at(-1)?.visible) return;
 		const { mood, clip } = this;
+		const fatigue = this.sweat;
+		this.flinchLevel = Math.max(0, this.flinchLevel - dt * 1.8);
 		const strain =
 			/^(appeal|bowl_(fast|spin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_take_|catch_(leap|scoop|prone)|rope_|throw|slide|sprint|scoop|ramp|reverse|switch|bat_(run|slide|turn))/;
+		const focused = /^(bat_stance|bat_trigger|bowl_run|bowl_fast|bowl_spin|keep_crouch)$/.test(clip);
+		const breathMouth = fatigue > 0.3 ? (0.04 + 0.08 * Math.max(0, Math.sin(this.life * 3.0))) * fatigue : 0;
 		const want = {
 			smile:
 				/celebrate_(run|fist|jump)|high_five|handshake|hug|back_pat|fist_small|keep_rise|lie_|bat_(fifty|leap|punch)|clap|idle_3|huddle/.test(
@@ -1539,14 +1663,20 @@ export class Actor {
 				: /appeal|celebrate|bat_leap/.test(clip)
 					? 0.75
 					: /sprint|bat_run|bowl_follow/.test(clip)
-						? 0.22
-						: 0.02,
-			effort:
-				strain.test(clip) || /celebrate_roar|kneel_roar|bat_(roar|pump)/.test(clip)
+						? 0.22 + fatigue * 0.14
+						: Math.max(0.02 + breathMouth, this.flinchLevel * 0.28),
+			effort: clamp(
+				(strain.test(clip) || /celebrate_roar|kneel_roar|bat_(roar|pump)/.test(clip)
 					? 0.7
 					: /disappoint|bat_bowled|hands_on_head|drop/.test(clip)
-						? 0.45
-						: 0,
+						? 0.55
+						: focused
+							? 0.22
+							: 0) +
+					this.flinchLevel * 0.65,
+				0,
+				1,
+			),
 		};
 		if (/^appeal|(celebrate|bat)_roar/.test(clip)) {
 			const call = smoothstep(0, 0.32, this.time) * (1 - smoothstep(1.75, 2.85, this.time));
@@ -1555,8 +1685,11 @@ export class Actor {
 		}
 		const k = 1 - Math.exp(-9 * dt);
 		for (const n of ["smile", "jawOpen", "effort"] as const) mood[n] += (want[n] - mood[n]) * k;
+		// Suppress mid-focus blinks while tracking a delivery, then let a natural blink follow.
+		if (focused && this.life > this.blinkAt - 0.1) this.blinkAt = this.life + 0.45;
 		if (this.life > this.blinkAt + 0.16) this.blinkAt = this.life + 1.6 + ((this.life * 7.13) % 1) * 3.6;
-		mood.blink = clamp(1 - Math.abs(this.life - this.blinkAt - 0.08) / 0.08, 0, 1);
+		const rawBlink = clamp(1 - Math.abs(this.life - this.blinkAt - 0.08) / 0.08, 0, 1);
+		mood.blink = Math.max(rawBlink, this.flinchLevel * 0.45);
 		for (const m of meshes)
 			FACE.forEach((n, i) => {
 				(m.morphTargetInfluences as number[])[i] = mood[n];
@@ -1677,6 +1810,7 @@ export class Actor {
 }
 
 const X = new THREE.Vector3(1, 0, 0);
+const Z = new THREE.Vector3(0, 0, 1);
 const DOWN = new THREE.Vector3(0, -1, 0);
 const SPHERE = new THREE.Sphere();
 /** Splitting a signed twist in half directly gives opposite skin rotations

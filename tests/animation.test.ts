@@ -2119,3 +2119,44 @@ it("keeps every batter's feet on the ground in their own stance", () => {
 	);
 	expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(0.004);
 });
+
+it("accumulates kit dirt on dives, responds to sweat, and ducks smoothly under a bouncer", () => {
+	const a = actor("batter", players[0]);
+	expect(a.dirt).toBe(0);
+	a.play("bat_slide", { fade: 0 });
+	expect(a.dirt).toBeGreaterThan(0.2);
+	a.setSweat(0.75);
+	expect(a.sweat).toBeCloseTo(0.75, 4);
+
+	a.play("leave", { fade: 0 });
+	a.update(0.1);
+	a.group.updateMatrixWorld(true);
+	const headTall = a.headPosition().y;
+
+	a.duckBouncer(0.85, 1);
+	for (let i = 0; i < 18; i++) a.update(1 / 60);
+	a.group.updateMatrixWorld(true);
+	const headDuck = a.headPosition().y;
+	expect(headTall - headDuck).toBeGreaterThan(0.15);
+	const footY = Math.min(
+		...["foot_L", "foot_R"].map((n) => a.bones[names.indexOf(n)].getWorldPosition(new THREE.Vector3()).y),
+	);
+	expect(footY).toBeGreaterThan(0.02);
+});
+
+it("poses distinct bowling finger grips for leg-spin googly vs stock pace at release", () => {
+	const p = players.find((x) => x.bowl?.style === "legspin") as Player;
+	const a = actor("fielder", p);
+	const release = info.bowl_spin.events.release as number;
+	const ringIdx = names.indexOf("ring_01_R");
+	const sampleGrip = (delivery: BowlingDeliveryOptions) => {
+		a.play("bowl_spin", { fade: 0, from: release, delivery, travel: false });
+		a.update(0);
+		return a.bones[ringIdx].quaternion.clone();
+	};
+	const legbreak = sampleGrip({ style: "legspin", variation: "legbreak", effort: 0.6, pace: 84 });
+	const googly = sampleGrip({ style: "legspin", variation: "googly", effort: 0.6, pace: 84 });
+	const stockPace = sampleGrip({ style: "fast", variation: "stock", effort: 0.8, pace: 142 });
+	expect(legbreak.angleTo(stockPace)).toBeGreaterThan(0.05);
+	expect(googly.angleTo(legbreak)).toBeLessThan(0.2);
+});

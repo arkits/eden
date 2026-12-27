@@ -605,8 +605,9 @@ export class Legs {
 	}
 
 	/** Lock the ball of the foot, allowing the heel to roll up. A short
-	 * correction limit lets the shoe slide in a hard change of direction. */
-	plant(p: Pose, feet: Footing, position: THREE.Vector3, heading: number, width: number) {
+	 * correction limit lets the shoe slide in a hard change of direction,
+	 * and a gentle floor clamp prevents planted soles from sinking below turf. */
+	plant(p: Pose, feet: Footing, position: THREE.Vector3, heading: number, width: number, maxSlide = 0.11) {
 		this.read(p);
 		const sin = Math.sin(heading),
 			cos = Math.cos(heading);
@@ -616,19 +617,35 @@ export class Legs {
 			const x = position.x + width * (cos * toe.x + sin * toe.z);
 			const z = position.z + width * (cos * toe.z - sin * toe.x);
 			const mark = feet.marks[i];
+			const floorLift = toe.y < -0.002 ? clamp(-toe.y, 0, 0.055) : 0;
 			if (!feet.planted[i]) {
 				if (toe.y < 0.035) {
 					feet.planted[i] = true;
 					mark.set(x, 0, z);
 				}
+				if (floorLift > 1e-4) {
+					this.delta.set(0, floorLift, 0);
+					leg.move(p, this.delta);
+				}
 				continue;
 			}
-			const d = this.delta.set(mark.x - x, 0, mark.z - z).clampLength(0, 0.11);
+			const d = this.delta.set(mark.x - x, 0, mark.z - z).clampLength(0, maxSlide);
 			mark.set(x + d.x, 0, z + d.z);
-			d.set(cos * d.x - sin * d.z, 0, sin * d.x + cos * d.z).multiplyScalar(
-				(1 - smoothstep(0.028, 0.085, toe.y)) / width,
-			);
+			const hold = 1 - smoothstep(0.028, 0.085, toe.y);
+			d.set((cos * d.x - sin * d.z) * (hold / width), floorLift, (sin * d.x + cos * d.z) * (hold / width));
 			leg.move(p, d);
+		}
+	}
+
+	/** Keep soles from dipping below turf level during grounded transitions, leans, and pivots. */
+	ground(p: Pose, maxLift = 0.055) {
+		this.read(p);
+		for (const [i, leg] of this.sides.entries()) {
+			const toe = this.toe.copy(this.soles[i]).applyQuaternion(leg.rotation).add(leg.end);
+			if (toe.y < -0.003) {
+				this.delta.set(0, clamp(-toe.y, 0, maxLift), 0);
+				leg.move(p, this.delta);
+			}
 		}
 	}
 

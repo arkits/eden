@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { NOISE } from "./glsl.ts";
 
 /** Bones the cloth shader reads, by index in the shared skeleton. */
 export interface FoldBones {
@@ -35,12 +36,14 @@ export function cloth(
 	part: "shirt" | "trousers",
 	bones: FoldBones,
 	tex: { raise?: THREE.Texture; twist?: THREE.Texture; bend?: THREE.Texture; masks: THREE.Texture },
+	dirt: THREE.IUniform<number> = { value: 0 },
 ) {
 	const shirt = part === "shirt";
 	m.onBeforeCompile = (s) => {
 		s.uniforms.tFoldA = { value: shirt ? tex.raise : tex.bend };
 		if (shirt) s.uniforms.tFoldB = { value: tex.twist };
 		s.uniforms.tMasks = { value: tex.masks };
+		s.uniforms.uDirt = dirt;
 		const b = (i: number) => `mat3(getBoneMatrix(${i.toFixed(1)}))`;
 		s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec4 vFold;").replace(
 			"#include <skinbase_vertex>",
@@ -71,7 +74,30 @@ export function cloth(
 		s.fragmentShader = s.fragmentShader
 			.replace(
 				"#include <common>",
-				`#include <common>\nvarying vec4 vFold;\nuniform sampler2D tFoldA, tMasks;\n${shirt ? "uniform sampler2D tFoldB;" : ""}`,
+				`#include <common>\nvarying vec4 vFold;\nuniform sampler2D tFoldA, tMasks;\nuniform float uDirt;\n${shirt ? "uniform sampler2D tFoldB;" : ""}\n${NOISE}`,
+			)
+			.replace(
+				"#include <map_fragment>",
+				/* glsl */ `#include <map_fragment>
+				float eStain = 0.0;
+				if (uDirt > 0.005) {
+					vec2 dUv = vNormalMapUv;
+					float patchN = eFbm(dUv * vec2(7.5, 9.5) + vec2(1.7, 3.1));
+					float streakN = eNoise(dUv * vec2(16.0, 4.5));
+					float zone = ${
+						shirt
+							? "smoothstep(0.18, 0.72, 1.0 - dUv.y) * (0.45 + 0.55 * abs(dUv.x - 0.5) * 2.0)"
+							: "smoothstep(0.12, 0.78, 1.0 - dUv.y) * (0.55 + 0.45 * sin(dUv.y * 9.0))"
+					};
+					eStain = smoothstep(0.38, 0.78, patchN * 0.75 + streakN * 0.35) * zone * uDirt * 0.68;
+					vec3 scuff = mix(vec3(0.20, 0.27, 0.11), vec3(0.32, 0.25, 0.16), smoothstep(0.35, 0.75, streakN));
+					diffuseColor.rgb = mix(diffuseColor.rgb, scuff, eStain);
+				}`,
+			)
+			.replace(
+				"#include <roughnessmap_fragment>",
+				`#include <roughnessmap_fragment>
+				roughnessFactor = clamp(roughnessFactor + eStain * 0.18, 0.0, 1.0);`,
 			)
 			.replace(
 				"#include <normal_fragment_maps>",
@@ -116,7 +142,11 @@ export function teamTint(m: THREE.MeshStandardMaterial, tint: THREE.Color, pads:
 }
 
 /** Light scatters under skin: red creeps past the terminator, and thin edges glow against a floodlight. */
-export function skin(m: THREE.MeshStandardMaterial, tense?: { map: THREE.Texture; shapes: string[] }) {
+export function skin(
+	m: THREE.MeshStandardMaterial,
+	tense?: { map: THREE.Texture; shapes: string[] },
+	sweat: THREE.IUniform<number> = { value: 0 },
+) {
 	const chunk = THREE.ShaderChunk.lights_physical_pars_fragment;
 	const line = "reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );";
 	if (!chunk.includes(line)) throw new Error("three's lighting chunk has changed");
@@ -129,12 +159,26 @@ export function skin(m: THREE.MeshStandardMaterial, tense?: { map: THREE.Texture
 		reflectedLight.directDiffuse += (eScatter + vec3(0.5, 0.12, 0.05) * eBack) * directLight.color * diffuseBRDF * (1.0 - F);`,
 	);
 	m.onBeforeCompile = (s) => {
+		s.uniforms.uSweat = sweat;
 		s.fragmentShader = s.fragmentShader
+			.replace("#include <common>", "#include <common>\nuniform float uSweat;")
 			.replace("#include <lights_physical_pars_fragment>", lights)
 			// The tone curve washes bright skin out towards white. Deepen it to begin with.
 			.replace(
 				"#include <map_fragment>",
 				"#include <map_fragment>\ndiffuseColor.rgb = pow(diffuseColor.rgb, vec3(1.02, 1.12, 1.24));",
+			)
+			.replace(
+				"#include <roughnessmap_fragment>",
+				/* glsl */ `#include <roughnessmap_fragment>
+				if (uSweat > 0.005) {
+					#ifdef USE_MAP
+						float eGlisten = 0.68 + 0.32 * sin(vMapUv.x * 53.0) * cos(vMapUv.y * 61.0);
+					#else
+						float eGlisten = 0.85;
+					#endif
+					roughnessFactor = max(0.18, roughnessFactor * (1.0 - uSweat * 0.34 * eGlisten));
+				}`,
 			);
 		if (!tense) return;
 		// Tendons, veins and the edges of the muscles come up as the arm works.

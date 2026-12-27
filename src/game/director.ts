@@ -36,7 +36,7 @@ import {
 	timingCue,
 	timingSpread,
 } from "../sim/batting.ts";
-import { conditions, slippery } from "../sim/conditions.ts";
+import { conditions, dew, slippery } from "../sim/conditions.ts";
 import {
 	bowl,
 	type Delivery,
@@ -270,6 +270,7 @@ export class Director {
 			if (what === "stumps") return;
 			const loud = clamp(speed / 12, 0.08, 0.7);
 			this.audio.sfx(what === "turf" ? "bounce" : "pad", what === "turf" ? loud * 0.5 : loud);
+			if (what === "turf" && speed > 5) stage.fx.pitchBounce(stage.ball.position, speed, this.o.venue);
 		};
 		this.hud = hud;
 		this.audio = audio;
@@ -789,14 +790,25 @@ export class Director {
 		const up = keeperUp(bowler.bowl as NonNullable<Player["bowl"]>, m.inPowerplay);
 		const keeperAt = keeperSpot(up, side);
 		const fielders = makeFielders(TEAMS[i.bowling].players, bowler.id, spots, keeperAt);
+		const wet = dew(m, this.venue);
+		const inningsProg = clamp(i.balls / Math.max(1, i.maxOvers * 6), 0, 1);
+		const matchProg = clamp((m.innings.length - 1 + inningsProg) / 2, 0, 1);
+		stage.field.setDew(wet);
+		stage.ball.setWear(inningsProg, wet);
+		stage.world.setProgress(matchProg);
 		stage.wickets.striker.reset();
 		stage.wickets.bowler.reset();
 		stage.guides.hideAll();
 
+		const bowlerOvers = (i.bowlers.get(bowler.id)?.balls ?? 0) / 6;
 		for (const f of fielders) {
 			const a = stage.fielder(f.player.id);
 			a.capOff(f.role === "bowler");
-			if (f.role === "bowler") continue;
+			if (f.role === "bowler") {
+				a.setSweat(clamp((bowlerOvers / Math.max(2, i.maxOvers * 0.2)) * (spin ? 0.55 : 0.9) + matchProg * 0.22, 0, 1));
+				continue;
+			}
+			a.setSweat(clamp(matchProg * 0.35 + (f.role === "keeper" ? 0.18 : 0), 0, 0.75));
 			const h = Math.atan2(-f.x, CREASE_Z - f.z);
 			if (f.role === "keeper") {
 				a.place(f.x, f.z, Math.PI);
@@ -809,9 +821,13 @@ export class Director {
 			}
 		}
 		const batActor = stage.batter(striker.id);
+		const strikerBalls = i.batters.find((b) => b.player.id === striker.id)?.balls ?? 0;
+		batActor.setSweat(clamp(strikerBalls / 45 + matchProg * 0.18, 0, 1));
 		batActor.place(-0.2 * side, STANCE_Z, Math.PI);
 		batActor.play("bat_stance", { fade: 0 });
 		const ns = stage.batter(nonStriker.id);
+		const nsBalls = i.batters.find((b) => b.player.id === nonStriker.id)?.balls ?? 0;
+		ns.setSweat(clamp(nsBalls / 45 + matchProg * 0.18, 0, 1));
 		ns.place(-1.45 * arm, -CREASE_Z - BackingUp.START, 0);
 		ns.play("bat_idle", { fade: 0 });
 		// Far enough across that the hat never hides a short ball on the stumps from the main camera.
@@ -1034,6 +1050,7 @@ export class Director {
 			);
 		}
 		const d = bowl(this.rng, s.bowler, plan, conditions(m, this.venue), s.from);
+		stage.field.scuffPitch(s.from.x, -CREASE_Z - 0.15, "footmark");
 		stage.recorder.mark("release");
 		this.clocked(s, d).catch(() => {});
 		this.followThrough(s);
@@ -1269,7 +1286,11 @@ export class Director {
 				0,
 				clamp(hitAt.z - want.z - root.z, -0.3, 0.3),
 			);
-			if (contact.shot === "leave") nudge.set(0, 0, 0);
+			if (contact.shot === "leave") {
+				nudge.set(0, 0, 0);
+				// Biomechanical bouncer duck & sway when leaving a high short-pitched delivery.
+				if (d.atBat.p.y > 1.32 && d.kmh > 118) a.duckBouncer(0.85, hitAt.x >= 0 ? 1 : -1);
+			}
 			// Down the pitch to a spinner and beaten: that takes them out of their ground.
 			else if (!hit && s.spin && CHARGE.test(contact.shot)) nudge.z = -0.45;
 			swingStart = t;
@@ -1305,6 +1326,8 @@ export class Director {
 			if (d.pitched && !bounced && t >= d.pitched.t) {
 				bounced = true;
 				audio.sfx("bounce", 0.7);
+				stage.fx.pitchBounce(d.pitched, d.kmh / 3.6, this.o.venue);
+				stage.field.scuffPitch(d.pitched.x, d.pitched.z, "bounce");
 				stage.recorder.mark("bounce");
 			}
 			if (contact && swingContact > 0) {
@@ -1431,11 +1454,21 @@ export class Director {
 			autoRun: human ? (this.o.autoRun ? 0.3 : undefined) : aiRunMargin(rng, m, loose !== undefined),
 			slips: this.slips * slippery(m, this.venue),
 		});
-		const live = new LivePlay(stage, play, s.striker, s.nonStriker, s.bowler.id, stage.ball.position, s.backing);
+		const live = new LivePlay(
+			stage,
+			play,
+			s.striker,
+			s.nonStriker,
+			s.bowler.id,
+			stage.ball.position,
+			s.backing,
+			dew(m, this.venue),
+		);
 		const speed = Math.hypot(c.v?.x ?? 0, c.v?.z ?? 0);
 		const nick = !loose && c.quality === "edge" ? nickAppeal(c) : undefined;
 		if (!loose && c.quality !== "miss" && c.quality !== "leave") {
 			s.batActor.reactToImpact({ quality: c.quality, exitVelocity: c.v as Vec3, incomingKmh: d.kmh, height: at.y });
+			if (c.quality === "edge" || c.quality === "mistimed") s.batActor.flinch(0.7);
 		}
 		if (loose) audio.sfx("pad", loose.off === "legbye" ? 1 : 0.4);
 		else if (nick) audio.sfx("bat_edge", 1 - 0.6 * nick.doubt);
@@ -1606,6 +1639,7 @@ export class Director {
 		switch (e.type) {
 			case "bounce":
 				if (e.speed > 9) audio.sfx("bounce", 0.18, pan);
+				if (e.speed > 7) stage.fx.pitchBounce(stage.ball.position, e.speed, this.o.venue);
 				break;
 			case "grab":
 				audio.sfx("catch", 0.45, pan);
@@ -1625,6 +1659,7 @@ export class Director {
 				audio.sfx("catch", 0.4, pan);
 				audio.sfx("ooh", 1);
 				audio.say("dropped", 3);
+				stage.fielder(e.fielder.player.id).flinch(0.95);
 				if (this.humanBowls) this.input.rumble(0.5, 0.3, 180);
 				stage.recorder.mark("moment");
 				break;
@@ -1648,6 +1683,7 @@ export class Director {
 			case "arrive": {
 				const broken = () => {
 					audio.sfx("stumps", 1);
+					stage.fx.stumpImpact({ x: 0, y: 0.55, z: e.end * STUMPS_Z });
 					// The last time counts, should there be two.
 					stage.recorder.marks.delete("bails");
 					stage.recorder.mark("bails");
@@ -1866,9 +1902,11 @@ export class Director {
 			// Only a feather on a bail: make sure of it.
 			if (!wicket.broken) wicket.sweep(1, clamp(d.kmh / 140, 0.5, 1));
 			stage.recorder.mark("moment");
+			stage.fx.stumpImpact({ x: 0, y: 0.5, z: STUMPS_Z });
 			audio.sfx("stumps", 1);
 			stage.camera.shake(0.6);
 			if (m.canBeOut("bowled", extra)) {
+				s.batActor.flinch(1);
 				s.batActor.play("bat_bowled", { fade: 0.2 });
 				this.ripple(s, [
 					{ actor: s.keeper, clip: "celebrate_jump", delay: 0, next: "celebrate_fist" },
@@ -1964,6 +2002,7 @@ export class Director {
 			});
 			stage.recorder.mark("moment");
 			stage.wickets.striker.sweep(-1, 0.35);
+			stage.fx.stumpImpact({ x: 0, y: 0.55, z: STUMPS_Z });
 			audio.sfx("stumps", 0.9);
 			this.cheer(s.i.bowling, asks ? 2 : 6);
 			await clock.wait(0.5);
@@ -2005,10 +2044,12 @@ export class Director {
 		if (close) {
 			audio.sfx("ooh", 0.8);
 			audio.say("beaten", 1, { chance: 0.6 });
+			s.batActor.flinch(0.85);
 			const b = s.bowlerActor;
 			// The bowler has to pull up first.
 			const upright = (b.infoOf(s.clip).events.release as number) + 1.6;
 			this.ripple(s, [
+				{ actor: s.batActor, clip: "bat_look", delay: 0.32, next: "bat_idle" },
 				{
 					actor: b,
 					clip: "hands_on_head",

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { clamp } from "../core/math.ts";
+import { clamp, smoothstep } from "../core/math.ts";
 import type { BowlStyle } from "../data/teams.ts";
 import type { LengthName, Variation } from "../sim/delivery.ts";
 import type { Pose } from "./motion.ts";
@@ -140,7 +140,81 @@ export class BowlingController {
 			addAxis(pq, frontThigh, X_AXIS, -knee * 0.45);
 			addAxis(pq, frontShin, X_AXIS, knee);
 		}
+
+		// 6. Delivery-specific seam/spin finger grip & wrist-cock for close-up broadcast replays.
+		if (isAction) {
+			this.applyGrip(pq, tau, delivery, at, lefty);
+		}
 		return true;
+	}
+
+	/** Pose the bowling hand's fingers and wrist cock for seam, slower, leg-spin/googly, or off-spin grips. */
+	private applyGrip(
+		pq: Float32Array,
+		tau: number,
+		delivery: BowlingDeliveryOptions,
+		at: Record<string, number>,
+		lefty: boolean,
+	) {
+		// Active through gather & release, relaxing cleanly on follow-through.
+		const hold = smoothstep(0.04, 0.18, tau) * (1 - smoothstep(0.56, 0.78, tau));
+		if (hold <= 1e-3) return;
+		const s = lefty ? "L" : "R";
+		const flip = lefty ? -1 : 1;
+		const curl = (finger: string, a1: number, a2: number, spread = 0) => {
+			const b1 = at[`${finger}_01_${s}`];
+			const b2 = at[`${finger}_02_${s}`];
+			if (b1 !== undefined) addEuler(pq, b1, a1 * hold, 0, spread * flip * hold);
+			if (b2 !== undefined) addEuler(pq, b2, a2 * hold, 0, 0);
+		};
+		const wrist = at[`hand_${s}`];
+		const snap = smoothstep(0.36, 0.56, tau) * (1 - smoothstep(0.62, 0.82, tau));
+		const { style, variation } = delivery;
+
+		if (style === "legspin") {
+			// Wrist-spin grip: ring & middle fingers cocked under the ball; googly turns the back of the hand forward.
+			const googly = variation === "googly";
+			curl("index", 0.32, 0.42, -0.14);
+			curl("middle", 0.52, 0.68, 0.05);
+			curl("ring", 0.78, 0.88, 0.18);
+			curl("pinky", 0.85, 0.72, 0.22);
+			curl("thumb", 0.26, 0.24, -0.16);
+			if (wrist !== undefined) {
+				addEuler(pq, wrist, (googly ? 0.24 : -0.18) * hold, (googly ? -0.42 : 0.28) * snap * flip, 0.18 * hold * flip);
+			}
+		} else if (style === "offspin" || style === "orthodox") {
+			// Finger-spin grip: wide index/middle spread across the seam with inward rip at release.
+			const slider = variation === "slider" || variation === "topspin";
+			curl("index", 0.44, 0.58, slider ? -0.06 : -0.24);
+			curl("middle", 0.48, 0.62, slider ? 0.06 : 0.22);
+			curl("ring", 0.88, 0.82, 0.16);
+			curl("pinky", 0.92, 0.75, 0.2);
+			curl("thumb", 0.34, 0.28, -0.14);
+			if (wrist !== undefined) {
+				addEuler(pq, wrist, 0.1 * hold, (slider ? 0.04 : -0.26) * snap * flip, -0.12 * hold * flip);
+			}
+		} else if (variation === "slower" || variation === "cutter") {
+			// Slower ball / off-cutter: wide split fingers rolling across the seam.
+			curl("index", 0.36, 0.46, -0.22);
+			curl("middle", 0.38, 0.48, 0.22);
+			curl("ring", 0.76, 0.7, 0.14);
+			curl("pinky", 0.84, 0.68, 0.18);
+			curl("thumb", 0.3, 0.22, -0.12);
+			if (wrist !== undefined) {
+				addEuler(pq, wrist, 0.12 * hold, -0.22 * snap * flip, 0);
+			}
+		} else {
+			// Pace seam grip: index & middle aligned tight on the seam, angled slightly for swing.
+			const swingTilt = variation === "outswing" ? 0.14 : variation === "inswing" ? -0.14 : 0;
+			curl("index", 0.34, 0.44, -0.05 + swingTilt * 0.4);
+			curl("middle", 0.34, 0.44, 0.05 + swingTilt * 0.4);
+			curl("ring", 0.86, 0.84, 0.12);
+			curl("pinky", 0.94, 0.78, 0.16);
+			curl("thumb", 0.32, 0.26, -0.1);
+			if (wrist !== undefined && Math.abs(swingTilt) > 0) {
+				addEuler(pq, wrist, 0, swingTilt * hold * flip, 0);
+			}
+		}
 	}
 }
 

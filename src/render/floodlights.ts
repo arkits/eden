@@ -67,3 +67,67 @@ export function lampGlow(lights: THREE.Vector3[], time: { value: number }) {
 	glow.frustumCulled = false;
 	return glow;
 }
+
+/**
+ * Volumetric floodlight shafts descending from the high towers through humid stadium air.
+ * Single instanced cone pass with Fresnel edge softening and drifting mist noise.
+ */
+export function lightBeams(lights: THREE.Vector3[], time: { value: number }) {
+	const towers = lights.filter((p) => p.y >= 35);
+	const g = new THREE.CylinderGeometry(3.2, 24, 1, 20, 1, true);
+	// Anchor the narrow top of the cone at the origin and extend along -Y.
+	g.translate(0, -0.5, 0);
+	const m = new THREE.ShaderMaterial({
+		name: "Floodlight beams",
+		transparent: true,
+		depthWrite: false,
+		side: THREE.DoubleSide,
+		blending: THREE.AdditiveBlending,
+		uniforms: { uTime: time },
+		vertexShader: /* glsl */ `
+			varying float vAlong;
+			varying vec3 vWorld, vNormalW;
+			void main() {
+				vAlong = 1.0 - uv.y;
+				mat4 mw = modelMatrix * instanceMatrix;
+				vec4 wp = mw * vec4(position, 1.0);
+				vWorld = wp.xyz;
+				vNormalW = normalize(mat3(mw) * normal);
+				gl_Position = projectionMatrix * viewMatrix * wp;
+			}`,
+		fragmentShader: /* glsl */ `
+			uniform float uTime;
+			varying float vAlong;
+			varying vec3 vWorld, vNormalW;
+			${NOISE}
+			void main() {
+				vec3 viewDir = normalize(cameraPosition - vWorld);
+				// Soften silhouette edges so cones dissolve cleanly into the night sky.
+				float edge = pow(abs(dot(normalize(vNormalW), viewDir)), 1.75);
+				float axial = smoothstep(0.0, 0.08, vAlong) * pow(1.0 - smoothstep(0.12, 1.0, vAlong), 1.65);
+				float mist = 0.62 + 0.58 * eFbm(vWorld.xz * 0.035 + vec2(uTime * 0.04, vWorld.y * 0.03 - uTime * 0.015));
+				float power = edge * axial * mist * 0.052;
+				vec3 col = mix(vec3(0.76, 0.88, 1.0), vec3(0.45, 0.66, 0.88), vAlong);
+				gl_FragColor = vec4(col * power, 1.0);
+			}`,
+	});
+	const beams = new THREE.InstancedMesh(g, m, towers.length);
+	beams.name = "Floodlight beams";
+	const up = new THREE.Vector3(0, -1, 0);
+	const dir = new THREE.Vector3();
+	const q = new THREE.Quaternion();
+	const s = new THREE.Vector3();
+	const mat = new THREE.Matrix4();
+	for (const [i, p] of towers.entries()) {
+		dir.set(-p.x, -p.y * 0.92, -p.z);
+		const len = dir.length() * 0.78;
+		dir.normalize();
+		q.setFromUnitVectors(up, dir);
+		s.set(1, len, 1);
+		mat.compose(p, q, s);
+		beams.setMatrixAt(i, mat);
+	}
+	beams.frustumCulled = false;
+	beams.renderOrder = 2;
+	return beams;
+}

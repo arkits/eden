@@ -99,6 +99,7 @@ export class World {
 	/** Light from all the towers together on level ground. */
 	private floodlit = 0;
 	private readonly skies: THREE.Mesh[] = [];
+	private skyTime = 0;
 	private readonly focus = new THREE.Vector3();
 	private focusRadius = 15;
 	/** The patch of ground the shadow maps cover now, on its way to the focus. */
@@ -312,6 +313,19 @@ export class World {
 		this.picture.restart();
 	}
 
+	/** Warm late-afternoon progression across a day match (0..1). */
+	setProgress(progress: number) {
+		const p = Math.max(0, Math.min(1, progress));
+		for (const s of this.skies) {
+			const u = (s.material as THREE.ShaderMaterial).uniforms;
+			if (u?.uProgress) u.uProgress.value = p;
+		}
+		if (!this.night && this.lights[0]) {
+			// Gentle shift from crisp afternoon toward golden late-afternoon light.
+			this.lights[0].light.color.setRGB(1, lerp(0.86, 0.78, p), lerp(0.68, 0.54, p));
+		}
+	}
+
 	/** Shadow maps are small and sharp, so they follow the action: at once on a cut, else at a glide. */
 	setFocus(x: number, z: number, radius = 15) {
 		this.focus.set(x, 0, z);
@@ -359,6 +373,11 @@ export class World {
 	render(dt: number) {
 		this.adapt(dt);
 		if (this.outgrown) this.resize();
+		this.skyTime += Math.min(dt, 0.1);
+		for (const s of this.skies) {
+			const u = (s.material as THREE.ShaderMaterial).uniforms;
+			if (u?.uTime) u.uTime.value = this.skyTime;
+		}
 		const { patch, lastEye } = this;
 		const dir = this.camera.getWorldDirection(DIR);
 		const cut =

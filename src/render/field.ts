@@ -51,9 +51,18 @@ export class Field {
 	readonly group = new THREE.Group();
 	private readonly turf: THREE.MeshStandardMaterial;
 	private blades?: THREE.InstancedMesh;
+	private pitchSurface?: {
+		map: THREE.CanvasTexture;
+		ctx: CanvasRenderingContext2D;
+		width: number;
+		height: number;
+		dirty: boolean;
+		stamps: number;
+	};
 	private readonly uniforms = {
 		uMow: { value: 0 },
 		uFloodlit: { value: false },
+		uDew: { value: 0 },
 		uSward: { value: new THREE.Vector3(1, 1, 1) },
 		uStrips: { value: [] as number[] },
 		uClay: { value: new THREE.Color() },
@@ -89,7 +98,7 @@ export class Field {
 			s.fragmentShader = s.fragmentShader
 				.replace(
 					"#include <common>",
-					`#include <common>\nvarying vec3 vW;\nuniform sampler2D uGrass, uLogo;\n${NOISE}${TURF}`,
+					`#include <common>\nvarying vec3 vW;\nuniform sampler2D uGrass, uLogo;\nuniform float uDew;\n${NOISE}${TURF}`,
 				)
 				.replace(
 					"#include <map_fragment>",
@@ -122,10 +131,13 @@ export class Field {
 					}
 					diffuseColor.rgb = turf;`,
 				)
-				// Blades scatter light; seen flat, a lawn must not shine like a tabletop.
+				// Blades scatter light; seen flat, a lawn must not shine like a tabletop — except under night dew.
 				.replace(
 					"#include <lights_fragment_end>",
-					"#include <lights_fragment_end>\nreflectedLight.directSpecular *= 0.22; reflectedLight.indirectSpecular *= 0.4;",
+					/* glsl */ `#include <lights_fragment_end>
+					float eDew = uDew * smoothstep(0.15, 0.85, 1.0 - saturate(dot(normal, normalize(vViewPosition)))) * (0.6 + 0.4 * eNoise(vW.xz * 2.4));
+					reflectedLight.directSpecular *= 0.22 + eDew * 0.95;
+					reflectedLight.indirectSpecular *= 0.4 + eDew * 0.7;`,
 				);
 		};
 		const ground = new THREE.Mesh(ellipseDisc(72.6, 76.6, 160), this.turf);
@@ -136,7 +148,15 @@ export class Field {
 	}
 
 	private pitch(venue: VenueId, quality: Quality, turf: TurfTextures, night: boolean) {
-		const { map, normal } = pitchTextures(venue);
+		const { map, normal, canvas: pitchCanvas, ctx } = pitchTextures(venue);
+		this.pitchSurface = {
+			map,
+			ctx,
+			width: pitchCanvas.width,
+			height: pitchCanvas.height,
+			dirty: false,
+			stamps: 0,
+		};
 		map.anisotropy = normal.anisotropy = quality.anisotropy;
 		const mat = new THREE.MeshStandardMaterial({
 			map,
@@ -368,9 +388,48 @@ export class Field {
 		return mesh;
 	}
 
+	/** Stamp a progressive ball-bounce scuff or bowler landing footmark onto the pitch strip. */
+	scuffPitch(x: number, z: number, kind: "bounce" | "footmark" = "bounce") {
+		const s = this.pitchSurface;
+		if (!s || s.stamps > 480) return;
+		if (Math.abs(x) > PITCH_W * 0.48 || Math.abs(z) > PITCH_L * 0.48) return;
+		const px = (x / PITCH_W + 0.5) * s.width;
+		const py = (z / PITCH_L + 0.5) * s.height;
+		const { ctx } = s;
+		ctx.save();
+		ctx.translate(px, py);
+		if (kind === "bounce") {
+			ctx.fillStyle = "rgba(88, 70, 48, 0.24)";
+			ctx.beginPath();
+			ctx.ellipse(0, 0, 5.5, 11.5, 0, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.fillStyle = "rgba(226, 214, 188, 0.16)";
+			ctx.beginPath();
+			ctx.ellipse(0, 5, 3.5, 6.5, 0, 0, Math.PI * 2);
+			ctx.fill();
+		} else {
+			ctx.fillStyle = "rgba(96, 78, 56, 0.14)";
+			ctx.beginPath();
+			ctx.ellipse(0, 0, 12, 26, ((s.stamps % 5) - 2) * 0.08, 0, Math.PI * 2);
+			ctx.fill();
+		}
+		ctx.restore();
+		s.stamps++;
+		s.dirty = true;
+	}
+
+	/** 0-1 evening dew sheen across the outfield grass. */
+	setDew(dew: number) {
+		this.uniforms.uDew.value = Math.max(0, Math.min(1, dew));
+	}
+
 	/** Grow the blade patch around the spot in view. A wide or high camera does not need it. */
 	update(time: number, camera: THREE.PerspectiveCamera) {
 		this.uniforms.uTime.value = time;
+		if (this.pitchSurface?.dirty) {
+			this.pitchSurface.map.needsUpdate = true;
+			this.pitchSurface.dirty = false;
+		}
 		if (!this.blades) return;
 		const near = camera.position.y < 4.5;
 		this.blades.visible = near;

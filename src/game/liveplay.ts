@@ -30,6 +30,8 @@ interface Act {
 	began: number;
 	/** Where the hands meet the ball. */
 	point: THREE.Vector3;
+	/** Whether the turf impact dust/grass/dew burst has already fired for this dive or slide. */
+	splashed?: boolean;
 }
 interface State {
 	f: Fielder;
@@ -146,6 +148,7 @@ export class LivePlay {
 	private readonly states: State[];
 	private readonly runners: Runner[];
 	private readonly backing: BackingUp;
+	private readonly dew: number;
 	private readonly ballOffset = new THREE.Vector3();
 	private inHand?: State;
 	private released = false;
@@ -164,9 +167,11 @@ export class LivePlay {
 		bowlerId: string,
 		drawn: THREE.Vector3,
 		backing = new BackingUp(stage.batter(nonStriker.id)),
+		dew = 0,
 	) {
 		this.stage = stage;
 		this.play = play;
+		this.dew = dew;
 		stage.ballHolder = undefined;
 		this.states = play.fielders.map((f) => {
 			const actor = stage.fielder(f.player.id);
@@ -473,6 +478,10 @@ export class LivePlay {
 			this.turn(actor, act.heading, dt, 8);
 			if (actor.clip === act.clip) {
 				if (play.t >= act.at) act.landed ??= play.t;
+				if (!act.splashed && act.landed !== undefined && DOWN.test(act.clip)) {
+					act.splashed = true;
+					this.stage.fx?.turfImpact(pos, act.heading, act.v0.length() + 2.8, this.dew, this.stage.venue);
+				}
 				const elapsed = play.t - (act.landed ?? act.at);
 				const rate = elapsed > 0 ? Math.max(act.rate, 0.85) : act.rate;
 				const time = clamp(act.grab + elapsed * rate, 0, actor.infoOf(act.clip).duration);
@@ -619,6 +628,7 @@ export class LivePlay {
 					const from = Math.min(STRETCH, -wait);
 					const gone = rootAt(actor.infoOf("bat_slide"), from).z * w;
 					actor.play("bat_slide", { from, fade: 0.12, travel: false, next: "bat_idle" });
+					this.stage.fx?.turfImpact(p, end > 0 ? 0 : Math.PI, 6.2, this.dew, this.stage.venue);
 					const miss = start + end * gone - p.z;
 					r.act = { clip: "bat_slide", t: from, z: p.z, dir: end, run: play.runs, from, miss, want: miss, over };
 					this.strideIn(r, r.act, 0);

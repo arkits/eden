@@ -57,7 +57,8 @@ export class BallView {
 	readonly object: THREE.Object3D;
 	private readonly trail: THREE.Mesh;
 	private readonly smear = smear();
-	private readonly skins: THREE.Material[] = [];
+	private readonly skins: THREE.MeshStandardMaterial[] = [];
+	private readonly baseColors: THREE.Color[] = [];
 	private readonly points: THREE.Vector3[] = [];
 	private readonly last = new THREE.Vector3();
 	private readonly spinAxis = new THREE.Vector3(1, 0, 0);
@@ -78,6 +79,7 @@ export class BallView {
 			mat.emissiveIntensity = 0.32;
 			mesh.material = mat;
 			this.skins.push(mat);
+			this.baseColors.push(mat.color.clone());
 			mesh.castShadow = true;
 		});
 		this.object.add(m);
@@ -108,6 +110,25 @@ export class BallView {
 	}
 	clearTrail() {
 		this.points.length = 0;
+	}
+
+	/** Age and scuff the white leather over an innings (`wear` 0..1), and add wet floodlit gloss (`dew` 0..1). */
+	setWear(wear: number, dew = 0) {
+		const w = Math.max(0, Math.min(1, wear));
+		const d = Math.max(0, Math.min(1, dew));
+		// Brand-new white ball starts glossy and crisp; aged ball warms & dulls slightly unless slick with dew.
+		const rough = Math.max(0.24, 0.36 + w * 0.34 - d * 0.24);
+		const r = 1 - w * 0.07;
+		const g = 1 - w * 0.095;
+		const b = 1 - w * 0.14;
+		const em = 0.32 - w * 0.08 + d * 0.05;
+		for (let i = 0; i < this.skins.length; i++) {
+			const mat = this.skins[i] as THREE.MeshStandardMaterial;
+			const base = this.baseColors[i] as THREE.Color;
+			mat.color.setRGB(base.r * r, base.g * g, base.b * b);
+			mat.roughness = rough;
+			mat.emissiveIntensity = em;
+		}
 	}
 
 	/** `gdt` is game time and `dt` the time that passed on the viewer's clock. */

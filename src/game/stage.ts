@@ -7,6 +7,7 @@ import { loadPhysics } from "../physics/rapier.ts";
 import type { Loader } from "../render/assets.ts";
 import { BallView } from "../render/ballview.ts";
 import { Field } from "../render/field.ts";
+import { FieldEffects } from "../render/fx.ts";
 import { Guides } from "../render/guides.ts";
 import { type Actor, PlayerKit } from "../render/players.ts";
 import type { Quality } from "../render/quality.ts";
@@ -45,6 +46,8 @@ export class Stage {
 	readonly world: World;
 	readonly stadium: Stadium;
 	readonly field: Field;
+	readonly fx: FieldEffects;
+	readonly venue: VenueId;
 	readonly kit: PlayerKit;
 	readonly wickets: { striker: Wicket; bowler: Wicket };
 	readonly ball: BallView;
@@ -67,10 +70,12 @@ export class Stage {
 	private time = 0;
 	private castKey = "";
 
-	private constructor(p: Pick<Stage, "world" | "stadium" | "field" | "kit" | "wickets">) {
+	private constructor(p: Pick<Stage, "world" | "stadium" | "field" | "kit" | "wickets" | "venue">) {
 		this.world = p.world;
 		this.stadium = p.stadium;
 		this.field = p.field;
+		this.venue = p.venue;
+		this.fx = new FieldEffects(p.world.night);
 		this.kit = p.kit;
 		this.wickets = p.wickets;
 		this.ball = new BallView(p.kit.ball);
@@ -80,6 +85,7 @@ export class Stage {
 		scene.add(
 			this.stadium.group,
 			this.field.group,
+			this.fx.group,
 			this.wickets.striker.group,
 			this.wickets.bowler.group,
 			this.guides.group,
@@ -127,7 +133,7 @@ export class Stage {
 		]);
 		const field = new Field(venue, quality, turf, stadium.boards, world.night);
 		world.light(stadium, field.group);
-		return new Stage({ world, stadium, field, kit, wickets });
+		return new Stage({ world, stadium, field, kit, wickets, venue });
 	}
 
 	/** Bring out the fielding side. */
@@ -242,6 +248,7 @@ export class Stage {
 		this.wickets.striker.update(this.time);
 		this.wickets.bowler.update(this.time);
 		this.guides.update(dt);
+		this.fx.update(gdt);
 		this.stadium.update(dt, this.mood);
 	}
 
@@ -291,6 +298,7 @@ export class Stage {
 
 	dispose() {
 		for (const a of this.allActors) a.dispose();
+		this.fx.dispose();
 		this.arena.dispose();
 		this.world.dispose();
 	}

@@ -30,6 +30,8 @@ export function sky(venue: VenueId, night: boolean, sun: THREE.Vector3) {
 			uHorizon: { value: new THREE.Color(hazeAt(venue, night).color) },
 			uCloud: { value: w.cloud },
 			uWind: { value: new THREE.Vector2(Math.cos(w.wind), Math.sin(w.wind)) },
+			uTime: { value: 0 },
+			uProgress: { value: 0 },
 		},
 		vertexShader: /* glsl */ `
 			varying vec3 vD;
@@ -41,7 +43,7 @@ export function sky(venue: VenueId, night: boolean, sun: THREE.Vector3) {
 		fragmentShader: /* glsl */ `
 			varying vec3 vD;
 			uniform vec3 uKey, uHorizon;
-			uniform float uCloud;
+			uniform float uCloud, uTime, uProgress;
 			uniform vec2 uWind;
 			${NOISE}
 			void main() {
@@ -51,12 +53,12 @@ export function sky(venue: VenueId, night: boolean, sun: THREE.Vector3) {
 				float radius = length(d - uKey);
 				vec2 q = d.xz / (h + 0.085);
 				mat2 wind = mat2(uWind.x, uWind.y, -uWind.y, uWind.x);
-				vec2 p = q * 1.25 + uWind * 17.0;
+				vec2 p = q * 1.25 + uWind * (17.0 + uTime * 0.008);
 				float bank = eFbm(p);
-				float detail = eFbm(p * 4.1 + bank * 2.1);
+				float detail = eFbm(p * 4.1 + bank * 2.1 + uWind * (uTime * 0.012));
 				float density = 0.72 * bank + 0.36 * detail;
 				float cloud = smoothstep(uCloud - 0.04, uCloud + 0.145, density) * smoothstep(0.01, 0.13, h);
-				float cirrus = smoothstep(0.46, 0.80, eFbm(wind * q * vec2(0.8, 5.0) + bank)) * smoothstep(0.08, 0.44, h);
+				float cirrus = smoothstep(0.46, 0.80, eFbm(wind * q * vec2(0.8, 5.0) + bank + uWind * (uTime * 0.004))) * smoothstep(0.08, 0.44, h);
 				float slope = bank - eFbm(p + uKey.xz * 0.16);
 				float rim = clamp(0.44 + 3.5 * slope + 2.4 * (uCloud - density) + 0.38 * s, 0.0, 1.0);
 				#ifdef NIGHT
@@ -71,10 +73,12 @@ export function sky(venue: VenueId, night: boolean, sun: THREE.Vector3) {
 						+ vec3(0.19,0.079,0.04) * exp(-h * 7.0) + vec3(0.15,0.2,0.3) * pow(s,34.0) * rim;
 					c = mix(c, clouds, cloud * 0.80 + cirrus * 0.13);
 				#else
-					vec3 c = mix(uHorizon, vec3(0.064,0.244,0.68), 1.0 - exp(-h * 4.4));
-					c += vec3(0.76,0.55,0.29) * pow(s, 5.0) * exp(-h * 1.8);
+					vec3 horizon = mix(uHorizon, uHorizon * vec3(1.12, 0.94, 0.78), uProgress * 0.55);
+					vec3 zenith = mix(vec3(0.064,0.244,0.68), vec3(0.045,0.18,0.54), uProgress * 0.4);
+					vec3 c = mix(horizon, zenith, 1.0 - exp(-h * 4.4));
+					c += mix(vec3(0.76,0.55,0.29), vec3(1.02,0.58,0.24), uProgress * 0.6) * pow(s, 5.0) * exp(-h * 1.8);
 					c = mix(c, vec3(1.0,1.08,1.23), cirrus * 0.21);
-					vec3 clouds = mix(vec3(0.41,0.50,0.67), vec3(1.62,1.55,1.39), rim);
+					vec3 clouds = mix(vec3(0.41,0.50,0.67), mix(vec3(1.62,1.55,1.39), vec3(1.78,1.34,0.98), uProgress * 0.55), rim);
 					clouds += vec3(1.4,1.08,0.68) * pow(s,12.0) * (1.0-cloud);
 					c = mix(c, clouds, cloud * 0.96);
 					c += vec3(1.0,0.85,0.63) * (pow(s,54.0)*0.68 + pow(s,920.0)*9.0) * (1.0-0.9*cloud);

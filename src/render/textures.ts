@@ -191,5 +191,10 @@ export function pitchTextures(venue: VenueId) {
 		hg.fillStyle = `rgb(${v},${v},${v})`;
 		hg.fillRect(rng.next() * W, rng.next() * H, 2.4, 2.4);
 	}
-	return { map: canvasTexture(c), normal: canvasTexture(normalFromHeight(hc, 1.6), false) };
+	return {
+		map: canvasTexture(c),
+		normal: canvasTexture(normalFromHeight(hc, 1.6), false),
+		canvas: c,
+		ctx: g,
+	};
 }

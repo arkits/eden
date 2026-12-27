@@ -3,7 +3,7 @@ import type { Sides } from "../data/teams.ts";
 import { VENUES, type VenueId } from "../data/venues.ts";
 import type { Loader } from "./assets.ts";
 import { Crowd } from "./crowd.ts";
-import { lampGlow } from "./floodlights.ts";
+import { lampGlow, lightBeams } from "./floodlights.ts";
 import { BowlReflection, roomGlass } from "./glass.ts";
 import { NOISE } from "./glsl.ts";
 import { People } from "./people.ts";
@@ -150,7 +150,10 @@ export class Stadium {
 		this.screen.texture.flipY = false;
 		const haze = hazeAt(venue, night);
 		const lights = info.lights.map((l) => new THREE.Vector3(...l.pos));
-		if (night) this.group.add(lampGlow(lights, this.wind.uTime));
+		if (night) {
+			this.group.add(lampGlow(lights, this.wind.uTime));
+			if (quality.name !== "low") this.group.add(lightBeams(lights, this.wind.uTime));
+		}
 		this.boards = strip;
 		strip.wrapS = THREE.RepeatWrapping;
 		strip.anisotropy = quality.anisotropy;
