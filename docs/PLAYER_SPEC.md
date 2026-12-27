@@ -179,13 +179,13 @@ To rebuild the corpus, retrain the conditional Flow-Matching model, and bake the
    `refine`, `recovery` and `shoulder.settle` across all 112 variant clips, and writes `tools/out/motion/anims.{glb,json}`.
 5. `node tools/players/install.mjs anims` packs the Meshopt-compressed `anims.glb` and `anims.json` into `public/models/players/`.
 
-### Real-time DeepPhase, Mode-Adaptive Neural Controller, AMP Physics, and VQ-VAE Life (`neural.bin`)
+### Real-time DeepPhase, Mode-Adaptive Neural Controller, AMP Physics, VQ-VAE Life, and Bowling Styles (`neural.bin`)
 
-To smooth discrete clip transitions, synthesize continuous variable-plane coordination, drive physically
-grounded impact reactions, and eliminate repetitive idle loops at run time, Eden ships a row-wise INT8-quantized
-**DeepPhase + MANN + AMP + Motion VQ-VAE / Causal Micro-Transformer** bundle at
-`public/models/players/neural.bin` (~0.95 MB), evaluated with zero heap allocations in `src/render/neural.ts`,
-`src/render/reaction.ts`, and `src/render/life.ts`:
+To smooth discrete clip transitions, synthesize continuous variable-plane coordination, differentiate bowling styles
+and variations, drive physically grounded impact reactions, and eliminate repetitive idle loops at run time, Eden ships
+a row-wise INT8-quantized neural bundle at `public/models/players/neural.bin` (~1.0 MB), evaluated with zero heap
+allocations in `src/render/neural.ts`, `src/render/bowling.ts`, `src/render/personality.ts`, `src/render/reaction.ts`,
+and `src/render/life.ts`:
 
 - **Batting domain (`bat_stance` -> `bat_trigger` -> 15 strokes x `3x3` line/height grids -> `bat_idle`)**: blends
   four mode-adaptive expert banks gated by a 12D continuous DeepPhase manifold, stroke timing clock, shot class, and
@@ -193,6 +193,17 @@ grounded impact reactions, and eliminate repetitive idle loops at run time, Eden
 - **Fielding domain (`ready` / `walk` / `jog` / `sprint` / `run_stop` -> `pickup_*` / `catch_*` / `dive_*` / `slide_stop` -> `throw_*`)**:
   aligns gait changes via DeepPhase manifold matching (`NeuralMotion.matchPhase`) and blends mode-adaptive transition
   poses across locomotion-to-gather-to-throw boundaries before `Legs.plant` and `Arms.receive` lock contacts.
+- **Bowling style & variation domain (`BowlingController` in `src/render/bowling.ts`)**: a 4-expert Mode-Adaptive
+  Network (`tools/players/motion/bowling.py`) trained with empirical delivery kinematics extracted from
+  `raf.mp4[1455:1504]` (`extract.py corpus`) over 16 bowling DOFs. Differentiates all 5 bowling styles (`fast`,
+  `medium`, `offspin`, `legspin`, `orthodox`), delivery variations (`slower`, `bouncer`, `yorker`, `googly`, `cutter`,
+  `legbreak`, `offbreak`), and each bowler's `armSlot` and `sideOn` traits across run-up, gather, release, and
+  follow-through.
+- **Per-player motion personalities (`src/render/personality.ts`)**: deterministic fictional player style vectors
+  (`stanceCrouch`, `stanceOpen`, `backlift`, `followThrough`, `armSlot`, `sideOn`, `runUpLean`, `idleEnergy`) derived
+  from player attributes and IDs. Applied with the bowling actions in `Actor.character()`, before the blend between clips, and faded
+  to zero through exact bat-ball contact so planted feet and `< 5 mm` glove grip stay intact. A crouch bends the knees.
+  `Actor.drift()` tells the director how far an action moves the bowling hand, so that the ball leaves from it.
 - **AMP dynamic contacts & dives (`ReactionController` in `src/render/reaction.ts`)**: two 14-DOF PD-control policies
   trained with Peng et al. (2021) LSGAN + R1 gradient-penalty discriminators over differentiable semi-implicit Euler
   physics rollouts (`tools/players/motion/amp.py`). On the active striker, `Actor.reactToImpact` drives physical axial
@@ -207,13 +218,19 @@ grounded impact reactions, and eliminate repetitive idle loops at run time, Eden
   and scan micro-motions onto idling and waiting players before `gaze()` and `contacts()`, preserving planted feet,
   folded umpire hands, keeper glove clearance, and sub-5 mm bat grip.
 
-To retrain and export `public/models/players/neural.bin` after updating `anims.glb`:
+To retrain and export `public/models/players/neural.bin` after updating `anims.glb` or adding footage:
 
 1. `node tools/players/install.mjs unpack`
-2. `python tools/players/motion/deepphase.py train`
-3. `python tools/players/motion/amp.py train`
-4. `python tools/players/motion/vqvae.py train`
-5. `npm test -- tests/neural.test.ts tests/animation.test.ts`
+2. `python tools/players/motion/extract.py corpus [--footage-dir path/to/mp4s]`
+3. (Optional) Download slow-motion cricket coaching clips into git-ignored `tools/.cache/cricket/yt/` and run
+   `python tools/players/motion/yt_corpus.py` to build `~/.cache/eden-motion/yt_corpus.npz` (consumed automatically
+   by all four trainers below).
+4. `python tools/players/motion/deepphase.py train`
+5. `python tools/players/motion/amp.py train`
+6. `python tools/players/motion/vqvae.py train`
+7. `python tools/players/motion/bowling.py train`
+8. `npm test -- tests/neural.test.ts tests/animation.test.ts`
+9. `node tools/players/studio/qa_neural.mjs tools/out/renders/qa` (with dev server on port 5199)
 
 `node tools/players/studio/strip.mjs <out> <costume> <clip>` draws a film strip of a clip on the finished model, with the dev server running on port 5199.
 `hands.mjs` in the same folder films close-ups of the arms and hands.

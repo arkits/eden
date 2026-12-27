@@ -106,6 +106,10 @@ BATTING_CLIPS = (
     "defend_back",
     "late_cut",
     "slog_sweep",
+    "scoop",
+    "ramp",
+    "reverse_sweep",
+    "switch_hit",
 )
 
 FIELDING_CLIPS = (
@@ -638,6 +642,51 @@ def build_batting_dataset(info_raw: dict, clips_30: dict, dev: torch.device):
             Y_list.append(y_feat)
             CP_list.append(cp_gt)
             IS_HIT_list.append(0.0)
+
+    # Blend empirical upper-body trunk/follow-through dynamics from YouTube slow-motion footage when available.
+    yt_path = WORK / "yt_corpus.npz"
+    if yt_path.exists():
+        yt = np.load(yt_path, allow_pickle=True)
+        yt_added = 0
+        if "bat_local" in yt:
+            upper_idx = [BI[b] for b in ("spine", "spine2", "chest", "neck", "head")]
+            for lbl, y_loc in zip(yt["bat_label"], yt["bat_local"]):
+                base = str(lbl)
+                if base not in clips_30 or base not in clip_to_id:
+                    continue
+                cl = clips_30[base]
+                mf = phase_map[base]
+                n = len(cl["local"])
+                # Smoothly resample YouTube upper-body rotations onto clip length and blend 20% to preserve foot/bat locks
+                yt_n = len(y_loc)
+                idx_m = np.round(np.linspace(0, yt_n - 1, n)).astype(int)
+                loc_mix = cl["local"].copy()
+                for bi in upper_idx:
+                    qa = Q.from_matrix(loc_mix[:, bi])
+                    qb = Q.from_matrix(y_loc[idx_m, bi])
+                    loc_mix[:, bi] = (qa * Q.from_rotvec((qa.inv() * qb).as_rotvec() * 0.20)).as_matrix()
+                rm_xz = np.cumsum(np.vstack([np.zeros((1, 2)), cl["root_vel"][:-1] / TARGET_FPS]), axis=0).astype(np.float32)
+                kin = extract_kinematics(loc_mix, cl["off"], rm_xz, loop=False)
+                oh = np.zeros(n_classes, dtype=np.float32)
+                oh[clip_to_id[base]] = 1.0
+                t_vec, cp_gt = clip_target_vec(base, base)
+                for f in range(n):
+                    f_prev = max(0, f - 1)
+                    f_next = min(n - 1, f + 1)
+                    tau = f / max(n - 1, 1)
+                    clk = np.array([tau, math.sin(math.pi * tau), math.cos(math.pi * tau)], dtype=np.float32)
+                    p_cur = mf[f]
+                    g_feat = np.concatenate([p_cur, clk, oh, t_vec])
+                    x_feat = np.concatenate([g_feat, kin["hist"][f_prev]])
+                    y_feat = np.concatenate([kin["pose_vec"][f], mf[f_next] - p_cur, cl["root_vel"][f], cl["contacts"][f]])
+                    X_list.append(x_feat)
+                    G_list.append(g_feat)
+                    Y_list.append(y_feat)
+                    CP_list.append(cp_gt)
+                    IS_HIT_list.append(0.0)
+                yt_added += 1
+        if yt_added:
+            print(f"  Augmented Batting MANN with {yt_added} YouTube slow-motion stroke tracks", flush=True)
 
     return dict(
         clips=list(BATTING_CLIPS),

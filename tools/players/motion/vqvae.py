@@ -39,6 +39,7 @@ from rigmath import BI, Q
 
 PUBLIC_NEURAL = ROOT / "public/models/players/neural.bin"
 OUT_MOTION = ROOT / "tools/out/motion"
+YT_CORPUS_PATH = pathlib.Path.home() / ".cache/eden-motion/yt_corpus.npz"
 
 # 12 foot-safe upper-body & weight-shift residual DOFs (radians, except hips_y in metres).
 LIFE_DOFS = (
@@ -154,8 +155,28 @@ def build_life_dataset(clips_30: dict) -> tuple[list[dict], np.ndarray]:
             for s in range(0, len(norm_seq) - WIN_FRAMES + 1, 2):
                 windows.append(norm_seq[s : s + WIN_FRAMES])
 
+    # Augment VQ-VAE & Transformer with subtle waiting/pre-delivery residual patches from YouTube footage.
+    yt_added = 0
+    if YT_CORPUS_PATH.exists():
+        yt = np.load(YT_CORPUS_PATH, allow_pickle=True)
+        for key_loc, key_off, role_id, mood in (
+            ("bat_local", "bat_off", 1, 0.65),
+            ("bowl_local", "bowl_off", 0, 0.55),
+        ):
+            if key_loc not in yt:
+                continue
+            for loc, off in zip(yt[key_loc], yt[key_off]):
+                res = extract_12dof_residual(loc, off[:, 0, 1]) * 0.65
+                if len(res) < WIN_FRAMES:
+                    continue
+                norm_seq = np.clip(res / MAX_LIFE[None, :], -1.0, 1.0)
+                tracks.append(dict(clip=f"yt_{key_loc}", role=role_id, mood=mood, seq=norm_seq))
+                for s in range(0, len(norm_seq) - WIN_FRAMES + 1, 4):
+                    windows.append(norm_seq[s : s + WIN_FRAMES])
+                yt_added += 1
+
     win_arr = np.stack(windows).astype(np.float32)
-    print(f"[vqvae] Built {len(tracks)} role tracks, {len(win_arr):,} 32-frame windows", flush=True)
+    print(f"[vqvae] Built {len(tracks)} role tracks (+{yt_added} YT), {len(win_arr):,} 32-frame windows", flush=True)
     return tracks, win_arr
 
 

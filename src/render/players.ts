@@ -5,6 +5,7 @@ import { type Player, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import { BatBlur } from "./batblur.ts";
+import { BowlingController, type BowlingDeliveryOptions } from "./bowling.ts";
 import { LifeController, type LifeRole } from "./life.ts";
 import {
 	Arms,
@@ -27,6 +28,7 @@ import {
 } from "./motion.ts";
 import { FLESH, fleshy, Muscles } from "./muscle.ts";
 import { NeuralMotion } from "./neural.ts";
+import { applyPersonality, type PlayerPersonality, personalityOf } from "./personality.ts";
 import type { Quality } from "./quality.ts";
 import { type BatImpactOptions, type DiveImpactOptions, ReactionController } from "./reaction.ts";
 import { cloth, eye, type FoldBones, hair, SHADOW_ONLY, skin, teamTint } from "./shading.ts";
@@ -634,6 +636,8 @@ export interface PlayOptions {
 	through?: number;
 	/** Delivery height, optional clip-space line, and how far the feet have stepped across the crease. */
 	stroke?: { height: number; line?: number; step: THREE.Vector3 };
+	/** Bowling style, variation, effort, and length driving the Bowling MANN controller. */
+	delivery?: BowlingDeliveryOptions;
 	/** World position of a planned catch and its time within the clip. */
 	receive?: { point: THREE.Vector3; grab: number };
 	/** Look at a specific point instead of tracking the ball. */
@@ -692,6 +696,8 @@ export class Actor {
 	/** Size against the 1.80 m model. */
 	readonly stature: number;
 	readonly width: number;
+	/** Deterministic per-player motion personality (backlift, stance, arm slot, cadence). */
+	readonly personality: PlayerPersonality;
 	heading = 0;
 	hidden = false;
 	/** Current clip and its local time. */
@@ -715,6 +721,7 @@ export class Actor {
 	private readonly feet = new Footing();
 	private readonly reaction = new ReactionController();
 	private readonly lifeModel: LifeController;
+	private readonly bowlingModel = new BowlingController();
 	private readonly inertia: Inertia;
 	private readonly flaps: Flap[];
 	private readonly muscles: Muscles;
@@ -785,6 +792,7 @@ export class Actor {
 		const pDim = kit.neural?.phaseDim ?? 12;
 		this.phase = new Float32Array(pDim);
 		this.targetPhase = new Float32Array(pDim);
+		this.personality = personalityOf(parts.player, this.seed);
 		const lifeRole: LifeRole =
 			this.costume === "batter" ? 1 : this.costume === "keeper" ? 2 : this.costume === "umpire" ? 3 : 0;
 		this.lifeModel = new LifeController(lifeRole, this.seed);
@@ -1119,6 +1127,8 @@ export class Actor {
 		this.applyNeural(info, dt);
 		if (info.speed && Math.abs(this.stride - 1) > 0.015) this.kit.legs.stretch(this.pose, this.stride);
 		if (this.flips(this.clip)) mirror(this.pose, this.kit.rig);
+		// Before the blend, which would otherwise not smooth these over from clip to clip.
+		this.character(this.pose, this.clip, this.time, this.options.delivery);
 		this.inertia.apply(this.pose, dt);
 		this.settle(dt);
 		if (!info.loop && this.time >= info.duration - 0.02 && !this.finished) {
@@ -1228,6 +1238,30 @@ export class Actor {
 		this.transitionAge += dt;
 	}
 
+	/** The player's own way of standing, batting and bowling this ball. */
+	private character(pose: Pose, clip: string, time: number, delivery?: BowlingDeliveryOptions) {
+		const { at, kit, lefty, personality } = this;
+		const name = this.variant(clip);
+		const { duration, events } = this.infoOf(clip);
+		const sink = applyPersonality(pose, personality, name, time, duration, events.contact, at, lefty);
+		// The knees bend, so that the feet stay on the ground.
+		if (sink) kit.legs.stretch(pose, 1, sink);
+		if (delivery) this.bowlingModel.apply(pose, name, time, duration, delivery, personality, at, lefty, kit.neural);
+	}
+
+	/** How far bowling this ball in their own way moves the hand from where the clip lets go, in metres across and up. */
+	drift(clip: string, delivery: BowlingDeliveryOptions) {
+		const { kit, lefty } = this;
+		const release = this.infoOf(clip).events.release as number;
+		const pose = new Pose(this.bones.length);
+		(kit.motions.get(this.variant(clip)) as Motion).sample(release, pose);
+		if (this.flips(clip)) mirror(pose, kit.rig);
+		const was = kit.arms.ball(pose, lefty, V());
+		this.character(pose, clip, release, delivery);
+		const { x, y } = kit.arms.ball(pose, lefty, V()).sub(was);
+		return { x: x * this.width, y: y * this.stature };
+	}
+
 	/** Layer the living details over the clip and hand the result to the bones. */
 	private settle(dt: number) {
 		const { at, pose, bones } = this;
@@ -1241,8 +1275,10 @@ export class Actor {
 		const { shake } = this.options;
 		if (shake)
 			for (const b of ["spine", "spine2", "chest"]) turn(q, at[b] as number, UP, (shake.turn * shake.weight) / 3);
-		this.lifeModel.step(dt, this.variant(this.clip), this.ambientMood, this.kit.neural);
-		this.lifeModel.apply(pose, this.variant(this.clip), at, this.lefty);
+		const clipName = this.variant(this.clip);
+		const lifeMood = clamp(this.ambientMood + this.personality.idleEnergy * 0.14, 0, 1);
+		this.lifeModel.step(dt, clipName, lifeMood, this.kit.neural);
+		this.lifeModel.apply(pose, clipName, at, this.lefty);
 		this.gaze(dt);
 		if (this.reaction.active) {
 			this.reaction.step(dt, this.kit.neural);
