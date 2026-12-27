@@ -6,6 +6,7 @@ import { type Actor, rootAt } from "../render/players.ts";
 import { CREASE_Z, STUMPS_Z } from "../sim/ballistics.ts";
 import { ALLEY, LANE } from "../sim/boundary.ts";
 import { BRAKE, FEET, type Fielder, type Play, type PlayEvent, type Race, SPRAWL, type Spill } from "../sim/play.ts";
+import { Dodge, Official, passing } from "./official.ts";
 import { Follower, type Stage } from "./stage.ts";
 
 interface Act {
@@ -92,6 +93,8 @@ const PROUD: Record<string, { clip: string; at: number; from?: number; keeper?: 
 };
 /** Fielders whose place is within this many metres of the striker's stumps go for a low one on reflex. */
 const CLOSE = 18;
+/** Metres from the bat within which there is no time to do anything about a hard hit. */
+export const CLOSE_IN = 8;
 /** What joins a pick-up to a throw, and the seconds after the ball is in the hand at which it takes over. */
 const GATHERS: Record<string, { name: string; at: number }> = {
 	pickup_run: { name: "run", at: 0.08 },
@@ -211,6 +214,8 @@ export class LivePlay {
 	private runningNow = false;
 	private culprit?: State;
 	private struck = 0;
+	private readonly official?: Official;
+	private readonly dodge?: Dodge;
 
 	constructor(
 		stage: Stage,
@@ -221,6 +226,7 @@ export class LivePlay {
 		drawn: THREE.Vector3,
 		backing = new BackingUp(stage.batter(nonStriker.id)),
 		dew = 0,
+		umpire?: Actor,
 	) {
 		this.stage = stage;
 		this.play = play;
@@ -240,6 +246,23 @@ export class LivePlay {
 			{ who: "nonStriker", body: new Follower(stage.batter(nonStriker.id)), lane: 1.28 * side },
 		];
 		this.ballOffset.copy(drawn).sub(new THREE.Vector3(play.ball.p.x, play.ball.p.y, play.ball.p.z));
+		this.official = umpire && new Official(umpire, play);
+		const at = passing(play.path, backing.actor.group.position);
+		this.dodge = at && new Dodge(backing.actor, at);
+		this.cower();
+	}
+
+	/** Hit hard past somebody right by the bat, who has no chance of a catch: they can only turn their head away. */
+	private cower() {
+		const { path, ball } = this.play;
+		for (const { f, actor } of this.states) {
+			if (f.role !== "field" || f.plan || dist2d(f, ball.p) > CLOSE_IN) continue;
+			const by = passing(path, f, 2);
+			if (!by || by.at > 0.5) continue;
+			// Away from the ball, as seen from where they are facing.
+			const left = (ball.p.x - f.x) * Math.cos(actor.heading) - (ball.p.z - f.z) * Math.sin(actor.heading);
+			actor.duckBouncer(0.75, left > 0 ? 1 : -1);
+		}
 	}
 
 	/** Step the simulation and the picture together, and hand back what happened. */
@@ -268,6 +291,7 @@ export class LivePlay {
 			}
 		}
 		this.drawRunners(gdt);
+		this.official?.step(play, gdt);
 		this.drawBall(gdt);
 		return events;
 	}
@@ -914,6 +938,7 @@ export class LivePlay {
 			for (const r of this.runners) r.body.resync(r.lane, z[r.who]);
 		}
 		if (!this.runningNow) {
+			this.dodge?.step(play.t);
 			// Wait on the partner's call, and go back once there is nothing in it.
 			if (this.struck > 0.9 && (play.holder || play.boundary || play.caught)) this.backing.back(dt);
 			else this.backing.wait(dt);
@@ -959,7 +984,14 @@ export class LivePlay {
 				}
 				bias = start - play.runnerZ(wait)[r.who];
 			}
+			const { x } = p;
 			r.body.follow(r.lane, z[r.who], dir > 0 ? 0 : Math.PI, dt, 3.4, 9, bias);
+			if (r.who === "nonStriker" && this.dodge && play.t < this.dodge.to + 0.08) {
+				// Off for a run or not, they get clear of the ball first, and into their lane once it is by.
+				p.x = x;
+				this.dodge.step(play.t);
+				r.body.resync(r.lane, z[r.who]);
+			}
 			if (play.running && !play.turning) {
 				actor.play("bat_run", { fade: 0.16, speed: 0.95 });
 				if (tight) continue;
@@ -1026,6 +1058,7 @@ export class LivePlay {
 	/** The ball is dead: everyone stops running and the holder keeps hold of it. */
 	settle() {
 		this.stage.ballHolder = this.inHand?.actor;
+		this.official?.settle();
 		const near = this.nearest();
 		for (const { actor } of this.states)
 			if (actor === this.culprit?.actor && /ready|idle|walk|throw|jog/.test(actor.clip))

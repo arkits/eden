@@ -1632,7 +1632,7 @@ export class Actor {
 	private sidestep(dt: number) {
 		const { crab } = this;
 		if (!crab.phase) return;
-		if (!/^bat_(stance|trigger|idle)$/.test(this.clip)) {
+		if (!/^(bat_(stance|trigger|idle|backup)|ump_idle)$/.test(this.clip)) {
 			crab.phase = 0;
 			return;
 		}

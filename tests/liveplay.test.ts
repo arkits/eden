@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { Rng } from "../src/core/math.ts";
+import { Rng, wrapAngle } from "../src/core/math.ts";
 import { type Player, TEAMS } from "../src/data/teams.ts";
 import { BackingUp, isTight, LivePlay } from "../src/game/liveplay.ts";
+import { Official, passing, sideFor } from "../src/game/official.ts";
 import type { Stage } from "../src/game/stage.ts";
 import type { Actor, ClipInfo } from "../src/render/players.ts";
 import { CREASE_Z } from "../src/sim/ballistics.ts";
-import { keeperSpot, placeField } from "../src/sim/field.ts";
+import { type FieldPreset, keeperSpot, placeField } from "../src/sim/field.ts";
 import { makeFielders, Play } from "../src/sim/play.ts";
 
 const clips = JSON.parse(readFileSync("public/models/players/anims.json", "utf8")) as Record<string, ClipInfo>;
@@ -57,6 +58,14 @@ class Puppet {
 		if (!info.loop && this.time >= info.duration - 0.02 && this.next) this.play(this.next);
 	}
 	grasp() {}
+	flinch() {}
+	ducked = 0;
+	duckBouncer() {
+		this.ducked++;
+	}
+	sidle(by: number) {
+		this.group.position.x += by;
+	}
 	retreat() {
 		this.play("walk");
 		this.retreated = true;
@@ -74,11 +83,13 @@ function watch(
 	v: { x: number; y: number; z: number },
 	seed: number,
 	see: (p: Play, f: Record<string, Puppet>) => void,
+	umpire?: Puppet,
+	field: FieldPreset = "balanced",
 ) {
 	const [ours, theirs] = [TEAMS.ind.players, TEAMS.aus.players];
 	const bowler = ours.find((p) => p.bowl) as Player;
 	const [striker, nonStriker] = theirs as [Player, Player];
-	const fielders = makeFielders(ours, bowler.id, placeField("balanced", 5, 1), keeperSpot(false, 1));
+	const fielders = makeFielders(ours, bowler.id, placeField(field, 5, 1), keeperSpot(false, 1));
 	const cast: Record<string, Puppet> = {};
 	for (const f of fielders) {
 		const a = new Puppet();
@@ -107,12 +118,15 @@ function watch(
 		bowler.id,
 		ball.position,
 		new BackingUp(off as unknown as Actor),
+		0,
+		umpire as unknown as Actor,
 	);
 	const all = { ...cast, striker: on, nonStriker: off };
 	for (let i = 0; i < 1500 && !play.dead; i++) {
 		live.update(1 / 60);
 		see(play, all);
 		for (const a of Object.values(all)) a.step(1 / 60);
+		umpire?.step(1 / 60);
 	}
 	live.settle();
 	return { play, all };
@@ -230,6 +244,79 @@ test("catches use the leap, the scoop and the long hold on the ground, and end i
 	for (const c of ["catch_leap", "catch_scoop", "catch_prone_hold"]) expect(seen).toContain(c);
 }, 120_000);
 
+/** Metres between a ball and somebody standing in its way, at its nearest. */
+const nearest = (v: { x: number; y: number; z: number }, umpire: Puppet, dodge: boolean) => {
+	const fielders = makeFielders(TEAMS.ind.players, "ind-9", placeField("balanced", 5, 1), keeperSpot(false, 1));
+	const play = new Play({ rng: new Rng(3), from: { x: 0, y: 0.6, z: 8.5 }, v, fielders, autoRun: -5 });
+	const official = new Official(umpire as unknown as Actor, play);
+	// Somebody may cut it off, but nobody waits to find out.
+	const { path } = play;
+	let least = Infinity;
+	for (let i = 0; i < 90; i++) {
+		play.update(1 / 60);
+		if (dodge) official.step(play, 1 / 60);
+		const { x, z } = umpire.group.position;
+		const ball = path.find((s) => s.t >= play.t);
+		if (ball) least = Math.min(least, Math.hypot(ball.x - x, ball.z - z));
+	}
+	return least;
+};
+
+test("an umpire gets out of the way of a ball hit straight back, and ducks under a high one", () => {
+	for (const [x, vx] of [
+		[-0.7, -0.9],
+		[0.7, 0.9],
+		[-0.7, -0.6],
+	] as const)
+		for (const up of [1, 5]) {
+			const stand = () => {
+				const u = new Puppet();
+				u.clip = "ump_idle";
+				u.group.position.set(x, 0, -13.1);
+				return u;
+			};
+			const v = { x: vx, y: up, z: -28 };
+			expect(nearest(v, stand(), false)).toBeLessThan(0.4);
+			const u = stand();
+			expect(nearest(v, u, true)).toBeGreaterThan(0.6);
+			expect(u.ducked).toBe(up > 1 ? 1 : 0);
+		}
+	const { path } = new Play({
+		rng: new Rng(3),
+		from: { x: 0, y: 0.6, z: 8.5 },
+		v: { x: 12, y: 1, z: -24 },
+		fielders: [],
+	});
+	expect(passing(path, { x: -0.7, z: -13.1 })).toBeUndefined();
+});
+
+test("the umpire goes to the side for a run, facing the wicket, and never stands under the throw", () => {
+	const rng = new Rng(8);
+	let ran = 0;
+	for (let i = 0; i < 40; i++) {
+		const umpire = new Puppet();
+		umpire.clip = "ump_idle";
+		umpire.group.position.set(-0.7, 0, -13.1);
+		const { play } = watch(spray(rng, [10, 24], [-1, 3]), 700 + i, () => {}, umpire);
+		const { x, z } = umpire.group.position;
+		if (!play.runs) continue;
+		ran++;
+		expect(Math.abs(x)).toBeGreaterThan(2.5);
+		expect(umpire.clip).not.toMatch(/^(walk|jog)$/);
+		if (Math.abs(x) < 5.3) continue;
+		const to = Math.atan2(-x, -10.06 - z);
+		expect(Math.abs(wrapAngle(umpire.heading - to))).toBeLessThan(0.35);
+	}
+	expect(ran).toBeGreaterThan(10);
+	// Coming in flat along the crease from square, the throw needs that side of the pitch.
+	const from = (x: number, z: number) =>
+		sideFor({ holder: { x, z }, ball: { p: { x, y: 0, z } } } as unknown as Play).x;
+	expect(from(40, -9.5)).toBeLessThan(0);
+	expect(from(-40, -9.5)).toBeGreaterThan(0);
+	expect(from(30, 30)).toBeGreaterThan(0);
+	expect(from(-30, 30)).toBeLessThan(0);
+});
+
 test("a fielder drifting back under a high ball keeps facing it", () => {
 	const rng = new Rng(21);
 	let seen = 0;
@@ -248,4 +335,58 @@ test("a fielder drifting back under a high ball keeps facing it", () => {
 		});
 	}
 	expect(seen).toBeGreaterThan(30);
+});
+
+test("a non-striker gets clear of a ball hit straight at them, even when they are off for a run", () => {
+	let ran = 0;
+	for (const [vx, up, vz] of [
+		[-2.4, 1, -28],
+		[-2.4, 4, -28],
+		[-2.1, 1, -28],
+		[-2.8, 1, -28],
+		[-1.7, 1, -20],
+		[-1.5, 2, -17],
+	] as const) {
+		let least = Infinity;
+		const v = { x: vx, y: up, z: vz };
+		const { all } = watch(v, 5, (p, f) => {
+			if (p.t > 1.5) return;
+			if (p.running && p.t < 0.6) ran++;
+			const { x, z } = (f.nonStriker as Puppet).group.position;
+			const { path } = p;
+			const i = path.findIndex((s) => s.t >= p.t);
+			const [a, b] = [path[i - 1], path[i]];
+			if (!a || !b) return;
+			const k = (p.t - a.t) / (b.t - a.t);
+			least = Math.min(least, Math.hypot(a.x + (b.x - a.x) * k - x, a.z + (b.z - a.z) * k - z));
+		});
+		expect.soft(least, `${vx} ${up} ${vz}`).toBeGreaterThan(0.6);
+		expect.soft((all.nonStriker as Puppet).ducked, `${vx} ${up} ${vz}`).toBe(up === 4 ? 1 : 0);
+	}
+	expect(ran).toBeGreaterThan(0);
+});
+
+test("those right by the bat turn away from a ball hit hard past them, unless they are going for it", () => {
+	const seen = (vx: number, vz: number) => {
+		let going: string[] | undefined;
+		const { play, all }: { play: Play; all: Record<string, Puppet> } = watch(
+			{ x: vx, y: 2, z: vz },
+			5,
+			(p) => {
+				going ??= p.fielders.filter((f) => f.plan).map((f) => f.home.name);
+			},
+			undefined,
+			"spinTrap",
+		);
+		const ducked = play.fielders.filter((f) => (all[f.player.id] as Puppet).ducked).map((f) => f.home.name);
+		return { going, ducked };
+	};
+	for (const v of [22, 24, 26, 30, 34])
+		for (const way of [1, -1]) {
+			const { going, ducked } = seen(v * way, -9);
+			const who = way > 0 ? "Silly point" : "Short leg";
+			expect(ducked).toEqual(going?.includes(who) ? [] : [who]);
+		}
+	expect(seen(30, -9).ducked).toEqual(["Silly point"]);
+	expect(seen(0, 26).ducked).toEqual([]);
 });

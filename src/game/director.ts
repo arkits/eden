@@ -1789,6 +1789,7 @@ export class Director {
 			stage.ball.position,
 			s.backing,
 			dew(m, this.venue),
+			stage.umpires.main,
 		);
 		// Match the sound and feedback to the force of the stroke, before the soft ball absorbs it.
 		const speed = Math.hypot(c.v?.x ?? 0, c.v?.z ?? 0) / (this.alley ? STREET_PACE : 1);
