@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { AudioDesk } from "../audio/audio.ts";
+import { type AudioDesk, matchTension } from "../audio/audio.ts";
 import { type Line, versus } from "../audio/lines.ts";
 import { clamp, damp, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import { approachSpeed, battingStyle, type RunUp, runUp, timeToRelease } from "../data/styles.ts";
@@ -84,6 +84,7 @@ import { BackingUp, bailsOff, DOWN, LivePlay } from "./liveplay.ts";
 import { Opening, type Scene } from "./opening.ts";
 import { standFor } from "./pairs.ts";
 import { Farewell, Rejoicing, Triumph } from "./rejoice.ts";
+import { ReplayView, rampRate } from "./replayView.ts";
 import { drawScreens } from "./scoreboard.ts";
 import { STANCE_Z, type Stage } from "./stage.ts";
 import { pickStrip, type Strip } from "./strips.ts";
@@ -256,6 +257,10 @@ export class Director {
 	private midOver = false;
 	/** The ball being bowled or just finished. */
 	private scene?: BallScene;
+	/** The ball in the recording. */
+	private filmed?: BallScene;
+	/** Open while the player goes back over the last ball. */
+	private view?: ReplayView;
 	private onAction?: (a: Action) => void;
 	/** Where the main camera is in its zoom. */
 	private moment: Moment = { toRelease: 0 };
@@ -340,9 +345,37 @@ export class Director {
 		const step = Math.min(dt, 0.05);
 		const gdt = this.clock.tick(step);
 		const real = this.clock.paused ? 0 : step;
-		this.stage.update(gdt, real);
-		if (draw) this.stage.render(gdt, real || 0.0001);
+		if (this.view) {
+			// The crowd and the ball turn at the speed of the replay. Only the camera is live.
+			const by = this.view.tick(step);
+			this.stage.update(0, by);
+			if (draw) this.stage.render(by, step);
+		} else {
+			this.stage.update(gdt, real);
+			if (draw) this.stage.render(gdt, real || 0.0001);
+		}
 		this.audio.update(step, this.stage.mood);
+	}
+
+	/** There is a ball to look back at. */
+	get replayable() {
+		return this.filmed !== undefined && this.stage.replayable;
+	}
+	/** Let the player go back over the last ball while the match is paused. */
+	async review() {
+		const { filmed: s, stage, hud, input } = this;
+		if (!s || !this.replayable || this.view) return;
+		this.view = new ReplayView({
+			stage,
+			root: hud.root,
+			batter: s.batActor,
+			side: s.side,
+			main: () => this.mainAt(s.arm),
+			// A stick moves around the controls instead.
+			aim: () => (input.device === "keys" ? input.aim() : { x: 0, y: 0 }),
+		});
+		await this.view.closed;
+		this.view = undefined;
 	}
 
 	/** Hold for a moment. The player can skip ahead. */
@@ -371,6 +404,9 @@ export class Director {
 		const rr = m.requiredRate;
 		const tight = rr !== undefined && late > 0.6 ? clamp(1 - Math.abs(rr - 9.5) / 9, 0, 1) * 0.4 : 0;
 		this.stage.mood = clamp(0.2 + late * 0.22 + tight, 0, 0.9);
+		const { ballsLeft, runsNeeded: needed } = m;
+		const tension = matchTension({ ballsLeft, balls: i.maxOvers * 6, wicketsLeft: i.maxWickets - i.wickets, needed });
+		this.audio.setTension(this.o.venue, tension);
 	}
 	private excite(level: number, seconds = 4) {
 		this.stage.stadium.crowd.excite(level, seconds);
@@ -946,6 +982,7 @@ export class Director {
 
 		// ---- run-up
 		stage.record();
+		this.filmed = s;
 		const b = s.bowlerActor;
 		const { rate, lean } = s.runUp;
 		const release = b.infoOf(s.clip).events.release as number;
@@ -1052,6 +1089,7 @@ export class Director {
 		const d = bowl(this.rng, s.bowler, plan, conditions(m, this.venue), s.from);
 		stage.field.scuffPitch(s.from.x, -CREASE_Z - 0.15, "footmark");
 		stage.recorder.mark("release");
+		if (bowlSpec) this.audio.exertion(bowlSpec.pace, plan.effort);
 		this.clocked(s, d).catch(() => {});
 		this.followThrough(s);
 		return this.flight(s, d);
@@ -1471,9 +1509,7 @@ export class Director {
 			if (c.quality === "edge" || c.quality === "mistimed") s.batActor.flinch(0.7);
 		}
 		if (loose) audio.sfx("pad", loose.off === "legbye" ? 1 : 0.4);
-		else if (nick) audio.sfx("bat_edge", 1 - 0.6 * nick.doubt);
-		else if (speed > 21) audio.sfx("bat_hard", clamp(speed / 34, 0.55, 1));
-		else audio.sfx("bat_soft", 0.8);
+		else audio.batImpact(c.quality, speed, nick && 1 - 0.6 * nick.doubt);
 		if (human && !loose)
 			this.input.rumble(
 				clamp(speed / 40, 0.1, 0.9),
@@ -1874,7 +1910,7 @@ export class Director {
 		if (how === "bowled" || how === "playedOn") {
 			const end = path[Math.round(zAt(STUMPS_Z - 0.04) * 480)] as Vec3;
 			if (how === "playedOn") {
-				audio.sfx("bat_edge", 0.9);
+				audio.batImpact("edge", d.kmh / 3.6, 0.9);
 				s.batActor.reactToImpact({
 					quality: "edge",
 					exitVelocity: { x: 0, y: -2, z: 6 },
@@ -1990,6 +2026,7 @@ export class Director {
 			return this.livePlay(s, d, c, at, { off: wide ? "wide" : "bye", v: pastKeeper(rng, d), past: gloves });
 		}
 		audio.sfx("catch", 0.7);
+		if (!take.dive) audio.glovePop(d.kmh);
 		clock.scale = 1;
 
 		if (asks || how === "stumped") {
@@ -2635,10 +2672,11 @@ export class Director {
 		await this.beat(2.4);
 	}
 
-	/** A moment in the recording at one steady speed, framed for where everyone stood right on it. */
-	private slowly(shot: () => Shot, mark: string, before: number, after: number, pace = 0.35): Angle {
+	/** Slowing right down for a moment in the recording, framed for where everyone stood on it. `peak` if that is another. */
+	private slowly(shot: () => Shot, mark: string, before: number, after: number, peak = mark): Angle {
 		const { recorder } = this.stage;
 		const at = recorder.at(mark) ?? recorder.at("contact") ?? 0;
+		const peaks = [recorder.at(peak) ?? at];
 		return {
 			shot: () => {
 				recorder.pose(at);
@@ -2646,7 +2684,7 @@ export class Director {
 			},
 			from: at - before,
 			to: at + after,
-			rate: () => pace,
+			rate: (t) => rampRate(t, peaks),
 		};
 	}
 	/** The stroke, or the catch if `who` had a hand in one, from one of these places. Never the same twice running. */
@@ -2662,7 +2700,7 @@ export class Director {
 			const side = this.dice.pick([0.8, -0.8]);
 			const shot = () => shots.low(this.sightline(at(), a.heading + side, 4.6, [a]), at, 4.6);
 			// A relay on the rope is worth seeing from the lob.
-			return recorder.at("lob") ? this.slowly(shot, "lob", 0.8, 1.9, 0.5) : this.slowly(shot, "moment", 0.8, 0.65);
+			return recorder.at("lob") ? this.slowly(shot, "lob", 0.8, 1.9, "moment") : this.slowly(shot, "moment", 0.8, 0.65);
 		}
 		// The lens stacks bowler, batter and keeper up against the far stand.
 		const side = place === "side";
@@ -2674,7 +2712,7 @@ export class Director {
 		if (place !== "chase") return this.slowly(() => shots.low(from(), () => middle, width), "contact", 0.5, 0.75);
 		const gone = () => (stage.replayAt ?? 0) - (recorder.at("contact") ?? 0);
 		const after = { ball: () => ball.position, gone };
-		return this.slowly(() => shots.low(from(), () => middle, width, after), "contact", 0.85, 2.5, 1);
+		return this.slowly(() => shots.low(from(), () => middle, width, after), "contact", 0.85, 1.6);
 	}
 	/** Level with the crease from the rope, for a run-out or a stumping. */
 	private atCrease(end: 1 | -1, mark: string, width: number, side: 1 | -1): Angle {
@@ -2700,7 +2738,7 @@ export class Director {
 				),
 			from: (recorder.at("release") ?? contact - 0.6) - 0.18,
 			to: leave + 0.85,
-			rate: () => 0.37,
+			rate: (t) => rampRate(t, [leave]),
 		};
 	}
 
@@ -2986,6 +3024,7 @@ export class Director {
 		const { stage, hud, audio, match: m } = this;
 		const w = result.winner as TeamId;
 		this.o.watch?.finished(m, result, this.played);
+		audio.setTension(this.o.venue, 0);
 		this.endSkip();
 		void audio.music("sting_win");
 		audio.say(`win_${w}`, 4);

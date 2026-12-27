@@ -656,6 +656,132 @@ kbd {
 	color: var(--ink);
 }
 
+/* Instant replay */
+.filming > :not(.film) {
+	visibility: hidden;
+}
+.panel.film {
+	padding: 0;
+	background: none;
+	place-items: end stretch;
+	overflow: hidden;
+	touch-action: none;
+	animation: none;
+	cursor: grab;
+}
+.film:active {
+	cursor: grabbing;
+}
+.film.bare {
+	cursor: none;
+}
+.film.bare .desk {
+	display: none;
+}
+.film .unhide {
+	position: absolute;
+	inset: 0 0 auto;
+	text-align: center;
+	pointer-events: none;
+}
+.film .unhide button {
+	position: absolute;
+	opacity: 0;
+	pointer-events: none;
+}
+.film .unhide p {
+	display: inline-block;
+	margin-top: calc(max(calc(var(--u) * 2), env(safe-area-inset-top)));
+	padding: calc(var(--u) * 0.5) calc(var(--u) * 1.4);
+	background: #07130dd0;
+	font-weight: 600;
+	animation: tip 2.2s forwards;
+}
+@keyframes tip {
+	75% {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+		visibility: hidden;
+	}
+}
+.film .desk {
+	display: grid;
+	gap: calc(var(--u) * 0.8);
+	padding: calc(var(--u) * 1.2) max(calc(var(--u) * 2.4), env(safe-area-inset-right))
+		max(calc(var(--u) * 1.4), env(safe-area-inset-bottom)) max(calc(var(--u) * 2.4), env(safe-area-inset-left));
+	background: #07130de0;
+	cursor: default;
+}
+.film .line,
+.film .row {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 0.8) calc(var(--u) * 2.4);
+}
+.film .row {
+	flex-wrap: wrap;
+	justify-content: space-between;
+}
+.film .track {
+	position: relative;
+	flex: 1;
+	display: grid;
+}
+.film .track input {
+	appearance: none;
+	margin: 0;
+	height: 32px;
+	background: linear-gradient(var(--ink-3), var(--ink-3)) center / 100% 6px no-repeat;
+	cursor: pointer;
+}
+.film .track input::-webkit-slider-thumb {
+	appearance: none;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: var(--gold);
+}
+.film .track input::-moz-range-thumb {
+	width: 18px;
+	height: 18px;
+	border: 0;
+	border-radius: 50%;
+	background: var(--gold);
+}
+/* The knob stops half its width from either end. */
+.film .track i {
+	position: absolute;
+	left: calc(9px + (100% - 18px) * var(--at));
+	top: 7px;
+	bottom: 7px;
+	width: 2px;
+	margin-left: -1px;
+	background: var(--ivory);
+	pointer-events: none;
+}
+.film output {
+	font-weight: 600;
+	min-width: 8em;
+	text-align: right;
+}
+.film .opts button {
+	font-size: calc(var(--u) * 1.8);
+	padding: calc(var(--u) * 0.5) calc(var(--u) * 1.2);
+	min-height: 34px;
+}
+.film .opts button:not([aria-pressed="true"], :hover) {
+	background: var(--ink-3);
+}
+.film .play {
+	min-width: 4.6em;
+}
+.film .opts button.leave:not(#_) {
+	background: var(--gold);
+	color: var(--ink);
+}
+
 /* Ball tracking */
 .drs {
 	position: absolute;

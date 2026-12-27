@@ -336,6 +336,13 @@ export class World {
 		this.focusRadius = radius;
 	}
 
+	/** Remember where the focus is. Call what this returns to go back to it. */
+	keepFocus() {
+		const { x, z } = this.focus;
+		const radius = this.focusRadius;
+		return () => this.setFocus(x, z, radius);
+	}
+
 	/** Shallow depth of field for close-ups and replays. Pass undefined to switch it off. */
 	setDof(target?: THREE.Vector3) {
 		if (!this.dof) return;
