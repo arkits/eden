@@ -164,6 +164,8 @@ export class TemporalScenePass extends Pass {
 				gl_FragColor = vec4(clamp(sharp, min(c, min(min(n, s), min(e, w))), max(c, max(max(n, s), max(e, w)))), 1.0);
 			}`,
 	});
+	/** Puts the backdrop back under the players, as the first thing drawn along with them. */
+	private readonly under: THREE.Mesh;
 	private past = this.picture();
 	private next = this.picture();
 	/** Frames since the last cut. */
@@ -186,9 +188,15 @@ export class TemporalScenePass extends Pass {
 		this.eye = camera;
 		this.smears = smears;
 		this.needsSwap = false;
-		this.needsDepthTexture = true;
-		this.needsDepthBlit = true;
 		this.fullscreenMaterial = this.resolve;
+		// One triangle, twice as big as the screen, as two would have a seam.
+		const cover = new THREE.BufferGeometry();
+		cover.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+		this.under = new THREE.Mesh(cover, this.copy);
+		this.under.frustumCulled = false;
+		this.under.renderOrder = Number.NEGATIVE_INFINITY;
+		this.under.visible = false;
+		scene.add(this.under);
 		camera.layers.mask = EVERYTHING;
 	}
 
@@ -241,8 +249,12 @@ export class TemporalScenePass extends Pass {
 
 		eye.layers.set(BACKDROP);
 		renderer.setRenderTarget(target);
-		renderer.clear(true, true, false);
+		// Let it clear for itself, after the shadow maps. Cleared any sooner, the whole buffer with all its samples has
+		// to be written to memory and read back round them.
+		renderer.autoClear = true;
+		target.storeMultisampledDepthBuffer = true;
 		renderer.render(world, eye);
+		renderer.autoClear = false;
 		e[8] = e8;
 		e[9] = e9;
 
@@ -256,16 +268,19 @@ export class TemporalScenePass extends Pass {
 		renderer.render(this.scene, this.camera);
 		[this.past, this.next] = [this.next, this.past];
 
-		// Back into the same buffer, over the backdrop's own colours but keeping its depth.
+		// Back into the same buffer, over the backdrop's own colours but keeping its depth. It goes in with the players:
+		// each time drawing stops, every sample is averaged down again, and that takes longer than most of the drawing.
 		const c = this.copy.uniforms as Record<string, THREE.IUniform>;
 		if (c.tPicture) c.tPicture.value = this.past.texture;
 		// The share of the last frame's movement the shutter was open for. There is nothing to go by after a cut.
 		if (c.uSmear) c.uSmear.value = this.smears && this.age > 1 && dt > 0 ? Math.min(1, SHUTTER / dt) : 0;
 		// Without the half-pixel shift, which is no movement of the camera's.
 		c.uToPast?.value.copy(now).invert().premultiply(was.view);
-		this.fullscreenMaterial = this.copy;
+		this.under.visible = true;
 		renderer.setRenderTarget(target);
-		renderer.render(this.scene, this.camera);
+		// Nothing of this is kept, and saying so saves reading it back.
+		renderer.clear(true, false, false);
+		target.storeMultisampledDepthBuffer = false;
 
 		eye.layers.set(0);
 		const { shadowMap } = renderer;
@@ -273,6 +288,7 @@ export class TemporalScenePass extends Pass {
 		const { matrixWorldAutoUpdate } = world;
 		shadowMap.autoUpdate = world.matrixWorldAutoUpdate = false;
 		renderer.render(world, eye);
+		this.under.visible = false;
 		shadowMap.autoUpdate = autoUpdate;
 		world.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
 		eye.layers.mask = EVERYTHING;

@@ -1,9 +1,7 @@
-import { N8AOPostPass } from "n8ao";
 import {
 	BlendFunction,
 	BloomEffect,
 	Effect,
-	EffectComposer,
 	EffectPass,
 	SMAAEffect,
 	SMAAPreset,
@@ -13,9 +11,11 @@ import {
 import * as THREE from "three";
 import { damp, lerp, smoothstep } from "../core/math.ts";
 import { VENUES, type VenueId } from "../data/venues.ts";
+import { Ambient } from "./ambient.ts";
 import { texturesOf } from "./assets.ts";
 import { Dissolve } from "./dissolve.ts";
 import { Focus } from "./focus.ts";
+import { Pipeline } from "./pipeline.ts";
 import type { Quality } from "./quality.ts";
 import { shadowProxies, softShadowEdges } from "./shading.ts";
 import { sky } from "./sky.ts";
@@ -89,7 +89,7 @@ export class World {
 	/** Light from all round, made from a small copy of the sky. */
 	private environment?: THREE.WebGLRenderTarget;
 	private reflection?: Stadium["reflection"];
-	private readonly composer: EffectComposer;
+	private readonly composer: Pipeline;
 	private readonly picture: TemporalScenePass;
 	private readonly mixer = new Dissolve();
 	/** Contact shade fades out where it would be only a few pixels wide, as it flickers there. */
@@ -138,31 +138,27 @@ export class World {
 		renderer.info.autoReset = false;
 		this.dpr = Math.min(devicePixelRatio, quality.maxDpr);
 
-		this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
-		// Only the buffer the scene is drawn into needs several samples. The effects after it do not.
-		const { inputBuffer } = this.composer;
-		inputBuffer.samples = Math.min(quality.msaa, renderer.capabilities.maxSamples);
-		inputBuffer.dispose();
+		this.composer = new Pipeline(renderer, quality.msaa);
 		this.picture = new TemporalScenePass(this.scene, this.camera, quality.name !== "low");
-		this.composer.addPass(this.picture);
+		this.composer.add(this.picture);
 		if (quality.ao) {
 			const fade = new THREE.Scene();
 			fade.fog = this.shade;
-			const ao = new N8AOPostPass(fade, this.camera, 1, 1);
+			const ao = new Ambient(fade, this.camera);
 			ao.configuration.aoRadius = 0.7;
 			ao.configuration.distanceFalloff = 0.6;
 			ao.configuration.intensity = 2.6;
 			ao.configuration.halfRes = true;
 			ao.configuration.gammaCorrection = false;
 			ao.setQualityMode(quality.name === "ultra" ? "High" : "Low");
-			this.composer.addPass(ao);
+			this.composer.add(ao);
 		}
 		if (quality.dof) {
 			const effect = new Focus(this.camera, BLUR_SCALE);
 			const pass = new EffectPass(this.camera, effect);
 			pass.enabled = false;
 			this.dof = { effect, pass };
-			this.composer.addPass(pass);
+			this.composer.add(pass);
 		}
 		const effects: Effect[] = [];
 		if (quality.bloom)
@@ -177,8 +173,8 @@ export class World {
 				}),
 			);
 		effects.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }), new BroadcastEffect(this.night));
-		this.composer.addPass(new EffectPass(this.camera, ...effects));
-		this.composer.addPass(
+		this.composer.add(new EffectPass(this.camera, ...effects));
+		this.composer.add(
 			new EffectPass(
 				this.camera,
 				new SMAAEffect({ preset: quality.name === "low" ? SMAAPreset.LOW : SMAAPreset.HIGH }),
@@ -390,7 +386,7 @@ export class World {
 		const { renderer } = this;
 		// A shader is built for the colours of the target it draws into, and the match is drawn into this buffer, not
 		// straight on to the canvas. Only starting the work looks at the target. The rest is waiting.
-		renderer.setRenderTarget(this.composer.inputBuffer);
+		renderer.setRenderTarget(this.composer.scene);
 		const ready = renderer.compileAsync(this.scene, this.camera);
 		renderer.setRenderTarget(null);
 		await ready;
