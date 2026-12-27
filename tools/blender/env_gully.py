@@ -212,9 +212,21 @@ def cinema(end):
     for y in [8, 11.5]:
         box(wall, (0, y, 93.3), (16, 0.35, 3.7), ivory)
         box("M_LightStrip", (0, y, 91.42), (16, 0.16, 0.09), "ffb736")
-    box(paint, (0, 9.76, 92.6), (12.2, 3.3, 2.26), dark)
-    uv = [((end + 0.02 + u * 0.96) / 2, 0.51 + v * 0.23) for u, v in env.UV]
-    panel("M_Signs", 0, 9.76, 91.4, 12.1, 3.19, uv=uv)
+    if end:
+        box(paint, (0, 9.76, 92.6), (12.2, 3.3, 2.26), dark)
+        uv = [((1.02 + u * 0.96) / 2, 0.51 + v * 0.23) for u, v in env.UV]
+        panel("M_Signs", 0, 9.76, 91.4, 12.1, 3.19, uv=uv)
+    else:
+        # Recessed timber shutters and a continuous projecting sill beneath the clock.
+        box(wall, (0, 9.76, 92.67), (13.2, 3.3, 1.44), "dca476")
+        for j in range(-3, 4):
+            x = 1.82 * j
+            box(wall, (x, 9.66, 91.86), (1.57, 2.53, 0.28), ivory)
+            panel(paint, x, 9.66, 91.71, 1.32, 2.29, dark)
+            for k in range(12):
+                box(paint, (x, 8.63 + 0.184 * k, 91.68), (1.26, 0.13, 0.12), "396864")
+            box(paint, (x, 9.66, 91.59), (0.09, 2.28, 0.13), env.deep)
+        box(wall, (0, 8.37, 91.73), (13.4, 0.18, 0.71), ivory)
     rod(paint, (0, 16, 93.5), (0, 16, 93.01), 2.34, dark, 40, True)
     rod("M_LightStrip", (0, 16, 93.01), (0, 16, 92.96), 2.12, "ffe3b1", 40, True)
     for j in range(12):

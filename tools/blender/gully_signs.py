@@ -35,12 +35,10 @@ for i, (title, subtitle, bg, ink) in enumerate(shops):
     pen.text((x + 256, y + 92), subtitle, "#" + ink, local, anchor="mm")
 for i, title in enumerate(("HOME", "AWAY")):
     pen.text((1280 + 512 * i, 448), title, "white", english, anchor="mm")
-for i, title in enumerate(("GULLY", "REGAL")):
-    x = 512 + 1024 * i
-    pen.rectangle((x - 512, 512, x + 511, 767), "#852221", outline="#f3b642", width=16)
-    pen.text(
-        (x, 630), "  ".join(title), "#ffefa3", ImageFont.truetype("DejaVuSans-Bold.ttf", 158), anchor="mm"
-    )
+pen.rectangle((1024, 512, 2047, 767), "#852221", outline="#f3b642", width=16)
+pen.text(
+    (1536, 630), "  ".join("REGAL"), "#ffefa3", ImageFont.truetype("DejaVuSans-Bold.ttf", 158), anchor="mm"
+)
 atlas.save(cache / "gully_signs.jpg", quality=95, subsampling=0)
 
 # Weathered limewash over the same concrete as the stands. Keep the pores and
