@@ -53,14 +53,22 @@ function mindRope(v: THREE.Vector3, at: THREE.Vector3, most: (room: number) => n
 }
 
 /** Clips that end up on the grass, so getting out of them takes a while. */
-export const DOWN = /dive|keep_take_|slide|catch_(leap|scoop|prone)/;
+export const DOWN = /dive|keep_take_|slide|catch_(leap|scoop|prone)|lie_/;
+/** What they do once a catch is safe, from `at` seconds into the clip that took it. */
+const PROUD: Record<string, { clip: string; at: number; keeper?: boolean }> = {
+	dive_L: { clip: "lie_ball_up", at: 1.05 },
+	keep_take: { clip: "keep_rise", at: 0.75, keeper: true },
+	catch_low: { clip: "keep_rise", at: 0.75, keeper: true },
+};
 /** Batters dive when they would be home, or short, by less than this many seconds. */
 const DIVE = { short: 0.45, home: 0.17 };
 /** Seconds into the dive at which the bat is at full stretch, and how far ahead of the hips its toe is then. */
 const STRETCH = 0.5;
 const REACH = 1.7;
-/** Metres from the crease at which a batter with time to spare starts to ground the bat. */
-const EASE = 3.3;
+/** Metres past the crease the bat is once it is down, for a batter with time to spare. */
+const OVER = 0.15;
+/** They come into that faster than it was recorded. */
+const HURRY = 1.4;
 
 /** One batter between the wickets. */
 interface Runner {
@@ -71,14 +79,28 @@ interface Runner {
 	 * The last strides of a run, which move the body themselves. `miss` is what is left to make up by full stretch, which
 	 * eases to `want`. `over` is how far past the crease the bat is meant to be by then.
 	 */
-	act?: { z: number; dir: number; run: number; from: number; miss: number; want: number; over?: number };
+	act?: {
+		clip: "bat_slide" | "bat_run_in" | "bat_turn";
+		/** Clip time. */
+		t: number;
+		z: number;
+		dir: number;
+		run: number;
+		from: number;
+		miss: number;
+		want: number;
+		over?: number;
+	};
 }
 
-/** The non-striker walks in with the bowler, leaves the crease as the ball does, and wanders back if there is no run. */
+/** The non-striker leans out as the bowler gathers, leaves the crease as the ball does, and wanders back if there is no run. */
 export class BackingUp {
-	/** Metres behind the crease they set off from, so that they are still in it at release. */
-	static readonly START = 1.5;
+	/** Metres behind the crease they stand, so that the bat is still behind it at release. */
+	static readonly START = 0.2;
+	/** Seconds before release at which they start to lean out. */
+	static readonly LEAD = 0.75;
 	private pace = 0;
+	private off = false;
 	readonly actor: Actor;
 	private home = false;
 	/** They have gone for a run, so there is nothing to wander back from. */
@@ -86,11 +108,13 @@ export class BackingUp {
 	constructor(actor: Actor) {
 		this.actor = actor;
 	}
-	forward(dt: number) {
-		this.actor.play("bat_walk", { fade: 0.3 });
-		this.step(1.5, dt);
+	forward() {
+		if (this.off) return;
+		this.off = true;
+		this.actor.play("bat_backup", { fade: 0.25, next: "bat_idle" });
 	}
 	wait(dt: number) {
+		if (this.actor.clip === "bat_backup") return;
 		if (this.actor.clip === "bat_walk") this.actor.play("bat_idle", { fade: 0.35 });
 		this.step(0, dt);
 	}
@@ -265,6 +289,21 @@ export class LivePlay {
 		});
 	}
 
+	/** The catch is safe, so up goes the ball. */
+	private proud({ f, actor }: State, act: Act, time: number) {
+		const next = PROUD[act.clip];
+		if (!next || time < next.at || (next.keeper && f.role !== "keeper")) return;
+		const pos = actor.group.position;
+		actor.play(next.clip, { fade: 0.3, travel: false, next: "idle" });
+		act.clip = next.clip;
+		act.grab = 0;
+		act.landed = this.play.t;
+		act.heading = actor.heading;
+		act.root.set(0, 0, 0);
+		act.carry.set(0, 0, 0);
+		act.to.copy(pos);
+	}
+
 	/** Is it going over their head too fast to get back for, or out over the rope? Then it is one hand and a leap. */
 	private leaps({ f }: State) {
 		const { act, height, again, relay } = f.plan as NonNullable<Fielder["plan"]>;
@@ -291,11 +330,15 @@ export class LivePlay {
 		const again = plan.again && /^(catch_(high|low)|keep_take)$/.test(actor.clip);
 		const high = plan.height > 1.58;
 		const leaps = this.leaps(s);
+		const parry = plan.act === "ropeLeap" || (plan.act === "parry" && plan.height > 1.9);
 		let heading = moving ? line : toBall;
 		let clip: string;
 		if (plan.act === "dive" && moving && plan.height < 0.32) {
 			clip = "slide_stop";
-		} else if (plan.act === "ropeDive" || (plan.act === "dive" && plan.height < 1.22)) {
+		} else if (plan.act === "ropeDive") {
+			clip = "rope_dive";
+			heading = line;
+		} else if (plan.act === "dive" && plan.height < 1.22) {
 			const toLeft = left > 0;
 			// The clips are mirrored a second time on a left-arm player.
 			clip = `${keeper ? "keep_take" : "dive"}_${toLeft !== actor.lefty ? "L" : "R"}`;
@@ -303,9 +346,15 @@ export class LivePlay {
 		} else if (plan.act.startsWith("pickup") && plan.height < 0.27) {
 			clip = moving ? "pickup_run" : "pickup_still";
 			if (!moving && Math.hypot(dx, dz) > 0.5) heading = line;
+		} else if (parry) {
+			// Backing away under it, to knock it down in front of them.
+			clip = "rope_parry";
+			heading = toBall;
+		} else if (plan.act === "leap") {
+			clip = "catch_leap_back";
+			heading = fallInside(plan, toBall);
 		} else if (leaps) {
 			clip = "catch_leap";
-			if (plan.act === "leap") heading = fallInside(plan, heading);
 		} else if (plan.act === "catchLow" && !plan.again && plan.height < 0.45 && !keeper) {
 			clip = "catch_scoop";
 			heading = toBall;
@@ -413,7 +462,7 @@ export class LivePlay {
 			// Keep sprinting until the final stride. A slide needs more lead-in.
 			const lead = f.plan.again
 				? Infinity
-				: f.plan.act === "dive" || this.leaps(s)
+				: f.plan.act === "dive" || f.plan.act === "ropeDive" || this.leaps(s)
 					? 0.57
 					: clamp(2.05 / Math.max(f.speed, 1), 0.33, 0.51);
 			if (f.plan.at - play.t <= lead) this.begin(s);
@@ -435,6 +484,7 @@ export class LivePlay {
 					if (actor.lefty) m.x *= -1;
 					pos.copy(m.setY(0).multiplyScalar(actor.width).applyAxisAngle(UP, act.heading)).sub(act.root).add(act.to);
 					pos.addScaledVector(act.carry, (1 - Math.exp(-5 * elapsed)) / 5);
+					if (this.inHand === s && play.caught) this.proud(s, act, time);
 				}
 			}
 			if (dt > 0) f.drawn = { vx: (pos.x - was.x) / dt, vz: (pos.z - was.z) / dt };
@@ -444,7 +494,15 @@ export class LivePlay {
 			const release = this.inHand === s ? play.releaseAt : undefined;
 			const down = DOWN.test(act.clip);
 			// See the attempt through before setting off after a ball that got away.
-			const until = !act.spilled ? 0.1 : down ? 1.35 : act.spilled === "drop" || act.spilled === "parry" ? 0.42 : 0.24;
+			const until = !act.spilled
+				? 0.1
+				: down
+					? 1.35
+					: act.clip === "rope_parry"
+						? 0.75
+						: act.spilled === "drop" || act.spilled === "parry"
+							? 0.42
+							: 0.24;
 			const missed = this.inHand !== s && play.t > act.at + until && f.plan?.at !== act.at;
 			if (
 				actor.done ||
@@ -562,8 +620,8 @@ export class LivePlay {
 					const gone = rootAt(actor.infoOf("bat_slide"), from).z * w;
 					actor.play("bat_slide", { from, fade: 0.12, travel: false, next: "bat_idle" });
 					const miss = start + end * gone - p.z;
-					r.act = { z: p.z, dir: end, run: play.runs, from, miss, want: miss, over };
-					this.strideIn(r, r.act, dt);
+					r.act = { clip: "bat_slide", t: from, z: p.z, dir: end, run: play.runs, from, miss, want: miss, over };
+					this.strideIn(r, r.act, 0);
 					continue;
 				}
 				bias = start - play.runnerZ(wait)[r.who];
@@ -571,32 +629,52 @@ export class LivePlay {
 			r.body.follow(r.lane, z[r.who], dir > 0 ? 0 : Math.PI, dt, 3.4, 9, bias);
 			if (play.running && !play.turning) {
 				actor.play("bat_run", { fade: 0.16, speed: 0.95 });
-				if (!tight && !play.wantsMore && dir * (dir * CREASE_Z - p.z) < EASE) this.ground(r, dir, dt);
+				if (tight) continue;
+				// How much further than the clip goes they are from having the bat down over the crease.
+				const info = actor.infoOf("bat_run_in");
+				const reach = rootAt(info, info.events.ground).z + (info.groundPoint as [number, number, number])[2];
+				const spare = CREASE_Z + OVER - reach * w - dir * p.z;
+				if (spare < 0) this.ground(r, dir, dt, Math.max(spare, -0.5) * dir);
 			} else if (play.runout && actor.clip === "bat_run") this.ground(r, dir, dt);
 			else if (actor.clip === "bat_run") actor.play("bat_idle", { fade: 0.3 });
 		}
 	}
 
-	/** Slide the bat in and slow down over the last few strides. */
-	private ground(r: Runner, dir: number, dt: number) {
+	/** Run the bat in along the ground over the last few strides. */
+	private ground(r: Runner, dir: number, dt: number, miss = 0) {
 		const { actor } = r.body;
-		actor.play("bat_ground", { fade: 0.14, travel: false, next: "bat_idle" });
+		actor.play("bat_run_in", { fade: 0.14, travel: false, next: "bat_idle" });
 		// This frame has moved them already.
-		r.act = { z: actor.group.position.z, dir, run: this.play.runs, from: dt, miss: 0, want: 0 };
+		const [z, run] = [actor.group.position.z, this.play.runs];
+		r.act = { clip: "bat_run_in", t: dt, z, dir, run, from: dt, miss, want: miss };
 	}
-	/** Carry a batter through the end of a run. False once they have to turn for another. */
+	/** Carry a batter through the end of a run. False once they have to run on. */
 	private strideIn({ body: { actor }, lane }: Runner, act: NonNullable<Runner["act"]>, dt: number) {
 		const { play } = this;
-		if (play.running && (play.runs > act.run || (play.progress < 0.3 && !play.turningBack))) return false;
-		if (!/^bat_(slide|ground)$/.test(actor.clip)) return true;
-		const info = actor.infoOf(actor.clip);
-		const time = Math.min(info.duration, actor.time + dt);
-		const gone = rootAt(info, time).z - rootAt(info, act.from).z;
 		const p = actor.group.position;
+		/** When the bat is at its furthest. */
+		const down = act.clip === "bat_slide" ? STRETCH : (actor.infoOf(act.clip).events.ground as number);
+		if (act.clip === "bat_turn") {
+			if (act.t >= actor.infoOf(act.clip).duration) return false;
+		} else if (play.running) {
+			const off = play.runs > act.run || (play.progress < 0.3 && !play.turningBack);
+			const home = act.clip === "bat_run_in" && act.t < down + 0.4;
+			if (home && (off || play.wantsMore) && act.t >= down - (off ? 0.2 : 0)) {
+				// Bat down, and round for another.
+				actor.play("bat_turn", { fade: 0.14, travel: false, next: "bat_run" });
+				Object.assign(act, { clip: "bat_turn", t: 0, z: p.z, from: 0, miss: 0, want: 0 });
+			} else if (off) return false;
+		}
+		if (actor.clip !== act.clip) return true;
+		const info = actor.infoOf(act.clip);
+		const hurry = act.clip === "bat_run_in" ? HURRY + (1 - HURRY) * smoothstep(0, down, act.t) : 1;
+		act.t = Math.min(info.duration, act.t + dt * hurry);
+		actor.sync(act.t);
+		const gone = rootAt(info, act.t).z - rootAt(info, act.from).z;
 		p.x = damp(p.x, lane, 3.4, dt);
 		act.miss = damp(act.miss, act.want, 14, dt);
-		p.z = act.z + act.dir * gone * actor.width + act.miss * smoothstep(act.from, STRETCH, time);
-		this.turn(actor, act.dir > 0 ? 0 : Math.PI, dt, 9);
+		p.z = act.z + act.dir * gone * actor.width + (act.miss && act.miss * smoothstep(act.from, down, act.t));
+		if (act.clip !== "bat_turn") this.turn(actor, act.dir > 0 ? 0 : Math.PI, dt, 9);
 		return true;
 	}
 
@@ -627,7 +705,7 @@ export class LivePlay {
 		for (const s of this.states) if (s.act && s.actor.clip === s.act.clip) s.actor.carryOn();
 		for (const { body } of this.runners)
 			if (body.actor.clip === "bat_run") body.actor.play("bat_idle", { fade: 0.35 });
-			else if (/^bat_(slide|ground)$/.test(body.actor.clip)) body.actor.carryOn();
+			else if (/^bat_(slide|run_in|turn)$/.test(body.actor.clip)) body.actor.carryOn();
 	}
 
 	/** The fielders closest to whoever has the ball, nearest first. */
@@ -659,7 +737,7 @@ export const bailsOff = ({ race, runout, t }: Play) =>
 	runout || (race && race.spare > -DIVE.short && race.spare < 0.3) ? (race?.at ?? t + 0.2) : undefined;
 
 /** Metres a fielder goes backwards in a leap, from the catch to lying flat. */
-const FALL = 2.5;
+const FALL = 1.7;
 /** The way to face for a leap at `at`, turned from `heading` just enough to come down on the right side of the rope. */
 function fallInside(at: { x: number; z: number }, heading: number) {
 	const room = (h: number) => ropeGap({ x: at.x - Math.sin(h) * FALL, z: at.z - Math.cos(h) * FALL });

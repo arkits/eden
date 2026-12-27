@@ -41,10 +41,10 @@ class Puppet {
 		this.done = t >= this.infoOf(this.clip).duration;
 	}
 	grabPose(clip: string) {
-		const info = this.infoOf(clip);
+		const { events, grabPoint, touchPoint } = this.infoOf(clip);
 		return {
-			time: info.events.grab as number,
-			point: new THREE.Vector3(...(info.grabPoint as [number, number, number])),
+			time: events.grab ?? events.touch ?? 0.7,
+			point: new THREE.Vector3(...(grabPoint ?? touchPoint ?? [0, 0.6, 1])),
 		};
 	}
 	step(dt: number) {
@@ -80,7 +80,7 @@ function watch(
 	on.group.position.set(-0.2, 0, 9.06);
 	on.clip = "drive_cover";
 	off.group.position.set(-1.45, 0, -7.9);
-	off.clip = "bat_walk";
+	off.clip = "bat_backup";
 	const ball = { position: new THREE.Vector3(0, 0.5, 8.7), rolling: false };
 	const stage = {
 		ball,
@@ -143,6 +143,35 @@ test("in a tight race the bat is over the crease when the bails come off only if
 	expect(short).toBeGreaterThan(4);
 }, 120_000);
 
+test("with time to spare the bat is run in over the crease, and they turn on it for another", () => {
+	const rng = new Rng(3);
+	const { events, groundPoint } = clips.bat_run_in as ClipInfo;
+	const at = events.ground as number;
+	const reach = groundPoint?.[2] as number;
+	let [home, turns] = [0, 0];
+	for (let seed = 0; seed < 120; seed++) {
+		const last = new Map<Puppet, { clip: string; time: number; z: number }>();
+		watch(spray(rng, [9, 27], [-2, 2]), seed, (play, { striker, nonStriker }) => {
+			for (const a of [striker, nonStriker] as Puppet[]) {
+				const was = last.get(a);
+				const z = a.group.position.z;
+				if (was?.clip === "bat_run_in" && was.time < at && a.clip === "bat_run_in" && a.time >= at && !play.runout) {
+					const over = Math.abs(z) + reach - CREASE_Z;
+					expect(over, `seed ${seed}`).toBeGreaterThan(0);
+					expect(over, `seed ${seed}`).toBeLessThan(0.45);
+					home++;
+				}
+				if (a.clip === "bat_turn" && was?.clip !== "bat_turn") turns++;
+				// Nobody jumps from one place to another.
+				if (was) expect(Math.abs(z - was.z) * 60, `seed ${seed}, ${a.clip}`).toBeLessThan(8.5);
+				last.set(a, { clip: a.clip, time: a.time, z });
+			}
+		});
+	}
+	expect(home).toBeGreaterThan(30);
+	expect(turns).toBeGreaterThan(5);
+}, 60_000);
+
 test("the non-striker sets off from behind the crease and wanders back to it when there is no run", () => {
 	const { all, play } = watch({ x: 1, y: 0, z: -12 }, 3, () => {});
 	expect(play.runs).toBe(0);
@@ -153,12 +182,6 @@ test("the non-striker sets off from behind the crease and wanders back to it whe
 	expect(off.group.position.z).toBeLessThan(-CREASE_Z);
 	expect(off.group.position.z).toBeGreaterThan(-CREASE_Z - 0.8);
 	expect(off.clip).toBe("bat_idle");
-	// And in time to be behind it when the next ball is let go.
-	const n = new BackingUp(new Puppet() as unknown as Actor);
-	n.actor.group.position.z = -CREASE_Z - BackingUp.START;
-	for (let i = 0; i < 1.1 * 60; i++) n.forward(1 / 60);
-	expect(n.actor.group.position.z).toBeLessThan(-CREASE_Z);
-	expect(n.actor.group.position.z).toBeGreaterThan(-CREASE_Z - 0.6);
 });
 
 test("catches use the leap, the scoop and the long hold on the ground, and end in the hand", () => {

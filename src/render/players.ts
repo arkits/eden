@@ -68,6 +68,10 @@ const SHADED = Object.fromEntries(
 /** Taken at full stretch, down on the ground, with the ball gathered into both hands. */
 const LYING = /^(dive_|catch_prone|keep_take_[LR])/;
 const STRIDES = /^(walk|jog|sprint|bowl_run|bat_run|bat_walk|celebrate_run)$/;
+/** Clips in which the body turns as the feet go. */
+const TURNS = /^(appeal_turn|bat_turn)$/;
+/** People shake hands with the right and hug right arm over left, whichever hand they bowl with. */
+const RIGHT_HANDED = /^(handshake|hug_front)$/;
 const UP = new THREE.Vector3(0, 1, 0);
 
 interface Part {
@@ -737,7 +741,8 @@ export class Actor {
 	private readonly head: THREE.Object3D;
 	private readonly blob: THREE.Mesh;
 	private readonly was = V();
-	private readonly velocity = V();
+	/** Metres a second over the ground, smoothed. */
+	readonly velocity = V();
 	private readonly lean = V();
 	/** The lean asked for by the clip, eased in and out. */
 	private tilt = 0;
@@ -854,6 +859,10 @@ export class Actor {
 	/** Half the fielders wait with their hands on their knees. */
 	private variant(name: string) {
 		return name === "ready" && this.seed % 2 && this.costume === "fielder" ? "ready_2" : name;
+	}
+	/** Whether this player is seen in a clip as in a mirror. */
+	flips(clip: string) {
+		return this.lefty && !RIGHT_HANDED.test(clip);
 	}
 	infoOf(name: string): ClipInfo {
 		const i = this.kit.info[this.variant(name)];
@@ -997,13 +1006,14 @@ export class Actor {
 	/** A low diving take happens later on the descent than a chest-high one. */
 	grabPose(clip: string, height: number) {
 		const info = this.infoOf(clip);
-		let time = info.events.grab;
-		const point = new THREE.Vector3(...(info.grabPoint as [number, number, number]));
-		if (LYING.test(clip)) {
+		let time = (info.events.grab ?? info.events.touch) as number;
+		const point = new THREE.Vector3(...(info.grabPoint ?? info.touchPoint ?? [0, 0, 0]));
+		if (LYING.test(clip) || clip === "rope_dive") {
 			const motion = this.kit.motions.get(clip) as Motion;
 			const sample = new Pose(this.bones.length);
 			let best = Infinity;
-			for (let frame = 13; frame <= 22; frame++) {
+			const [first, last] = clip === "rope_dive" ? [18, 30] : [13, 22];
+			for (let frame = first; frame <= last; frame++) {
 				motion.sample(frame / 30, sample);
 				this.kit.arms.pocket(sample, v1);
 				const error = Math.abs(v1.y * this.stature - height);
@@ -1084,9 +1094,9 @@ export class Actor {
 		this.cue = undefined;
 		if (info.loop) this.time %= info.duration;
 		else this.time = Math.min(this.time, info.duration);
-		// The bowler turns in the air. The exported travel stays in the
-		// take-off frame while the body rotates into its landing.
-		const turn = this.clip === "appeal_turn" && info.rootRotation;
+		// The exported travel stays in the frame of the first step while the
+		// body rotates: a bowler in the air, a batter going back for another run.
+		const turn = TURNS.test(this.clip) && info.rootRotation;
 		if (turn) {
 			const f = (this.time / info.duration) * (turn.length - 1);
 			const i = Math.min(Math.floor(f), turn.length - 2);
@@ -1097,7 +1107,7 @@ export class Actor {
 			const now = rootAt(info, this.time, v1, this.blend);
 			v2.copy(now).sub(this.lastRoot);
 			this.lastRoot.copy(now);
-			if (this.lefty) v2.x *= -1;
+			if (this.flips(this.clip)) v2.x *= -1;
 			v2.multiplyScalar(this.width).applyAxisAngle(UP, turn ? this.startHeading : this.heading);
 			this.group.position.x += v2.x;
 			this.group.position.z += v2.z;
@@ -1108,7 +1118,7 @@ export class Actor {
 		else motion.sample(this.time, this.pose);
 		this.applyNeural(info, dt);
 		if (info.speed && Math.abs(this.stride - 1) > 0.015) this.kit.legs.stretch(this.pose, this.stride);
-		if (this.lefty) mirror(this.pose, this.kit.rig);
+		if (this.flips(this.clip)) mirror(this.pose, this.kit.rig);
 		this.inertia.apply(this.pose, dt);
 		this.settle(dt);
 		if (!info.loop && this.time >= info.duration - 0.02 && !this.finished) {
@@ -1321,8 +1331,8 @@ export class Actor {
 		const t = time - take.grab;
 		const weight = smoothstep(-0.21, 0, t) * (1 - smoothstep(0, 0.15, t));
 		const point = this.toClip(v1.copy(take.point));
-		const height = info.grabPoint?.[1] ?? point.y;
-		if (/^catch_(high|leap)$/.test(this.clip)) {
+		const height = (info.grabPoint ?? info.touchPoint)?.[1] ?? point.y;
+		if (/^(catch_high|catch_leap|catch_leap_back|rope_parry)$/.test(this.clip)) {
 			// A high chance needs a jump. Use a ballistic arc centred on the catch.
 			const jump = clamp(point.y - height - 0.12, 0, 0.69);
 			const edge = Math.abs(t) - Math.sqrt(jump / 4.905);
@@ -1335,7 +1345,7 @@ export class Actor {
 		if (this.clip === "catch_high" && point.y < height) {
 			kit.legs.stretch(pose, 1, Math.min(0.18, (height - point.y) * 0.55) * weight);
 		}
-		const both = !/^(pickup_run|slide_stop|catch_leap)$/.test(this.clip);
+		const both = !/^(pickup_run|slide_stop|catch_leap|rope_parry)$/.test(this.clip);
 		// Curl the ball up off the grass as the hand closes.
 		const floor = (0.042 + (chase > 0 ? 0 : 0.12 * smoothstep(0, 0.3, t))) / this.stature;
 		if (chase > 0)
@@ -1397,7 +1407,7 @@ export class Actor {
 		if (
 			watch &&
 			(this.costume !== "umpire" || this.clip === "ump_idle" || this.options.focus) &&
-			!/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_|celebrate_|bat_(roar|leap|pump|gloves|helmet|look|rehearse|ground)|high_five|clap|catch_(leap|scoop|prone)|bowl_wipe|talk/.test(
+			!/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_|celebrate_|bat_(roar|leap|pump|gloves|helmet|look|rehearse|run_in|turn)|high_five|handshake|hug|back_pat|kneel|point_send|fist_small|keep_rise|lie_|clap|catch_(leap|scoop|prone)|bowl_wipe|talk/.test(
 				this.clip,
 			)
 		) {
@@ -1480,10 +1490,15 @@ export class Actor {
 		if (!meshes[0]?.visible && !meshes.at(-1)?.visible) return;
 		const { mood, clip } = this;
 		const strain =
-			/^(appeal|bowl_(fast|spin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_take_|catch_(leap|scoop|prone)|throw|slide|sprint|bat_(run|slide|ground))/;
+			/^(appeal|bowl_(fast|spin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_take_|catch_(leap|scoop|prone)|rope_|throw|slide|sprint|scoop|ramp|reverse|switch|bat_(run|slide|turn))/;
 		const want = {
-			smile: /celebrate_(run|fist|jump)|high_five|bat_(fifty|leap|punch)|clap|idle_3|huddle/.test(clip) ? 0.85 : 0,
-			jawOpen: /celebrate_roar|bat_(roar|pump)/.test(clip)
+			smile:
+				/celebrate_(run|fist|jump)|high_five|handshake|hug|back_pat|fist_small|keep_rise|lie_|bat_(fifty|leap|punch)|clap|idle_3|huddle/.test(
+					clip,
+				)
+					? 0.85
+					: 0,
+			jawOpen: /celebrate_roar|kneel_roar|point_send|bat_(roar|pump)/.test(clip)
 				? 1
 				: /appeal|celebrate|bat_leap/.test(clip)
 					? 0.75
@@ -1491,7 +1506,7 @@ export class Actor {
 						? 0.22
 						: 0.02,
 			effort:
-				strain.test(clip) || /celebrate_roar|bat_(roar|pump)/.test(clip)
+				strain.test(clip) || /celebrate_roar|kneel_roar|bat_(roar|pump)/.test(clip)
 					? 0.7
 					: /disappoint|bat_bowled|hands_on_head|drop/.test(clip)
 						? 0.45
@@ -1600,6 +1615,16 @@ export class Actor {
 	}
 	headPosition(out = V()) {
 		return this.head.localToWorld(out.set(0, 0.07, 0.03));
+	}
+	/** Where a point is against the bat: metres across the blade from its middle, down from the top of the handle, and off its face. */
+	atBat(p: THREE.Vector3) {
+		this.group.updateWorldMatrix(true, true);
+		const { x, y, z } = this.socketBat.worldToLocal(V().copy(p));
+		return { across: x, down: y, off: z };
+	}
+	/** Turn a direction across, down and off the bat into one in the world. */
+	fromBat(v: THREE.Vector3) {
+		return v.transformDirection(this.socketBat.matrixWorld);
 	}
 	batTip(out = V()) {
 		return this.socketBat.localToWorld(out.set(0, 0.62, 0));

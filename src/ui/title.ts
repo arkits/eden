@@ -354,7 +354,7 @@ const HOW: [string, [Bind | "aim", string][]][] = [
 		[
 			["aim", "Hold a direction to aim the shot. The ring under the batter shows where it will go."],
 			["ground", "Play the shot along the ground. Press as the ball reaches the batter."],
-			["loft", "Loft it over the infield"],
+			["loft", "Loft it over the infield, or straight back over the keeper with a scoop or a ramp"],
 			["defend", "Defend"],
 			["run", "Call another run"],
 			["back", "Send the batters back"],
@@ -368,7 +368,7 @@ const HOW: [string, [Bind | "aim", string][]][] = [
 			["aim", "Move the landing spot"],
 			["ground", "Start the run-up, then press again on the gold band. Too late is a no-ball."],
 			["field", "Change the field"],
-			["review", "Review an lbw decision"],
+			["review", "Review a decision"],
 		],
 	],
 	[

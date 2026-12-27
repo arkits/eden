@@ -7,7 +7,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { expect, it } from "vitest";
 import { Rng } from "../src/core/math.ts";
 import { type Player, TEAMS } from "../src/data/teams.ts";
-import { LivePlay } from "../src/game/liveplay.ts";
+import { BackingUp, LivePlay } from "../src/game/liveplay.ts";
+import { moved } from "../src/game/pairs.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf, rootAt } from "../src/render/motion.ts";
 import { FLESH, Muscles } from "../src/render/muscle.ts";
@@ -260,6 +261,20 @@ it("replays every actor in the recording, not just the first", () => {
 	recorder.pose(0.01);
 	for (const [i, bones] of joints().entries())
 		for (const [j, at] of bones.entries()) expect(at.distanceTo(want[i][j]), `${i} ${names[j]}`).toBeLessThan(1e-4);
+});
+
+it("shows one player later and to one side in a replay, and leaves the rest alone", () => {
+	const cast = players.slice(0, 2).map((p) => actor("batter", p));
+	const recorder = new Recorder(cast, []);
+	recorder.start();
+	for (let i = 0; i < 30; i++) {
+		for (const a of cast) a.group.position.set(i / 60, 0, 0);
+		recorder.capture(1 / 60);
+	}
+	recorder.moved = { actor: cast[1], by: new THREE.Vector3(0, 0, 0.2), later: 0.1 };
+	recorder.pose(0.2);
+	expect(cast[0].group.position.distanceTo(new THREE.Vector3(0.2, 0, 0))).toBeLessThan(1e-5);
+	expect(cast[1].group.position.distanceTo(new THREE.Vector3(0.3, 0, 0.2))).toBeLessThan(1e-5);
 });
 
 it.each([
@@ -985,14 +1000,48 @@ it.each<[string, Plant[]]>([
 	for (const [side, from, to] of plants) expect(slide(side, from, to), `${side} from ${from}`).toBeLessThan(0.02);
 });
 
-/** The clips between the wickets and for two people carry more than the game reads so far. */
-const extra = info as Record<string, ClipInfo & { groundPoint?: number[]; pair?: [number, number, number] }>;
+it("leaves the bat behind the crease until the ball is bowled", () => {
+	const { frame, point } = recorded("bat_backup");
+	// They stand `START` behind it, and set off `LEAD` before release.
+	for (let i = Math.round(info.bat_backup.events.ground * 30); i <= Math.round(BackingUp.LEAD * 30); i++) {
+		frame(i);
+		expect(point("socket_bat", new THREE.Vector3(0, 0.86, 0)).z, `${i}`).toBeLessThan(BackingUp.START);
+	}
+});
+
+it.each(["scoop", "ramp", "reverse_sweep", "switch_hit"])("meets the ball in %s, which has no variants", (shot) => {
+	const c = info[shot];
+	const [x, y, z] = c.contactPoint as [number, number, number];
+	for (const hand of ["R", "L"] as const) {
+		const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+		expect(a.blendFor(shot, x, y * a.stature)).toBeUndefined();
+		const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+		for (const by of [-0.12, 0, 0.12]) {
+			const height = (y + by) * a.stature;
+			a.play("bat_trigger", { fade: 0, from: 0.48, travel: false });
+			a.update(1 / 60);
+			a.place(0, 0, 0);
+			a.play(shot, { fade: 0.1, stroke: { height, line: x, step: new THREE.Vector3() } });
+			for (let f = 1; f <= 60; f++) {
+				a.update(1 / 60);
+				a.group.updateMatrixWorld(true);
+				for (const b of a.bones) expect(Number.isFinite(b.getWorldPosition(new THREE.Vector3()).y)).toBe(true);
+				if (f !== 24) continue;
+				const hit = bat.worldToLocal(a.toWorld([x, height / a.stature, z], 0, moved(a, shot, 0, c.events.contact)));
+				// Somewhere on the blade.
+				expect(hit.y, `${hand} ${by}`).toBeGreaterThan(0.4);
+				expect(hit.y, `${hand} ${by}`).toBeLessThan(0.9);
+				expect(Math.hypot(hit.x, hit.z), `${hand} ${by}`).toBeLessThan(0.12);
+			}
+		}
+	}
+});
 
 it.each(["bat_run_in", "bat_turn", "bat_backup"])("has the toe of the bat on the grass at the crease in %s", (name) => {
 	const { at, point } = steps(name, "ground");
 	at(0);
 	expect(point("socket_bat", new THREE.Vector3(0, 0.86, 0)).y).toBeLessThan(0.09);
-	expect(extra[name].groundPoint?.[1]).toBeLessThan(0.09);
+	expect(info[name].groundPoint?.[1]).toBeLessThan(0.09);
 	// One hand on it, and the body low.
 	expect(point("hand_R").distanceTo(point("hand_L"))).toBeGreaterThan(0.3);
 	if (name !== "bat_backup") expect(point("hips").y).toBeLessThan(0.86);
@@ -1078,7 +1127,7 @@ it("goes up for the ball at the rope and comes down behind it", () => {
 
 /** Two people in one clip each, stood as `pair` says. */
 function meeting(name: string, other: string) {
-	const clip = extra[name];
+	const clip = info[name];
 	const [x, z, turn] = clip.pair as [number, number, number];
 	const root = rootAt(clip, clip.events.touch);
 	const both = other === name;

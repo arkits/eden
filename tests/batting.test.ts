@@ -4,7 +4,16 @@ import { type Player, TEAMS } from "../src/data/teams.ts";
 import { VENUES } from "../src/data/venues.ts";
 import { aiPlan, aiShot, DIFFICULTY } from "../src/sim/ai.ts";
 import { STUMPS_Z } from "../src/sim/ballistics.ts";
-import { type BallAtBat, chooseShot, playShot, readBall, steer, timingCue, timingSpread } from "../src/sim/batting.ts";
+import {
+	type BallAtBat,
+	chooseShot,
+	playShot,
+	readBall,
+	steer,
+	timingCue,
+	timingSpread,
+	UNUSUAL,
+} from "../src/sim/batting.ts";
 import { conditions } from "../src/sim/conditions.ts";
 import { bowl, LENGTHS } from "../src/sim/delivery.ts";
 import { placeField } from "../src/sim/field.ts";
@@ -99,8 +108,36 @@ test("holding straight back is a glance or a late cut, not a ball hit at the kee
 		expect(chooseShot({ kind: "ground", angle: leg }, at(-0.2))).toBe("flick");
 	}
 	// A clear lean to one side is kept, whatever the line of the ball.
-	expect(steer("loft", 165, at(-0.3), [], 1).angle).toBe(150);
-	expect(steer("loft", -165, at(0.3), [], 1).angle).toBe(-150);
+	expect(steer("ground", 165, at(-0.3), [], 1).angle).toBe(150);
+	expect(steer("ground", -165, at(0.3), [], 1).angle).toBe(-150);
+	// In the air it is meant to clear the keeper.
+	expect(steer("loft", 175, at(-0.3), [], 1).angle).toBe(165);
+	expect(steer("loft", -175, at(0.3), [], 1).angle).toBe(-165);
+});
+
+test("a ball lofted straight back is scooped when it is full and ramped when it is short", () => {
+	const pace: BallAtBat = { x: 0.1, y: 0.7, len: 3, speed: 36, kmh: 140 };
+	const up = (ball: BallAtBat) => chooseShot(steer("loft", 180, ball, [], 1), ball);
+	expect(up(pace)).toBe("scoop");
+	expect(up({ ...pace, x: -0.2 })).toBe("scoop");
+	expect(up({ ...pace, x: 0.4, y: 1.3, len: 8 })).toBe("ramp");
+	// Down the leg side and high there is nothing to get under.
+	expect(up({ ...pace, x: -0.4, y: 1.5, len: 9 })).toBe("hook");
+	// Up and square are what they always were.
+	for (const angle of [0, 45, -60, 90])
+		expect(chooseShot(steer("loft", angle, pace, [], 1), pace)).not.toMatch(UNUSUAL);
+});
+
+test("square on the off side a full ball from a spinner is reverse swept, or hit left-handed", () => {
+	const slow: BallAtBat = { x: -0.1, y: 0.4, len: 2, speed: 22, kmh: 85 };
+	const play = (kind: "ground" | "loft", ball: BallAtBat) => chooseShot({ kind, angle: 100, bold: true }, ball);
+	expect(play("ground", slow)).toBe("reverse_sweep");
+	expect(play("loft", slow)).toBe("switch_hit");
+	for (const kind of ["ground", "loft"] as const) {
+		expect(play(kind, { ...slow, kmh: 138 })).not.toMatch(UNUSUAL);
+		expect(play(kind, { ...slow, x: 0.5, len: 7, y: 0.8 })).not.toMatch(UNUSUAL);
+		expect(chooseShot({ kind, angle: 100 }, slow)).not.toMatch(UNUSUAL);
+	}
 });
 
 test("a ground shot aimed straight at someone in the ring goes beside them, and a lofted one goes where it is aimed", () => {

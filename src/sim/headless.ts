@@ -8,7 +8,7 @@ import { conditions, slippery } from "./conditions.ts";
 import { bowl, type Delivery, isWide } from "./delivery.ts";
 import { keeperSpot, keeperUp, placeField } from "./field.ts";
 import { type Fielder, makeFielders, Play } from "./play.ts";
-import { lbwAppeal, type Reviews, settleLbw } from "./reviews.ts";
+import { lbwAppeal, missAppeal, nickAppeal, type Reviews, settle } from "./reviews.ts";
 import type { BallResult, Match, RecordOutcome } from "./rules.ts";
 import { carry } from "./stats.ts";
 
@@ -107,6 +107,8 @@ export function simulateBall(
 			slips: slips * slippery(m, venue),
 		});
 		while (!play.dead) play.update(1 / 30);
+		const nicked = c.quality === "edge" && play.caught?.role === "keeper";
+		if (nicked && !settle(rng, m, nickAppeal(c), reviews)) return m.record({ runs: 0, kmh, extra });
 		return m.record(scorePlay(play, off ? undefined : c, d, off));
 	};
 	if (c.v) return live(c.from, c.v);
@@ -122,8 +124,8 @@ export function simulateBall(
 	if (hit === "pads") {
 		const offered = c.shot !== "leave";
 		const check = lbwCheck(d, side, offered);
-		const appeal = lbwAppeal(rng, check);
-		if (appeal && m.canBeOut("lbw", extra) && settleLbw(rng, check, i, reviews))
+		const appeal = m.canBeOut("lbw", extra) ? lbwAppeal(rng, c, check) : undefined;
+		if (appeal && settle(rng, m, appeal, reviews))
 			return m.record({ runs: 0, kmh, extra, wicket: { how: "lbw", who: "striker" } });
 		// Leg byes need a shot, and nobody runs while the umpire is being asked.
 		if (!offered || appeal) return m.record({ runs: 0, kmh, extra });
@@ -136,5 +138,8 @@ export function simulateBall(
 		const from = { ...(up ? d.atStumps : d.atKeeper).p, z: keeper.z + 0.4 };
 		return live(from, pastKeeper(rng, d), wide ? "wide" : "bye", fielders, keeper);
 	}
+	const shout = !wide && m.canBeOut("caught", extra) ? missAppeal(rng, c) : undefined;
+	if (shout && settle(rng, m, shout, reviews))
+		return m.record({ runs: 0, kmh, extra, wicket: { how: "caught", who: "striker", fielder: keeper.player.short } });
 	return m.record({ runs: 0, kmh, extra: extra ?? (wide ? "wide" : undefined) });
 }
