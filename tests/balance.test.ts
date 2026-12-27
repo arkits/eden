@@ -3,6 +3,7 @@ import { Rng } from "../src/core/math.ts";
 import { TEAMS, type TeamId } from "../src/data/teams.ts";
 import { VENUES } from "../src/data/venues.ts";
 import { simulateBall } from "../src/sim/headless.ts";
+import { freshReviews } from "../src/sim/reviews.ts";
 import { Match } from "../src/sim/rules.ts";
 
 const teams = Object.keys(TEAMS) as TeamId[];
@@ -15,7 +16,8 @@ function match(k: number, overs: number) {
 	const m = new Match(overs, teams[a] as TeamId, teams[b] as TeamId);
 	const venue = grounds[Math.floor(k / 6) % grounds.length] as (typeof grounds)[number];
 	while (!m.result) {
-		while (!m.current.complete) simulateBall(rng, m, venue);
+		const reviews = freshReviews(m.current);
+		while (!m.current.complete) simulateBall(rng, m, venue, "medium", 1, reviews);
 		if (!m.result) m.nextInnings();
 	}
 	return m;

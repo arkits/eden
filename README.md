@@ -13,7 +13,7 @@ A cricket game for the browser and desktop, presented like a TV broadcast. Pick 
 - Choose daylight or floodlights at any of the five grounds. At night, dew settles on the side bowling second: the ball skids on, turns less and is harder to hold
 - Batting on timing and direction, with 15 strokes that depend on the ball you get. On easy, the landing marker turns green when it is time to hit
 - Bowling with a choice of ball, a landing marker and a release meter
-- Powerplays, free hits, bowling limits, lbw reviews with ball tracking, and super overs
+- Powerplays, free hits, bowling limits, reviews with ball tracking and a sound trace, and super overs
 - TV cameras, slow-motion replays, two commentators and a reacting crowd
 - A career record, 25 achievements, and matches you can leave and pick up later
 - Full controller support, and Steam features on desktop
@@ -32,7 +32,7 @@ The players, kits, sponsors and in-game ground names are fictional. All five gro
 | Run, send back                                   | R, F               | Y, LB      |
 | Choose a ball                                    | 1 to 5             | D-pad      |
 | Change the field                                 | G                  |            |
-| Review an lbw                                    | V                  | RB         |
+| Review a decision                                | V                  | RB         |
 | Switch batting camera                            | C                  | Back       |
 | Skip a replay                                    | Enter              | A          |
 | Simulate the over                                | N                  |            |

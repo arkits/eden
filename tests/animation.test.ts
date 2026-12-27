@@ -262,6 +262,20 @@ it("replays every actor in the recording, not just the first", () => {
 		for (const [j, at] of bones.entries()) expect(at.distanceTo(want[i][j]), `${i} ${names[j]}`).toBeLessThan(1e-4);
 });
 
+it("shows one player later and to one side in a replay, and leaves the rest alone", () => {
+	const cast = players.slice(0, 2).map((p) => actor("batter", p));
+	const recorder = new Recorder(cast, []);
+	recorder.start();
+	for (let i = 0; i < 30; i++) {
+		for (const a of cast) a.group.position.set(i / 60, 0, 0);
+		recorder.capture(1 / 60);
+	}
+	recorder.moved = { actor: cast[1], by: new THREE.Vector3(0, 0, 0.2), later: 0.1 };
+	recorder.pose(0.2);
+	expect(cast[0].group.position.distanceTo(new THREE.Vector3(0.2, 0, 0))).toBeLessThan(1e-5);
+	expect(cast[1].group.position.distanceTo(new THREE.Vector3(0.3, 0, 0.2))).toBeLessThan(1e-5);
+});
+
 it.each([
 	[-24.6, 12.69, -23.66, "dive_L", 30],
 	[19.73, 11.24, -4.99, "dive_R", 60],

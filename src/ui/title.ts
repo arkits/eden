@@ -368,7 +368,7 @@ const HOW: [string, [Bind | "aim", string][]][] = [
 			["aim", "Move the landing spot"],
 			["ground", "Start the run-up, then press again on the gold band. Too late is a no-ball."],
 			["field", "Change the field"],
-			["review", "Review an lbw decision"],
+			["review", "Review a decision"],
 		],
 	],
 	[

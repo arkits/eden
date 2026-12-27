@@ -1601,6 +1601,16 @@ export class Actor {
 	headPosition(out = V()) {
 		return this.head.localToWorld(out.set(0, 0.07, 0.03));
 	}
+	/** Where a point is against the bat: metres across the blade from its middle, down from the top of the handle, and off its face. */
+	atBat(p: THREE.Vector3) {
+		this.group.updateWorldMatrix(true, true);
+		const { x, y, z } = this.socketBat.worldToLocal(V().copy(p));
+		return { across: x, down: y, off: z };
+	}
+	/** Turn a direction across, down and off the bat into one in the world. */
+	fromBat(v: THREE.Vector3) {
+		return v.transformDirection(this.socketBat.matrixWorld);
+	}
 	batTip(out = V()) {
 		return this.socketBat.localToWorld(out.set(0, 0.62, 0));
 	}
