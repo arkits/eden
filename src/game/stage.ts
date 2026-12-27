@@ -146,7 +146,7 @@ export class Stage {
 			loadTurf(loader),
 			loadPhysics(),
 		]);
-		const field = new Field(venue, quality, turf, stadium.boards, world.night);
+		const field = new Field(venue, quality, turf, stadium.boards, world.night, stadium.streetBrick);
 		world.light(stadium, field.group);
 		return new Stage({ world, stadium, field, kit, wickets, venue }, loader);
 	}

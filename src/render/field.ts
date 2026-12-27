@@ -91,15 +91,22 @@ export class Field {
 		uTime: { value: 0 },
 	};
 
-	constructor(venue: VenueId, quality: Quality, turf: TurfTextures, boards: THREE.Texture, night: boolean) {
+	constructor(
+		venue: VenueId,
+		quality: Quality,
+		turf: TurfTextures,
+		boards: THREE.Texture,
+		night: boolean,
+		streetBrick?: THREE.MeshStandardMaterial,
+	) {
 		this.textures = turf;
 		for (const t of Object.values(turf)) t.anisotropy = quality.anisotropy;
 		if (venue === "gully") {
-			const { mat, surface } = street(quality.anisotropy, this.uniforms.uDew);
+			const { mat, surface } = street(quality.anisotropy, this.uniforms.uDew, night);
 			this.pitchSurface = { ...surface, fresh: [], patch: canvasTexture(canvas(PATCH, PATCH)[0]) };
 			const road = new THREE.Mesh(new THREE.PlaneGeometry(96, 108).rotateX(-Math.PI / 2), mat);
 			road.receiveShadow = true;
-			this.group.add(road, sideWalls(), this.litter(true));
+			this.group.add(road, sideWalls(streetBrick), this.litter(true));
 			return;
 		}
 		this.uniforms.uMow.value = venue === "marine" || venue === "lords" || venue === "mcg" ? 1 : 0;

@@ -1,9 +1,37 @@
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { Rng } from "../core/math.ts";
 import { CREASE_Z, STUMPS_Z } from "../sim/ballistics.ts";
 import { LANE } from "../sim/boundary.ts";
 import { NOISE } from "./glsl.ts";
 import { canvas, canvasTexture, normalFromHeight, PITCH_L, PITCH_W } from "./textures.ts";
+
+/** Old limewash. Use the building's own metre-scaled UVs so rain streaks
+ * stay vertical on both sides of the alley, including after a change of ends. */
+export function weatherPlaster(material: THREE.MeshStandardMaterial) {
+	material.onBeforeCompile = (shader) => {
+		shader.fragmentShader = shader.fragmentShader
+			.replace(
+				"#include <common>",
+				`#include <common>
+${NOISE}`,
+			)
+			.replace(
+				"#include <map_fragment>",
+				/* glsl */ `
+				#include <map_fragment>
+				vec2 wall = vMapUv * 5.0;
+				float runoff = eFbm(wall * vec2(4.5, 0.43));
+				float lime = eFbm(wall * 1.37 + 22.1);
+				float pores = texture2D(map, vMapUv * 2.31).r;
+				float spall = smoothstep(0.54, 0.62, lime + 0.3*(pores-0.68));
+				diffuseColor.rgb *= 1.16 - 0.49*runoff;
+				diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32,0.245,0.174)*pores, spall*0.57);
+				diffuseColor.rgb *= 1.0 - 0.27*smoothstep(0.52,0.72,runoff);
+			`,
+			);
+	};
+}
 
 /** Eight metres of aggregate, hairline fractures and seams left by road repairs. */
 function asphalt(anisotropy: number) {
@@ -53,7 +81,7 @@ function asphalt(anisotropy: number) {
 
 /** Weathered asphalt between the kerbs. Scuffs and chalk share a transparent
  * canvas so the asphalt shows through all the way from one wicket to the other. */
-export function street(anisotropy: number, dew: THREE.IUniform<number>) {
+export function street(anisotropy: number, dew: THREE.IUniform<number>, night: boolean) {
 	const { map, normalMap } = asphalt(anisotropy);
 	const [sheet, ctx] = canvas(1024, 4096);
 	const rng = new Rng(931);
@@ -127,7 +155,7 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 	const mat = new THREE.MeshStandardMaterial({ map, normalMap, roughness: 0.83, envMapIntensity: 0.5 });
 	mat.normalScale.set(0.83, 0.83);
 	mat.onBeforeCompile = (shader) => {
-		Object.assign(shader.uniforms, { uDew: dew, uChalk: { value: marks } });
+		Object.assign(shader.uniforms, { uDew: dew, uStreetNight: { value: night }, uChalk: { value: marks } });
 		shader.vertexShader = shader.vertexShader
 			.replace("#include <common>", "#include <common>\nvarying vec2 vRoad;")
 			.replace("#include <uv_vertex>", "#include <uv_vertex>\nvRoad=position.xz; vNormalMapUv=vRoad/8.0;");
@@ -137,6 +165,7 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 				`#include <common>
 					varying vec2 vRoad;
 					uniform sampler2D uChalk;
+					uniform bool uStreetNight;
 					uniform float uDew;
 					${NOISE}`,
 			)
@@ -145,7 +174,9 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 				/* glsl */ `
 					vec2 p=abs(vRoad);
 					vec2 px=max(fwidth(vRoad),vec2(0.001));
-					float grain=texture2D(map,vRoad/8.0).r*2.0;
+					// Distort the repeated crack pattern with broad, continuous changes in scale.
+					vec2 roadUV = vNormalMapUv + 0.14 * sin(vRoad.yx * vec2(0.43, 0.67));
+					float grain=texture2D(map,roadUV).r*2.0;
 					float grit=texture2D(map,mat2(0.8,0.6,-0.6,0.8)*vRoad*0.39).g;
 					float dust=eFbm(vRoad*0.52);
 					float wear=eNoise(vRoad*0.143);
@@ -183,6 +214,18 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 					vec3 earth=mix(vec3(0.14,0.092,0.062),vec3(0.39,0.262,0.16),dust*0.6+0.4*wear);
 					vec3 ground=mix(road,earth,shoulder*0.8);
 					ground*=1.0-0.46*smoothstep(5.35,6.1,p.x);
+					// Fine gravel, damp patches along the foot of the brickwork and a
+					// narrow contact shadow where the road meets the wall.
+					float gutter=(1.0-smoothstep(0.12,1.32,abs(line.x)+1.2*(eroded-0.46)))*step(line.y,0.0);
+					float damp=gutter*smoothstep(0.33,0.56,wear*0.4+0.6*eroded);
+					ground*=1.0 - 0.42*damp - 0.46*exp(-abs(line.x)*13.0)*gutter;
+					// The parked three-wheelers face opposite ways at the two ends.
+					vec2 wheel=vec2(vRoad.x+4.6*sign(vRoad.y),p.y-23.4);
+					ground*=1.0-0.69*(1.0-smoothstep(0.55,1.24,length(wheel/vec2(1.59,0.93))));
+					if (uStreetNight) {
+						float lamps=length((p-vec2(3.57,27.71))/vec2(2.7,4.5));
+						ground*=vec3(0.83,0.89,1.0)+vec3(1.66,0.62,0.07)*exp(-lamps*lamps);
+					}
 					ground*=1.0-0.36*smoothstep(0.54,0.7,pits+0.2*(grit-0.5));
 					ground=mix(ground,vec3(0.93,0.83,0.66),paint*smoothstep(0.21,0.74,0.55*grit+0.45*dust));
 					vec2 uv=vec2(0.5)+vRoad/vec2(${PITCH_W},-${PITCH_L.toFixed(1)});
@@ -190,10 +233,19 @@ export function street(anisotropy: number, dew: THREE.IUniform<number>) {
 					if(all(lessThan(abs(uv-0.5),vec2(0.5)))) ground=mix(ground,chalk.rgb,chalk.a*smoothstep(0.1,0.51,0.6*pits+0.4*grit));
 					diffuseColor.rgb=ground*grain*(0.43+1.14*grit);`,
 			)
+			// Use the same warped coordinates for the aggregate and its relief.
+			.replace(
+				"#include <normal_fragment_begin>",
+				THREE.ShaderChunk.normal_fragment_begin.replaceAll("vNormalMapUv", "roadUV"),
+			)
+			.replace(
+				"#include <normal_fragment_maps>",
+				THREE.ShaderChunk.normal_fragment_maps.replaceAll("vNormalMapUv", "roadUV"),
+			)
 			.replace(
 				"#include <roughnessmap_fragment>",
 				`#include <roughnessmap_fragment>
-					roughnessFactor-= (1.0-shoulder)*(0.07+uDew*0.17);`,
+					roughnessFactor-= (1.0-shoulder)*(0.07+uDew*0.17)+damp*(0.33+uDew*0.12);`,
 			);
 	};
 	return { mat, surface: { map: marks, ctx, width: sheet.width, height: sheet.height, stamps: 0 } };
@@ -233,7 +285,7 @@ function leafDrifts() {
 
 /** Low brick walls topped with fine wire. Only draw the mesh from the lane
  * so a camera just behind it can still follow play through the fence. */
-export function sideWalls() {
+export function sideWalls(bricks?: THREE.MeshStandardMaterial) {
 	const group = new THREE.Group();
 	group.add(leafDrifts());
 	const length = 2 * LANE.z;
@@ -261,11 +313,57 @@ export function sideWalls() {
 	}
 	const map = canvasTexture(brick, true, true);
 	map.repeat.x = length / 5;
-	const wall = new THREE.Mesh(new THREE.BoxGeometry(length, 0.64, 0.18), new THREE.MeshStandardMaterial({ map }));
-	const cap = new THREE.Mesh(
-		new THREE.BoxGeometry(length, 0.075, 0.21),
-		new THREE.MeshStandardMaterial({ color: 0xcdbda5 }),
+	const facing = new THREE.MeshStandardMaterial({ map });
+	if (bricks?.map && bricks.normalMap && bricks.roughnessMap) {
+		facing.normalMap = bricks.normalMap;
+		facing.normalScale.copy(bricks.normalScale);
+		facing.roughnessMap = bricks.roughnessMap;
+		facing.onBeforeCompile = (shader) => {
+			shader.uniforms.uBrick = { value: bricks.map };
+			shader.vertexShader = shader.vertexShader.replace(
+				"#include <uv_vertex>",
+				`#include <uv_vertex>
+				vNormalMapUv = vRoughnessMapUv = vec2(vMapUv.x*5.0, (1.0-vMapUv.y)*0.64)/3.2;`,
+			);
+			shader.fragmentShader = shader.fragmentShader
+				.replace(
+					"#include <common>",
+					`#include <common>
+uniform sampler2D uBrick;
+${NOISE}`,
+				)
+				.replace(
+					"#include <map_fragment>",
+					/* glsl */ `
+					#include <map_fragment>
+					vec2 at = vec2(vMapUv.x*5.0, vMapUv.y);
+					vec3 brick = texture2D(uBrick,vRoughnessMapUv).rgb;
+					float age = eFbm(at*vec2(1.09,2.23));
+					float flake = eNoise(at*27.0);
+					float paint = smoothstep(0.47,0.56,age+0.18*(flake-0.5)+0.21*(at.y-0.55));
+					vec3 lime = mix(vec3(0.042,0.15,0.13),vec3(0.74,0.61,0.41),smoothstep(0.64,0.67,at.y+0.045*flake));
+					vec3 clay = mix(diffuseColor.rgb,brick*1.48,0.73);
+					diffuseColor.rgb = mix(clay,lime*(0.58+0.7*brick.r),paint*0.88);
+					diffuseColor.rgb *= (0.55+0.45*smoothstep(0.0,0.45,at.y+0.27*(age-0.5)))
+						*(1.0-0.39*smoothstep(0.81,1.0,at.y));
+				`,
+				);
+		};
+	}
+	const wall = new THREE.Mesh(new THREE.BoxGeometry(length, 0.64, 0.18), facing);
+	const slabs = Math.round(length / 1.25);
+	const cap = new THREE.InstancedMesh(
+		new RoundedBoxGeometry(length / slabs - 0.008, 0.075, 0.21, 1, 0.011),
+		new THREE.MeshStandardMaterial({ roughness: 0.9 }),
+		slabs,
 	);
+	for (let i = 0; i < slabs; i++) {
+		cap.setMatrixAt(
+			i,
+			new THREE.Matrix4().makeTranslation(((i + 0.5) * length) / slabs - length / 2, rng.gauss() * 0.002, 0),
+		);
+		cap.setColorAt(i, new THREE.Color(0xcdbda5).multiplyScalar(rng.range(0.68, 1.03)));
+	}
 	wall.castShadow = wall.receiveShadow = cap.castShadow = cap.receiveShadow = true;
 
 	const [wire, ctx] = canvas(512, 512);

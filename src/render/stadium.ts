@@ -6,6 +6,7 @@ import { Crowd } from "./crowd.ts";
 import { lampGlow, lightBeams } from "./floodlights.ts";
 import { BowlReflection, roomGlass } from "./glass.ts";
 import { NOISE } from "./glsl.ts";
+import { weatherPlaster } from "./gully.ts";
 import { People } from "./people.ts";
 import { Pyro } from "./pyro.ts";
 import type { Quality } from "./quality.ts";
@@ -114,6 +115,8 @@ export class Stadium {
 	readonly architecture: THREE.Object3D;
 	readonly info: StadiumInfo;
 	readonly boards: THREE.Texture;
+	/** Share the shopfront masonry maps with the walls at the edge of the pitch. */
+	streetBrick?: THREE.MeshStandardMaterial;
 	readonly crowd: Crowd;
 	readonly trees: Trees;
 	readonly sidelines: Sidelines;
@@ -262,6 +265,10 @@ export class Stadium {
 						src.emissiveIntensity = 0.48;
 						src.color.setScalar(0.12);
 					}
+			}
+			if (venue === "gully") {
+				if (src.name === "M_LahoriBrick") this.streetBrick = src;
+				if (src.name === "M_Precast") weatherPlaster(src);
 			}
 			const gi = mesh.geometry.getAttribute(night ? "_gi_night" : "_gi_day");
 			if (gi) {
