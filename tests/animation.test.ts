@@ -681,6 +681,22 @@ it("raises the sword salute once and holds it high towards the crowd", () => {
 	}
 });
 
+it.each(["R", "L"])("shows the flat face of the raised bat to the stands (%s)", (hand) => {
+	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+	const chest = a.bones[names.indexOf("chest")];
+	a.play("bat_sword", { fade: 0 });
+	for (let i = 0; i <= 88; i++) {
+		a.update(i ? 1 / 30 : 0);
+		if (i < 42) continue;
+		const face = bat.getWorldDirection(new THREE.Vector3());
+		const outward = bat.getWorldPosition(new THREE.Vector3()).sub(chest.getWorldPosition(new THREE.Vector3()));
+		outward.y = 0;
+		expect(face.dot(outward.normalize())).toBeGreaterThan(0.8);
+		expect(face.z).toBeGreaterThan(0.75);
+	}
+});
+
 it.each(["R", "L"])("keeps the bat in the top glove until it falls freely on the winning hit (%s)", (hand) => {
 	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
 	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;

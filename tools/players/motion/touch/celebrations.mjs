@@ -342,7 +342,7 @@ function sword(idle, carry) {
 		],
 	);
 	clip.each((b, t) => liftShoulder(b, "L", 0.56 * window(t, 0.19, 1.28, 3, 4.14)));
-	return blade(
+	blade(
 		clip,
 		carry,
 		[
@@ -366,6 +366,10 @@ function sword(idle, carry) {
 		]),
 		() => vec(0.76, -0.61, -0.63),
 	);
+	// gkw8-oWAh4A at 3:56. Seat the handle a quarter turn round in the glove
+	// so the flat, branded face points out to the stands throughout the hold.
+	const outward = about(Y, Math.PI / 2);
+	return clip.each((b) => b.q[B.socket_bat].multiply(outward));
 }
 
 // 2:59. Hold the blade horizontal, open the glove and leave the arm up as the bat falls.
