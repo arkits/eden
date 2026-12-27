@@ -20,7 +20,7 @@ import { Career } from "./profile.ts";
 import { Loader } from "./render/assets.ts";
 import { detectQuality, QUALITY, type QualityName } from "./render/quality.ts";
 import { restoreMatch, type SavedMatch, saveMatch } from "./sim/savegame.ts";
-import { log, report, tag } from "./telemetry.ts";
+import { log, type MatchFacts, matchEnded, matchStarted, type Outcome, report, tag } from "./telemetry.ts";
 import { boot } from "./ui/boot.ts";
 import { h } from "./ui/dom.ts";
 import { Hud } from "./ui/hud.ts";
@@ -298,6 +298,8 @@ class App {
 							review: (won) => won && this.career.reviewWon(),
 							finished: (m, r, played) => {
 								save("match", undefined);
+								// Counted here, since leaving during the celebrations is not leaving early.
+								this.endMatch?.(!human ? "watched" : r.winner === human ? "won" : "lost");
 								if (!human) return;
 								this.career.finished(m, r, { human, venue, difficulty, played });
 								const { wins, runs, wickets } = this.career.profile.totals;
@@ -310,6 +312,21 @@ class App {
 		this.director = director;
 		director.onPause = () => this.pause(hud);
 		this.hud = hud;
+		const team = human ?? sides[0];
+		const facts: MatchFacts = {
+			mode: human ? "play" : "watch",
+			team,
+			opponent: sides[0] === team ? sides[1] : sides[0],
+			venue,
+			time_of_day: time,
+			overs: String(overs),
+			difficulty,
+		};
+		this.endMatch = (outcome) => {
+			this.endMatch = undefined;
+			matchEnded(facts, outcome, director.clock.real);
+		};
+		matchStarted(facts, !!back);
 		log("Match started", { overs, venue, team: human ?? "watch", difficulty, resumed: !!back });
 		if (q.has("debug") || q.has("auto"))
 			Object.assign(window, { eden: { director, stage, hud, input: this.input, THREE } });
@@ -319,7 +336,8 @@ class App {
 			const r = await director.run();
 			log("Match finished", { result: r.text });
 		} catch (e) {
-			if (!(e instanceof Abandoned)) {
+			if (e instanceof Abandoned) this.endMatch?.("left");
+			else {
 				director.abandon();
 				failure = e;
 			}
@@ -340,6 +358,8 @@ class App {
 		}
 	}
 	private hud?: Hud;
+	/** Reports how the match in play ended. Only the first call counts. */
+	private endMatch?: (outcome: Outcome) => void;
 
 	private async pause(hud = this.hud) {
 		const d = this.director;
@@ -376,6 +396,7 @@ class App {
 		advice = "Reload to start again. If it happens twice, choose a lower graphics setting.",
 	) {
 		report(e, message);
+		this.endMatch?.("failed");
 		boot.remove();
 		this.ui.append(
 			h(

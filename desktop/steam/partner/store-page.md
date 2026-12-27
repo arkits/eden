@@ -75,4 +75,4 @@ These are estimates. Try the game on a slow machine before you publish them.
 
 ## Data collected
 
-If the build has a Sentry address, the game reports crashes and a sample of loading times, with the game version, operating system and graphics card. It asks for no name, email or Steam ID. Players can turn this off in Settings. Link a privacy policy that says so.
+If the build has a Sentry address, the game reports crashes, a sample of loading times, and each match started and ended (teams, ground, overs, difficulty, result and time played), with the game version, operating system and graphics card. It asks for no name, email or Steam ID. Players can turn this off in Settings. Link a privacy policy that says so.

@@ -180,7 +180,7 @@ export function settingsScreen(root: HTMLElement, s: Settings, o: SettingsHooks)
 					s.uiScale,
 					pick("uiScale"),
 				),
-				onOff("Send crash reports to the developer", "reports"),
+				onOff("Send crash reports and match statistics to the developer", "reports"),
 			],
 			Picture: () => [
 				desktop &&

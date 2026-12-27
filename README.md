@@ -99,7 +99,9 @@ To check all of this against a build, run `npm run build && node tools/offline.m
 
 ## Deployment
 
-Vercel builds `main`. Set `VITE_SENTRY_DSN` to turn on error reporting. Add `SENTRY_AUTH_TOKEN` to upload source maps as well.
+Vercel builds `main`. Set `VITE_SENTRY_DSN` to turn on error reporting and match metrics. Add `SENTRY_AUTH_TOKEN` to upload source maps as well.
+
+The match metrics are `match.started`, `match.resumed`, `match.ended` and `match.duration`. Each has the teams, ground, overs and difficulty, and the last two have an `outcome` of won, lost, watched, left ("Save and leave") or failed. A match with no end is one where the player closed the game. `src/telemetry.ts` sends them. Nothing is sent for `?auto` runs or for players who turn reports off in Settings.
 
 ## Credits
 
