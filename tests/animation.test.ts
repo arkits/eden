@@ -59,7 +59,7 @@ function actor(costume: Costume, player: Player) {
 		details: [{ always: [], bare: [], hat: [], face: [] }],
 		shadows: [],
 		own: [],
-		blob: new THREE.Texture(),
+		blob: new THREE.Mesh(),
 	});
 	a.play(costume === "batter" ? "bat_stance" : "ready");
 	a.update(1 / 60);
@@ -1689,7 +1689,7 @@ it.each(["ump_wide", "ump_six"])("keeps the main umpire upright and lifts his sh
 		details: [{ always: [], bare: [], hat: [], face: [] }],
 		shadows: [],
 		own: [],
-		blob: new THREE.Texture(),
+		blob: new THREE.Mesh(),
 	});
 	const point = (bone: string) => a.bones[names.indexOf(bone)].getWorldPosition(new THREE.Vector3());
 	a.play(name, { fade: 0 });

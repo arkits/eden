@@ -7,6 +7,7 @@ import type { Loader } from "./assets.ts";
 import { BatBlur } from "./batblur.ts";
 import { BOWLS, BowlingController, type BowlingDeliveryOptions } from "./bowling.ts";
 import { faceSculpt, fitShirt, fullArms, fullFace, heavyBuild, liftSleeves, sculpt } from "./build.ts";
+import { discard } from "./discard.ts";
 import { longSleeves, necktie } from "./dress.ts";
 import { LifeController, type LifeRole } from "./life.ts";
 import {
@@ -121,7 +122,8 @@ export class PlayerKit {
 	private readonly folds: Record<"shirt" | "trousers" | "raise" | "twist" | "bend" | "masks" | "tense", THREE.Texture>;
 	private readonly materials = new Map<string, THREE.Material>();
 	private readonly foldBones: FoldBones;
-	private readonly blob: THREE.Texture;
+	/** The soft shade under everyone. */
+	private readonly blob: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 	private readonly shells = new Map<string, Float32Array>();
 	private readonly parents: string[];
 
@@ -201,7 +203,17 @@ export class PlayerKit {
 		grd.addColorStop(1, "rgba(0,0,0,0)");
 		g.fillStyle = grd;
 		g.fillRect(0, 0, 128, 128);
-		this.blob = canvasTexture(c);
+		this.blob = new THREE.Mesh(
+			new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2),
+			new THREE.MeshBasicMaterial({
+				map: canvasTexture(c),
+				transparent: true,
+				depthWrite: false,
+				polygonOffset: true,
+				polygonOffsetFactor: -4,
+			}),
+		);
+		this.blob.renderOrder = 2;
 	}
 
 	static async load(loader: Loader, sides: Sides) {
@@ -251,7 +263,11 @@ export class PlayerKit {
 	dispose() {
 		for (const p of [...this.parts.values(), ...this.baked.values()].flat()) p.geometry.dispose();
 		for (const m of this.materials.values()) m.dispose();
-		this.blob.dispose();
+		discard(this.bat);
+		discard(this.ball);
+		this.blob.geometry.dispose();
+		this.blob.material.map?.dispose();
+		this.blob.material.dispose();
 	}
 
 	/** How firmly a foot is planted at this point of a running cycle, 0-1. */
@@ -671,7 +687,7 @@ export class PlayerKit {
 			details,
 			shadows,
 			own,
-			blob: this.blob,
+			blob: this.blob.clone(),
 			wear: actorWear ? { dirt: actorWear.dirt, sweat: actorWear.sweat } : undefined,
 		});
 	}
@@ -826,7 +842,7 @@ interface ActorParts {
 	/** Stand-ins which cast the shadow: a nearer and a farther one. */
 	shadows: { mesh: THREE.SkinnedMesh; far: boolean; hat: boolean }[];
 	own: (THREE.Material | THREE.Texture)[];
-	blob: THREE.Texture;
+	blob: THREE.Mesh;
 	wear?: { dirt: THREE.IUniform<number>; sweat: THREE.IUniform<number> };
 }
 
@@ -1007,17 +1023,7 @@ export class Actor {
 		this.socketBat = new THREE.Object3D();
 		this.socketBat.name = "batGrip";
 		(bones[this.at[this.lefty ? "hand_R" : "hand_L"] as number] as THREE.Object3D).add(this.socketBat);
-		this.blob = new THREE.Mesh(
-			new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2),
-			new THREE.MeshBasicMaterial({
-				map: parts.blob,
-				transparent: true,
-				depthWrite: false,
-				polygonOffset: true,
-				polygonOffsetFactor: -4,
-			}),
-		);
-		this.blob.renderOrder = 2;
+		this.blob = parts.blob;
 		this.group.add(this.blob);
 	}
 

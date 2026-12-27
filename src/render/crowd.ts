@@ -3,6 +3,7 @@ import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { damp, Rng, type Vec3 } from "../core/math.ts";
 import { type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import { crowdSides, VENUES, type VenueId } from "../data/venues.ts";
+import { discard } from "./discard.ts";
 import { CAST, LIGHT, type People, SKIN } from "./people.ts";
 import type { Quality } from "./quality.ts";
 import { type Seats, Spectators } from "./spectators.ts";
@@ -503,7 +504,7 @@ export class Crowd {
 		renderer.setRenderTarget(was);
 		renderer.setClearColor(clear, alpha);
 		renderer.toneMapping = mapping;
-		mat.dispose();
+		discard(scene);
 		this.drawn = target;
 		this.uniforms.uColour.value = target.textures[0] as THREE.Texture;
 		this.uniforms.uShape.value = target.textures[1] as THREE.Texture;

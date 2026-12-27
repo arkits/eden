@@ -13,6 +13,7 @@ import { damp, lerp, smoothstep } from "../core/math.ts";
 import { VENUES, type VenueId } from "../data/venues.ts";
 import { Ambient } from "./ambient.ts";
 import { texturesOf } from "./assets.ts";
+import { discard } from "./discard.ts";
 import { Dissolve } from "./dissolve.ts";
 import { Focus } from "./focus.ts";
 import { Pipeline } from "./pipeline.ts";
@@ -207,7 +208,9 @@ export class World {
 		if (this.night) {
 			// Use the same lamp power as the indirect light baked into the facades.
 			const power = stadium.info.lampPower ?? 1;
-			this.environment = pm.fromScene(this.nightStudio(lamps, power), 0.02);
+			const studio = this.nightStudio(lamps, power);
+			this.environment = pm.fromScene(studio, 0.02);
+			discard(studio);
 			this.scene.environmentIntensity = 0.62;
 
 			// Keep the same total intensity across four and six tower grounds.
@@ -235,6 +238,9 @@ export class World {
 				),
 			);
 			this.environment = pm.fromScene(studio, 0.01);
+			// The sky goes on to the match.
+			studio.remove(dome);
+			discard(studio);
 			this.scene.environmentIntensity = 1.35;
 
 			this.key(s.clone(), new THREE.Color(1, 0.86, 0.68), 5.2, true, 2048);
@@ -505,6 +511,8 @@ export class World {
 		this.scene.traverse((o) => {
 			// Shadow maps.
 			if (o instanceof THREE.DirectionalLight) o.dispose();
+			// Where each copy stands and its colour are kept apart from the shape.
+			if (o instanceof THREE.InstancedMesh) o.dispose();
 			const m = o as THREE.Mesh;
 			if (!m.isMesh) return;
 			m.geometry.dispose();

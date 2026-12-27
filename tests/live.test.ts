@@ -40,7 +40,7 @@ function actor(costume: Costume, player: Player) {
 		details: [{ always: [], bare: [], hat: [], face: [] }],
 		shadows: [],
 		own: [],
-		blob: new THREE.Texture(),
+		blob: new THREE.Mesh(),
 	});
 	a.play(costume === "batter" ? "bat_stance" : "ready");
 	a.update(1 / 60);
