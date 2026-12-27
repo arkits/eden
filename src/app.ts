@@ -7,6 +7,7 @@ import "./ui/style.css";
 import * as THREE from "three";
 import { AudioDesk } from "./audio/audio.ts";
 import { linesFor } from "./audio/lines.ts";
+import { clamp } from "./core/math.ts";
 import { defaultOpponent, type Sides, TEAMS, type TeamId } from "./data/teams.ts";
 import { type TimeOfDay, VENUES, type VenueId } from "./data/venues.ts";
 import { Abandoned } from "./game/clock.ts";
@@ -588,15 +589,15 @@ class App {
 		);
 	}
 
-	private readonly frame = async () => {
+	/** `now` is when the frame began. The time by the clock varies with what else ran before this, and so would every movement. */
+	private readonly frame = async (now: number) => {
 		requestAnimationFrame(this.frame);
 		if (this.busy || document.hidden) return;
-		const now = performance.now();
 		const { fps } = this.settings;
 		if (fps && !turbo && now - this.last < 1000 / fps - 3) return;
 		this.input.poll(now);
 		const interval = now - this.last;
-		const dt = Math.min(interval / 1000, 0.25);
+		const dt = clamp(interval / 1000, 0, 0.25);
 		this.last = now;
 		const { stage } = this;
 		if (!stage) return;
