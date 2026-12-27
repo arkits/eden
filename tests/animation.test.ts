@@ -3395,3 +3395,24 @@ it("backs away with the feet going backwards, and never skates", () => {
 	a.update(1 / 60);
 	expect(((a.time - t + info.walk.duration) % info.walk.duration) * 60).toBeGreaterThan(0.5);
 });
+
+it("gets the keeper down from standing without a jolt", () => {
+	const a = actor("keeper", players.find((p) => p.role === "wk") as Player);
+	const tracked = ["hips", "head", "hand_L", "hand_R", "foot_L", "foot_R"].map((n) => a.bones[names.indexOf(n)]);
+	const was = tracked.map(() => new THREE.Vector3());
+	const at = new THREE.Vector3();
+	a.loiter({ fade: 0 });
+	let fastest = 0;
+	for (let i = 0; i < 150; i++) {
+		if (i === 30) a.play("keep_crouch", { fade: 0.55 });
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		for (const [k, b] of tracked.entries()) {
+			b.getWorldPosition(at);
+			if (i > 25) fastest = Math.max(fastest, at.distanceTo(was[k]) * 60);
+			was[k].copy(at);
+		}
+	}
+	expect(fastest).toBeLessThan(3.2);
+	expect(at.setFromMatrixPosition(tracked[0].matrixWorld).y).toBeLessThan(0.75);
+});

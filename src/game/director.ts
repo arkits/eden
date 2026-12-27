@@ -121,7 +121,7 @@ import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from
 import { Feet } from "./footwork.ts";
 import type { Action, Input, Prompt } from "./input.ts";
 import { DIVE_LEAD, KeeperTake, passes } from "./keeper.ts";
-import { BackingUp, bailsOff, DOWN, LivePlay } from "./liveplay.ts";
+import { BackingUp, bailsOff, CLOSE_IN, DOWN, LivePlay } from "./liveplay.ts";
 import { Opening, type Scene } from "./opening.ts";
 import { standFor } from "./pairs.ts";
 import { Farewell, Rejoicing, Triumph } from "./rejoice.ts";
@@ -171,6 +171,8 @@ const CUES: Record<TimingCue, [color: number, size: number]> = {
  */
 const METER = { pace: 15 / 5.4 + 1.2, spin: 4.6 / 3.3 + 1.43 };
 const IDEAL = 0.86;
+/** Seconds before the ball is let go at which the keeper, the slips and those right by the bat get down. */
+const SETTLE = { keeper: { pace: 1.75, spin: 2.4 }, slip: 1.1, close: { pace: 1.5, spin: 2.2 } };
 /** Seconds from the ball reaching the keeper's gloves to the bails coming off. */
 const STUMPING = 0.2;
 /** How fast the bat comes up after a hard hit, for the strokes whose clips are slower than the real thing. */
@@ -960,7 +962,9 @@ export class Director {
 			a.setSweat(clamp(matchProg * 0.35 + (f.role === "keeper" ? 0.18 : 0), 0, 0.75));
 			if (f.role === "keeper") {
 				a.place(f.x, f.z, Math.PI);
-				a.play("keep_crouch", { fade: 0 });
+				// They stand until the bowler is on the way.
+				if (preview) a.play("keep_crouch", { fade: 0 });
+				else a.loiter({ fade: 0 });
 			} else {
 				this.station(f);
 				a.loiter({ fade: 0 });
@@ -1032,10 +1036,14 @@ export class Director {
 		};
 	}
 
+	/** Behind the bat, or right beside it, there is no walking in. */
+	private waits(f: Fielder) {
+		return f.z > STUMPS_Z || Math.hypot(f.x, f.z - STANCE_Z) < CLOSE_IN;
+	}
 	/** Start a few paces deep, to walk in with the bowler. */
 	private station(f: Fielder) {
 		const h = Math.atan2(-f.x, CREASE_Z - f.z);
-		const back = f.z > STUMPS_Z ? 0 : this.alley ? 0.65 : 2.4;
+		const back = this.waits(f) ? 0 : this.alley ? 0.65 : 2.4;
 		this.stage.fielder(f.player.id).place(f.x - Math.sin(h) * back, f.z - Math.cos(h) * back, h);
 	}
 	/** The player's field for whoever is on strike: their own, or the plan they chose. */
@@ -1198,6 +1206,7 @@ export class Director {
 		const total = timeToRelease(s.runUp, release);
 		const meter = s.spin ? METER.spin : METER.pace;
 		const pin = () => clamp(1 - (total - t) / meter, 0, 1);
+		const pace = s.spin ? "spin" : "pace";
 		const bowlSpec = s.bowler.bowl;
 		const deliveryOpts = bowlSpec
 			? {
@@ -1226,7 +1235,7 @@ export class Director {
 			};
 		}
 		for (const f of s.fielders)
-			if (f.role === "field" && f.z <= STUMPS_Z) stage.fielder(f.player.id).play("walk", { fade: 0.4 });
+			if (f.role === "field" && !this.waits(f)) stage.fielder(f.player.id).play("walk", { fade: 0.4 });
 		let t = 0;
 		let released = false;
 		// With nobody playing, some overs begin from the rope behind the bowler.
@@ -1248,11 +1257,16 @@ export class Director {
 				}
 			} else if (b.time >= release) released = true;
 			for (const f of s.fielders) {
-				if (f.role !== "field") continue;
+				if (f.role === "bowler") continue;
 				const a = stage.fielder(f.player.id);
-				if (f.z > STUMPS_Z) {
-					// Behind the bat they wait where they are, and get down as the bowler gathers.
-					if (t > total - 1.1 && a.clip !== "ready") a.play("ready", { fade: 0.4 });
+				if (f.role === "keeper") {
+					if (t > total - SETTLE.keeper[pace] && a.clip !== "keep_crouch") a.play("keep_crouch", { fade: 0.55 });
+					continue;
+				}
+				if (this.waits(f)) {
+					// They wait where they are, and get down as the bowler gathers. Right by the bat, that is sooner.
+					const lead = f.z > STUMPS_Z ? SETTLE.slip : SETTLE.close[pace];
+					if (t > total - lead && a.clip !== "ready") a.play("ready", { fade: 0.4 });
 					continue;
 				}
 				const k = clamp(1 - t / (total * 0.92), 0, 1) * (this.alley ? 0.65 : 2.4);
