@@ -1,7 +1,17 @@
 import { clamp, dist2d, type Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import type { Player } from "../data/teams.ts";
 import { along, type Flight, flight } from "../physics/flight.ts";
-import { BALL_R, type Ball, CREASE_Z, newBall, ropeGap, ropeRatio, type Sample, STUMPS_Z } from "./ballistics.ts";
+import {
+	BALL_R,
+	type Ball,
+	CREASE_Z,
+	insideRope,
+	newBall,
+	ropeGap,
+	ropeRatio,
+	type Sample,
+	STUMPS_Z,
+} from "./ballistics.ts";
 import type { Position } from "./field.ts";
 
 export type FielderRole = "field" | "keeper" | "bowler";
@@ -192,6 +202,8 @@ const FACE = 1.85;
 /** Room needed inside the rope: for the feet, and for a body at full stretch. */
 export const FEET = 0.25;
 const SPRAWL = 0.75;
+/** Nobody comes to a stop nearer the rope than this, on either side of it. */
+const CLEAR = 0.7;
 
 /** This near the rope, as a `ropeRatio`, some fielders lob the ball up to be safe even with room to stop. */
 const ON_THE_ROPE = 0.95;
@@ -212,6 +224,15 @@ function easing(top: number, t: number) {
 	return v > STOOP ? (v - STOOP) ** 2 / (2 * BRAKE) : 0;
 }
 
+/** Where to step to for someone about to stop with the rope at their feet. */
+function clearOfRope(f: Fielder) {
+	const on = f.speed / (2 * (BRAKE + 2));
+	const gap = ropeGap({ x: f.x + f.vx * on, z: f.z + f.vz * on });
+	if (Math.abs(gap) >= CLEAR) return undefined;
+	// Back into the field, unless they have run right through it.
+	return insideRope(f, gap > -0.3 ? CLEAR + 0.3 : -CLEAR - 0.3);
+}
+
 /** Share of the pitch covered at a share of the time: pushing off, flat out, then reaching for the crease. */
 function stride(p: number) {
 	const [up, down] = [0.2, 0.08];
@@ -224,6 +245,8 @@ function stride(p: number) {
 /** Seconds before whoever spilled it can set off again: finish the movement, and get up off the grass. */
 const RECOVER: Record<Spill, number> = { juggle: 0, drop: 0.5, bobble: 0.28, through: 0.42 };
 const GET_UP = 1.5;
+/** Seconds more to pull up beyond the rope and step back over it. */
+const STEP_BACK = 0.8;
 /** Scale the odds of something that happens with chance `p`. */
 const scaleOdds = (p: number, by: number) => (p * by) / (1 - p + p * by);
 
@@ -336,8 +359,8 @@ export class Play {
 	/** The catch being completed on the rope, if there is one. */
 	lob?: Lob;
 	private lobFrom?: { x: number; z: number; t: number };
-	/** Whoever last let it out of their hands, and how long that costs them. */
-	private spiller?: { f: Fielder; recover: number };
+	/** Whoever last let it out of their hands, how long that costs them, and whether it took them `out` over the rope. */
+	private spiller?: { f: Fielder; recover: number; out?: boolean };
 
 	constructor(o: PlayOptions) {
 		this.o = o;
@@ -372,6 +395,7 @@ export class Play {
 	private chance(f: Fielder, delay: number, before: number): Chance | undefined {
 		const react = (f.role === "keeper" ? 0.14 : 0.22) + (f === this.spiller?.f ? this.spiller.recover : delay);
 		const top = sprintOf(f);
+		const astray = this.astray(f);
 		let high: Chance | undefined;
 		let above = 0;
 		for (const s of this.path) {
@@ -388,14 +412,16 @@ export class Play {
 			if (this.dropped && s.bounces < 2 && s.y > 0.045) continue;
 			const t = s.t - this.t - react;
 			if (t < (leap ? 0.3 : -0.12)) continue;
-			const d = dist2d(f, s);
+			// From outside the rope it is into the field first, and then turn round to it.
+			const d = astray ? dist2d(f, insideRope(s, gap + REACH.pickup)) + REACH.pickup : dist2d(f, s);
 			const run = cover(top, t);
 			// With no time to move, only what comes straight at the hands.
 			const slack = run - (air ? 0 : easing(top, t)) + clamp(0.5 + t * 1.6, 0.3, 0.65) - d;
 			const dive = slack < 0;
 			// Full-length dive: only for low balls that would otherwise get past.
+			if (astray && (dive || leap)) continue;
 			if (dive && !(t > 0.2 && d <= run + REACH.dive && s.y < 1.5 && s.speed > 7)) continue;
-			const room = gap < 12 ? this.room(f, s, t, dive, leap) : 1;
+			const room = gap < 12 && !astray ? this.room(f, s, t, dive, leap) : 1;
 			// Nobody plays it with their feet already over the rope.
 			if (room === undefined) continue;
 			const over = room < 0;
@@ -408,6 +434,11 @@ export class Play {
 			else return c;
 		}
 		return high;
+	}
+
+	/** Over the rope, or on the way there with the ball already out of their hands. */
+	private astray(f: Fielder) {
+		return ropeGap(f) < FEET || (this.spiller?.f === f && !!this.spiller.out);
 	}
 
 	/** Metres to spare inside the rope once they have taken it and pulled up. Undefined if they start from outside it. */
@@ -473,10 +504,22 @@ export class Play {
 	}
 
 	/** Set a fielder running to have hands at `p` at time `at`. The feet stop short of the ball, not on top of it. */
-	private send(f: Fielder, act: FielderAct, at: number, p: { x: number; z: number }, height: number, reach: number) {
+	private send(
+		f: Fielder,
+		act: FielderAct,
+		at: number,
+		p: { x: number; z: number; speed?: number },
+		height: number,
+		reach: number,
+	) {
+		const { speed = Infinity } = p;
 		const gap = dist2d(f, p);
 		const k = gap > 0.01 ? Math.min(1, reach / gap) : 0;
 		f.goal = { x: p.x + (f.x - p.x) * k, z: p.z + (f.z - p.z) * k, at };
+		// Coming back over the rope for it, they get inside it and turn round. Picked up from out there it would be four.
+		// With the ball all but stopped there is time to do the same from anywhere.
+		if ((this.astray(f) || (act === "pickupRun" && speed < 2)) && ropeGap(f.goal) < CLEAR)
+			Object.assign(f.goal, insideRope(p, ropeGap(p) + reach));
 		const cross = Math.sin(f.heading) * (p.z - f.z) - Math.cos(f.heading) * (p.x - f.x);
 		f.plan = { act, at, height, side: cross > 0 ? 1 : -1, x: p.x, z: p.z };
 	}
@@ -752,7 +795,7 @@ export class Play {
 		f.goal = undefined;
 		this.fly();
 		// They go over the rope and have to come back in before touching it again.
-		this.spiller = { f, recover: dive ? GET_UP : 0.8 };
+		this.spiller = { f, recover: (dive ? GET_UP : 0.8) + STEP_BACK, out: true };
 		this.assign(0.12);
 	}
 
@@ -807,7 +850,8 @@ export class Play {
 			at: p.t,
 			from,
 			ball: { x: p.x, y: p.y, z: p.z },
-			over: inside(-0.45),
+			// Whoever has to come back for it stays close.
+			over: inside(to === f ? -0.45 : -CLEAR - 0.2),
 		};
 		this.lobFrom = undefined;
 		this.parried = f;
@@ -825,7 +869,7 @@ export class Play {
 
 	/** Out of the hands: work out where it goes, and who goes after it. */
 	private spill(f: Fielder, how: Spill) {
-		const { dive } = this.chaser as NonNullable<typeof this.chaser>;
+		const { dive, over } = this.chaser as NonNullable<typeof this.chaser>;
 		const r = this.o.rng;
 		const v = this.velocity();
 		const [ax, az] = [Math.sin(f.heading), Math.cos(f.heading)];
@@ -860,7 +904,7 @@ export class Play {
 		this.fly();
 		f.plan = undefined;
 		if (how === "juggle") return this.regrab(f, height);
-		this.spiller = { f, recover: dive ? GET_UP : RECOVER[how] };
+		this.spiller = { f, recover: (dive ? GET_UP : RECOVER[how]) + (over ? STEP_BACK : 0), out: over };
 		this.assign(0.15);
 	}
 
@@ -1104,6 +1148,7 @@ export class Play {
 				this.stepOver(f, this.lob, dt);
 				continue;
 			}
+			if (!f.goal && (f !== this.holder || this.boundary || this.caught)) f.goal = clearOfRope(f);
 			const g = this.t > (f.role === "keeper" ? 0.14 : 0.22) ? f.goal : undefined;
 			const top = sprintOf(f);
 			let [wx, wz] = [0, 0];

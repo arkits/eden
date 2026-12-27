@@ -74,6 +74,12 @@ export function ropeGap(p: { x: number; z: number }) {
 	return k < 0.01 ? ROPE_X : Math.hypot(p.x, p.z) * (1 / k - 1);
 }
 
+/** The spot this many metres inside the rope, on the line out from the middle through `p`. */
+export function insideRope(p: { x: number; z: number }, metres: number) {
+	const k = 1 / Math.sqrt(ropeRatio(p)) - metres / Math.hypot(p.x, p.z);
+	return { x: p.x * k, z: p.z * k };
+}
+
 /** Release velocity that lands the ball on `target`, allowing for drag and swing. */
 export function aimAt(from: Vec3, target: { x: number; z: number }, speed: number, swing: number): Vec3 {
 	let yaw = Math.atan2(target.x - from.x, target.z - from.z);

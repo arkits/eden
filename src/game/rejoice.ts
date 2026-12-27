@@ -1,5 +1,5 @@
 import { clamp, damp, dist2d, type Rng, wrapAngle } from "../core/math.ts";
-import type { Actor } from "../render/players.ts";
+import type { Actor, PlayOptions } from "../render/players.ts";
 import type { Delight, Joy } from "./celebration.ts";
 import { DOWN } from "./liveplay.ts";
 import { moved, ONE_SIDED, type Spot, standWith, touchOf } from "./pairs.ts";
@@ -454,8 +454,28 @@ export class Rejoicing {
 	}
 }
 
+/** Metres from the middle of a huddle to each of them: shoulder to shoulder. */
+const huddleRadius = (many: number) => 0.27 / Math.sin(Math.PI / many);
+/** Into the ring with their arms round the two beside them. Each is placed further round to the right. */
+function link(side: Actor[], k: number, o: PlayOptions) {
+	const at = (i: number) => side[(i + side.length) % side.length] as Actor;
+	at(k).play("huddle", { ...o, beside: [at(k - 1), at(k + 1)] });
+}
+/** Everyone in a ring, facing in. */
+export function huddle(side: Actor[], x: number, z: number, turn = 0) {
+	const far = huddleRadius(side.length);
+	side.forEach((a, k) => {
+		const r = turn + (k / side.length) * Math.PI * 2;
+		a.place(x + Math.sin(r) * far, z + Math.cos(r) * far, r + Math.PI);
+		link(side, k, { fade: 0, from: (k * 0.31) % 3 });
+	});
+	// Everybody's back has to be where it will be before the first hand goes on one.
+	for (const a of side) a.update(0);
+}
+
 /** The winners: most in a huddle, and three pairs who meet beside it before they close the ring. */
 export class Triumph {
+	private readonly side: Actor[];
 	private readonly pairs: { greeting: Greeting; at: Spot; home: { walker: Walker; spot: Spot }[] }[] = [];
 
 	constructor(rng: Rng, side: Actor[], x: number, z: number) {
@@ -466,13 +486,9 @@ export class Triumph {
 			heading: a + facing,
 		});
 		const turn = rng.range(0, Math.PI * 2);
-		// Close enough for each hand to reach the next shoulder.
-		const far = 0.34 / Math.sin(Math.PI / side.length);
-		side.forEach((actor, k) => {
-			const { x, z, heading } = spot(angle(k), far, Math.PI);
-			actor.place(x, z, heading);
-			actor.play("huddle", { fade: 0, from: (k * 0.31) % 3 });
-		});
+		const far = huddleRadius(side.length);
+		this.side = side;
+		huddle(side, x, z, turn);
 		const first = rng.pick([0, 1, 2]);
 		for (let k = 0; k < 3; k++) {
 			const home = [0, 1].map((i) => ({
@@ -495,7 +511,7 @@ export class Triumph {
 			if (!greeting.done) greeting.step(at, true, dt, []);
 			for (const { walker, spot } of home) {
 				if (!greeting.done || !walker.go(spot, dt, [])) all = false;
-				else walker.actor.play("huddle", { fade: 0.35 });
+				else link(this.side, this.side.indexOf(walker.actor), { fade: 0.35 });
 			}
 		}
 		return all;

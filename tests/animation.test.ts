@@ -1986,9 +1986,9 @@ it.each(BETWEEN)("keeps the blade down after a block off the middle (%d, %d)", (
 	});
 });
 
-it("keeps the arms out of the clothes for balls off the middle", async () => {
+/** How deep the skin of the hands and forearms is inside the player's own shirt and trousers, in metres. */
+async function overlap(a: Actor) {
 	const scene = await undressed();
-	const a = actor("batter", players.find((p) => p.hand === "R") as Player);
 	/** Every so many points of a garment, following the player's own bones. */
 	const worn = (name: string, step: number, keep: (p: THREE.Vector3, n: THREE.Vector3, bones: string[]) => boolean) => {
 		const mesh = scene.getObjectByName(name) as THREE.SkinnedMesh;
@@ -2024,31 +2024,69 @@ it("keeps the arms out of the clothes for balls off the middle", async () => {
 	const trunk = (p: THREE.Vector3, n: THREE.Vector3, b: string[]) =>
 		n.x * p.x + n.z * p.z > 0 && n.y > -0.5 && !b.some((name) => /arm|sleeve/.test(name));
 	const clothes = [worn("Shirt", 3, trunk), worn("Trousers", 3, (p) => p.y > 0.3)];
-	for (const shot of ["flick", "defend_front", "drive_on", "sweep"]) {
+	return () => {
+		const skin = arms();
+		const around = new THREE.Box3().setFromPoints(skin.map(({ p }) => p)).expandByScalar(0.08);
+		const cloth = clothes.flatMap((c) => c()).filter(({ p }) => around.containsPoint(p));
+		let deep = 0;
+		for (const { p } of skin) {
+			let near = 0.08;
+			let inside = 0;
+			for (const c of cloth) {
+				const d = c.p.distanceTo(p);
+				if (d >= near) continue;
+				near = d;
+				inside = c.p.clone().sub(p).dot(c.n);
+			}
+			deep = Math.max(deep, inside);
+		}
+		return deep;
+	};
+}
+
+it("keeps the arms out of the clothes for balls off the middle", async () => {
+	const a = actor("batter", players.find((p) => p.hand === "R") as Player);
+	const inside = await overlap(a);
+	for (const [shot, most] of [
+		["flick", 0.016],
+		["defend_front", 0.016],
+		["drive_on", 0.016],
+		["sweep", 0.016],
+		["loft_cover", 0.016],
+		["cut", 0.016],
+		["slog_mid", 0.016],
+	] as const) {
 		for (const ball of BETWEEN) {
 			let frame = 0;
 			let deep = 0;
 			aimed(a, shot, ball, () => {
-				if (frame++ % 4) return;
-				const skin = arms();
-				const around = new THREE.Box3().setFromPoints(skin.map(({ p }) => p)).expandByScalar(0.08);
-				const cloth = clothes.flatMap((c) => c()).filter(({ p }) => around.containsPoint(p));
-				for (const { p } of skin) {
-					let near = 0.08;
-					let inside = 0;
-					for (const c of cloth) {
-						const d = c.p.distanceTo(p);
-						if (d >= near) continue;
-						near = d;
-						inside = c.p.clone().sub(p).dot(c.n);
-					}
-					deep = Math.max(deep, inside);
-				}
+				if (frame++ % 4 === 0) deep = Math.max(deep, inside());
 			});
-			expect(deep, `${shot} ${ball}`).toBeLessThan(0.016);
+			expect(deep, `${shot} ${ball}`).toBeLessThan(most);
 		}
 	}
-}, 30_000);
+}, 60_000);
+
+it.each([
+	["batter", "bat_ground"],
+	["fielder", "bowl_wipe"],
+	["fielder", "talk"],
+	["fielder", "catch_leap"],
+	["fielder", "catch_scoop"],
+] as const)(
+	"keeps the hands of a %s out of their own clothes in %s",
+	async (costume, clip) => {
+		const a = actor(costume, players.find((p) => p.hand === "R" && p.bowl?.arm !== "L") as Player);
+		const inside = await overlap(a);
+		a.play(clip, { fade: 0, travel: false });
+		for (let t = 0; t < info[clip].duration - 0.1; t += 1 / 30) {
+			a.update(1 / 30);
+			a.group.updateMatrixWorld(true);
+			expect(inside(), `at ${t.toFixed(2)}`).toBeLessThan(0.025);
+		}
+	},
+	60_000,
+);
 
 /** Every bowler, with the ball that changes their action most. */
 const bowlers = Object.values(TEAMS).flatMap((t) =>

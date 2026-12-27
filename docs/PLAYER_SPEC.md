@@ -154,6 +154,9 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    To redo some strokes only: run `touchup.mjs`, then `install.mjs unpack`, and restore `anims.glb` and `anims.json` with
    Git. Then name the strokes to `swing.py` and to `install.mjs anims`. The others keep the arms they have.
    Then retrain `neural.bin`, which learns from these clips.
+   `node tools/players/motion/clear.mjs <clip> ...` takes hands and forearms out of the clothes in any installed clip.
+   In a stroke both gloves and the bat move as one. It writes `anims.glb` itself and leaves every other clip alone. Without a
+   name it only measures them all.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
@@ -288,6 +291,9 @@ without the motion model. It takes a few seconds.
   toe of the bat stays behind the crease. A catch inside the rope is `catch_leap_back`, a six that is out of reach or
   knocked back is `rope_parry`, and a four that beats the dive is `rope_dive`. Once a catch is safe, `PROUD` says what
   comes next: `lie_ball_up` after a dive to the left, `keep_rise` for the keeper.
+- The arms of a huddle are laid in the game, not in the clip. `huddle()` in `src/game/rejoice.ts` sets the ring close enough
+  to reach and tells each player who is `beside` them. After every pose `src/render/players.ts` lays the left hand over the
+  shoulders of one neighbor and the right hand on the small of the other's back.
 - `scoop`, `ramp`, `reverse_sweep` and `switch_hit` have no variants. The game moves the batter and the hands to the ball
   instead, and the neural controller leaves them alone.
 

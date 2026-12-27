@@ -8,7 +8,7 @@ import { type Player, TEAMS } from "../src/data/teams.ts";
 import type { Delight, Joy } from "../src/game/celebration.ts";
 import { LivePlay } from "../src/game/liveplay.ts";
 import { ONE_SIDED, touchOf } from "../src/game/pairs.ts";
-import { Farewell, Rejoicing, Triumph } from "../src/game/rejoice.ts";
+import { Farewell, huddle, Rejoicing, Triumph } from "../src/game/rejoice.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf } from "../src/render/motion.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
@@ -150,6 +150,33 @@ test("a leap at the rope gets a hand to the ball, and whoever holds on comes dow
 	expect(held).toBeGreaterThan(2);
 }, 120_000);
 
+test("nobody is left standing in the rope", () => {
+	const rng = new Rng(11);
+	const wanted: FielderAct[] = ["parry", "ropeLeap"];
+	for (let k = 0; k < 40; k++) {
+		const act = wanted[k % wanted.length] as FielderAct;
+		const v = new THREE.Vector3();
+		do {
+			const [angle, up, pace] = [rng.range(-1.9, 1.9), rng.range(0.4, 0.8), rng.range(28, 37)];
+			const flat = Math.cos(up) * pace;
+			v.set(Math.sin(angle) * flat, Math.sin(up) * pace, -Math.cos(angle) * flat);
+		} while (!start(v, k).fielders.some((f) => f.plan?.act === act));
+		const stood = new Map<string, number>();
+		const was = new Map<string, THREE.Vector3>();
+		draw(v, k, (play, stage) => {
+			for (const { player, role } of play.fielders) {
+				if (role !== "field") continue;
+				const { position } = stage.fielder(player.id).group;
+				const still = position.distanceTo(was.get(player.id) ?? position) < 0.02;
+				was.set(player.id, position.clone());
+				if (still && Math.abs(ropeGap(position)) < 0.3) stood.set(player.id, (stood.get(player.id) ?? 0) + 1 / 30);
+			}
+		});
+		// Pulling up on it, and finishing the movement that took them there, is over in a moment.
+		for (const t of stood.values()) expect(t, `ball ${k}`).toBeLessThan(1);
+	}
+}, 120_000);
+
 /** What two people do when they meet, and how far apart they are to be as they touch. */
 const MEET = /^(high_five|handshake|hug_front|hug_side|back_pat)$/;
 /** Metres between the palms of two people meeting for a high five. */
@@ -264,6 +291,37 @@ test("the winners close their huddle once the last of them have met", () => {
 		expect(a.clip).toBe("huddle");
 		expect(Math.hypot(a.group.position.x, a.group.position.z)).toBeLessThan(1.3);
 	}
+	// Then every hand comes to rest on the back beside it.
+	for (let i = 0; i < 90; i++) for (const a of side) a.update(1 / 60);
+	embraced(side);
+});
+
+/** Both hands of everyone in a ring lie on the shirts either side of them: neither short of it nor inside. */
+function embraced(side: Actor[]) {
+	for (const a of side) a.group.updateMatrixWorld(true);
+	const bone = (a: Actor, name: string) => a.group.getObjectByName(name) as THREE.Object3D;
+	side.forEach((a, k) => {
+		for (const [hand, by, back] of [
+			["L", -1, "chest"],
+			["R", 1, "spine"],
+		] as const) {
+			const other = side[(k + by + side.length) % side.length] as Actor;
+			const palm = bone(a, `middle_01_${hand}`).getWorldPosition(new THREE.Vector3());
+			const { x, y, z } = bone(other, back).worldToLocal(palm);
+			const say = `${k} ${hand}: ${[x, y, z].map((n) => n.toFixed(3))}`;
+			expect(Math.abs(x), say).toBeLessThan(0.13);
+			expect(Math.abs(y), say).toBeLessThan(0.2);
+			// The shirt is 9 to 12 cm behind the spine, and a palm 2 to 3 cm thick.
+			expect(z, say).toBeLessThan(-0.105);
+			expect(z, say).toBeGreaterThan(-0.17);
+		}
+	});
+}
+
+test("a huddle has its arms round each other from the first frame", () => {
+	const side = [...actors.values()];
+	huddle(side, 13, 3);
+	embraced(side);
 });
 
 test("both sides shake hands when it is over, and the winners move along the line", () => {

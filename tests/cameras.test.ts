@@ -131,6 +131,39 @@ it("follows the ball without a jerk from the hit to the fielder and on to the st
 	expect(across(camera, camera.position.distanceTo(new THREE.Vector3(0, 0, 9)))).toBeLessThan(10);
 });
 
+it("keeps the ball and the stands in the picture however high it is hit", () => {
+	const [x, y, z] = GANTRY[0] as [number, number, number];
+	// From the gantry, from behind the batter, and from the rope a little way round from where it lands. Any steeper from
+	// those last two and the widest lens can't hold both.
+	for (const [pos, way, ups] of [
+		[[-x + 3, y + 1.5, z], -1, [22, 25, 28]],
+		[[1.4, 4.6, 21], -1, [22, 25]],
+		[[44, 1.7, 59], 1, [22]],
+	] as [[number, number, number], number, number[]][])
+		for (const up of ups) {
+			const { rig: r, camera } = rig();
+			const ball = new THREE.Vector3(0, 0.8, 8.6);
+			r.cut(
+				shots.follow(
+					pos,
+					() => ball,
+					() => ({ width: 17 }),
+				),
+			);
+			for (let t = 0; ball.y > 0.5; t += DT) {
+				ball.set(4 * t, 0.8 + up * t - 4.9 * t * t, 8.6 + way * 14 * t);
+				r.update(DT);
+				const at = ball.clone().project(camera);
+				expect(Math.max(Math.abs(at.x), Math.abs(at.y)), `${up} m/s at ${t}`).toBeLessThan(1);
+				const low = new THREE.Vector3(0, -1, 0.5).unproject(camera).sub(camera.position);
+				const far = toRope(camera.position, Math.atan2(low.x, low.z)) + 25;
+				// Ten metres up in the seats, which every ground has.
+				const height = camera.position.y + (low.y / Math.hypot(low.x, low.z)) * far;
+				expect(height, `${up} m/s at ${t}`).toBeLessThan(10);
+			}
+		}
+});
+
 it("never cuts to the same picture twice running", () => {
 	const rng = new Rng(3);
 	let last: Cutaway | undefined;

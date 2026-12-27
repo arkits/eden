@@ -15,6 +15,7 @@ import {
 	contactAt,
 	Footing,
 	Inertia,
+	type Laying,
 	Legs,
 	Motion,
 	mirror,
@@ -641,6 +642,40 @@ function lodProp(scene: THREE.Object3D): THREE.Object3D {
 	return lod;
 }
 
+/**
+ * Arms round shoulders: the left hand goes over the shoulders of whoever is on the left, and the right hand under their
+ * arm to the small of the back on the right, so no two arms want the same place. In the space of a bone of the other's.
+ */
+const EMBRACE: ({ bone: string } & Laying)[] = [
+	{
+		bone: "chest",
+		at: new THREE.Vector3(-0.02, 0.115, -0.128),
+		into: new THREE.Vector3(0.1, 0, 1),
+		along: new THREE.Vector3(1, -0.22, 0),
+		elbow: new THREE.Vector3(0.1, 0.35, -1),
+	},
+	{
+		bone: "spine",
+		at: new THREE.Vector3(0.05, 0.05, -0.108),
+		into: new THREE.Vector3(-0.15, -0.06, 1),
+		along: new THREE.Vector3(-1, 0.12, 0),
+		elbow: new THREE.Vector3(-0.1, -0.5, -1),
+	},
+];
+/** With nobody there yet the hand waits by the thigh, in the space of their own clip. For the left hand. */
+const WAITING: Laying = {
+	at: new THREE.Vector3(0.235, 0.8, 0.09),
+	into: new THREE.Vector3(-1, 0, -0.1),
+	along: new THREE.Vector3(0, -1, 0.25),
+	elbow: new THREE.Vector3(0.6, 0, -1),
+};
+const laid: Laying = {
+	at: new THREE.Vector3(),
+	into: new THREE.Vector3(),
+	along: new THREE.Vector3(),
+	elbow: new THREE.Vector3(),
+};
+
 /** Seconds a hard follow-through runs fast, then hangs at the top. */
 const THROUGH = 0.2;
 const HANG = 0.35;
@@ -678,6 +713,8 @@ export interface PlayOptions {
 	lean?: number;
 	/** Shake hands. Everything here may change from frame to frame. */
 	shake?: Handshake;
+	/** Whoever is on the left and on the right in a huddle, to put an arm round once they are there. */
+	beside?: [left: Actor, right: Actor];
 	/** Clip to settle into afterwards. */
 	next?: string;
 }
@@ -773,6 +810,8 @@ export class Actor {
 	private stride = 1;
 	private chaseTime = Infinity;
 	private options: PlayOptions = {};
+	/** How far each arm is round whoever is beside them, and how far the two have left the clip for it. */
+	private readonly embrace = { held: [0, 0] as [number, number], on: 0, fresh: false };
 	/** Hands still going after a ball that has just got away from them. */
 	private snatch?: { ball: THREE.Vector3; at: THREE.Vector3; t: number; seconds: number };
 	private readonly lastRoot = V();
@@ -945,6 +984,10 @@ export class Actor {
 		this.speed = o.speed ?? 1;
 		this.after = 0;
 		this.options = { travel: !info.loop, ...o };
+		this.embrace.held.fill(0);
+		this.embrace.on = 0;
+		// After a cut they are all there already.
+		this.embrace.fresh = !fade;
 		this.blend = undefined;
 		this.blendClips.length = 0;
 		if (info.blendSpace && o.stroke) {
@@ -1380,6 +1423,7 @@ export class Actor {
 			this.kit.arms.shake(pose, this.toClip(v1.copy(shake.at)), v2, shake.weight);
 			this.inertia.remember(pose);
 		}
+		if (this.options.beside) this.huddle(this.options.beside, dt);
 		if (
 			STRIDES.test(this.clip) ||
 			/^(pickup_run|catch_run|run_stop|turn_left|turn_right|throw_over|throw_under|pickup_still)$/.test(this.clip)
@@ -1423,6 +1467,39 @@ export class Actor {
 		this.socketBat.position.fromArray(pose.bat);
 		this.socketBat.quaternion.fromArray(q, ((this.lefty ? this.at.socket_bat : bat) as number) * 4);
 		this.express(dt);
+	}
+
+	/** Close enough in a huddle to put an arm round. */
+	private besides(a: Actor) {
+		return a.clip === this.clip && a.group.position.distanceTo(this.group.position) < 0.9;
+	}
+	private huddle(beside: [Actor, Actor], dt: number) {
+		const { embrace, pose } = this;
+		const ease = (from: number, to: number) => (embrace.fresh ? to : damp(from, to, 5, dt));
+		embrace.on = ease(embrace.on, 1);
+		for (const side of [0, 1] as const) {
+			const other = beside[side];
+			embrace.held[side] = ease(embrace.held[side], this.besides(other) ? 1 : 0);
+			const held = embrace.held[side];
+			// Down at their side, and from there round the other's back.
+			const sign = side ? -1 : 1;
+			const { bone, at, into, along, elbow } = EMBRACE[side] as (typeof EMBRACE)[number];
+			const back = other.bones[other.at[bone] as number] as THREE.Bone;
+			back.updateWorldMatrix(true, false);
+			const turned = (v: THREE.Vector3) => v.transformDirection(back.matrixWorld).applyAxisAngle(UP, -this.heading);
+			this.toClip(back.localToWorld(laid.at.copy(at)));
+			turned(laid.into.copy(into));
+			turned(laid.along.copy(along));
+			laid.elbow.copy(elbow);
+			for (const k of ["at", "into", "along", "elbow"] as const) {
+				v1.copy(WAITING[k]);
+				v1.x *= sign;
+				laid[k].lerpVectors(v1, laid[k], held);
+			}
+			this.kit.arms.lay(pose, side, laid, embrace.on);
+		}
+		embrace.fresh = false;
+		this.inertia.remember(pose);
 	}
 
 	private contacts(dt: number) {

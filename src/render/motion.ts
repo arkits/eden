@@ -483,6 +483,8 @@ export function twistAbout(q: Float32Array, i: number, axis: THREE.Vector3) {
 const V = () => new THREE.Vector3();
 const R = () => new THREE.Quaternion();
 
+const CROSS = V();
+
 /** Two rigid links. Keep the bend plane from the clip and preserve the world
  * rotation of the hand or boot when moving the wrist or ankle. */
 class Chain {
@@ -550,6 +552,11 @@ class Chain {
 		axis.multiplyScalar(reach).sub(bend).normalize();
 		this.a.premultiply(r.setFromUnitVectors(v.copy(elbow).normalize(), bend.normalize()));
 		this.b.premultiply(r.setFromUnitVectors(v.copy(this.second).applyQuaternion(this.b).normalize(), axis));
+		this.write(p);
+	}
+
+	private write(p: Pose) {
+		const { r } = this;
 		r.copy(this.base)
 			.invert()
 			.multiply(this.a)
@@ -562,6 +569,21 @@ class Chain {
 			.invert()
 			.multiply(this.rotation)
 			.toArray(p.q, 4 * this.tip);
+	}
+
+	/** Turn the elbow or knee round the line from shoulder to wrist, towards a direction. */
+	swivel(p: Pose, pole: THREE.Vector3, weight: number) {
+		const { axis, bend, v, r } = this;
+		bend.copy(this.first).applyQuaternion(this.a);
+		axis.copy(this.second).applyQuaternion(this.b).add(bend).normalize();
+		bend.addScaledVector(axis, -bend.dot(axis));
+		v.copy(pole).addScaledVector(axis, -pole.dot(axis));
+		if (bend.lengthSq() < 1e-6 || v.lengthSq() < 1e-6) return;
+		const angle = Math.atan2(CROSS.crossVectors(bend, v).dot(axis), bend.dot(v));
+		r.setFromAxisAngle(axis, angle * weight);
+		this.a.premultiply(r);
+		this.b.premultiply(r);
+		this.write(p);
 	}
 }
 
@@ -659,6 +681,16 @@ export class Legs {
 			leg.move(p, this.delta);
 		}
 	}
+}
+
+/** Radians the thumb turns out of the way of whatever is under a flat hand. */
+const SPREAD = 0.7;
+/** Where a hand rests, in the clip's own space. */
+export interface Laying {
+	at: THREE.Vector3;
+	into: THREE.Vector3;
+	along: THREE.Vector3;
+	elbow: THREE.Vector3;
 }
 
 /** Final contact pass, in model space, after blending and mirroring. */
@@ -794,6 +826,45 @@ export class Arms {
 				const i = rig.names.indexOf(`${f}_0${k + 1}_R`) * 4;
 				v.copy(thumb);
 				R().fromArray(p.q, i).slerp(q.setFromAxisAngle(v, bend), weight).toArray(p.q, i);
+			}
+	}
+
+	/**
+	 * Lay a hand on something: `at` is under the palm, which faces `into` it, with the fingers along `along` and the elbow
+	 * out towards `elbow`.
+	 */
+	lay(p: Pose, side: 0 | 1, to: Laying, weight: number) {
+		this.read(p);
+		const arm = this.arms[side] as Chain;
+		const { rig, q, v, delta } = this;
+		const knuckle = (n: string) => rig.rest[rig.names.indexOf(`${n}_01_${side ? "R" : "L"}`)];
+		const fingers = knuckle("middle").clone().normalize();
+		const thumb = V().subVectors(knuckle("index"), knuckle("pinky"));
+		thumb.addScaledVector(fingers, -thumb.dot(fingers)).normalize();
+		const palm = side ? V().crossVectors(thumb, fingers) : V().crossVectors(fingers, thumb);
+		const m = new THREE.Matrix4();
+		const into = to.into.clone().normalize();
+		const along = to.along.clone().addScaledVector(into, -to.along.dot(into)).normalize();
+		q.setFromRotationMatrix(m.makeBasis(into, along, V().crossVectors(into, along)));
+		q.multiply(
+			R()
+				.setFromRotationMatrix(m.makeBasis(palm, fingers, V().crossVectors(palm, fingers)))
+				.invert(),
+		);
+		arm.rotation.slerp(q, weight);
+		v.copy(fingers).multiplyScalar(0.075).addScaledVector(palm, 0.024).applyQuaternion(arm.rotation);
+		arm.move(p, delta.subVectors(to.at, v).sub(arm.end).multiplyScalar(weight));
+		arm.swivel(p, to.elbow, weight);
+		// The hand opens out flat, with the thumb up beside it instead of in under the palm.
+		for (const f of ["thumb", "index", "middle", "ring", "pinky"])
+			for (let k = 1; k < 4; k++) {
+				const i = rig.names.indexOf(`${f}_0${k}_${side ? "R" : "L"}`) * 4;
+				q.identity();
+				if (f === "thumb" && k === 1) q.setFromAxisAngle(fingers, side ? SPREAD : -SPREAD);
+				R()
+					.fromArray(p.q, i)
+					.slerp(q, weight * (f === "thumb" ? 1 : 0.6))
+					.toArray(p.q, i);
 			}
 	}
 

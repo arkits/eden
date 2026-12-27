@@ -227,6 +227,30 @@ const OPEN: Table = [
 	[0.8, 29],
 ];
 
+/**
+ * With the ball way up there, tilt and widen until the bottom of the picture still has the stands in it. A small ball on
+ * plain sky could be going anywhere. Moves `look`, and returns the field of view.
+ */
+function skier(pos: THREE.Vector3, look: THREE.Vector3, fov: number, ball: THREE.Vector3) {
+	const [x, z] = [look.x - pos.x, look.z - pos.z];
+	const flat = Math.hypot(x, z);
+	const tilt = Math.atan2(look.y - pos.y, flat);
+	const half = (fov * DEG) / 2;
+	// The front rows, which every ground has.
+	const stands = Math.atan2(STANDS.y - pos.y, toRope(pos, Math.atan2(x, z)) + STANDS.back);
+	const up = Math.atan2(ball.y - pos.y, Math.hypot(ball.x - pos.x, ball.z - pos.z));
+	const low = Math.min(tilt - half, stands);
+	const high = Math.max(tilt + half * TOP, up);
+	const wide = Math.min((high - low) / (1 + TOP), 23 * DEG);
+	// Past the widest there is, the ball matters more.
+	look.y = pos.y + Math.tan(high - wide * TOP) * flat;
+	return (wide * 2) / DEG;
+}
+/** Metres up, and back from the rope, to seats that show at the bottom of the picture. */
+const STANDS = { y: 8, back: 25 };
+/** How far up the top half of the picture a ball may go. */
+const TOP = 0.84;
+
 export const shots = {
 	/**
 	 * The classic gantry shot from behind the bowler's arm. It tightens as the bowler runs in, then pushes in on the
@@ -290,7 +314,7 @@ export const shots = {
 			const fov = clamp(wide * (close / wide) ** Math.max(smoothstep(1.3, 3.2, t), on * 0.9), 2, 46);
 			// A high ball stays in the upper part of the picture, with the ground it is coming down to below.
 			look.y += up - smoothstep(4, 14, b.y) * 0.44 * Math.tan((fov * DEG) / 2) * p.distanceTo(look);
-			return { pos: p, look, fov, stiff: 9 };
+			return { pos: p, look, fov: skier(p, look, fov, b), stiff: 9 };
 		};
 	},
 	/**

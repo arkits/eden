@@ -369,6 +369,12 @@ export class LivePlay {
 		else if (plan.height > 0.6 || plan.act === "take") clip = "keep_take";
 		else clip = "catch_low";
 		if (again) [clip, heading] = [actor.clip, actor.heading];
+		// Back from over the rope: they are inside it by now, and turn round to the ball.
+		else if (f.goal && /^(pickup|catch)/.test(plan.act)) {
+			const from = { x: plan.x - Math.sin(heading) * 0.6, z: plan.z - Math.cos(heading) * 0.6 };
+			if (ropeGap(from) < ropeGap(plan) && ropeGap(from) < 0.4 && ropeGap(f.goal) > ropeGap(plan))
+				heading = Math.atan2(plan.x - f.goal.x, plan.z - f.goal.z);
+		}
 
 		const info = actor.infoOf(clip);
 		const { time: grab, point: reach } = actor.grabPose(clip, plan.height);

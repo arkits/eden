@@ -8,6 +8,7 @@ import type { Match } from "../sim/rules.ts";
 import type { Hud } from "../ui/hud.ts";
 import { type Shot, shots } from "./camera.ts";
 import type { Clock } from "./clock.ts";
+import { huddle } from "./rejoice.ts";
 import { STANCE_Z, type Stage } from "./stage.ts";
 
 /** Shots of the ground, which carry the captions about the match. */
@@ -297,11 +298,7 @@ export class Opening {
 		const { ballHolder } = stage;
 		stage.ballHolder = undefined;
 		stage.ball.object.visible = false;
-		side.forEach((a, k) => {
-			const r = (k / side.length) * Math.PI * 2;
-			a.place(x + Math.sin(r) * 1.4, z + Math.cos(r) * 1.4, r + Math.PI);
-			a.play("huddle", { fade: 0, from: (k * 0.31) % 3 });
-		});
+		huddle(side, x, z);
 		stage.world.setFocus(x, z, 9);
 		const from = this.rng.range(0, Math.PI * 2);
 		const turn = this.rng.pick([0.14, -0.14]);
