@@ -129,7 +129,13 @@ export function skin(m: THREE.MeshStandardMaterial, tense?: { map: THREE.Texture
 		reflectedLight.directDiffuse += (eScatter + vec3(0.5, 0.12, 0.05) * eBack) * directLight.color * diffuseBRDF * (1.0 - F);`,
 	);
 	m.onBeforeCompile = (s) => {
-		s.fragmentShader = s.fragmentShader.replace("#include <lights_physical_pars_fragment>", lights);
+		s.fragmentShader = s.fragmentShader
+			.replace("#include <lights_physical_pars_fragment>", lights)
+			// The tone curve washes bright skin out towards white. Deepen it to begin with.
+			.replace(
+				"#include <map_fragment>",
+				"#include <map_fragment>\ndiffuseColor.rgb = pow(diffuseColor.rgb, vec3(1.02, 1.12, 1.24));",
+			);
 		if (!tense) return;
 		// Tendons, veins and the edges of the muscles come up as the arm works.
 		s.uniforms.tTense = { value: tense.map };

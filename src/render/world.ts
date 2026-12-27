@@ -2,7 +2,6 @@ import { N8AOPostPass } from "n8ao";
 import {
 	BlendFunction,
 	BloomEffect,
-	DepthOfFieldEffect,
 	Effect,
 	EffectComposer,
 	EffectPass,
@@ -15,6 +14,7 @@ import * as THREE from "three";
 import { damp, lerp, smoothstep } from "../core/math.ts";
 import { VENUES, type VenueId } from "../data/venues.ts";
 import { Dissolve } from "./dissolve.ts";
+import { Focus } from "./focus.ts";
 import type { Quality } from "./quality.ts";
 import { shadowProxies, softShadowEdges } from "./shading.ts";
 import { sky } from "./sky.ts";
@@ -90,8 +90,14 @@ export class World {
 	private readonly mixer = new Dissolve();
 	/** Contact shade fades out where it would be only a few pixels wide, as it flickers there. */
 	private readonly shade = new THREE.Fog(0, 1, 2);
-	private readonly dof?: { effect: DepthOfFieldEffect; pass: EffectPass };
+	private readonly dof?: { effect: Focus; pass: EffectPass };
+	/** `dir` points at the light from the ground. Floodlights work it out from where they stand. */
 	private readonly lights: { light: THREE.DirectionalLight; dir: THREE.Vector3 }[] = [];
+	private readonly towers: THREE.Vector3[] = [];
+	/** Where the floodlight beams are worked out for. It trails the shadow maps so that shadows swing slowly. */
+	private readonly aim = new THREE.Vector3();
+	/** Light from all the towers together on level ground. */
+	private floodlit = 0;
 	private readonly skies: THREE.Mesh[] = [];
 	private readonly focus = new THREE.Vector3();
 	private focusRadius = 15;
@@ -147,7 +153,7 @@ export class World {
 			this.composer.addPass(ao);
 		}
 		if (quality.dof) {
-			const effect = new DepthOfFieldEffect(this.camera, { resolutionScale: BLUR_SCALE });
+			const effect = new Focus(this.camera, BLUR_SCALE);
 			const pass = new EffectPass(this.camera, effect);
 			pass.enabled = false;
 			this.dof = { effect, pass };
@@ -203,10 +209,11 @@ export class World {
 			this.scene.environmentIntensity = 0.62;
 
 			// Keep the same total intensity across four and six tower grounds.
-			const towers = lamps.filter((p) => p.y >= 35);
-			towers.forEach((p, i) => {
+			this.towers.push(...lamps.filter((p) => p.y >= 35));
+			for (const p of this.towers) this.floodlit += (5.28 * p.y) / p.length() / this.towers.length;
+			this.towers.forEach((p, i) => {
 				const casts = i < this.quality.shadowLights;
-				this.key(p.clone().normalize(), new THREE.Color(1, 0.985, 0.95), 5.28 / towers.length, casts);
+				this.key(p.clone().normalize(), new THREE.Color(1, 0.985, 0.95), 0, casts);
 			});
 		} else {
 			this.standSun = new StandSun(
@@ -301,7 +308,7 @@ export class World {
 		this.scene.environmentRotation.y = y;
 		this.scene.backgroundRotation.y = y;
 		for (const s of this.skies) s.rotation.y = y;
-		for (const l of this.lights) l.dir.set(-l.dir.x, l.dir.y, -l.dir.z);
+		for (const p of [...this.towers, ...this.lights.map((l) => l.dir)]) p.set(-p.x, p.y, -p.z);
 		this.picture.restart();
 	}
 
@@ -328,6 +335,27 @@ export class World {
 		effect.bokehScale = BLUR_SCALE * this.renderer.domElement.width * lerp(0.0036, this.night ? 0.02 : 0.012, long);
 	}
 
+	/**
+	 * Each tower lights the action from where it stands, falling off with distance. Four count the same at the
+	 * wicket. By the rope the nearest one takes over. The ground gets the same light in total everywhere.
+	 */
+	private floodlight(dt: number, cut: boolean) {
+		const { aim, towers, lights, patch } = this;
+		aim.x = damp(aim.x, patch.x, cut ? 1e6 : 1.8, dt);
+		aim.z = damp(aim.z, patch.z, cut ? 1e6 : 1.8, dt);
+		// The nearest towers cast the shadows where not all of them can.
+		if (cut) towers.sort((a, b) => a.distanceToSquared(aim) - b.distanceToSquared(aim));
+		let ground = 0;
+		for (const [i, { light, dir }] of lights.entries()) {
+			dir.copy(towers[i] as THREE.Vector3).sub(aim);
+			const d = dir.length();
+			dir.divideScalar(d);
+			light.intensity = 1 / (d * d);
+			ground += light.intensity * dir.y;
+		}
+		for (const { light } of lights) light.intensity *= this.floodlit / ground;
+	}
+
 	render(dt: number) {
 		this.adapt(dt);
 		if (this.outgrown) this.resize();
@@ -345,6 +373,7 @@ export class World {
 		// Whole half metres: each size lays its texels differently, and creeping through them would shimmer.
 		patch.r = damp(patch.r, this.focusRadius, rate, dt);
 		const r = Math.round(patch.r * 2) / 2;
+		if (this.night) this.floodlight(dt, cut);
 		for (const { light, dir } of this.lights) {
 			if (light.castShadow) {
 				const c = light.shadow.camera;

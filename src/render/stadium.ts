@@ -12,7 +12,7 @@ import type { Quality } from "./quality.ts";
 import { Sidelines } from "./sidelines.ts";
 import { hazeAt } from "./sky.ts";
 import { skyline } from "./skyline.ts";
-import { canvas, canvasTexture } from "./textures.ts";
+import { ADS, canvas, canvasTexture } from "./textures.ts";
 import { type TreeSpot, Trees } from "./trees.ts";
 
 export interface StadiumInfo {
@@ -22,6 +22,46 @@ export interface StadiumInfo {
 	};
 	sun: [number, number, number];
 }
+
+/** Adverts by place in boards.webp. The last two are on white. */
+const AD = { vayora: 0, limora: 1, northwick: 2, sunveld: 3, ridgeline: 4, flarejet: 5, sky: 6, peak: 7 };
+const WHITE = { vayora: 8, flarejet: 9 };
+/** Runs of adverts round the boundary, in the order they come. */
+const BOUNDARY = [
+	WHITE.vayora,
+	AD.flarejet,
+	AD.northwick,
+	WHITE.flarejet,
+	AD.vayora,
+	AD.limora,
+	AD.ridgeline,
+	AD.sunveld,
+];
+/** Each ground's main sponsor and a second one. They have the upper tier, and the first has the sight screen. */
+const MAIN: Record<VenueId, [number, number]> = {
+	marine: [AD.vayora, WHITE.vayora],
+	shalimar: [AD.limora, AD.ridgeline],
+	lords: [AD.northwick, WHITE.vayora],
+	mcg: [AD.flarejet, WHITE.flarejet],
+	newlands: [AD.sunveld, AD.peak],
+};
+
+/**
+ * How much of the floodlight reaches a row `y` metres up at night. The lamps are aimed at the grass, so the
+ * front rows catch what spills over the rope and the upper tiers sit in the dark.
+ */
+const spill = (y: number) => 1.3 - 1.1 * THREE.MathUtils.smoothstep(y, 2.5, 13);
+const SPILL = "(1.3 - 1.1 * smoothstep(2.5, 13.0, (modelMatrix * vec4(position, 1.0)).y))";
+
+/**
+ * A pixel half on a thin rail is shaded at its middle, off the edge of the shape, where a colour that changes along
+ * the rail runs on to thousands or below nothing. Centroid values stay on the shape.
+ */
+const BAKED = "centroid varying vec3 vBakedLight;";
+const INSIDE = /* glsl */ `
+	#if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
+		centroid varying vec4 vColor;
+	#endif`;
 
 /** Cycles bakes white Lambertian radiance, excluding the direct sun.
  * Decode before interpolation. Supply the diffuse irradiance to Three's PBR
@@ -43,17 +83,19 @@ function bakedLight(m: THREE.MeshStandardMaterial, night: boolean, detail: boole
 			);
 		}
 		shader.vertexShader = shader.vertexShader
-			.replace("#include <common>", "#include <common>\nattribute vec4 _gi; varying vec3 vBakedLight;")
+			.replace("#include <common>", `#include <common>\nattribute vec4 _gi; ${BAKED}`)
+			.replace("#include <color_pars_vertex>", INSIDE)
 			.replace(
 				"#include <begin_vertex>",
 				`#include <begin_vertex>
 				vec3 lightRGB = vec3(_gi.g);
 				lightRGB.rb += (_gi.rb - 128.0/255.0) * 3.0;
 				lightRGB = clamp(lightRGB, 0.0, 1.0);
-				vBakedLight = ${night ? "3.2" : "4.0"} * lightRGB * lightRGB;`,
+				vBakedLight = ${night ? `3.2 * ${SPILL}` : "4.0"} * lightRGB * lightRGB;`,
 			);
 		shader.fragmentShader = shader.fragmentShader
-			.replace("#include <common>", "#include <common>\nvarying vec3 vBakedLight;")
+			.replace("#include <common>", `#include <common>\n${BAKED}`)
+			.replace("#include <color_pars_fragment>", INSIDE)
 			.replace(
 				"#include <lights_fragment_end>",
 				/* glsl */ `// Cycles includes the local lamp banks at night.
@@ -78,7 +120,7 @@ export class Stadium {
 	/** Shared by both big screens. The game draws the scorecard here. */
 	readonly screen: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; texture: THREE.CanvasTexture };
 	private readonly led = {
-		uOffset: { value: 0 },
+		uTime: { value: 0 },
 		uFlash: { value: 0 },
 		uFlashColor: { value: new THREE.Color("#ffffff") },
 	};
@@ -108,7 +150,7 @@ export class Stadium {
 		this.screen.texture.flipY = false;
 		const haze = hazeAt(venue, night);
 		const lights = info.lights.map((l) => new THREE.Vector3(...l.pos));
-		if (night) this.group.add(lampGlow(lights));
+		if (night) this.group.add(lampGlow(lights, this.wind.uTime));
 		this.boards = strip;
 		strip.wrapS = THREE.RepeatWrapping;
 		strip.anisotropy = quality.anisotropy;
@@ -129,12 +171,10 @@ export class Stadium {
 					break;
 				case "M_Boards":
 				case "M_Ribbon":
-					mesh.material = this.ledMaterial(
-						strip,
-						src.name === "M_Ribbon" ? -0.6 : 1,
-						night ? 1.15 : 0.85,
-						mesh.geometry,
-					);
+					mesh.material =
+						src.name === "M_Ribbon"
+							? this.ledMaterial(strip, mesh.geometry, MAIN[venue], 8, night ? 0.5 : 0.45)
+							: this.ledMaterial(strip, mesh.geometry, BOUNDARY, 4, night ? 1.05 : 0.85);
 					break;
 				case "M_Lamps":
 					mesh.material = this.floodlights(night);
@@ -161,6 +201,8 @@ export class Stadium {
 				case "M_Sight":
 					src.color.set(0x0d0f12);
 					src.roughness = 0.95;
+					// Both screens share one material.
+					if (!this.hazed.has(src)) this.sightScreen(src, strip, MAIN[venue][0]);
 					break;
 				case "M_Bay":
 					this.water(src, night);
@@ -183,6 +225,18 @@ export class Stadium {
 								: /* glsl */ `// Transmitted sunlight is strongest looking at the underside.
 							float backlit = max(0.0, -dot(normal, directionalLights[0].direction));
 							totalEmissiveRadiance *= diffuseColor.rgb * (0.12 + 0.98 * backlit);`,
+						);
+					};
+					break;
+				case "M_Seats":
+					// Baked with the stands empty. Between people, seats get less light and stand out less.
+					src.envMapIntensity = 0.6;
+					src.onBeforeCompile = (s) => {
+						s.fragmentShader = s.fragmentShader.replace(
+							"#include <color_fragment>",
+							/* glsl */ `#include <color_fragment>
+							diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, 0.72)
+								* ${night ? "0.5" : "0.8"};`,
 						);
 					};
 					break;
@@ -209,7 +263,8 @@ export class Stadium {
 				mesh.geometry.setAttribute("_gi", gi);
 				mesh.geometry.deleteAttribute("_gi_day");
 				mesh.geometry.deleteAttribute("_gi_night");
-				bakedLight(src, night, quality.name !== "low");
+				// The finish on railings is fine enough already, and a finer one sparkles through a long lens.
+				bakedLight(src, night, quality.name !== "low" && src.name !== "M_Galvanised");
 			}
 			this.addHaze(mesh.material as THREE.Material, haze);
 		});
@@ -243,8 +298,8 @@ export class Stadium {
 		const haze = hazeAt(venue, night);
 		const crowd = new Crowd(seats, people, venue, sides, quality, {
 			// At night the stands sit back in the dark, so that the play stands out.
-			ambient: night ? new THREE.Color(0.18, 0.21, 0.28) : new THREE.Color(0.58, 0.67, 0.83),
-			sun: night ? new THREE.Color(0, 0, 0) : new THREE.Color(1.86, 1.48, 1.04),
+			ambient: night ? new THREE.Color(0.2, 0.21, 0.24) : new THREE.Color(0.7, 0.75, 0.82),
+			sun: night ? new THREE.Color(0, 0, 0) : new THREE.Color(1.98, 1.7, 1.3),
 			dir: new THREE.Vector3(...info.sun).normalize(),
 			flood: night ? new THREE.Color(0.6, 0.61, 0.63) : new THREE.Color(0.1, 0.13, 0.07),
 			haze: new THREE.Color(haze.color),
@@ -256,7 +311,7 @@ export class Stadium {
 			crowd.shade((x, y, z) => {
 				const back = THREE.MathUtils.smoothstep(y, y < 10 ? 3 : 14, y < 10 ? 7 : 19);
 				const beam = 0.5 + 0.5 * Math.cos(16 * Math.atan2(x, z));
-				return 0.65 + 0.35 * beam - back * (0.53 - 0.13 * beam);
+				return spill(y) * (0.65 + 0.35 * beam - back * (0.53 - 0.13 * beam));
 			});
 		}
 		const grove = { model: trees.scene, spots };
@@ -292,40 +347,80 @@ export class Stadium {
 		};
 	}
 
-	private ledMaterial(map: THREE.Texture, speed: number, gain: number, geometry: THREE.BufferGeometry) {
-		// A whole number of strips to a lap, so that no advert is cut where the ends of the ring meet.
-		const uv = geometry.getAttribute("uv");
-		let lap = 0;
-		for (let i = 0; i < uv.count; i++) lap = Math.max(lap, uv.getX(i));
-		const repeat = Math.max(1, Math.round(lap / 4)) / lap;
+	/** Boards show each advert `run` times in a row, then change together, every run wiping in from its left end. */
+	private ledMaterial(map: THREE.Texture, g: THREE.BufferGeometry, ads: number[], run: number, gain: number) {
 		const m = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide });
+		// Panels are 4 m long, two to a unit of U. Fit a whole number of runs so that none is cut where the ring closes.
+		const u = g.getAttribute("uv");
+		let from = Number.POSITIVE_INFINITY;
+		let to = Number.NEGATIVE_INFINITY;
+		for (let i = 0; i < u.count; i++) {
+			from = Math.min(from, u.getX(i));
+			to = Math.max(to, u.getX(i));
+		}
+		const panels = Math.max(1, Math.round(((to - from) * 2) / run)) * run;
 		m.onBeforeCompile = (s) => {
 			Object.assign(s.uniforms, this.led, {
-				uSpeed: { value: speed },
+				uFit: { value: new THREE.Vector2(from, panels / (to - from)) },
+				uRun: { value: run },
+				uAds: { value: Array.from({ length: 8 }, (_, i) => ads[i % ads.length]) },
 				uGain: { value: gain },
-				uRepeat: { value: repeat },
 			});
 			s.fragmentShader = s.fragmentShader
 				.replace(
 					"#include <common>",
-					"#include <common>\nuniform float uOffset, uFlash, uSpeed, uGain, uRepeat; uniform vec3 uFlashColor;",
+					"#include <common>\nuniform float uTime, uFlash, uRun, uGain, uAds[8]; uniform vec2 uFit; uniform vec3 uFlashColor;",
 				)
 				.replace(
 					"#include <map_fragment>",
 					/* glsl */ `
-					float along = vMapUv.x * uRepeat;
-					vec2 q = vec2(along + uOffset * uSpeed, vMapUv.y);
-					vec4 ad = texture2D(map, q);
+					float panel = (vMapUv.x - uFit.x) * uFit.y;
+					float change = uTime / 9.0;
+					float show = 1.0 + floor(change) - step(fract(change) * 11.0, fract(panel / uRun));
+					// Now and then one sponsor takes the whole ground.
+					float place = mod(show, 4.0) == 3.0 ? 0.0 : floor(panel / uRun);
+					float which = uAds[int(mod(place + show * 3.0, 8.0))];
+					vec2 q = vec2((which + clamp(fract(panel), 0.004, 0.996)) / ${ADS}.0, vMapUv.y);
+					// The advert jumps from panel to panel, so take the filter size from the unbroken coordinate.
+					vec2 even = vec2(panel / ${ADS}.0, vMapUv.y);
+					vec4 ad = textureGrad(map, q, dFdx(even), dFdy(even));
 					// Diode grid, visible only up close.
 					vec2 g = fract(vMapUv * vec2(640.0, 72.0)) - 0.5;
-					float px = fwidth(vMapUv.y) * 72.0;
-					float dot_ = mix(smoothstep(0.55, 0.2, length(g)) * 1.7, 1.0, smoothstep(0.25, 0.9, px));
-					float bars = step(0.5, fract(along * 6.0 - uOffset * 60.0 * sign(uSpeed)));
+					vec2 px = fwidth(vMapUv) * vec2(640.0, 72.0);
+					// Dots a few pixels across beat against the picture in slow grey bands. They are as bright as plain light overall.
+					float dot_ = mix(0.4 + smoothstep(0.55, 0.2, length(g)) * 1.3, 1.0, smoothstep(0.04, 0.09, max(px.x, px.y)));
+					float bars = step(0.5, fract(vMapUv.x * 1.5 - uTime * 0.72));
 					vec3 flash = uFlashColor * (0.25 + bars);
 					diffuseColor.rgb = mix(ad.rgb, flash, uFlash) * dot_ * uGain;`,
 				);
 		};
 		return m;
+	}
+
+	/**
+	 * The screen behind the batter carries an advert. Nobody faces that end, and the bowler always runs towards +Z,
+	 * so the one behind the bowler's arm is black whichever end is in use.
+	 */
+	private sightScreen(m: THREE.MeshStandardMaterial, map: THREE.Texture, ad: number) {
+		m.onBeforeCompile = (s) => {
+			s.uniforms.uAd = { value: map };
+			s.vertexShader = s.vertexShader
+				.replace("#include <common>", "#include <common>\nvarying vec3 vScreen;")
+				.replace(
+					"#include <project_vertex>",
+					"#include <project_vertex>\nvScreen = (modelMatrix * vec4(transformed, 1.0)).xyz;",
+				);
+			s.fragmentShader = s.fragmentShader
+				.replace("#include <common>", "#include <common>\nvarying vec3 vScreen;\nuniform sampler2D uAd;")
+				.replace(
+					"#include <map_fragment>",
+					/* glsl */ `
+					vec2 q = vec2(-vScreen.x / 10.4 + 0.5, 0.5 - (vScreen.y - 3.4) / 2.6);
+					vec3 print = texture2D(uAd, vec2((${ad}.0 + clamp(q.x, 0.004, 0.996)) / ${ADS}.0, q.y)).rgb;
+					vec2 inside = step(abs(q - 0.5), vec2(0.5));
+					diffuseColor.rgb = mix(diffuseColor.rgb, print * 0.8, inside.x * inside.y * step(0.0, vScreen.z));`,
+				);
+		};
 	}
 
 	/** Project the reflected sightline onto the bridge, broken up by wind ripples. */
@@ -450,7 +545,7 @@ uniform float uTime; varying vec3 vWater;`,
 		this.trees.update(dt);
 		this.pyro?.update(dt);
 		this.sidelines.update(dt);
-		this.led.uOffset.value = (this.led.uOffset.value + dt * 0.012) % 1;
+		this.led.uTime.value += dt;
 		this.led.uFlash.value = Math.max(0, this.led.uFlash.value - dt * 0.28);
 		this.wind.uTime.value += dt;
 		this.crowd.update(dt, crowdBase);

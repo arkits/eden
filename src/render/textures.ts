@@ -3,6 +3,9 @@ import { Rng } from "../core/math.ts";
 import type { VenueId } from "../data/venues.ts";
 import type { Loader } from "./assets.ts";
 
+/** Adverts side by side in boards.webp. */
+export const ADS = 10;
+
 export function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
 	const c = document.createElement("canvas");
 	c.width = w;

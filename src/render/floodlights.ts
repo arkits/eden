@@ -1,15 +1,18 @@
 import * as THREE from "three";
+import { NOISE } from "./glsl.ts";
 
 /** Scattering around the lamp banks and the star the lens iris draws on them. A single instanced pass, depth tested
- * against the roof, and visible only looking into the front of a fixture. */
-export function lampGlow(lights: THREE.Vector3[]) {
+ * against the roof. The glare shows only looking into the front of a fixture. The towers also light a broad veil of
+ * damp air and drifting smoke, which shows from every side. */
+export function lampGlow(lights: THREE.Vector3[], time: { value: number }) {
 	const m = new THREE.ShaderMaterial({
 		transparent: true,
 		depthWrite: false,
 		blending: THREE.AdditiveBlending,
+		uniforms: { uTime: time },
 		vertexShader: /* glsl */ `
-			varying vec2 vOffset;
-			varying float vPower, vTower;
+			varying vec2 vOffset, vMetres, vAir;
+			varying float vPower, vTower, vVeil;
 			void main(){
 				vec3 p = (modelMatrix * instanceMatrix[3]).xyz;
 				vec3 axis = normalize(-p);
@@ -17,14 +20,19 @@ export function lampGlow(lights: THREE.Vector3[]) {
 				float facing = dot(normalize(cameraPosition - p), axis);
 				vTower = tower;
 				vPower = smoothstep(0.35, 0.98, facing) * (1.0 + 0.45 * tower);
+				vVeil = tower * (0.65 + 0.35 * facing);
 				vec4 center = viewMatrix * vec4(p + axis * 0.9, 1.0);
-				vOffset = position.xy * 2.0;
-				center.xy += vOffset * mix(12.0, 19.0, tower);
+				vMetres = position.xy * 2.0 * mix(vec2(12.0), VEIL, tower);
+				vOffset = vMetres / mix(12.0, 19.0, tower);
+				vAir = vMetres * 0.045 + p.xz;
+				center.xy += vMetres;
 				gl_Position = projectionMatrix * center;
 			}`,
 		fragmentShader: /* glsl */ `
-			varying vec2 vOffset;
-			varying float vPower, vTower;
+			varying vec2 vOffset, vMetres, vAir;
+			varying float vPower, vTower, vVeil;
+			uniform float uTime;
+			${NOISE}
 			// One line through the middle: bright along d, gone a short way out.
 			float ray(vec2 d, float reach) {
 				float along = abs(dot(vOffset, d)), across = abs(dot(vOffset, vec2(-d.y, d.x)));
@@ -32,14 +40,26 @@ export function lampGlow(lights: THREE.Vector3[]) {
 			}
 			void main(){
 				vec2 q = abs(vOffset);
-				float mist = exp(-7.5 * dot(q, q)) * 0.04;
-				// The bank itself is wide and shallow.
-				float core = exp(-dot(q * q, mix(vec2(205.0, 3100.0), vec2(290.0, 1100.0), vTower))) * 0.6;
-				float star = ray(vec2(0.966, 0.259), 7.0) + ray(vec2(0.259, -0.966), 7.0)
-					+ 0.6 * (ray(vec2(0.707, -0.707), 10.0) + ray(vec2(0.5, 0.866), 10.0));
-				vec3 glow = vec3(0.60, 0.78, 1.0) * (mist + star * 0.34) + vec3(0.85, 0.94, 1.0) * core;
-				gl_FragColor = vec4(glow * vPower * (1.0 - smoothstep(0.65, 1.0, length(q))), 1.0);
+				vec3 glow = vec3(0.0);
+				if (dot(q, q) < 1.0) {
+					float mist = exp(-7.5 * dot(q, q)) * 0.04;
+					// The bank itself is wide and shallow.
+					float core = exp(-dot(q * q, mix(vec2(205.0, 3100.0), vec2(290.0, 1100.0), vTower))) * 0.6;
+					float star = ray(vec2(0.966, 0.259), 7.0) + ray(vec2(0.259, -0.966), 7.0)
+						+ 0.6 * (ray(vec2(0.707, -0.707), 10.0) + ray(vec2(0.5, 0.866), 10.0));
+					glow = vec3(0.60, 0.78, 1.0) * (mist + star * 0.34) + vec3(0.85, 0.94, 1.0) * core;
+					glow *= vPower * (1.0 - smoothstep(0.65, 1.0, length(q)));
+				}
+				if (vVeil > 0.0) {
+					float smoke = eFbm(vAir + vec2(uTime * 0.035, -uTime * 0.012));
+					// Most of it hangs below the lamps, where the beams cross it.
+					float veil = exp(-length(vMetres * vec2(1.0, vMetres.y > 0.0 ? 1.5 : 0.85)) / 20.0) * (0.35 + 1.3 * smoke);
+					glow += vec3(0.34, 0.60, 0.80) * veil * vVeil * 0.27 * (1.0 - smoothstep(0.5, 1.0, length(vMetres / VEIL)));
+				}
+				gl_FragColor = vec4(glow, 1.0);
 			}`,
+		// Half the width and height of the lit air round a tower, in metres.
+		defines: { VEIL: "vec2(62.0, 50.0)" },
 	});
 	const glow = new THREE.InstancedMesh(new THREE.PlaneGeometry(), m, lights.length);
 	glow.name = "Floodlight glow";

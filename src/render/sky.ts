@@ -13,7 +13,8 @@ const WEATHER = {
 
 export function hazeAt(venue: VenueId, night: boolean) {
 	const w = WEATHER[venue];
-	return { color: night ? w.night : w.day, amount: w.amount * (night ? 1 : 0.65) };
+	// Clear dry air by day: more than this lifts the blacks in the stands to milk.
+	return { color: night ? w.night : w.day, amount: w.amount * (night ? 1 : 0.32) };
 }
 
 /** Project cloud layers onto the sky sphere, using the same sky for diffuse light and reflections by day. */
