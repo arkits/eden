@@ -35,7 +35,10 @@ import { options, type Settings } from "./settings.ts";
 
 /** What the player chose to play. */
 export type Start =
-	{ mode: "match"; from?: SavedMatch } | { mode: "scenario"; id: string } | { mode: "tournament" } | { mode: "nets" };
+	| { mode: "match"; from?: SavedMatch }
+	| { mode: "scenario"; id: string }
+	| { mode: "tournament" }
+	| { mode: "nets"; enclosed: boolean };
 /** Where to pick the menus up again after playing something other than a single match. */
 export type Destination =
 	| { mode: "scenario"; id: string; grade?: Grade; text?: string; best?: boolean }
@@ -84,11 +87,11 @@ export function modeScreens({ settings: s, set, step, begin, teams, home }: Host
 	const button = (label: string, go: () => void, cls = "") =>
 		h("button", { type: "button", class: `btn ${cls}`, onclick: go }, label);
 	const difficulty = () => options("Difficulty", DIFFICULTIES, s.difficulty, set("difficulty"));
-	const chosen = (venue: VenueId, time: TimeOfDay, title: string, note: string) =>
+	const chosen = (venue: VenueId, time: TimeOfDay, title: string, note: string, image = groundPicture(venue, time)) =>
 		h(
 			"div",
 			{ class: "tile chosen" },
-			h("img", { src: groundPicture(venue, time), alt: "" }),
+			h("img", { src: image, alt: "" }),
 			h("span", null, h("small", { class: "where" }, where(venue, time)), h("b", null, title), h("small", null, note)),
 		);
 
@@ -480,7 +483,14 @@ export function modeScreens({ settings: s, set, step, begin, teams, home }: Host
 
 	// ---------------------------------------------------------------- nets
 
-	const nets = () =>
+	const nets = () => {
+		let enclosed = true;
+		const time = s.time ?? VENUES[s.venue].time;
+		const preview = () =>
+			enclosed
+				? chosen(s.venue, time, "Practice nets", "Lane 02 · Projected shot distances", picture("nets"))
+				: chosen(s.venue, time, VENUES[s.venue].name, "An open net in the middle, with no fielders");
+		let card = preview();
 		step(
 			"Practice nets",
 			".play",
@@ -506,17 +516,27 @@ export function modeScreens({ settings: s, set, step, begin, teams, home }: Host
 							set("team")(id);
 						},
 					),
+					options(
+						"Practice area",
+						[
+							{ value: true, label: "Net lane" },
+							{ value: false, label: "Open ground" },
+						],
+						enclosed,
+						(lane) => {
+							enclosed = lane;
+							const next = preview();
+							card.replaceWith(next);
+							card = next;
+						},
+					),
 					difficulty(),
-					button("Start batting", () => begin({ mode: "nets" }), "play"),
+					button("Start batting", () => begin({ mode: "nets", enclosed }), "play"),
 				),
-				chosen(
-					s.venue,
-					s.time ?? VENUES[s.venue].time,
-					VENUES[s.venue].name,
-					"An open net in the middle, with no fielders",
-				),
+				card,
 			),
 		);
+	};
 
 	return {
 		scenarios: () => scenarios(),

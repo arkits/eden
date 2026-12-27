@@ -536,6 +536,8 @@ describe("practice nets", () => {
 		const r = readContact(contact({ timing: -0.0243, error: 0.39, v: { x: 20, y: 0, z: -20 } }));
 		expect(r).toMatchObject({ timing: -24, sweet: 80, exit: 102, zone: "Cover" });
 		expect(r.distance).toBeGreaterThan(30);
+		expect(r.end?.x).toBeGreaterThan(20);
+		expect(r.end?.z).toBeLessThan(0);
 		const big = readContact(contact({ angle: -50, v: { x: -24, y: 25, z: -20 } }));
 		expect(big).toMatchObject({ sweet: 100, zone: "Midwicket", reaches: 6 });
 		const along = readContact(contact({ v: { x: 30, y: -1, z: -20 } }));

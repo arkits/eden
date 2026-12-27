@@ -195,7 +195,7 @@ class App {
 			back = undefined;
 			if (start.mode === "scenario") back = await this.playScenario(start.id);
 			else if (start.mode === "tournament") back = await this.playFixture();
-			else if (start.mode === "nets") back = await this.playNets();
+			else if (start.mode === "nets") back = await this.playNets(start.enclosed);
 			else await this.playMatch(undefined, start.from);
 		}
 	}
@@ -253,7 +253,7 @@ class App {
 	}
 
 	/** Batting practice, until the player has had enough. */
-	private async playNets(): Promise<Destination> {
+	private async playNets(enclosed: boolean): Promise<Destination> {
 		const {
 			team: human,
 			opponent,
@@ -267,13 +267,21 @@ class App {
 		await this.prepare(venue, sides, time);
 		const hud = new NetsHud(this.ui, (a) => this.input.emit(a));
 		void this.audio.preload([]);
-		void this.audio.enterGround();
+		void this.audio.enterGround(enclosed);
 		const untouch = this.input.touch ? touchControls(this.ui, this.input) : undefined;
 		const options = { venue, difficulty, human, autoRun, autoPosition };
 		const nets = new Nets(this.stage as Stage, hud, this.audio, this.input, options, sides);
 		doing("playing");
 		log("Nets started", { venue, team: human, difficulty });
-		await this.perform(nets, hud, untouch);
+		if (enclosed) nets.stage.setNets(true);
+		try {
+			await this.perform(nets, hud, untouch);
+		} finally {
+			if (enclosed) {
+				nets.stage.holdBall();
+				nets.stage.setNets(false);
+			}
+		}
 		return { mode: "nets" };
 	}
 

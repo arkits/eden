@@ -10,6 +10,7 @@ import { Field } from "../render/field.ts";
 import { FieldEffects } from "../render/fx.ts";
 import { Guides } from "../render/guides.ts";
 import { type Actor, PlayerKit } from "../render/players.ts";
+import { PracticeGround } from "../render/practice.ts";
 import type { Quality } from "../render/quality.ts";
 import { Recorder } from "../render/replay.ts";
 import { Stadium } from "../render/stadium.ts";
@@ -75,6 +76,7 @@ export class Stage {
 	private filmedFar = false;
 	private reviewing = false;
 	private readonly loader: Loader;
+	private practice?: PracticeGround;
 
 	private constructor(p: Pick<Stage, "world" | "stadium" | "field" | "kit" | "wickets" | "venue">, loader: Loader) {
 		this.loader = loader;
@@ -141,6 +143,23 @@ export class Stage {
 		const field = new Field(venue, quality, turf, stadium.boards, world.night);
 		world.light(stadium, field.group);
 		return new Stage({ world, stadium, field, kit, wickets, venue }, loader);
+	}
+
+	/** The training lanes share the venue's daylight or floodlights, equipment and player kits. */
+	setNets(on: boolean) {
+		if (on && !this.practice) {
+			this.practice = new PracticeGround(this.field.textures, this.world.night, this.ball.position);
+			TemporalScenePass.backdrop(this.practice.group);
+			this.world.scene.add(this.practice.group);
+		}
+		if (this.practice) this.practice.group.visible = on;
+		this.stadium.group.visible = this.field.group.visible = !on;
+		this.umpires.main.hidden = this.umpires.leg.hidden = on;
+		this.arena.setNets(on);
+	}
+
+	get inNets() {
+		return this.practice?.group.visible ?? false;
 	}
 
 	/** Bring out the fielding side. */
@@ -288,7 +307,7 @@ export class Stage {
 		this.wickets.bowler.update(this.time);
 		this.guides.update(dt);
 		this.fx.update(gdt);
-		this.stadium.update(dt, this.mood);
+		if (!this.inNets) this.stadium.update(dt, this.mood);
 	}
 
 	render(gdt: number, dt: number) {
@@ -296,8 +315,10 @@ export class Stage {
 		this.camera.update(dt);
 		const cam = this.world.camera;
 		this.ball.update(gdt, cam, dt);
-		this.field.update(this.time, cam);
-		this.stadium.frame(cam, this.world.renderer.domElement.height, this.farEnd);
+		if (!this.inNets) {
+			this.field.update(this.time, cam);
+			this.stadium.frame(cam, this.world.renderer.domElement.height, this.farEnd);
+		}
 		this.frustum.setFromProjectionMatrix(this.m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
 		const smears = this.world.quality.name !== "low";
 		for (const a of this.allActors) {
@@ -338,6 +359,7 @@ export class Stage {
 	dispose() {
 		for (const a of this.allActors) a.dispose();
 		this.dropFilmed();
+		this.practice?.dispose();
 		this.fx.dispose();
 		this.arena.dispose();
 		this.world.dispose();

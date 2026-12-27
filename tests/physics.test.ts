@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import { Arena } from "../src/physics/arena.ts";
 import { along, flight } from "../src/physics/flight.ts";
+import { LANE } from "../src/physics/lane.ts";
 import { newBall, ropeRatio } from "../src/sim/ballistics.ts";
 
 function wicket() {
@@ -81,4 +82,39 @@ test("a ball along the ground slows and stops, and one through the rope hits the
 	expect(four.rope).toBeLessThan(4.5);
 	const p = along(four, 99, { x: 0, y: 0, z: 0 });
 	expect((p.x / 72.1) ** 2 + (p.z / 76.1) ** 2).toBeLessThan(1.02);
+});
+
+test("each net absorbs a hard hit, and leaving practice clears the pitch", () => {
+	const arena = new Arena();
+	const centre = { x: 0, y: 1, z: 8 };
+	const fire = (origin: typeof centre, v: typeof centre) => {
+		let hit = false;
+		arena.onKnock = (what) => {
+			if (what === "net") hit = true;
+		};
+		arena.free(origin, v);
+		const p = run(arena, 0.22);
+		arena.hold();
+		return { p, hit };
+	};
+	try {
+		arena.setNets(true);
+		for (const x of [-48, 48]) {
+			const { p, hit } = fire(centre, { x, y: 0, z: 0 });
+			expect(hit).toBe(true);
+			expect(Math.abs(p.x)).toBeLessThan(LANE.half);
+			expect(Math.abs(p.x)).toBeGreaterThan(LANE.half - 1);
+		}
+		expect(fire(centre, { x: 0, y: 42, z: 0 }).hit).toBe(true);
+		expect(fire(centre, { x: 0, y: 0, z: 39 }).hit).toBe(true);
+		expect(fire({ ...centre, z: LANE.start + 4 }, { x: 0, y: 0, z: -42 }).hit).toBe(true);
+		arena.setNets(false);
+		const through = fire(centre, { x: 40, y: 0, z: 0 });
+		expect(through.hit).toBe(false);
+		expect(through.p.x).toBeGreaterThan(LANE.half);
+		arena.setNets(true);
+		expect(fire(centre, { x: 40, y: 0, z: 0 }).hit).toBe(true);
+	} finally {
+		arena.dispose();
+	}
 });

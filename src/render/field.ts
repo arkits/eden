@@ -49,6 +49,7 @@ function paintedLogo() {
 
 export class Field {
 	readonly group = new THREE.Group();
+	readonly textures: TurfTextures;
 	private readonly turf: THREE.MeshStandardMaterial;
 	private blades?: THREE.InstancedMesh;
 	private pitchSurface?: {
@@ -74,6 +75,7 @@ export class Field {
 	};
 
 	constructor(venue: VenueId, quality: Quality, turf: TurfTextures, boards: THREE.Texture, night: boolean) {
+		this.textures = turf;
 		for (const t of Object.values(turf)) t.anisotropy = quality.anisotropy;
 		this.uniforms.uMow.value = venue === "marine" || venue === "lords" || venue === "mcg" ? 1 : 0;
 		this.uniforms.uFloodlit.value = night;
@@ -391,7 +393,7 @@ export class Field {
 	/** Stamp a progressive ball-bounce scuff or bowler landing footmark onto the pitch strip. */
 	scuffPitch(x: number, z: number, kind: "bounce" | "footmark" = "bounce") {
 		const s = this.pitchSurface;
-		if (!s || s.stamps > 480) return;
+		if (!this.group.visible || !s || s.stamps > 480) return;
 		if (Math.abs(x) > PITCH_W * 0.48 || Math.abs(z) > PITCH_L * 0.48) return;
 		const px = (x / PITCH_W + 0.5) * s.width;
 		const py = (z / PITCH_L + 0.5) * s.height;

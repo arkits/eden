@@ -186,7 +186,7 @@ export function borrow(stage: Stage): () => void {
 	const { recorder } = stage;
 	const live = recorder.save();
 	// The ball-tracking pictures have everyone out of the way.
-	const hidden = stage.allActors.filter((a) => a.hidden);
+	const hidden = stage.inNets ? [] : stage.allActors.filter((a) => a.hidden);
 	for (const a of hidden) a.hidden = false;
 	const { streak, spin } = ball;
 	const shown = [guides.group.visible, fx.group.visible] as const;

@@ -1393,9 +1393,10 @@ export class Director {
 	protected radar(s: BallScene, on: boolean, aim?: number, ball?: { x: number; z: number }) {
 		if (this.input.touch) return;
 		// Where they are drawn, so that the map and the picture always agree on a run.
-		const batters = [s.batActor, this.stage.batter(s.nonStriker.id)].map((a) => a.group.position);
+		const batters = [s.batActor, s.backing.actor].filter((a) => !a.hidden).map((a) => a.group.position);
+		const fielders = this.stage.inNets ? [s.bowlerActor.position] : s.fielders;
 		this.hud.drawRadar(
-			on ? { fielders: s.fielders, batters, aim, ball, flip: this.humanBats && this.batCam === "batter" } : undefined,
+			on ? { fielders, batters, aim, ball, flip: this.humanBats && this.batCam === "batter" } : undefined,
 		);
 	}
 
@@ -2095,6 +2096,11 @@ export class Director {
 				stage.ball.position.set(p.x, p.y, p.z);
 				return t >= until;
 			});
+		const release = () => {
+			const k = Math.min(path.length - 2, Math.max(1, Math.round(t * 480)));
+			const [a, b] = [path[k - 1] as Vec3, path[k] as Vec3];
+			stage.freeBall({ x: (b.x - a.x) * 480, y: (b.y - a.y) * 480, z: (b.z - a.z) * 480 });
+		};
 		move();
 
 		if (how === "bowled" || how === "playedOn") {
@@ -2119,9 +2125,7 @@ export class Director {
 			}
 			// Let go just short of the stumps, at the speed it is really moving, and let physics break them.
 			await step(zAt(STUMPS_Z - 0.3));
-			const k = Math.min(path.length - 2, Math.round(t * 480));
-			const [a, b] = [path[k - 1] as Vec3, path[k] as Vec3];
-			stage.freeBall({ x: (b.x - a.x) * 480, y: (b.y - a.y) * 480, z: (b.z - a.z) * 480 });
+			release();
 			const wicket = stage.wickets.striker;
 			const by = clock.now + 0.07;
 			await clock.each(() => wicket.broken || clock.now > by);
@@ -2176,6 +2180,14 @@ export class Director {
 			stage.freeBall({ x: rng.gauss() * 1.2, y: 0.8, z: -1.4 });
 			clock.scale = 1;
 			return this.lbw(s, d, c, path, p.z, appeal);
+		}
+
+		// In an enclosed lane the back net takes the ball in place of a keeper.
+		if (stage.inNets) {
+			release();
+			clock.scale = 1;
+			await clock.wait(0.7);
+			return this.finishBall(s, { runs: 0, extra }, { contact: c, delivery: d });
 		}
 
 		// Through to the keeper.

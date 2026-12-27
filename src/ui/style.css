@@ -3280,3 +3280,34 @@ kbd.face {
 		display: none;
 	}
 }
+
+/* Leave a clear line from the bowler's feet to the striker on landscape phones. */
+@media (orientation: landscape) and (min-width: 600px) {
+	.is-touch :has(> .nets) > .footwork {
+		left: calc(var(--u) * 4 + 140px);
+		bottom: calc(var(--u) * 12);
+		transform: none;
+		flex-direction: column;
+	}
+}
+@media (orientation: landscape) and (min-width: 600px) and (max-width: 760px) {
+	.is-touch .nets {
+		width: 40vw;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+	.is-touch .nets button {
+		min-width: 0;
+		padding-inline: 5px;
+		font-size: min(calc(var(--u) * 1.9), 2.4vw);
+	}
+	.hud .bug.readout .when {
+		min-width: 0;
+		flex: 1.35;
+	}
+	.hud .bug.readout .session {
+		flex: 1.2;
+	}
+	:root:has(.nets) .touch :is(.move, .pads) {
+		bottom: calc(var(--u) * 11);
+	}
+}

@@ -54,7 +54,7 @@ export class NetsHud extends Hud {
 			h("div", { class: cls }, h("small", null, label), h("b", null, value), h("span", null, note));
 		const at = r?.timing === undefined ? undefined : Math.max(-1, Math.min(1, r.timing / REACH));
 		const good = r?.quality === "perfect" || r?.quality === "good";
-		const distance = r?.reaches ? `Reaches the rope for ${r.reaches}` : r?.distance ? `${r.distance} m` : "";
+		const distance = r?.reaches ? `Would go for ${r.reaches}` : r?.distance ? `${r.distance} m projected` : "";
 		this.bug.replaceChildren(
 			h(
 				"div",

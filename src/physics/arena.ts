@@ -2,6 +2,7 @@ import type RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { BALL_R, ROPE_X, ROPE_Z, STUMPS_Z } from "../sim/ballistics.ts";
 import { boardWalls, fly, TURF } from "./flight.ts";
+import { LANE } from "./lane.ts";
 import { rapier } from "./rapier.ts";
 
 const STEP = 1 / 240;
@@ -10,7 +11,7 @@ const STUMP = { height: 0.71, radius: 0.019, mass: 0.42 };
 const SOIL = { spring: 26, damp: 0.55, gives: 7 };
 
 /** What the ball just ran into, for sounds. */
-export type Knock = (what: "turf" | "stumps" | "body" | "boards" | "stand", speed: number) => void;
+export type Knock = (what: "turf" | "stumps" | "body" | "boards" | "stand" | "net", speed: number) => void;
 type Kind = Parameters<Knock>[0];
 
 /** A limb as the ball sees it: a capsule between two joints. */
@@ -56,6 +57,7 @@ export class Arena {
 	private readonly ball: RAPIER.RigidBody;
 	private readonly ground: RAPIER.RigidBody;
 	private readonly stadium: RAPIER.RigidBody;
+	private cage?: RAPIER.RigidBody;
 	private settled = false;
 	private readonly isStand = (c: RAPIER.Collider) => this.kinds.get(c.handle) === "stand";
 	private readonly limbs: { body: RAPIER.RigidBody; collider: RAPIER.Collider; half: number; r: number }[] = [];
@@ -98,6 +100,33 @@ export class Arena {
 		const c = this.world.createCollider(d, body);
 		this.kinds.set(c.handle, kind);
 		return c;
+	}
+
+	/** Soft mesh catches even a flat six. One body so the whole cage can leave the field between sessions. */
+	setNets(on: boolean) {
+		if (!this.cage && on) {
+			const { R } = this;
+			const cage = this.world.createRigidBody(R.RigidBodyDesc.fixed());
+			const { half, height, back, start } = LANE;
+			const mid = (back + start) / 2,
+				length = (back - start) / 2;
+			const panel = (x: number, y: number, z: number, w: number, h: number, d: number) =>
+				this.solid(
+					R.ColliderDesc.cuboid(w, h, d)
+						.setTranslation(x, y, z)
+						.setRestitution(0.07)
+						.setRestitutionCombineRule(R.CoefficientCombineRule.Min)
+						.setFriction(1.2),
+					cage,
+					"net",
+				);
+			for (const sign of [-1, 1]) panel(sign * (half + 0.05), height / 2, mid, 0.05, height / 2, length);
+			for (const z of [start - 0.05, back + 0.05]) panel(0, height / 2, z, half, height / 2, 0.05);
+			panel(0, height + 0.05, mid, half, 0.05, length);
+			this.cage = cage;
+		}
+		this.cage?.setEnabled(on);
+		this.stadium.setEnabled(!on);
 	}
 
 	/** Foam wedges round the boundary: a ball along the ground rides up them or stops dead. */

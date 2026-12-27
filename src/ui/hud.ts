@@ -351,8 +351,10 @@ export class Hud {
 				h(
 					"div",
 					{ class: "footwork", role: "group", "aria-label": "Footwork" },
-					button("back", "deep", "prev", "Back foot"),
-					button("advance", "advance", "next", "Down the pitch"),
+					button("back", "deep", this.mode === "nets" ? "back" : "prev", "Back foot"),
+					this.mode === "nets"
+						? button("advance", "run", "run", "Down the pitch")
+						: button("advance", "advance", "next", "Down the pitch"),
 				),
 		);
 	}

@@ -434,9 +434,13 @@ export class AudioDesk {
 	}
 
 	/** Start or stop the sound of the ground itself. */
-	async enterGround() {
+	async enterGround(enclosed = false) {
 		if (this.inGround || !this.ctx) return;
 		this.inGround = true;
+		if (enclosed) {
+			this.run = (await this.start("sfx/run_grass.m4a", "sfx", 0, { loop: true }))?.gain;
+			return;
+		}
 		this.startRumble(this.ctx);
 		const [bed, dhol, run] = await Promise.all([
 			this.start("sfx/crowd_bed.m4a", "crowd", 0, { loop: true }),

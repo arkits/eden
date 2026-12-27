@@ -1,6 +1,6 @@
-import type * as THREE from "three";
+import * as THREE from "three";
 import type { AudioDesk } from "../audio/audio.ts";
-import { clamp, damp, type Rng, type Vec3 } from "../core/math.ts";
+import { clamp, DEG, damp, type Rng, type Vec3 } from "../core/math.ts";
 import {
 	type Bowling,
 	type BowlStyle,
@@ -27,7 +27,7 @@ import {
 } from "../sim/delivery.ts";
 import type { BowlerCard, MatchResult, RecordOutcome } from "../sim/rules.ts";
 import type { NetsHud } from "../ui/nets.ts";
-import { shots } from "./camera.ts";
+import { lens, type Shot, shots } from "./camera.ts";
 import { type BallScene, Director, type MatchOptions } from "./director.ts";
 import type { Action, Input } from "./input.ts";
 import type { Stage } from "./stage.ts";
@@ -167,6 +167,8 @@ export interface Reading {
 	zone?: string;
 	/** Metres to where the ball stops, or to the rope. */
 	distance?: number;
+	/** Where the shot would finish on the field map, even when the nets catch it. */
+	end?: { x: number; z: number };
 	/** It would reach the rope with nobody in the way. */
 	reaches?: 4 | 6;
 }
@@ -192,11 +194,11 @@ export function readContact(c: Contact): Reading {
 	const r: Reading = { quality: c.quality, timing: Math.round(c.timing * 1000), sweet };
 	if (!c.v) return r;
 	const f = flight(newBall(c.from, c.v));
-	const n = f.track.length - 3;
-	const end = f.rope === undefined ? { x: f.track[n], z: f.track[n + 2] } : along(f, f.rope, { x: 0, y: 0, z: 0 });
+	const end = along(f, f.rope ?? Number.POSITIVE_INFINITY, { x: 0, y: 0, z: 0 });
+	r.end = { x: end.x, z: end.z };
 	r.exit = Math.round(Math.hypot(c.v.x, c.v.y, c.v.z) * 3.6);
 	r.zone = zoneOf(c.angle);
-	r.distance = Math.round(Math.hypot((end.x as number) - c.from.x, (end.z as number) - c.from.z));
+	r.distance = Math.round(Math.hypot(end.x - c.from.x, end.z - c.from.z));
 	const { rope } = f;
 	if (rope !== undefined) r.reaches = f.bounces.some((b) => b.t < rope) ? 4 : 6;
 	return r;
@@ -267,16 +269,40 @@ export class Nets extends Director {
 	protected override act(a: Action) {
 		if (a === "sim") return;
 		if (!this.clock.paused && this.session.press(a)) return this.panel.controls(this.session.labels);
-		super.act(a);
+		// Review changes bowler here. With no runs to call, use that button to advance instead.
+		super.act(a === "run" ? "review" : a);
 	}
 
 	protected override setScene(bowler: Player, preview = false): BallScene {
 		const s = super.setScene(bowler, preview);
-		for (const f of s.fielders) this.stage.fielder(f.player.id).hidden = f.role === "field";
-		s.fielders = s.fielders.filter((f) => f.role !== "field");
+		s.fielders = s.fielders.filter((f) => {
+			const hide = f.role === "field" || (this.stage.inNets && f.role === "keeper");
+			this.stage.fielder(f.player.id).hidden = hide;
+			return !hide;
+		});
+		if (this.stage.inNets) s.backing.actor.hidden = true;
 		s.spots = [];
 		this.stage.mood = 0.12;
 		return s;
+	}
+
+	protected override mainAt(arm: number): [number, number, number] {
+		return this.stage.inNets ? [0, 9.8, -72] : super.mainAt(arm);
+	}
+
+	/** Keep both ends between the controls and the readout, tightening as the bowler approaches. */
+	protected override playShotCamera(s: BallScene): Shot {
+		if (!this.stage.inNets || this.batCam === "batter") return super.playShotCamera(s);
+		const pos = new THREE.Vector3(...this.mainAt(s.arm));
+		return () => {
+			const z = Math.min(-9, s.bowlerActor.position.z);
+			const near = Math.atan2(pos.y, z - pos.z);
+			const far = Math.atan2(pos.y - 2, 9 - pos.z);
+			const tilt = (near + far) / 2 + 0.006;
+			const look = new THREE.Vector3(0, pos.y + Math.tan(tilt) * pos.z, 0);
+			const fov = Math.max(lens(10.4, 9 - pos.z), (near - far) / (0.72 * DEG));
+			return { pos, look, fov, stiff: 9 };
+		};
 	}
 
 	protected override async preBall(s: BallScene): Promise<DeliveryPlan> {
@@ -334,6 +360,31 @@ export class Nets extends Director {
 			this.report(c);
 		}
 		stage.ballHolder = undefined;
+		if (stage.inNets) {
+			stage.ball.position.copy(at);
+			stage.freeBall(v);
+			clock.scale = 1;
+			const end = this.session.balls.at(-1)?.end;
+			if (end) this.radar(s, true, Math.atan2(v.x, v.z), end);
+			// Follow straight drives back down the lane. Square shots die in the side net beside the batter.
+			const from =
+				this.batCam === "batter" ? new THREE.Vector3(1.4 * s.side, 3.6, 19) : new THREE.Vector3(...this.mainAt(s.arm));
+			stage.camera.blend(() => {
+				const look = stage.ball.position.clone();
+				look.x *= 0.5;
+				look.y = clamp(look.y, 1.1, 2.45);
+				return { pos: from, look, fov: lens(10, from.distanceTo(look)), stiff: 8 };
+			});
+			let t = 0;
+			await clock.each((dt) => {
+				t += dt;
+				const p = stage.ball.position;
+				stage.world.setFocus(p.x, p.z, 14);
+				return t > 1.9 || (t > 0.85 && stage.arena.speed < 4);
+			});
+			this.radar(s, false);
+			return this.finishBall();
+		}
 		const path = flight(newBall({ x: at.x, y: Math.max(at.y, BALL_R + 0.02), z: at.z }, v));
 		const [x, y, z] = this.mainAt(s.arm);
 		const ball = () => stage.ball.position;
