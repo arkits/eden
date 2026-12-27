@@ -13,6 +13,22 @@ export function touchControls(root: HTMLElement, input: Input): () => void {
 		nub.style.transform = `translate(${(x / l) * 40}px, ${(y / l) * 40}px)`;
 		input.setStick(x / l, -y / l);
 	};
+	const across = (way: "prev" | "next", label: string, sign: string) => {
+		const done = () => input.setStep(way, false);
+		return h(
+			"button",
+			{
+				"aria-label": label,
+				onpointerdown: (e: PointerEvent) => {
+					(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+					input.setStep(way, true);
+				},
+				onpointerup: done,
+				onpointercancel: done,
+			},
+			sign,
+		);
+	};
 	const stop = () => {
 		nub.style.transform = "";
 		input.setStick(0, 0);
@@ -29,7 +45,12 @@ export function touchControls(root: HTMLElement, input: Input): () => void {
 	const el = h(
 		"div",
 		{ class: "touch" },
-		stick,
+		h(
+			"div",
+			{ class: "move" },
+			h("div", { class: "steps" }, across("prev", "Move left", "‹"), across("next", "Move right", "›")),
+			stick,
+		),
 		h(
 			"div",
 			{ class: "pads" },
@@ -41,5 +62,10 @@ export function touchControls(root: HTMLElement, input: Input): () => void {
 	);
 	root.prepend(el);
 	document.body.classList.add("is-touch");
-	return () => el.remove();
+	return () => {
+		el.remove();
+		// A button that goes while it is held never hears it let go.
+		input.setStep("prev", false);
+		input.setStep("next", false);
+	};
 }

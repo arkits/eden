@@ -11,7 +11,7 @@ const browser = await chromium.launch({
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 page.on("pageerror", (e) => console.log("[pageerror]", e.stack?.slice(0, 900)));
 await page.goto(url);
-await page.waitForFunction(() => document.title === "ready", null, { timeout: 120_000 });
+await page.waitForFunction(() => document.documentElement.dataset.phase === "ready", null, { timeout: 120_000 });
 for (let i = 0; i < 4; i++) {
 	await page.keyboard.press("Enter");
 	await page.waitForTimeout(250);

@@ -109,14 +109,18 @@ await press("a");
 await shot("length");
 await reach("Start match", "down");
 await press("a");
-await page.waitForFunction(() => document.title === "ready" || document.querySelector(".panel .btn"), null, {
-	timeout: 120_000,
-});
+await page.waitForFunction(
+	() => document.documentElement.dataset.phase === "ready" || document.querySelector(".panel .btn"),
+	null,
+	{
+		timeout: 120_000,
+	},
+);
 if (await page.locator(".panel .btn").count()) {
 	await shot("toss");
 	await press("a");
 }
-await page.waitForFunction(() => document.title === "ready");
+await page.waitForFunction(() => document.documentElement.dataset.phase === "ready");
 for (let i = 0; i < 6; i++) {
 	await page.waitForTimeout(900);
 	await press("a");
@@ -145,7 +149,7 @@ expect((await focus()).startsWith("Continue match"), "the title offers the saved
 expect(await page.evaluate(() => JSON.parse(localStorage.getItem("eden.match")).time === "day"), "match time is saved");
 const before = await page.evaluate(() => JSON.parse(localStorage.getItem("eden.match")).summary);
 await press("a");
-await page.waitForFunction(() => document.title === "ready");
+await page.waitForFunction(() => document.documentElement.dataset.phase === "ready");
 await page.waitForTimeout(2500);
 await shot("resumed");
 const score = await page.locator(".bug .total b").textContent();

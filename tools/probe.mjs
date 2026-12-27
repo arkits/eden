@@ -15,7 +15,7 @@ page.on(
 );
 page.on("pageerror", (e) => console.log("[pageerror]", e.stack?.slice(0, 900)));
 await page.goto(url);
-await page.waitForFunction(() => document.title === "ready", null, { timeout: 120_000 });
+await page.waitForFunction(() => document.documentElement.dataset.phase === "ready", null, { timeout: 120_000 });
 for (const s of steps) {
 	const i = s.indexOf(":");
 	const [k, v] = [s.slice(0, i), s.slice(i + 1)];

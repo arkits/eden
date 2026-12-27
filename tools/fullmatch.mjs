@@ -15,7 +15,7 @@ page.on("pageerror", (e) => problems.push(e.stack?.slice(0, 900)));
 await page.goto(
 	`${base}/?auto=${team}&bat=${bat}&overs=${overs}&seed=${seed}&turbo=${turbo}&q=low&opponent=${opponent ?? ""}&venue=${venue ?? (Number(seed) % 2 ? "marine" : "shalimar")}`,
 );
-await page.waitForFunction(() => document.title === "ready", null, { timeout: 120_000 });
+await page.waitForFunction(() => document.documentElement.dataset.phase === "ready", null, { timeout: 120_000 });
 // The stand-in player presses something sensible whenever the game is waiting.
 await page.evaluate(() => {
 	const { input, hud, director } = window.eden;
@@ -48,7 +48,7 @@ let state = "";
 while (Date.now() - t < 540_000) {
 	await page.waitForTimeout(1500);
 	const s = await page.evaluate(() => ({
-		title: document.title,
+		title: document.documentElement.dataset.phase,
 		s: window.eden_result?.innings
 			.map((i) => `${i.batting} ${i.runs}/${i.wickets} (${Math.floor(i.balls / 6)}.${i.balls % 6})`)
 			.join(" | "),

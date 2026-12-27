@@ -91,7 +91,7 @@ const shot = (page, name) => out && page.screenshot({ path: `${out}/${name}.png`
 	]) {
 		await page.goto(`${base}?auto=watch&venue=${venue}&team=${team}&opponent=${opponent}`);
 		const ready = await page
-			.waitForFunction(() => document.title === "ready", null, { timeout: 90_000 })
+			.waitForFunction(() => document.documentElement.dataset.phase === "ready", null, { timeout: 90_000 })
 			.then(
 				() => true,
 				() => false,

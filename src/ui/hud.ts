@@ -1,7 +1,8 @@
+import { clamp } from "../core/math.ts";
 import { type Player, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
-import type { Action, Bind } from "../game/input.ts";
+import type { Action, Prompt } from "../game/input.ts";
 import type { Strip } from "../game/strips.ts";
-import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
+import { CREASE_Z, ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 import type { VariationInfo } from "../sim/delivery.ts";
 import type { Sound } from "../sim/reviews.ts";
 import { type BatterCard, type BowlerCard, type Innings, type Match, oversText } from "../sim/rules.ts";
@@ -22,6 +23,12 @@ export const figures = (b: BowlerCard) => `${b.wickets}/${b.runs}`;
 
 const ballClass = (l: string) =>
 	l === "W" ? "w" : l === "4" ? "b4" : l === "6" ? "b6" : /wd|nb|b$/.test(l) ? "x" : "";
+
+/** The score as the browser tab and the taskbar show it: "ENG 22/3 (1.4) v IND". */
+export function scoreLine(m: Match): string {
+	const i = m.current;
+	return `${TEAMS[i.batting].code} ${i.runs}/${i.wickets} (${oversText(i.balls)}) v ${TEAMS[i.bowling].code}`;
+}
 
 /** How loud the stumps microphone is, 0 to 1, this many seconds after the ball is level with the bat. */
 export function loudness(heard: Sound, t: number): number {
@@ -48,7 +55,7 @@ export class Hud {
 	private readonly tags = h("div", { class: "tags" });
 	private readonly slots = new Map<string, HTMLElement>();
 	private readonly timers = new Map<string, number>();
-	private readonly radar = h("canvas", { class: "radar", width: 340, height: 360, "aria-hidden": "true" });
+	private readonly radar = h("canvas", { class: "radar", width: 680, height: 720, "aria-hidden": "true" });
 	private readonly live = h("div", {
 		role: "status",
 		"aria-live": "polite",
@@ -60,7 +67,7 @@ export class Hud {
 		this.root = root;
 		this.emit = emit;
 		this.radar.hidden = true;
-		this.layer.append(this.bug, this.tags, this.radar);
+		this.layer.append(h("div", { class: "base" }, this.bug, this.radar), this.tags);
 		root.append(
 			this.layer,
 			this.live,
@@ -96,6 +103,7 @@ export class Hud {
 	score(m: Match) {
 		const i = m.current;
 		const team = TEAMS[i.batting];
+		document.title = `${scoreLine(m)} | Eden`;
 		const row = (b: BatterCard, on: boolean) =>
 			h(
 				"div",
@@ -282,7 +290,7 @@ export class Hud {
 		);
 	}
 
-	hints(rows: [Bind | "aim", string][] | undefined) {
+	hints(rows: [Prompt, string][] | undefined) {
 		this.show(
 			"hints",
 			rows && h("div", { class: "hints" }, ...rows.map(([k, t]) => h("div", null, key(k), h("span", null, t)))),
@@ -339,12 +347,20 @@ export class Hud {
 	/** Plan view of the field, seen from the camera's side. */
 	drawRadar(
 		p:
-			| { fielders: { x: number; z: number }[]; ball?: { x: number; z: number }; aim?: number; flip: boolean }
+			| {
+					fielders: { x: number; z: number }[];
+					batters: { x: number; z: number }[];
+					ball?: { x: number; z: number };
+					aim?: number;
+					flip: boolean;
+			  }
 			| undefined,
 	) {
 		this.radar.hidden = !p;
 		if (!p) return;
 		const g = this.radar.getContext("2d") as CanvasRenderingContext2D;
+		// Drawn at 340 by 360, on twice as many pixels to stay sharp on the largest setting.
+		g.setTransform(2, 0, 0, 2, 0, 0);
 		const s = 2.2;
 		const f = p.flip ? 1 : -1;
 		const X = (x: number) => 170 + x * s * f;
@@ -366,6 +382,9 @@ export class Hud {
 		g.stroke();
 		g.fillStyle = "#c9ad7d";
 		g.fillRect(166, 180 - 10 * s, 8, 20 * s);
+		// The creases, which is where a run ends.
+		g.fillStyle = "#f4f1e6";
+		for (const z of [-CREASE_Z, CREASE_Z]) g.fillRect(162, 180 + z * s - 0.75, 16, 1.5);
 		if (p.aim !== undefined) {
 			const sx = X(0);
 			const sy = Y(9);
@@ -380,6 +399,16 @@ export class Hud {
 		for (const q of p.fielders) {
 			g.beginPath();
 			g.arc(X(q.x), Y(q.z), 5, 0, 7);
+			g.fill();
+		}
+		// Batters run about a metre and a half either side of the middle, too close to tell apart at this size.
+		g.fillStyle = "#5fd0ff";
+		g.strokeStyle = "#07130d";
+		g.lineWidth = 2.5;
+		for (const q of p.batters) {
+			g.beginPath();
+			g.arc(X(clamp(q.x, -1.5, 1.5) * 2.6), Y(q.z), 6.5, 0, 7);
+			g.stroke();
 			g.fill();
 		}
 		if (p.ball) {

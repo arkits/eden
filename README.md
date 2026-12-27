@@ -29,6 +29,7 @@ The players, kits, sponsors and in-game ground names are fictional. All five gro
 | Hit along the ground, start and release the ball | Space              | A          |
 | Loft                                             | K                  | B          |
 | Defend                                           | L                  | X          |
+| Move the batter across the crease                | Q, E (hold)        | LT, RT     |
 | Run, send back                                   | R, F               | Y, LB      |
 | Choose a ball                                    | 1 to 5             | D-pad      |
 | Change the field                                 | G                  |            |

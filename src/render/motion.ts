@@ -671,6 +671,23 @@ export class Legs {
 		}
 	}
 
+	/**
+	 * One crab step across, `phase` from 0 to 1: the feet part, then close up again. Over the ground each foot stands
+	 * still while the other moves. `way` is +1 or -1 along the clip's X, and `length` what the body covers in the step.
+	 */
+	sidle(p: Pose, phase: number, way: number, length: number) {
+		this.read(p);
+		const apart = Math.min(phase, 1 - phase) * length;
+		const lift = Math.abs(Math.sin(phase * 2 * Math.PI)) * 0.04;
+		for (const [i, leg] of this.sides.entries()) {
+			const ahead = i === 0 ? 1 : -1;
+			// Going the way it is ahead, a foot leads: it moves first, and the other follows.
+			const moving = ahead === way ? phase < 0.5 : phase >= 0.5;
+			this.delta.set(ahead * apart, moving ? lift : 0, 0);
+			leg.move(p, this.delta);
+		}
+	}
+
 	/** Bend the knees as the hips sink, leaving planted soles at turf level. */
 	stretch(p: Pose, by: number, sink = Math.max(0, by - 1) * 0.12, backFoot?: THREE.Vector3, lefty = false) {
 		this.read(p);

@@ -1,14 +1,22 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { Rng } from "../src/core/math.ts";
 import { type Player, TEAMS } from "../src/data/teams.ts";
 import { VENUES } from "../src/data/venues.ts";
+import { Shuffle } from "../src/game/shuffle.ts";
+import { type ClipInfo, rootAt } from "../src/render/motion.ts";
+import type { Actor } from "../src/render/players.ts";
 import { aiPlan, aiShot, DIFFICULTY } from "../src/sim/ai.ts";
 import { STUMPS_Z } from "../src/sim/ballistics.ts";
 import {
+	astray,
 	type BallAtBat,
 	chooseShot,
+	NEEDS,
 	playShot,
 	readBall,
+	resolveMiss,
+	type ShotName,
 	steer,
 	suitability,
 	timingCue,
@@ -159,5 +167,98 @@ test("a ground shot aimed straight at someone in the ring goes beside them, and 
 		expect(Math.abs(to - at), f.name).toBeGreaterThan(3);
 		expect(Math.abs(to - at), f.name).toBeLessThanOrEqual(10);
 		expect(steer("loft", at, ball, field, 1).angle).toBe(at);
+	}
+});
+
+test("a planted batter reaches as far as the bat does in each stroke's animation", () => {
+	const info = JSON.parse(readFileSync("public/models/players/anims.json", "utf8")) as Record<string, ClipInfo>;
+	/** Metres to leg of middle stump that the striker takes guard. */
+	const guard = 0.2;
+	for (const [shot, { reach }] of Object.entries(NEEDS)) {
+		if (shot === "leave") continue;
+		const c = info[shot] as ClipInfo;
+		if (c.blendSpace) {
+			// Clips have the off side at negative X.
+			const [far, , near] = c.blendSpace.lines;
+			expect(reach[0], shot).toBeCloseTo(-near - guard, 1);
+			expect(reach[1], shot).toBeCloseTo(-far - guard, 1);
+		} else {
+			const x = (c.contactPoint as [number, number, number])[0] + rootAt(c, c.events.contact as number).x;
+			expect((reach[0] + reach[1]) / 2, shot).toBeCloseTo(-x - guard, 1);
+		}
+	}
+});
+
+test("without help a wide ball is only hit by a batter who has moved across to it", () => {
+	const rng = new Rng(3);
+	const bowler = TEAMS.aus.players.find((p) => p.bowl) as Player;
+	const from = releasePoint(bowler);
+	const plan = {
+		variation: "stock",
+		target: { x: 0.75, z: LENGTHS.full },
+		release: 1,
+		noball: false,
+		effort: 0.3,
+	} as const;
+	const hits = (stance?: number) => {
+		let n = 0;
+		for (let i = 0; i < 300; i++) {
+			const d = bowl(rng, bowler, plan, VENUES.marine, from);
+			const c = playShot(rng, d, { kind: "ground", angle: 0 }, 0, { ...ctx, stance });
+			if (c.quality === "perfect" || c.quality === "good") n++;
+		}
+		return n / 300;
+	};
+	expect(hits(0)).toBeLessThan(0.1);
+	expect(hits(0.5)).toBeGreaterThan(0.9);
+	expect(hits(undefined)).toBeGreaterThan(0.5);
+});
+
+test("a ball can be too wide or too close for the stroke, and only for a planted batter", () => {
+	const ball: BallAtBat = { x: 0.9, y: 0.4, len: 3, speed: 33, kmh: 135, planted: true };
+	expect(astray("drive_straight", ball)).toBeGreaterThan(0.3);
+	expect(astray("drive_cover", { ...ball, x: -0.1 })).toBeLessThan(-0.3);
+	expect(astray("drive_cover", { ...ball, x: 0.6 })).toBe(0);
+	expect(astray("drive_straight", { ...ball, planted: false })).toBe(0);
+});
+
+test("moving away from the stumps leaves them open", () => {
+	const bowler = TEAMS.aus.players.find((p) => p.bowl) as Player;
+	const from = releasePoint(bowler);
+	const plan = {
+		variation: "stock",
+		target: { x: 0.25, z: LENGTHS.full },
+		release: 1,
+		noball: false,
+		effort: 0,
+	} as const;
+	const bowled = (stance: number) => {
+		const rng = new Rng(9);
+		let n = 0;
+		for (let i = 0; i < 300; i++) {
+			const d = bowl(rng, bowler, plan, VENUES.marine, from);
+			if (d.hittingStumps && resolveMiss(rng, d, "defend_front" as ShotName, 1, false, stance) === "bowled") n++;
+		}
+		return n;
+	};
+	expect(bowled(-0.6)).toBeGreaterThan(bowled(0) * 2);
+});
+
+test("the batter moves for as long as they are asked, up to a limit, and stops", () => {
+	for (const side of [1, -1] as const) {
+		let x = 0;
+		const s = new Shuffle({ sidle: (by: number) => (x += by) } as unknown as Actor, side);
+		for (let i = 0; i < 18; i++) s.step(1, 1 / 60);
+		const early = x;
+		expect(early).toBeGreaterThan(0.2);
+		expect(early).toBeLessThan(0.4);
+		for (let i = 0; i < 60; i++) s.step(1, 1 / 60);
+		expect(x).toBeCloseTo(0.6);
+		expect(s.moved).toBeCloseTo(0.6 * side);
+		for (let i = 0; i < 30; i++) s.step(-1, 1 / 60);
+		for (let i = 0; i < 30; i++) s.step(0, 1 / 60);
+		const at = x;
+		s.step(0, 1 / 60);
+		expect(x).toBeCloseTo(at, 4);
 	}
 });

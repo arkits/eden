@@ -8,6 +8,10 @@ import type { Difficulty } from "../sim/ai.ts";
 import { h } from "./dom.ts";
 import { key, padBar, refreshPrompts } from "./prompts.ts";
 
+export type MapSize = "small" | "medium" | "large";
+/** How many times the smallest size the map of the field is. */
+export const MAP_SCALE: Record<MapSize, number> = { small: 1, medium: 1.45, large: 1.9 };
+
 export interface Settings {
 	team: TeamId;
 	opponent: TeamId;
@@ -17,6 +21,9 @@ export interface Settings {
 	overs: number;
 	difficulty: Difficulty;
 	autoRun: boolean;
+	/** The batter gets into line with the ball by themselves. */
+	autoPosition: boolean;
+	mapSize: MapSize;
 	quality: QualityName | "auto";
 	/** Frames per second to aim for. 0 follows the display. */
 	fps: number;
@@ -40,6 +47,8 @@ const DEFAULTS: Settings = {
 	overs: 5,
 	difficulty: "easy",
 	autoRun: true,
+	autoPosition: false,
+	mapSize: "medium",
 	quality: "auto",
 	fps: 0,
 	fullscreen: true,
@@ -101,8 +110,8 @@ const KEY_ROWS: [Bind, string][] = [
 	["defend", "Defend"],
 	["run", "Run"],
 	["back", "Send back"],
-	["next", "Next type of ball"],
-	["prev", "Previous type of ball"],
+	["prev", "Move left, previous type of ball"],
+	["next", "Move right, next type of ball"],
 	["field", "Change the field"],
 	["review", "Review"],
 	["camera", "Change camera"],
@@ -134,7 +143,7 @@ export function settingsScreen(root: HTMLElement, s: Settings, o: SettingsHooks)
 		};
 		const onOff = (
 			legend: string,
-			k: "autoRun" | "captions" | "flashes" | "rumble" | "reports" | "sound",
+			k: "autoRun" | "autoPosition" | "captions" | "flashes" | "rumble" | "reports" | "sound",
 			on = "On",
 			off = "Off",
 		) =>
@@ -167,6 +176,18 @@ export function settingsScreen(root: HTMLElement, s: Settings, o: SettingsHooks)
 		const PAGES: Record<string, () => (HTMLElement | false | undefined)[]> = {
 			Game: () => [
 				onOff("Running between wickets", "autoRun", "Assisted", "Manual"),
+				onOff("Moving into line with the ball", "autoPosition", "Assisted", "Manual"),
+				// There is no room for the map beside the touch controls.
+				!o.input.touch &&
+					options(
+						"Map size",
+						(["small", "medium", "large"] as const).map((m) => ({
+							value: m,
+							label: m[0]?.toUpperCase() + m.slice(1),
+						})),
+						s.mapSize,
+						pick("mapSize"),
+					),
 				onOff("Commentary captions", "captions"),
 				onOff("Flashing boards and camera shake", "flashes"),
 				options(

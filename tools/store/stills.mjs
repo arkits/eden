@@ -117,7 +117,7 @@ for (const [name, s] of Object.entries(SCENES)) {
 	await page.goto(
 		`${url}/?auto=watch&team=${s.bat ?? "ind"}&opponent=${s.opponent ?? "pak"}&bat=${s.bat ?? "ind"}&overs=2&seed=4&venue=${s.venue}&time=${s.time ?? ""}&q=${q}&debug`,
 	);
-	await page.waitForFunction(() => document.title === "ready", null, { timeout: 120_000 });
+	await page.waitForFunction(() => document.documentElement.dataset.phase === "ready", null, { timeout: 120_000 });
 	await page.addStyleTag({ content: "#ui{display:none!important}" });
 	await page.evaluate(
 		(s) => {

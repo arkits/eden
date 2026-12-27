@@ -48,12 +48,12 @@ await page.routeWebSocket(/./, () => {});
 await page.addInitScript(() => {
 	// Once the match is ready the page's own loop stops, and time only moves when film.step() says so.
 	const raf = window.requestAnimationFrame.bind(window);
-	window.requestAnimationFrame = (f) => raf((t) => document.title !== "ready" && f(t));
+	window.requestAnimationFrame = (f) => raf((t) => document.documentElement.dataset.phase !== "ready" && f(t));
 	const realTimeout = window.setTimeout.bind(window);
 	const timers = [];
 	let ids = 1e6;
 	window.setTimeout = (f, ms = 0, ...a) => {
-		if (document.title !== "ready") return realTimeout(f, ms, ...a);
+		if (document.documentElement.dataset.phase !== "ready") return realTimeout(f, ms, ...a);
 		timers.push({ id: ++ids, at: film.t + ms / 1000, f: () => f(...a) });
 		return ids;
 	};
@@ -115,7 +115,8 @@ await page.addInitScript(() => {
 const q = new URLSearchParams({ debug: "", q: process.env.Q ?? (shoot ? "ultra" : "low"), ...scene.query });
 await page.goto(`${url}/?${q}`);
 // Playwright's own waiting relies on the timers replaced above.
-while ((await page.title()) !== "ready") await new Promise((r) => setTimeout(r, 200));
+while ((await page.evaluate(() => document.documentElement.dataset.phase)) !== "ready")
+	await new Promise((r) => setTimeout(r, 200));
 await page.addStyleTag({ content: ".topbar{display:none!important}*{caret-color:transparent}" });
 
 await page.evaluate(
@@ -129,6 +130,8 @@ await page.evaluate(
 			for (const p of stage.world.composer.passes)
 				for (const e of p.effects ?? []) if (e.uniforms.has("uGrain")) e.uniforms.get("uGrain").value = 0;
 		}
+		// The scenes only plan the shots, not where to stand for them.
+		d.assist({ autoRun: true, autoPosition: true });
 		// Past the first few balls the key hints are gone.
 		d.ballsSeen = 20;
 		// A silent sound desk that keeps notes.
@@ -260,7 +263,7 @@ const skip = (seconds) =>
 	page.evaluate(
 		async ([n, FPS]) => {
 			for (let i = 0; i < n; i++) {
-				if (document.title === "finished") return false;
+				if (document.documentElement.dataset.phase === "finished") return false;
 				await window.film.step(1 / FPS, false);
 			}
 			return true;

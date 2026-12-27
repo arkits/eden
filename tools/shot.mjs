@@ -12,7 +12,7 @@ const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 page.on("console", (m) => console.log(`[${m.type()}]`, m.text().slice(0, 600)));
 page.on("pageerror", (e) => console.log("[pageerror]", e.stack?.slice(0, 900)));
 await page.goto(url);
-await page.waitForFunction(() => document.title === "ready", null, { timeout: 120_000 });
+await page.waitForFunction(() => document.documentElement.dataset.phase === "ready", null, { timeout: 120_000 });
 for (const s of shots) {
 	const i = s.indexOf("=");
 	const r = await page.evaluate(s.slice(i + 1));

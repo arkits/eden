@@ -1,7 +1,7 @@
 import logo from "../../assets/logo.svg?raw";
 import { TEAMS, type TeamId } from "../data/teams.ts";
 import { type TimeOfDay, VENUES, type VenueId } from "../data/venues.ts";
-import type { Bind } from "../game/input.ts";
+import type { Prompt } from "../game/input.ts";
 import { desktop, load } from "../platform.ts";
 import { ACHIEVEMENTS, type Career } from "../profile.ts";
 import type { SavedMatch } from "../sim/savegame.ts";
@@ -348,12 +348,13 @@ function sheet(root: HTMLElement, title: string, ...body: (HTMLElement | string)
 	return closed;
 }
 
-const HOW: [string, [Bind | "aim", string][]][] = [
+const HOW: [string, [Prompt, string][]][] = [
 	[
 		"Batting",
 		[
 			["aim", "Hold a direction to aim the shot. The ring under the batter shows where it will go."],
 			["ground", "Play the shot along the ground. Press as the ball reaches the batter."],
+			["step", "Hold to move across the crease, before or after the ball is bowled. Get close enough to reach it."],
 			["loft", "Loft it over the infield, or straight back over the keeper with a scoop or a ramp"],
 			["defend", "Defend"],
 			["run", "Call another run"],

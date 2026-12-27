@@ -1,14 +1,14 @@
-import type { Bind, Input } from "../game/input.ts";
+import type { Input, Prompt } from "../game/input.ts";
 import { h } from "./dom.ts";
 
 let input: Input | undefined;
 const fill = (el: HTMLElement) => {
-	const names = input?.prompt(el.dataset.act as Bind | "aim") ?? [];
+	const names = input?.prompt(el.dataset.act as Prompt) ?? [];
 	el.replaceChildren(...names.map((n) => h("kbd", { class: /^[ABXY✕○□△]$/.test(n) && input?.pad ? "face" : "" }, n)));
 };
 
 /** An on-screen button prompt. It changes by itself when the player picks up another device. */
-export function key(act: Bind | "aim"): HTMLElement {
+export function key(act: Prompt): HTMLElement {
 	const el = h("span", { class: "keys", "data-act": act });
 	fill(el);
 	return el;

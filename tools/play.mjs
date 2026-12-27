@@ -15,7 +15,7 @@ page.on(
 );
 page.on("pageerror", (e) => console.log("[pageerror]", e.stack?.slice(0, 900)));
 await page.goto(url);
-await page.waitForFunction(() => document.title === "ready", null, { timeout: 120_000 });
+await page.waitForFunction(() => document.documentElement.dataset.phase === "ready", null, { timeout: 120_000 });
 for (let i = 0; i < Number(count); i++) {
 	await page.waitForTimeout(Number(every) * 1000);
 	await page.screenshot({ path: `${out}/f${String(i).padStart(2, "0")}.png` });

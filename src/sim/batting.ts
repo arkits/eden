@@ -40,6 +40,8 @@ export interface ShotIntent {
 /** What each stroke wants from the ball. `x` is metres outside off stump's line, `y` height at the bat. */
 interface ShotNeeds {
 	x: [number, number];
+	/** The same for a batter who stays where they stand: how near and how far the bat gets in this stroke's animation. */
+	reach: [number, number];
 	y: [number, number];
 	/** Metres the ball pitched in front of the crease. */
 	len: [number, number];
@@ -47,27 +49,27 @@ interface ShotNeeds {
 	/** Cost of each metre below the lowest height, where the bat cannot get under the ball. */
 	low?: number;
 }
-const NEEDS: Record<ShotName, ShotNeeds> = {
-	drive_straight: { x: [-0.2, 0.35], y: [0, 0.75], len: [-1, 5.2], power: 1 },
-	drive_cover: { x: [0.05, 0.85], y: [0, 0.75], len: [-1, 5.4], power: 1 },
-	drive_on: { x: [-0.35, 0.2], y: [0, 0.75], len: [-1, 5.2], power: 0.97 },
-	cut: { x: [0.3, 1.15], y: [0.35, 1.35], len: [4.8, 14], power: 1 },
-	late_cut: { x: [0.12, 0.9], y: [0.1, 1.1], len: [3, 14], power: 0.62 },
-	pull: { x: [-0.5, 0.45], y: [0.6, 1.5], len: [6, 14], power: 1.03 },
-	hook: { x: [-0.6, 0.3], y: [1.05, 1.95], len: [7, 14], power: 1.02 },
-	sweep: { x: [-0.5, 0.3], y: [0, 0.65], len: [-0.5, 4], power: 0.88 },
-	flick: { x: [-0.65, 0.12], y: [0, 1.05], len: [-1, 8], power: 0.86 },
-	loft_straight: { x: [-0.3, 0.4], y: [0, 0.85], len: [-0.6, 5.6], power: 1.05 },
-	loft_cover: { x: [0, 0.8], y: [0, 0.85], len: [-0.6, 5.6], power: 1.01 },
-	slog_mid: { x: [-0.55, 0.35], y: [0, 1.15], len: [-0.4, 7.5], power: 1.06 },
-	slog_sweep: { x: [-0.5, 0.4], y: [0, 0.8], len: [-0.4, 5.2], power: 1.05 },
-	scoop: { x: [-0.45, 0.4], y: [0.35, 1.05], len: [-1, 7], power: 0.85, low: 4 },
-	ramp: { x: [0, 0.85], y: [0.95, 1.75], len: [5, 14], power: 0.8 },
-	reverse_sweep: { x: [-0.45, 0.4], y: [0, 0.75], len: [-0.5, 4.6], power: 0.86 },
-	switch_hit: { x: [-0.5, 0.35], y: [0, 0.95], len: [-0.5, 5.6], power: 1 },
-	defend_front: { x: [-0.5, 0.6], y: [0, 0.85], len: [-1, 6.4], power: 0.2 },
-	defend_back: { x: [-0.5, 0.6], y: [0.3, 1.5], len: [5, 14], power: 0.2 },
-	leave: { x: [-9, 9], y: [0, 9], len: [-9, 30], power: 0 },
+export const NEEDS: Record<ShotName, ShotNeeds> = {
+	drive_straight: { x: [-0.2, 0.35], reach: [0, 0.35], y: [0, 0.75], len: [-1, 5.2], power: 1 },
+	drive_cover: { x: [0.05, 0.85], reach: [0.36, 0.86], y: [0, 0.75], len: [-1, 5.4], power: 1 },
+	drive_on: { x: [-0.35, 0.2], reach: [-0.31, 0.21], y: [0, 0.75], len: [-1, 5.2], power: 0.97 },
+	cut: { x: [0.3, 1.15], reach: [0.59, 1.11], y: [0.35, 1.35], len: [4.8, 14], power: 1 },
+	late_cut: { x: [0.12, 0.9], reach: [0.46, 0.89], y: [0.1, 1.1], len: [3, 14], power: 0.62 },
+	pull: { x: [-0.5, 0.45], reach: [-0.2, 0.41], y: [0.6, 1.5], len: [6, 14], power: 1.03 },
+	hook: { x: [-0.6, 0.3], reach: [-0.22, 0.28], y: [1.05, 1.95], len: [7, 14], power: 1.02 },
+	sweep: { x: [-0.5, 0.3], reach: [0.08, 0.41], y: [0, 0.65], len: [-0.5, 4], power: 0.88 },
+	flick: { x: [-0.65, 0.12], reach: [-0.14, 0.13], y: [0, 1.05], len: [-1, 8], power: 0.86 },
+	loft_straight: { x: [-0.3, 0.4], reach: [-0.03, 0.38], y: [0, 0.85], len: [-0.6, 5.6], power: 1.05 },
+	loft_cover: { x: [0, 0.8], reach: [0.48, 0.83], y: [0, 0.85], len: [-0.6, 5.6], power: 1.01 },
+	slog_mid: { x: [-0.55, 0.35], reach: [0.16, 0.51], y: [0, 1.15], len: [-0.4, 7.5], power: 1.06 },
+	slog_sweep: { x: [-0.5, 0.4], reach: [0.14, 0.52], y: [0, 0.8], len: [-0.4, 5.2], power: 1.05 },
+	scoop: { x: [-0.45, 0.4], reach: [0.13, 0.43], y: [0.35, 1.05], len: [-1, 7], power: 0.85, low: 4 },
+	ramp: { x: [0, 0.85], reach: [0.41, 0.71], y: [0.95, 1.75], len: [5, 14], power: 0.8 },
+	reverse_sweep: { x: [-0.45, 0.4], reach: [0.17, 0.47], y: [0, 0.75], len: [-0.5, 4.6], power: 0.86 },
+	switch_hit: { x: [-0.5, 0.35], reach: [-0.02, 0.28], y: [0, 0.95], len: [-0.5, 5.6], power: 1 },
+	defend_front: { x: [-0.5, 0.6], reach: [-0.11, 0.56], y: [0, 0.85], len: [-1, 6.4], power: 0.2 },
+	defend_back: { x: [-0.5, 0.6], reach: [-0.16, 0.5], y: [0.3, 1.5], len: [5, 14], power: 0.2 },
+	leave: { x: [-9, 9], reach: [-9, 9], y: [0, 9], len: [-9, 30], power: 0 },
 };
 
 /** Up to this speed, in km/h, there is time to go down on one knee to it. */
@@ -76,7 +78,7 @@ export const SLOW_KMH = 115;
 const outside = (v: number, [lo, hi]: [number, number]) => (v < lo ? lo - v : v > hi ? v - hi : 0);
 
 export interface BallAtBat {
-	/** Metres towards the off side of middle stump. */
+	/** Metres towards the off side of middle stump, or of where that is to a batter who has moved across. */
 	x: number;
 	y: number;
 	/** Metres in front of the crease where it pitched. */
@@ -84,14 +86,18 @@ export interface BallAtBat {
 	speed: number;
 	/** Out of the hand, km/h. */
 	kmh: number;
+	/** The batter plays it from where they stand, so it has to come within the stroke's own reach. */
+	planted?: boolean;
 }
-export function readBall(d: Delivery, side: 1 | -1): BallAtBat {
+/** `stance` is how far the batter has moved towards the off side to play from there. Left out, they get into line by themselves. */
+export function readBall(d: Delivery, side: 1 | -1, stance?: number): BallAtBat {
 	return {
-		x: d.atBat.p.x * side,
+		x: d.atBat.p.x * side - (stance ?? 0),
 		y: d.atBat.p.y,
 		len: d.pitched ? CREASE_Z - d.pitched.z : -1,
 		speed: Math.hypot(d.atBat.v.x, d.atBat.v.z),
 		kmh: d.kmh,
+		planted: stance !== undefined,
 	};
 }
 
@@ -100,11 +106,38 @@ export const UNUSUAL = /scoop|ramp|reverse|switch/;
 /** What they add to the error of an average batter. */
 const NERVE = 0.11;
 
-/** 0-1: how well a stroke suits this ball. */
-export function suitability(shot: ShotName, b: BallAtBat): number {
+/** Metres a planted batter finds by leaning and stretching, beyond the reach of the stroke. */
+export const LEAN = 0.12;
+/** What each metre beyond that adds to the error. */
+const STRETCH = 5;
+/** Error of a ball at the very end of that reach. In the middle of it there is none. */
+const STRAIN = 0.5;
+
+/** Metres by which the ball is out of a planted batter's reach: positive when it is too wide, negative when it is too close. */
+export function astray(shot: ShotName, b: BallAtBat): number {
+	if (!b.planted) return 0;
+	const [near, far] = NEEDS[shot].reach;
+	return Math.max(0, b.x - far - LEAN) + Math.min(0, b.x - near + LEAN);
+}
+
+/** What it adds to a planted batter's error to have the ball anywhere but in the middle of the stroke's reach. */
+function misplaced(shot: ShotName, b: BallAtBat): number {
+	if (!b.planted) return 0;
+	const [near, far] = NEEDS[shot].reach;
+	const off = Math.abs(b.x - (near + far) / 2) / ((far - near) / 2 + LEAN);
+	return Math.min(1, off) ** 2 * STRAIN + Math.abs(astray(shot, b)) * STRETCH;
+}
+
+/** What is wrong with the height and length of a ball for this stroke. */
+function awkward(shot: ShotName, b: BallAtBat) {
 	const n = NEEDS[shot];
 	const height = b.y < n.y[0] ? (n.low ?? 1.3) : 1.3;
-	return clamp(1 - outside(b.x, n.x) * 1.5 - outside(b.y, n.y) * height - outside(b.len, n.len) * 0.16, 0, 1);
+	return outside(b.y, n.y) * height + outside(b.len, n.len) * 0.16;
+}
+/** 0-1: how well a stroke suits this ball. */
+export function suitability(shot: ShotName, b: BallAtBat): number {
+	const across = b.planted ? Math.abs(astray(shot, b)) * 3 : outside(b.x, NEEDS[shot].x) * 1.5;
+	return clamp(1 - across - awkward(shot, b), 0, 1);
 }
 
 /** Aimed finer than this, a lofted ball is meant to go over the keeper. */
@@ -191,6 +224,8 @@ export interface Contact {
 	elevation: number;
 	/** An inside edge that cannons into the stumps. */
 	playedOn: boolean;
+	/** Metres the ball was out of reach from where the batter stood: positive when too wide, negative when too close. */
+	astray?: number;
 }
 
 export interface BatContext {
@@ -200,6 +235,8 @@ export interface BatContext {
 	window: number;
 	/** 0-1, time at the crease. A set batter times it better. */
 	settled: number;
+	/** Metres they have moved towards the off side, to play from there. Left out, they get into line by themselves. */
+	stance?: number;
 }
 
 /** Seconds of mistiming the batter can absorb: the scale every timing error is judged on. */
@@ -220,7 +257,7 @@ export function timingCue(timing: number, spread: number): TimingCue {
 }
 
 export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: number, c: BatContext): Contact {
-	const ball = readBall(d, c.side);
+	const ball = readBall(d, c.side, c.stance);
 	const shot = chooseShot(intent, ball);
 	const base: Contact = {
 		shot,
@@ -231,11 +268,13 @@ export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: numb
 		angle: 0,
 		elevation: 0,
 		playedOn: false,
+		astray: astray(shot, ball),
 	};
 	if (shot === "leave") return base;
 
 	const skill = c.batter.bat / 100;
-	const fit = suitability(shot, ball);
+	// Out of reach costs a planted batter more than an awkward ball does, and is added on its own.
+	const fit = ball.planted ? clamp(1 - awkward(shot, ball), 0, 1) : suitability(shot, ball);
 	const sigma = timingSpread(c);
 	const defend = intent.kind === "defend";
 	const loft = intent.kind === "loft";
@@ -251,6 +290,7 @@ export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: numb
 		(loft ? 0.06 : 0) +
 		(UNUSUAL.test(shot) ? NERVE * (1.8 - skill) : 0);
 	if (defend) error *= 0.58;
+	error += misplaced(shot, ball);
 	base.error = error;
 
 	if (error >= 1.95) return { ...base, quality: "miss" };
@@ -268,7 +308,7 @@ export function playShot(rng: Rng, d: Delivery, intent: ShotIntent, timing: numb
 		const outsideEdge = rng.chance(clamp(0.6 + late * 0.2 + ball.x * 0.35, 0.1, 0.92));
 		const speed = pace * rng.range(0.55, 0.85) * (defend ? 0.75 : 1);
 		if (outsideEdge) return struck(base, "edge", rng.range(142, 176), rng.range(-9, 16), speed, c.side);
-		if (Math.abs(ball.x) < 0.42 && rng.chance(0.26)) return { ...base, quality: "edge", playedOn: true };
+		if (Math.abs(d.atBat.p.x) < 0.42 && rng.chance(0.26)) return { ...base, quality: "edge", playedOn: true };
 		return struck(base, "edge", -rng.range(128, 172), rng.range(-14, 9), speed, c.side);
 	}
 
@@ -397,9 +437,9 @@ export function pastKeeper(rng: Rng, d: Delivery): Vec3 {
 
 export type MissOutcome = "bowled" | "pads" | "keeper" | "stumped";
 
-/** The bat missed it. What does the ball hit? */
-export function resolveMiss(rng: Rng, d: Delivery, shot: ShotName, side: 1 | -1, up: boolean): MissOutcome {
-	const x = d.atBat.p.x * side;
+/** The bat missed it. What does the ball hit? `stance` is how far the batter has moved towards the off side. */
+export function resolveMiss(rng: Rng, d: Delivery, shot: ShotName, side: 1 | -1, up: boolean, stance = 0): MissOutcome {
+	const x = d.atBat.p.x * side - stance;
 	const y = d.atBat.p.y;
 	const padsInLine = x > -0.5 && x < 0.28 && y < 0.68;
 	// Above the pads it finds the hip or the ribs.

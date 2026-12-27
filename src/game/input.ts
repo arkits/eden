@@ -15,8 +15,12 @@ export type Action =
 	| "skip"
 	| `pick${1 | 2 | 3 | 4 | 5}`;
 type Aim = "up" | "down" | "left" | "right";
+/** The two ways across the crease. They share their keys with changing the ball, which only a bowler does. */
+type Side = "prev" | "next";
 /** Anything a key can be bound to. */
 export type Bind = Action | Aim;
+/** What an on-screen prompt can be for. */
+export type Prompt = Bind | "aim" | "step";
 export type Bindings = Partial<Record<Bind, string>>;
 export type Device = "keys" | "touch" | "xbox" | "playstation" | "nintendo";
 export type MenuMove = Aim | "accept" | "back" | "tab-prev" | "tab-next";
@@ -48,6 +52,7 @@ const DEFAULTS: Record<Bind, string[]> = {
 };
 const AIM: Record<Aim, [number, number]> = { up: [0, 1], down: [0, -1], left: [-1, 0], right: [1, 0] };
 const isAim = (b: Bind): b is Aim => b in AIM;
+const isSide = (b: Bind): b is Side => b === "prev" || b === "next";
 
 /** Standard gamepad layout. */
 const PAD: Record<number, Action> = {
@@ -63,6 +68,9 @@ const PAD: Record<number, Action> = {
 	14: "prev",
 	15: "next",
 };
+/** The triggers, and the D-pad, move the batter for as long as they are held. */
+const PAD_LEFT = [6, 14];
+const PAD_RIGHT = [7, 15];
 const PAD_MENU: Record<number, MenuMove> = {
 	0: "accept",
 	1: "back",
@@ -121,13 +129,14 @@ export function padKind(id: string): "xbox" | "playstation" | "nintendo" {
 }
 
 export class Input {
-	private readonly held = new Set<Aim>();
+	private readonly held = new Set<Aim | Side>();
 	private readonly listeners = new Set<(a: Action) => void>();
 	private readonly padHeld = new Set<number>();
 	private codes = new Map<string, Bind>();
 	private bindings: Bindings = {};
 	private stick = { x: 0, y: 0 };
 	private padStick = { x: 0, y: 0 };
+	private padStep = 0;
 	private menuDir?: { move: Aim; next: number };
 	readonly touch = matchMedia("(pointer: coarse)").matches && !window.desktop;
 	device: Device = this.touch ? "touch" : "keys";
@@ -163,14 +172,14 @@ export class Input {
 				const control = e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement;
 				if (control && (e.code === "Space" || e.code === "Enter")) return;
 				e.preventDefault();
-				if (isAim(b)) this.held.add(b);
-				else if (!e.repeat) this.emit(b);
+				if (isAim(b) || isSide(b)) this.held.add(b);
+				if (!isAim(b) && !e.repeat) this.emit(b);
 			},
 			true,
 		);
 		addEventListener("keyup", (e) => {
 			const b = this.codes.get(e.code);
-			if (b && isAim(b)) this.held.delete(b);
+			if (b && (isAim(b) || isSide(b))) this.held.delete(b);
 		});
 		addEventListener("blur", () => this.held.clear());
 		addEventListener("pointermove", (e) => {
@@ -195,13 +204,16 @@ export class Input {
 		return this.bindings[b] ?? free ?? (DEFAULTS[b][0] as string);
 	}
 	/** Text for an on-screen prompt, for whatever the player last touched. */
-	prompt(b: Bind | "aim"): string[] {
+	prompt(b: Prompt): string[] {
 		if (this.device === "keys" || this.device === "touch")
 			return b === "aim"
 				? (["up", "left", "down", "right"] as const).map((x) => keyName(this.key(x)))
-				: [keyName(this.key(b))];
+				: b === "step"
+					? (["prev", "next"] as const).map((x) => keyName(this.key(x)))
+					: [keyName(this.key(b))];
 		const names = PAD_NAMES[this.device];
 		if (b === "aim") return ["Left stick"];
+		if (b === "step") return [names[6], names[7]];
 		if (b === "skip") return [names[0]];
 		if (b === "field") return ["D-pad ↑"];
 		if (b === "next") return ["D-pad →"];
@@ -238,11 +250,22 @@ export class Input {
 		let x = this.stick.x + this.padStick.x;
 		let y = this.stick.y + this.padStick.y;
 		for (const k of this.held) {
+			if (isSide(k)) continue;
 			x += AIM[k][0];
 			y += AIM[k][1];
 		}
 		const l = Math.hypot(x, y);
 		return l > 1 ? { x: x / l, y: y / l } : { x, y };
+	}
+
+	/** Hold or let go of a way across, from an on-screen button. */
+	setStep(way: Side, on: boolean) {
+		if (on) this.held.add(way);
+		else this.held.delete(way);
+	}
+	/** Which way across the screen the batter is asked to move: -1 left, +1 right. */
+	step(): number {
+		return Math.sign(Number(this.held.has("next")) - Number(this.held.has("prev")) + this.padStep);
 	}
 
 	/** Gamepads have no events, so poll once a frame. */
@@ -252,6 +275,7 @@ export class Input {
 		const pad = pads.sort((a, b) => b.timestamp - a.timestamp)[0];
 		if (!pad) {
 			this.padStick = { x: 0, y: 0 };
+			this.padStep = 0;
 			return;
 		}
 		const x = pad.axes[0] ?? 0;
@@ -260,6 +284,8 @@ export class Input {
 		// Round dead zone, rescaled so small tilts still start from nothing.
 		const k = l < 0.2 ? 0 : Math.min(1, (l - 0.2) / 0.75) / l;
 		this.padStick = { x: x * k, y: y * k };
+		const down = (list: number[]) => Number(list.some((i) => pad.buttons[i]?.pressed));
+		this.padStep = down(PAD_RIGHT) - down(PAD_LEFT);
 		if (l > 0.5 || pad.buttons.some((b) => b.pressed)) this.use(padKind(pad.id));
 
 		if (this.menu) this.stickMenu(this.padStick, now);

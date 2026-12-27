@@ -26,13 +26,17 @@ import { h } from "./ui/dom.ts";
 import { Hud } from "./ui/hud.ts";
 import { moveMenu } from "./ui/nav.ts";
 import { usePrompts } from "./ui/prompts.ts";
-import { loadSettings, type Settings, saveSettings, settingsScreen } from "./ui/settings.ts";
+import { loadSettings, MAP_SCALE, type Settings, saveSettings, settingsScreen } from "./ui/settings.ts";
 import { howTo, titleScreen } from "./ui/title.ts";
 import { touchControls } from "./ui/touch.ts";
 
 const q = new URLSearchParams(location.search);
 /** Test hooks: ?turbo=20 runs that many steps per frame without drawing most of them. */
 const turbo = Number(q.get("turbo") ?? 0);
+/** Tells the browser scripts in `tools` how far the game has got. The title is for the player. */
+const phase = (to: "title" | "ready" | "finished") => {
+	document.documentElement.dataset.phase = to;
+};
 
 class App {
 	private readonly ui = document.querySelector("#ui") as HTMLElement;
@@ -109,6 +113,9 @@ class App {
 		document.documentElement.style.setProperty("--scale", String(s.uiScale));
 		document.documentElement.classList.toggle("calm", !s.flashes);
 		this.stage?.comfort(s.flashes, s.fps);
+		document.documentElement.style.setProperty("--map", String(MAP_SCALE[s.mapSize] ?? 1));
+		document.documentElement.classList.toggle("auto-position", s.autoPosition);
+		this.director?.assist(s);
 	};
 
 	async run() {
@@ -133,7 +140,7 @@ class App {
 			});
 			if (q.get("q")) this.settings.quality = q.get("q") as QualityName;
 			await this.playMatch(q.get("bat") as TeamId | null);
-			document.title = "finished";
+			phase("finished");
 			return;
 		}
 		for (;;) {
@@ -144,7 +151,8 @@ class App {
 			void this.audio.music("theme", true);
 			desktop?.presence("#Status_Menu");
 			const chosen = titleScreen(this.ui, this.settings, this.career, { input: this.input, apply: this.apply });
-			document.title = "EDEN CRICKET SIM";
+			document.title = "Eden Cricket Sim";
+			phase("title");
 			void keepOffline();
 			const from = await chosen;
 			this.atTitle = false;
@@ -285,6 +293,7 @@ class App {
 				difficulty,
 				human,
 				autoRun: s.autoRun,
+				autoPosition: s.autoPosition,
 				seed: seed ? Number(seed) : undefined,
 				// For a look at particular shots, e.g. ?auto=watch&opening=crowd,practice
 				opening: q.get("opening")?.split(",").filter(isScene),
@@ -334,7 +343,8 @@ class App {
 		log("Match started", { overs, venue, team: human ?? "watch", difficulty, resumed: !!back });
 		if (q.has("debug") || q.has("auto"))
 			Object.assign(window, { eden: { director, stage, hud, input: this.input, THREE } });
-		document.title = "ready";
+		document.title = `${TEAMS[sides[0]].name} v ${TEAMS[sides[1]].name} | Eden`;
+		phase("ready");
 		let failure: unknown;
 		try {
 			const r = await director.run();

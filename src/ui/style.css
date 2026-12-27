@@ -101,11 +101,18 @@ button {
 .hud.off {
 	opacity: 0;
 }
-.bug {
+/* The score on the left and the map on the right. In a narrow window the map goes above the score. */
+.base {
 	position: absolute;
-	left: 50%;
+	left: calc(var(--u) * 2.4);
+	right: calc(var(--u) * 2.4);
 	bottom: max(calc(var(--u) * 2.4), env(safe-area-inset-bottom));
-	transform: translateX(-50%);
+	display: flex;
+	flex-wrap: wrap-reverse;
+	align-items: flex-start;
+	gap: calc(var(--u) * 2.4);
+}
+.bug {
 	display: flex;
 	align-items: stretch;
 	height: calc(var(--u) * 6.2);
@@ -239,9 +246,8 @@ button {
 }
 .tags {
 	position: absolute;
-	left: 50%;
+	left: calc(var(--u) * 2.4);
 	bottom: calc(var(--u) * 9.2);
-	transform: translateX(-50%);
 	display: flex;
 	gap: 4px;
 }
@@ -528,11 +534,9 @@ button {
 
 /* Controls */
 .radar {
-	position: absolute;
-	right: calc(var(--u) * 2.4);
-	bottom: calc(var(--u) * 11);
-	width: calc(var(--u) * 17);
-	height: calc(var(--u) * 18);
+	margin-left: auto;
+	width: calc(var(--u) * 17 * var(--map, 1));
+	height: calc(var(--u) * 18 * var(--map, 1));
 }
 .hints {
 	position: absolute;
@@ -1383,10 +1387,13 @@ kbd {
 	position: absolute;
 	inset: 0;
 }
-.stick {
+.touch .move {
 	position: absolute;
 	left: calc(var(--u) * 4);
 	bottom: calc(var(--u) * 12);
+}
+.stick {
+	position: relative;
 	width: 128px;
 	height: 128px;
 	border-radius: 50%;
@@ -1404,6 +1411,29 @@ kbd {
 	margin: -27px;
 	border-radius: 50%;
 	background: var(--ivory);
+}
+/* Across the crease, above the stick. */
+.steps {
+	display: flex;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+.steps button {
+	flex: 1;
+	height: 48px;
+	background: #07130dcc;
+	pointer-events: auto;
+	font-weight: 800;
+	font-size: 26px;
+	line-height: 1;
+	touch-action: none;
+}
+.auto-position .steps {
+	display: none;
+}
+/* Only a batter moves across. */
+:root:has(:is(.menu-balls, .meter)) .steps {
+	visibility: hidden;
 }
 .pads {
 	position: absolute;
@@ -1788,10 +1818,12 @@ kbd.face {
 	}
 }
 @media (max-width: 760px) {
-	.hud .bug {
+	.base {
 		left: 8px;
 		right: 8px;
-		transform: none;
+	}
+	.hud .bug {
+		flex: 1 0 100%;
 		height: auto;
 		flex-wrap: wrap;
 	}
@@ -1819,9 +1851,10 @@ kbd.face {
 		align-items: center;
 	}
 	.tags {
+		left: 8px;
 		bottom: calc(var(--u) * 17);
 	}
-	.touch :is(.stick, .pads) {
+	.touch :is(.move, .pads) {
 		bottom: calc(var(--u) * 19);
 	}
 	/* The score takes three rows here, and the buttons across the top leave no room beside them. */
@@ -1850,10 +1883,6 @@ kbd.face {
 		left: calc(var(--u) * 2.4);
 		top: auto;
 		bottom: calc(var(--u) * 21.5);
-	}
-	.radar {
-		right: 8px;
-		bottom: calc(var(--u) * 20.5);
 	}
 	:has(> .meter) .radar {
 		display: none;

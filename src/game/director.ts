@@ -22,6 +22,7 @@ import {
 	byeChance,
 	type Contact,
 	chooseShot,
+	LEAN,
 	lbwCheck,
 	offPads,
 	pastKeeper,
@@ -78,13 +79,14 @@ import { crowding, type Framing, lens, type Moment, type Push, type Shot, shots,
 import { celebration, type Delight, delight, type Gesture, joy, occasion, type Solo, winners } from "./celebration.ts";
 import { Clock } from "./clock.ts";
 import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from "./cutaway.ts";
-import type { Action, Input } from "./input.ts";
+import type { Action, Input, Prompt } from "./input.ts";
 import { DIVE_LEAD, KeeperTake, passes } from "./keeper.ts";
 import { BackingUp, bailsOff, DOWN, LivePlay } from "./liveplay.ts";
 import { Opening, type Scene } from "./opening.ts";
 import { standFor } from "./pairs.ts";
 import { Farewell, Rejoicing, Triumph } from "./rejoice.ts";
 import { drawScreens } from "./scoreboard.ts";
+import { Shuffle } from "./shuffle.ts";
 import { STANCE_Z, type Stage } from "./stage.ts";
 import { pickStrip, type Strip } from "./strips.ts";
 
@@ -96,6 +98,8 @@ export interface MatchOptions {
 	human?: TeamId;
 	/** Batters judge ordinary runs by themselves. */
 	autoRun: boolean;
+	/** The batter gets into line with the ball by themselves, instead of the player moving them across. */
+	autoPosition: boolean;
 	seed?: number;
 	/** Shots to open with, instead of a random choice. */
 	opening?: Scene[];
@@ -170,6 +174,8 @@ interface BallScene {
 	backing: BackingUp;
 	/** The striker's bat before the swing. */
 	lift: Backlift;
+	/** Where the player has moved the striker to, before the swing. */
+	shuffle: Shuffle;
 	/** Set once the keeper goes for the ball. */
 	take?: KeeperTake;
 	runUp: RunUp;
@@ -325,6 +331,11 @@ export class Director {
 		if (this.canSkip && (a === "skip" || a === "ground")) this.skipped = true;
 		if (a === "camera") this.batCam = this.batCam === "end" ? "batter" : "end";
 		this.onAction?.(a);
+	}
+	/** Change how much the batters do by themselves, from the settings screen. */
+	assist(a: Pick<MatchOptions, "autoRun" | "autoPosition">) {
+		this.o.autoRun = a.autoRun;
+		this.o.autoPosition = a.autoPosition;
 	}
 	simulateTo(end: "over" | "innings") {
 		this.simTo = end;
@@ -874,6 +885,7 @@ export class Director {
 			keeperAt,
 			backing: new BackingUp(ns),
 			lift: new Backlift(batActor, striker),
+			shuffle: new Shuffle(batActor, side),
 			runUp: approach,
 			from,
 			clip,
@@ -1016,6 +1028,7 @@ export class Director {
 			}
 			if (total - t < BackingUp.LEAD) s.backing.forward();
 			s.lift.step(total - t, dt);
+			this.shuffle(s, dt);
 			if (this.humanBowls) hud.meter(pressed ?? pin(), IDEAL);
 			if (this.humanBats) this.showAim(s);
 			if (cam !== this.batCam) {
@@ -1115,6 +1128,7 @@ export class Director {
 						["ground", this.o.difficulty === "easy" ? "Hit when the ring turns green" : "Hit along the ground"],
 						["loft", "Loft"],
 						["defend", "Defend"],
+						...(this.o.autoPosition ? [] : ([["step", "Move across to reach the ball"]] as [Prompt, string][])),
 						["run", "Run"],
 						["back", "Send back"],
 					]); // prettier-ignore
@@ -1125,7 +1139,8 @@ export class Director {
 			const cycle = (s.spin ? 3.95 : 5.1) - (this.humanBats ? 0 : 0.45);
 			const release = s.bowlerActor.infoOf(s.clip).events.release as number;
 			const end = clock.real + clamp(cycle - timeToRelease(s.runUp, release), 0.3, 1.6);
-			await clock.each(() => {
+			await clock.each((_, dt) => {
+				this.shuffle(s, dt);
 				if (this.humanBats) this.showAim(s);
 				return clock.real > end || this.simTo !== undefined;
 			});
@@ -1192,16 +1207,25 @@ export class Director {
 			on: Math.hypot(a.x, a.y) > 0.3,
 		};
 	}
+	/** Move the striker across the crease while the player holds a key for it. */
+	private shuffle(s: BallScene, dt: number) {
+		if (!this.humanBats || this.o.autoPosition) return;
+		// Left and right are the picture's, whichever end it is seen from.
+		const right = this.stage.world.camera.matrixWorld.elements[0] as number;
+		s.shuffle.step(this.input.step() * Math.sign(right), dt);
+	}
 	private showAim(s: BallScene) {
 		const a = this.worldAim();
-		const at = { x: 0, z: STANCE_Z - 0.2 };
+		const at = { x: s.shuffle.moved * s.side, z: STANCE_Z - 0.2 };
 		this.stage.guides.showAim(at, a.on ? Math.atan2(a.x, a.z) : Math.PI, a.on);
 		this.radar(s, true, a.on ? Math.atan2(a.x, a.z) : undefined);
 	}
 	private radar(s: BallScene, on: boolean, aim?: number, ball?: { x: number; z: number }) {
 		if (this.input.touch) return;
+		// Where they are drawn, so that the map and the picture always agree on a run.
+		const batters = [s.batActor, this.stage.batter(s.nonStriker.id)].map((a) => a.group.position);
 		this.hud.drawRadar(
-			on ? { fielders: s.fielders, aim, ball, flip: this.humanBats && this.batCam === "batter" } : undefined,
+			on ? { fielders: s.fielders, batters, aim, ball, flip: this.humanBats && this.batCam === "batter" } : undefined,
 		);
 	}
 
@@ -1236,7 +1260,8 @@ export class Director {
 		let t = 0;
 
 		const decide = (intent: ShotIntent, timing: number, window: number) => {
-			contact = playShot(rng, d, intent, timing, { batter: s.striker, side: s.side, window, settled });
+			const stance = this.stance(s);
+			contact = playShot(rng, d, intent, timing, { batter: s.striker, side: s.side, window, settled, stance });
 			const a = s.batActor;
 			const info = a.infoOf(contact.shot);
 			const cp0 = info.contactPoint as [number, number, number];
@@ -1281,8 +1306,10 @@ export class Director {
 			});
 			const root = a.group.position;
 			const want = a.toWorld([cp[0] + at.x, 0, cp[2] + at.z], Math.PI, { x: 0, z: 0 });
+			// A batter who has to be moved only leans. They lunge a little further where the bat finds the ball anyway.
+			const lean = stance === undefined ? 0.5 : hit ? 0.35 : LEAN;
 			nudge = new THREE.Vector3(
-				clamp(hitAt.x - want.x - root.x, -0.5, 0.5),
+				clamp(hitAt.x - want.x - root.x, -lean, lean),
 				0,
 				clamp(hitAt.z - want.z - root.z, -0.3, 0.3),
 			);
@@ -1348,7 +1375,10 @@ export class Director {
 		};
 		await clock.each((gdt, dt) => {
 			t += gdt;
-			if (!contact) s.lift.step(-t / scale, dt);
+			if (!contact) {
+				s.lift.step(-t / scale, dt);
+				this.shuffle(s, dt);
+			}
 			if (cued) {
 				// Stays up past the bounce, and holds the colour the shot was played on.
 				if (!contact) stage.guides.showCue(d.pitched ?? d.atBat.p, ...CUES[timingCue((t - ideal) / scale, spread)]);
@@ -1402,9 +1432,13 @@ export class Director {
 		return path;
 	}
 
+	/** Metres the player has the striker across from their guard, or undefined if the batter sees to it. */
+	private stance(s: BallScene) {
+		return this.humanBats && !this.o.autoPosition ? s.shuffle.moved : undefined;
+	}
 	private humanIntent(a: "ground" | "loft" | "defend", d: Delivery, s: BallScene): ShotIntent {
 		const aim = this.worldAim();
-		const ball = readBall(d, s.side);
+		const ball = readBall(d, s.side, this.stance(s));
 		if (a === "defend") return { kind: "defend", angle: ball.x > 0.1 ? 18 : -12 };
 		if (aim.on) return steer(a, (Math.atan2(aim.x * s.side, -aim.z) * 180) / Math.PI, ball, s.fielders, s.side);
 		// No direction held: play the natural stroke for the ball.
@@ -1420,6 +1454,8 @@ export class Director {
 		if (c.quality === "perfect") this.hud.timing("Perfect", "perfect");
 		else if (c.quality === "good")
 			this.hud.timing(Math.abs(c.timing) < 0.03 ? "Good" : late ? "Good, a touch late" : "Good, a touch early", "good");
+		else if (Math.abs(c.astray ?? 0) > 0.1)
+			this.hud.timing((c.astray ?? 0) > 0 ? "Too wide to reach" : "Too close, no room", "bad");
 		else if (Math.abs(c.timing) > 0.05) this.hud.timing(late ? "Late" : "Early", "bad");
 		else this.hud.timing("Wrong shot for that ball", "bad");
 	}
@@ -1852,7 +1888,7 @@ export class Director {
 	): Promise<RecordOutcome> {
 		const { stage, clock, match: m, rng, audio } = this;
 		const extra = d.noball ? ("noball" as const) : undefined;
-		let how: Miss = c.playedOn ? "playedOn" : resolveMiss(rng, d, c.shot, s.side, s.up);
+		let how: Miss = c.playedOn ? "playedOn" : resolveMiss(rng, d, c.shot, s.side, s.up, this.stance(s));
 		if (how === "stumped" && (!m.canBeOut("stumped", extra) || !s.up || s.take?.dive)) how = "keeper";
 		this.wander(s, 0.9);
 		let t = t0;

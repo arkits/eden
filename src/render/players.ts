@@ -70,6 +70,8 @@ const SHADED = Object.fromEntries(
 );
 /** Taken at full stretch, down on the ground, with the ball gathered into both hands. */
 const LYING = /^(dive_|catch_prone|keep_take_[LR])/;
+/** Metres a batter covers with one step across the crease. */
+const CRAB = 0.3;
 const STRIDES = /^(walk|jog|sprint|bowl_run|bat_run|bat_walk|celebrate_run)$/;
 /** Clips in which the body turns as the feet go. */
 const TURNS = /^(appeal_turn|bat_turn)$/;
@@ -797,6 +799,8 @@ export class Actor {
 	private transitionAge = 99;
 	private transitionSpan = 0;
 	private readonly feet = new Footing();
+	/** How far through a step across they are, from 0 to 1, and which way along the clip's X. */
+	private readonly crab = { phase: 0, way: 1, moving: false };
 	private readonly reaction = new ReactionController();
 	private readonly lifeModel: LifeController;
 	private readonly bowlingModel = new BowlingController();
@@ -1043,6 +1047,17 @@ export class Actor {
 	duckBouncer(duration = 0.85, sway = 1) {
 		this.duck = { age: 0, duration: Math.max(0.35, duration), sway };
 		this.flinch(0.7);
+	}
+	/** Move this many metres along the ground's X, with the feet stepping across under the body. */
+	sidle(by: number) {
+		const { crab } = this;
+		this.group.position.x += by;
+		const way = by * Math.cos(this.heading) > 0 ? 1 : -1;
+		// Turning back, the foot that was about to close up opens out again.
+		if (way !== crab.way) crab.phase = (1 - crab.phase) % 1;
+		crab.way = way;
+		crab.phase = (crab.phase + Math.abs(by) / CRAB) % 1;
+		crab.moving = true;
 	}
 	/** Step round on the spot rather than swivel. `by` is the angle still to turn. */
 	pivot(by: number) {
@@ -1424,6 +1439,7 @@ export class Actor {
 			this.reaction.step(dt, this.kit.neural);
 			this.reaction.apply(pose, this.kit.rig, at, this.lefty);
 		}
+		this.sidestep(dt);
 		this.contacts(dt);
 		if (shake && shake.weight > 0) {
 			v2.copy(shake.along).applyAxisAngle(UP, -this.heading);
@@ -1592,6 +1608,20 @@ export class Actor {
 		if (s.t < s.seconds) return 1 - smoothstep(0.35, 1, s.t / s.seconds);
 		this.snatch = undefined;
 		return 0;
+	}
+
+	private sidestep(dt: number) {
+		const { crab } = this;
+		if (!crab.phase) return;
+		if (!/^bat_(stance|trigger|idle)$/.test(this.clip)) {
+			crab.phase = 0;
+			return;
+		}
+		// Standing still again, they finish the step they were on.
+		if (!crab.moving) crab.phase = crab.phase < 0.5 ? Math.max(0, crab.phase - dt * 3) : (crab.phase + dt * 3) % 1;
+		if (!crab.moving && crab.phase < dt * 3) crab.phase = 0;
+		crab.moving = false;
+		this.kit.legs.sidle(this.pose, crab.phase, crab.way, CRAB / this.width);
 	}
 
 	/** Lean into a change of pace or direction. */

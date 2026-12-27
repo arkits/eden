@@ -21,7 +21,7 @@ page.on(
 );
 page.on("pageerror", (e) => console.log("[pageerror]", e.stack?.slice(0, 900)));
 await page.goto(`${url}?auto=watch&seed=5&q=${quality}&venue=${venue}`);
-await page.waitForFunction(() => document.title === "ready", null, { timeout: 120_000 });
+await page.waitForFunction(() => document.documentElement.dataset.phase === "ready", null, { timeout: 120_000 });
 await page.waitForTimeout(1500);
 
 const results = await page.evaluate(async () => {
