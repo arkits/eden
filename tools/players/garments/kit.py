@@ -108,7 +108,7 @@ def paint(code, shirt):
         eng=("#e03143", "#96102e", "#192d56", "#eeeeff", "#81cdff"),
         sa=("#009681", "#005052", "#ffc729", "#ffed99", "#49dfb2"),
         nz=("#252935", "#080911", "#aebac7", "#f5f7fc", "#798597"),
-        ump=("#93263e", "#56192d", "#202539", "#c9d0d7", "#b85463"),
+        ump=("#dc1c80", "#b81468", "#c4176f", "#e8509b", "#ea5a9f"),
     )
     main, dark, flash, trim, light = palette[code]
     if code == "eng" and not shirt:
@@ -116,7 +116,7 @@ def paint(code, shirt):
     if code == "sa" and not shirt:
         main, dark = "#07554c", "#033232"
     if code == "ump" and not shirt:
-        main, dark, flash, trim, light = ("#30313a", "#1f222b", "#373a43", "#464c56", "#50515c")
+        main, dark, flash, trim, light = ("#1d1e24", "#121318", "#24262d", "#33363e", "#3a3c45")
     N = 4096 if shirt else 2048
     data = np.empty((N, N, 3), "B")
     u = np.arange(N, dtype="f")[None, :] / N

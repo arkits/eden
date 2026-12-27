@@ -150,7 +150,9 @@ Shared props in `public/models/props/`:
   the strip and matching shirt prints. The first run caches the lettering fonts under `tools/.cache/lettering`.
 - `stumps.glb`: nodes `Stump_1..3` (origin at each stump's base, 0.71 m tall, on the crease line along X, 0.2286 m
   overall width) and `Bail_1..2`; LED-style zing bails and stumps with a separate `M_StumpLED` material.
-- `camera_op.glb` (TV camera on tripod with operator, <4k tris), `drinks_cart.glb`, `boundary_cone.glb`.
+- `sidelines.glb`: equipment beyond the rope, one node each: `Camera` (on a tripod), `Lens` (a photographer's, on a
+  monopod), `Cart` (drinks), `Cone`, `Speaker`, `Case`, `Cover` (rolled up) and `Steps`. Origin on the ground, facing +Z,
+  coloured by `COLOR_0`, under 9,000 triangles in all. The game places them and joins them into one mesh.
 
 ## Trees: `public/models/props/trees.glb` and `stadiums/<id>/trees.json`
 

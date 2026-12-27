@@ -71,13 +71,6 @@ const CLOTH =
 	);
 const TROUSERS = "#33425c #4d6284 #2b2e36 #b7a78a #7d8794 #e6e1d6 #5a4c40 #1f2530".split(" ");
 
-/**
- * Stewards in bright vests on the path behind the boundary boards: degrees round the ground from the striker's
- * end, clear of the sight screens. Every third one watches the play and the rest watch the stand.
- */
-export const STEWARDS = [-161, -138, -113, -84, -66, -41, -19, 21, 44, 63, 95, 117, 134, 157];
-const VESTS = ["#c9d63a", "#e07a2c"];
-
 /** Far pictures: one cell per person, view, clip and moment. */
 const CELL = [40, 60] as const;
 const BOX = { w: 1.3, h: 1.95, low: -0.5 };
@@ -123,8 +116,6 @@ export class Crowd {
 	private readonly next: Float32Array;
 	private readonly fan: Uint8Array;
 	private readonly rng = new Rng(4021);
-	/** Everyone after this many is a steward, who has a job to do. */
-	private readonly seated: number;
 	private cursor = 0;
 	private time = 0;
 	private excitement = 0.15;
@@ -156,8 +147,7 @@ export class Crowd {
 		const rows: number[] = [];
 		const occupancy = 0.965 * quality.crowd;
 		for (let i = 0; i < where.length; i += 4) if (rng.chance(occupancy)) rows.push(i);
-		const n = rows.length + STEWARDS.length;
-		this.seated = rows.length;
+		const n = rows.length;
 		const s: Seats = {
 			count: n,
 			seat: new Float32Array(n * 4),
@@ -241,22 +231,6 @@ export class Crowd {
 			s.tint.set([c.r, c.g, c.b], k * 6 + 3);
 			s.act[k] = s.was[k] = this.draw("calm", rng.next());
 			this.next[k] = rng.next() * 7;
-		});
-		STEWARDS.forEach((deg, i) => {
-			const k = this.seated + i;
-			const a = THREE.MathUtils.degToRad(deg);
-			// The step a spectator stands on is `seat` below the origin.
-			s.seat.set([Math.sin(a) * 74.4, people.seat - 0.016, Math.cos(a) * 78.4, i % 3 ? a : a + Math.PI], k * 4);
-			s.who[k] = i % 2 ? 1 : 6;
-			s.rand.set([rng.next(), rng.next(), rng.next()], k * 3);
-			s.size[k] = 0.985;
-			s.flip[k] = i % 4 < 2 ? 1 : -1;
-			s.pace[k] = 0.85 + rng.next() * 0.3;
-			c.set(VESTS[i % 5 ? 0 : 1] as string);
-			s.tint.set([c.r, c.g, c.b], k * 6);
-			c.set("#1f2530");
-			s.tint.set([c.r, c.g, c.b], k * 6 + 3);
-			s.act[k] = s.was[k] = people.clip.get("stand_idle") as number;
 		});
 
 		const u = this.uniforms;
@@ -583,11 +557,11 @@ export class Crowd {
 	private decide(dt: number) {
 		const s = this.seats;
 		const { clips } = this.people;
-		const share = Math.min(this.seated, Math.ceil(this.seated * Math.min(dt, 0.1) * 3.2));
+		const share = Math.min(s.count, Math.ceil(s.count * Math.min(dt, 0.1) * 3.2));
 		let changed = false;
 		for (let q = 0; q < share; q++) {
 			const i = this.cursor;
-			this.cursor = (i + 1) % this.seated;
+			this.cursor = (i + 1) % s.count;
 			const r1 = s.rand[i * 3] as number;
 			const r3 = s.rand[i * 3 + 2] as number;
 			let mood = this.excitement + (r1 - 0.5) * 0.55;

@@ -267,6 +267,9 @@ def swatch(kind, name, w, h, rng):
             ) * line(dist, 25)
             height += folds * (0.36 if name == "shell" else 1.33)
             colour += blotch * 4
+        if name in ("canvas", "brim"):
+            # The umpires' sun hat is black, with stitching that hardly shows.
+            rgb = np.array([33, 34, 38], "f")
         if name in ("peak", "brim"):
             d = (v if name == "peak" else v) * (h - 16)
             seam = repeat(d - 14, 18 if name == "peak" else 31)
@@ -274,6 +277,8 @@ def swatch(kind, name, w, h, rng):
             zone = smooth((0.84 - v) * 14)
             height += (st * 1.2 - line(seam, 2) * 1.14) * zone
             colour += (-line(seam, 2.8) * 32 + st * 38) * zone
+        if name in ("canvas", "brim"):
+            colour = colour * 0.35
         if name in ("mesh", "inside", "keeper", "web"):
             if name == "inside":
                 rgb = np.array([192, 189, 180], "f")
