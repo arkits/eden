@@ -49,13 +49,13 @@ export function fullFace(v: THREE.Vector3) {
 	const cheek = smoothstep(1.565, 1.623, y) * smoothstep(1.685, 1.638, y);
 	const front = smoothstep(0.035, 0.115, z);
 	const jowl = smoothstep(0.015, 0.052, side);
-	const chin = smoothstep(1.52, 1.566, y) * smoothstep(1.61, 1.57, y);
-	v.x += x * (0.14 * neck + 0.181 * jaw * (0.5 + 0.5 * front) + 0.031 * cheek);
-	v.y -= front * (0.005 * jaw * jowl + 0.008 * chin);
-	v.z +=
-		0.083 * neck * (z - 0.031) +
-		front * (0.026 * chin + jowl * 0.008 * cheek) -
-		0.031 * chin * smoothstep(0.09, 0.14, z);
+	// Spread the fullness below the jaw down the throat. Taper it before
+	// the point of the chin so the skin keeps its slope in profile.
+	const chin = smoothstep(1.487, 1.573, y) * smoothstep(1.61, 1.57, y);
+	const throat = smoothstep(0.035, 0.085, z) * (1 - 1.35 * smoothstep(0.089, 0.142, z));
+	v.x += x * (0.14 * neck + 0.143 * jaw * (0.6 + 0.4 * front) + 0.022 * cheek);
+	v.y -= front * (0.006 * jaw * jowl + 0.006 * chin);
+	v.z += 0.083 * neck * (z - 0.031) + 0.018 * chin * throat + front * jowl * 0.004 * cheek;
 	return v;
 }
 
