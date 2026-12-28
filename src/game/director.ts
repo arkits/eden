@@ -46,7 +46,7 @@ import {
 	timingCue,
 	timingSpread,
 } from "../sim/batting.ts";
-import { ALLEY } from "../sim/boundary.ts";
+import { ALLEY, LANE } from "../sim/boundary.ts";
 import { conditions, dew, slippery } from "../sim/conditions.ts";
 import {
 	bowl,
@@ -128,7 +128,7 @@ import { DIVE_LEAD, KeeperTake, passes } from "./keeper.ts";
 import { BackingUp, bailsOff, CLOSE_IN, DOWN, LivePlay } from "./liveplay.ts";
 import { Opening, type Scene } from "./opening.ts";
 import { standFor } from "./pairs.ts";
-import { Farewell, Rejoicing, Triumph } from "./rejoice.ts";
+import { Farewell, Rejoicing, Triumph, Trudge } from "./rejoice.ts";
 import { type Caption, type Clip, ReplayView, rampRate } from "./replayView.ts";
 import { drawScreens } from "./scoreboard.ts";
 import { Shuffle } from "./shuffle.ts";
@@ -374,6 +374,8 @@ export class Director {
 	private get gantry() {
 		return this.stage.farEnd ? this.ends.far : this.ends.near;
 	}
+	/** Whoever is on their way off. */
+	private trudging?: Trudge;
 	private get alley() {
 		return this.o.venue === "gully" && !this.stage.inNets;
 	}
@@ -3326,7 +3328,9 @@ export class Director {
 		let settled = false;
 		const over = () => settled || this.skipped || this.scene !== s;
 		clock.each((gdt) => over() || stage.replayAt !== undefined || party.step(gdt)).catch(() => {});
-		this.trudge(gone, away, over);
+		// On the other side from the celebrations.
+		const off = Math.sin(away) > 0 ? -1 : 1;
+		this.trudge(new Trudge(gone, (Math.PI / 2) * off, this.alley ? { wall: LANE.x - 1 } : {}), over);
 		await this.beat(0.25);
 		// The taker on the run with everyone after them, the bowler, the stands, then the batter.
 		const close = this.delighted === "wave" || this.delighted === "hush";
@@ -3369,9 +3373,11 @@ export class Director {
 		if (!this.skipped) {
 			hud.strip(strip);
 			// Still the way they set off.
-			const off = Math.sin(away) > 0 ? -1 : 1;
 			gone.place((this.alley ? 1.65 : 8) * off, 6, (Math.PI / 2) * off);
-			gone.play("bat_dejected", { fade: 0 });
+			this.trudge(
+				new Trudge(gone, (Math.PI / 2) * off, { on: true, wall: this.alley ? LANE.x + 0.1 : undefined }),
+				over,
+			);
 			stage.camera.cut(this.closeUp(gone, { span: 1.9, angle: 0.35 }));
 			const lower = hud.lower(
 				s.i.batting,
@@ -3385,12 +3391,6 @@ export class Director {
 				],
 				0, // Cleared on the cut, even if the walk is paused or skipped.
 			); // prettier-ignore
-			clock
-				.each((gdt) => {
-					gone.group.position.x += off * gdt * 1.28;
-					return this.skipped || Math.abs(gone.group.position.x) > (this.alley ? 6.6 : 20);
-				})
-				.catch(() => {});
 			if (duck) lower.append(duck.element);
 			const duration = 3.4;
 			const quackAt = 1.05;
@@ -3465,25 +3465,17 @@ export class Director {
 		return best;
 	}
 
-	/** Whoever is out stands there for a moment, then goes, on the other side from the celebrations. */
-	private trudge(gone: Actor, away: number, over: () => boolean) {
-		const to = Math.sin(away) > 0 ? -Math.PI / 2 : Math.PI / 2;
-		const p = gone.group.position;
-		let t = 0;
-		let pace = 0;
+	/** The one walk goes on until the next begins, and never stops short of the picture that shows it. */
+	private trudge(walk: Trudge, over: () => boolean) {
+		this.trudging = walk;
 		this.clock
 			.each((gdt) => {
-				if (over()) return true;
-				if (this.stage.replayAt !== undefined) return;
-				// Until the picture cuts to the walk itself.
-				if (t > 6) return true;
-				t += gdt;
-				if (t < 1.1 || (/slide|run_in|turn/.test(gone.clip) && !gone.done)) return;
-				gone.play("bat_dejected", { fade: 0.4 });
-				pace = damp(pace, 1.28, 3, gdt);
-				gone.heading += clamp(wrapAngle(to - gone.heading), -2.6 * gdt, 2.6 * gdt);
-				p.x += Math.sin(gone.heading) * pace * gdt;
-				p.z += Math.cos(gone.heading) * pace * gdt;
+				if (this.trudging !== walk) return true;
+				if (over()) {
+					walk.halt();
+					return true;
+				}
+				return this.stage.replayAt === undefined && walk.step(gdt);
 			})
 			.catch(() => {});
 	}

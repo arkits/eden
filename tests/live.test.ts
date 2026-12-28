@@ -8,7 +8,7 @@ import { type Player, TEAMS } from "../src/data/teams.ts";
 import type { Delight, Joy } from "../src/game/celebration.ts";
 import { LivePlay } from "../src/game/liveplay.ts";
 import { ONE_SIDED, touchOf } from "../src/game/pairs.ts";
-import { Farewell, huddle, Rejoicing, Triumph } from "../src/game/rejoice.ts";
+import { Farewell, huddle, Rejoicing, Triumph, Trudge } from "../src/game/rejoice.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf } from "../src/render/motion.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
@@ -270,6 +270,44 @@ test.each([
 	party.cut(hero);
 	expect(hero.clip).toBe(mate.clip);
 	expect(hero.clip).toMatch(MEET);
+});
+
+test.each([
+	["the ground", 0, undefined],
+	["an alley", 0, 5],
+	["an alley, on their way already", 1.65, 6.1],
+] as const)("whoever is out never walks on the spot across %s", (_, x, wall) => {
+	const out = actor("batter", players[1]);
+	const dt = 1 / 60;
+	const top = info.bat_dejected.speed as number;
+	for (const way of [1, -1]) {
+		out.place(x * way, 8.5, Math.PI);
+		if (x) out.heading = (Math.PI / 2) * way;
+		else out.play("bat_idle", { fade: 0 });
+		const walk = new Trudge(out, (Math.PI / 2) * way, { on: !!x, wall });
+		const was = out.group.position.clone();
+		let walked = 0;
+		// Longer than any celebration holds up the cut to the walk itself.
+		for (let i = 0; i < 12 / dt; i++) {
+			walk.step(dt);
+			const time = out.time;
+			out.update(dt);
+			const moved = was.distanceTo(out.group.position);
+			was.copy(out.group.position);
+			if (out.clip !== "bat_dejected") {
+				expect(moved).toBe(0);
+				continue;
+			}
+			walked += dt;
+			// Metres the feet cover, round the end of the loop too, against metres gone.
+			const { duration } = info.bat_dejected;
+			expect(moved, `${i}`).toBeCloseTo(((out.time - time + duration) % duration) * top, 3);
+			if (wall) expect(Math.abs(was.x)).toBeLessThan(wall + 0.55);
+		}
+		expect(walked).toBeGreaterThan(10);
+		walk.halt();
+		expect(out.clip).toBe("bat_idle");
+	}
 });
 
 test("team-mates run to whoever took the wicket, and their hands meet", () => {

@@ -461,6 +461,52 @@ export class Rejoicing {
 	}
 }
 
+/**
+ * Whoever is out stands there for a moment, then goes. The feet and the ground they cover keep to one pace, and one
+ * never goes on without the other.
+ */
+export class Trudge {
+	private readonly gone: Actor;
+	private readonly to: number;
+	private readonly wall: number;
+	private readonly top: number;
+	private walking: boolean;
+	private pace: number;
+	private t = 0;
+
+	/** `on`: they are on their way already. `wall` is how far across they turn to walk along the side of an alley. */
+	constructor(gone: Actor, to: number, { on = false, wall = Infinity }: { on?: boolean; wall?: number } = {}) {
+		this.gone = gone;
+		this.to = to;
+		this.wall = wall;
+		this.top = gone.infoOf("bat_dejected").speed as number;
+		this.walking = on;
+		this.pace = on ? this.top : 0;
+		if (on) gone.play("bat_dejected", { fade: 0 });
+	}
+
+	/** True once somebody has given them something else to do. */
+	step(dt: number): boolean {
+		const { gone, to, top } = this;
+		if (this.walking && gone.clip !== "bat_dejected") return true;
+		this.t += dt;
+		if (!this.walking && (this.t < 1.1 || (/slide|run_in|turn/.test(gone.clip) && !gone.done))) return false;
+		this.walking = true;
+		this.pace = damp(this.pace, top, 3, dt);
+		gone.play("bat_dejected", { fade: 0.4, speed: this.pace / top });
+		const p = gone.group.position;
+		const way = p.x * Math.sin(to) > this.wall ? (p.z < 0 ? Math.PI : 0) : to;
+		gone.heading += clamp(wrapAngle(way - gone.heading), -2.6 * dt, 2.6 * dt);
+		p.x += Math.sin(gone.heading) * this.pace * dt;
+		p.z += Math.cos(gone.heading) * this.pace * dt;
+		return false;
+	}
+	/** As far as they are going. They stand there rather than walk on the spot. */
+	halt() {
+		if (this.walking && this.gone.clip === "bat_dejected") this.gone.play("bat_idle", { fade: 0.35 });
+	}
+}
+
 /** Metres from the middle of a huddle to each of them: shoulder to shoulder. */
 const huddleRadius = (many: number) => 0.27 / Math.sin(Math.PI / many);
 /** Into the ring with their arms round the two beside them. Each is placed further round to the right. */
