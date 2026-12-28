@@ -1699,7 +1699,9 @@ export class Director {
 			else stage.guides.showCue(undefined);
 			if (this.humanBats) {
 				this.showAim(s);
-				if (!contact && t > ideal + 0.2 * scale) decide({ kind: "leave", angle: 0 }, 0, 1);
+				const late = (t - ideal) / scale;
+				if (!contact && late > 0.2 && (!cued || late > 0.26 || timingCue(late, spread()) === "late"))
+					decide({ kind: "leave", angle: 0 }, 0, 1);
 			} else if (!contact && t >= aiAt) decide(ai as ShotIntent, aiOff, 1);
 			this.moment.toBat = Math.max(0, meets - t) / scale;
 			s.backing.forward();

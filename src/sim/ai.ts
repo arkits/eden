@@ -24,7 +24,7 @@ export interface Tuning {
 	slips: { theirs: number; ours: number };
 }
 export const DIFFICULTY: Record<Difficulty, Tuning> = {
-	easy: { window: 1.75, aiError: 1.2, aiControl: 0.62, ballTime: 0.56, line: 0.8, slips: { theirs: 2, ours: 0.6 } },
+	easy: { window: 2.75, aiError: 1.2, aiControl: 0.62, ballTime: 0.48, line: 0.8, slips: { theirs: 5, ours: 0.6 } },
 	medium: { window: 1.3, aiError: 1, aiControl: 0.78, ballTime: 0.66, line: 0.35, slips: { theirs: 1.1, ours: 0.9 } },
 	hard: { window: 0.95, aiError: 0.86, aiControl: 0.9, ballTime: 0.78, line: 0, slips: { theirs: 0.65, ours: 1.4 } },
 };

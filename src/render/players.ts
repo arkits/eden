@@ -8,7 +8,7 @@ import { BatBlur } from "./batblur.ts";
 import { BOWLS, BowlingController, type BowlingDeliveryOptions } from "./bowling.ts";
 import { faceSculpt, fitShirt, fullArms, fullFace, heavyBuild, liftSleeves, sculpt } from "./build.ts";
 import { discard } from "./discard.ts";
-import { longSleeves, necktie } from "./dress.ts";
+import { longSleeves, necktie, shadePlacket, tieSilk } from "./dress.ts";
 import { LifeController, type LifeRole } from "./life.ts";
 import {
 	Arms,
@@ -127,6 +127,7 @@ export class PlayerKit {
 	private readonly baked = new Map<string, Part[]>();
 	private readonly heads: Record<string, HeadInfo>;
 	private readonly shaved: Map<string, THREE.Texture>;
+	private readonly tie = new THREE.MeshStandardMaterial({ name: "Tie", map: tieSilk(), roughness: 0.48 });
 	private readonly official: THREE.Texture;
 	private readonly kits = new Map<Side | "classic", { shirt: THREE.Texture; trousers: THREE.Texture }>();
 	private readonly folds: Record<"shirt" | "trousers" | "raise" | "twist" | "bend" | "masks" | "tense", THREE.Texture>;
@@ -275,6 +276,8 @@ export class PlayerKit {
 		for (const m of this.materials.values()) m.dispose();
 		discard(this.bat);
 		discard(this.ball);
+		this.tie.map?.dispose();
+		this.tie.dispose();
 		this.blob.geometry.dispose();
 		this.blob.material.map?.dispose();
 		this.blob.material.dispose();
@@ -332,6 +335,10 @@ export class PlayerKit {
 			if (!kit) throw new Error(`Kit unavailable for ${side}`);
 			m.map = shirt ? kit.shirt : kit.trousers;
 			m.normalMap = shirt ? this.folds.shirt : this.folds.trousers;
+			if (classic && shirt) {
+				m.color.set(0xc4d7e8);
+				m.vertexColors = true;
+			}
 			m.normalScale.setScalar(shirt ? (classic ? 0.88 : 1.7) : 1.25);
 			cloth(m, shirt ? "shirt" : "trousers", this.foldBones, this.folds, wear?.dirt);
 		} else if (n === "M_Headwear" || n === "M_Pads") teamTint(m, new THREE.Color(clothOf(side)), n === "M_Pads");
@@ -650,16 +657,11 @@ export class PlayerKit {
 				if (!finish) {
 					const shirt = body.find((p) => p.source.name === "M_Shirt");
 					if (!shirt) throw new Error("Missing umpire shirt");
-					const tie = new THREE.MeshStandardMaterial({
-						name: "Tie",
-						color: 0x203565,
-						roughness: 0.55,
-						side: THREE.DoubleSide,
-					});
-					this.materials.set(key, tie);
+					shadePlacket(shirt.geometry);
+					const tie = necktie(shirt.geometry, level);
 					finish = [
 						{ geometry: longSleeves(shirt.geometry, this.rig, this.inverses, level), source: shirt.source, keys: [] },
-						{ geometry: necktie(shirt.geometry), source: tie, keys: [] },
+						{ geometry: tie, source: this.tie, keys: tie.morphAttributes.position?.map((a) => a.name) ?? [] },
 					];
 					this.baked.set(key, finish);
 				}

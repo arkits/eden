@@ -210,7 +210,7 @@ it("fits the long-sleeved umpire's cuffs to both wrists on all three shirt meshe
 			expect(Math.min(...distances)).toBeLessThan(0.045);
 			expect(Math.min(...distances)).toBeGreaterThan(0.033);
 		}
-		for (const g of [shirt, sleeves, necktie(shirt)]) {
+		for (const g of [shirt, sleeves, necktie(shirt, level)]) {
 			const w = g.getAttribute("skinWeight");
 			let error = 0;
 			for (let i = 0; i < w.count; i++)
@@ -218,6 +218,44 @@ it("fits the long-sleeved umpire's cuffs to both wrists on all three shirt meshe
 			expect(error).toBeLessThan(0.001);
 			expect(g.getAttribute("position").array.every(Number.isFinite)).toBe(true);
 		}
+	}
+});
+
+it("keeps the umpire’s folded tie clear of the shirt as he breathes at every detail level", async () => {
+	const scene = await undressed();
+	const ray = new THREE.Raycaster();
+	const fabric = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+	for (const [level, lod] of ["", "_LOD1", "_LOD2"].entries()) {
+		const source = scene.getObjectByName(`Shirt${lod}`) as THREE.SkinnedMesh;
+		const g = source.geometry.clone();
+		for (const [name, index] of Object.entries(source.morphTargetDictionary ?? {})) {
+			const delta = g.morphAttributes.position?.[index];
+			if (delta) delta.name = name;
+		}
+		liftSleeves(g);
+		fitShirt(g, names);
+		const shirt = new THREE.Mesh(g, fabric);
+		const tie = new THREE.Mesh(necktie(g, level), fabric);
+		const depths = (mesh: THREE.Mesh, y: number) => {
+			ray.set(new THREE.Vector3(0.002, y, 1), new THREE.Vector3(0, 0, -1));
+			return ray.intersectObject(mesh).map((hit) => hit.point.z);
+		};
+		const [front, back] = depths(tie, 1.478);
+		expect(front - back).toBeGreaterThan(0.022);
+		const resting = depths(tie, 1.105)[0];
+		for (const amount of [0, 1]) {
+			for (const mesh of [shirt, tie]) {
+				const belly = mesh.morphTargetDictionary?.belly;
+				if (belly !== undefined && mesh.morphTargetInfluences) mesh.morphTargetInfluences[belly] = amount;
+			}
+			for (const y of [1.43, 1.37, 1.29, 1.22, 1.16, 1.105, 1.08]) {
+				const [top, underside] = depths(tie, y);
+				expect(top - underside).toBeGreaterThan(0.002);
+				expect(underside).toBeGreaterThan(depths(shirt, y)[0]);
+			}
+		}
+		if (shirt.morphTargetDictionary?.belly !== undefined)
+			expect(depths(tie, 1.105)[0] - resting).toBeGreaterThan(0.003);
 	}
 });
 

@@ -65,6 +65,7 @@ test("playing on green meets the ball, and playing on red mostly does not come o
 	};
 	let edge = 0;
 	while (timingCue(edge + 0.001, spread) === "now") edge += 0.001;
+	expect(edge * 2).toBeGreaterThanOrEqual(0.3);
 	expect(clean(0)).toBeGreaterThan(0.95);
 	expect(clean(edge)).toBeGreaterThan(0.8);
 	expect(clean(-edge)).toBeGreaterThan(0.8);
