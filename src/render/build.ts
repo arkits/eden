@@ -184,7 +184,10 @@ export function faceSculpt(shape: FaceShape): Sculpt | undefined {
 		const lower = smoothstep(1.546, 1.59, y) * smoothstep(1.68, 1.65, y);
 		const front = smoothstep(0.05, 0.102, z);
 		const mid = smoothstep(1.6, 1.655, y);
-		v.x += x * lower * front * (jaw * (1 - mid) + cheek * mid);
+		const width = jaw * (1 - mid) + cheek * mid;
+		// Already broad heads reach the ear line before the cheek sculpt.
+		const room = width > 0 ? smoothstep(0.083, 0.061, Math.abs(x)) : 1;
+		v.x += x * lower * front * width * room;
 		v.y -= length * lower * front * smoothstep(1.655, 1.594, y);
 		v.z +=
 			bridge *

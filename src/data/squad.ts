@@ -19,6 +19,16 @@ export type FaceShape = "oval" | "square" | "broad" | "tapered" | "lean" | "roun
 
 const builds = ["wiry", "lanky", "compact", "powerful", "stocky", "athletic"] as const;
 
+// Similar grooming and colouring for alternates. H belongs to the square-leg umpire.
+export const faceGroups = [
+	["A", "E", "F", "N", "V", "Z"],
+	["B", "J", "T", "O"],
+	["G", "K", "C", "D", "R"],
+	["I", "U", "X", "Q"],
+	["M", "S", "Y"],
+	["W", "L", "P"],
+] as const;
+
 export interface Player {
 	id: string;
 	name: string;
@@ -34,8 +44,8 @@ export interface Player {
 	field: number;
 	bowl?: Bowling;
 	captain?: boolean;
-	/** H is reserved for the square-leg umpire. */
-	head: "A" | "B" | "C" | "D" | "E" | "F" | "G" | "I" | "J" | "K" | "L" | "M" | "N" | "O" | "P";
+	/** Preferred face. Match assignments stay with the rendering kit. */
+	head: (typeof faceGroups)[number][number];
 	complexion: string;
 	shape: FaceShape;
 	build: (typeof builds)[number];

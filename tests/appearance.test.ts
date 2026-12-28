@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { expect, it } from "vitest";
+import packs from "../src/data/head-packs.json";
 import { TEAMS } from "../src/data/teams.ts";
-import { BUILDS, bodySculpt, fullFace, heavyBuild, sculpt } from "../src/render/build.ts";
+import { BUILDS, bodySculpt, faceSculpt, fullFace, heavyBuild, sculpt } from "../src/render/build.ts";
+import { matchFaces } from "../src/render/faces.ts";
 import { equipment } from "../src/render/players.ts";
 
 it("keeps the umpire's extra weight clear of his boots and collar without changing the shared mesh", () => {
@@ -66,10 +68,32 @@ it("gives each XI distinct faces and ships a scalp texture for every bald player
 	}
 });
 
-it("ships all three animated meshes for each of the fifteen playable heads", () => {
+it("keeps 22 distinct faces for every pairing, including when the teams swap ends", () => {
+	const teams = Object.values(TEAMS);
+	for (const [i, a] of teams.entries()) {
+		for (const b of teams.slice(i + 1)) {
+			const players = [...a.players, ...b.players];
+			const before = players.map((p) => p.head);
+			const faces = matchFaces(players);
+			expect(new Set(players.map((p) => faces.get(p.id))).size, `${a.id} vs ${b.id}`).toBe(22);
+			expect(faces.size).toBe(22);
+			expect(faces).toEqual(matchFaces([...b.players, ...a.players]));
+			expect(players.map((p) => p.head)).toEqual(before);
+			for (const p of players) {
+				const head = faces.get(p.id);
+				expect(head).toBeDefined();
+				expect(head).not.toBe("H");
+				if (p.details.includes("bald")) expect(["A", "E", "G"]).toContain(head);
+			}
+		}
+	}
+});
+
+it("ships all three animated meshes for each of the 25 playable heads", () => {
 	const used = new Set(Object.values(TEAMS).flatMap((team) => team.players.map((p) => p.head)));
-	expect(used.size).toBe(15);
-	const models = ["heads", "faces"].flatMap((file) => {
+	expect(used.size).toBe(25);
+	expect(new Set(Object.values(packs).join(""))).toEqual(new Set([...used, "H"]));
+	const models = Object.keys(packs).flatMap((file) => {
 		const bytes = readFileSync(`public/models/players/${file}.glb`);
 		return JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12))).meshes;
 	});
@@ -89,6 +113,14 @@ it("gives every XI all six builds and avoids repeats among the first six", () =>
 		expect(builds).toEqual(new Set(Object.keys(BUILDS)));
 		expect(builds.size).toBe(6);
 	}
+});
+
+it("keeps the broad cheek sculpt inside the ear line on already wide faces", () => {
+	const broaden = faceSculpt("broad");
+	const cheek = new THREE.Vector3(0.06, 1.64, 0.11);
+	const edge = new THREE.Vector3(0.083, 1.64, 0.11);
+	expect(broaden?.(cheek).x).toBeGreaterThan(0.063);
+	expect(broaden?.(edge).x).toBeCloseTo(0.083, 5);
 });
 
 it("varies chest, waist and limb proportions without moving the collar, belt, gloves or pads", () => {

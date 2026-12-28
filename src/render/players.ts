@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clamp, damp, smoothstep, type Vec3 } from "../core/math.ts";
+import packs from "../data/head-packs.json";
 import { type Player, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
@@ -19,6 +20,7 @@ import {
 } from "./build.ts";
 import { discard } from "./discard.ts";
 import { longSleeves, necktie, shadePlacket, tieSilk } from "./dress.ts";
+import { matchFaces } from "./faces.ts";
 import { LifeController, type LifeRole } from "./life.ts";
 import {
 	Arms,
@@ -135,6 +137,7 @@ export class PlayerKit {
 	private readonly inverses: THREE.Matrix4[];
 	private readonly parts = new Map<string, Part[]>();
 	private readonly baked = new Map<string, Part[]>();
+	private readonly assignments: ReadonlyMap<string, Player["head"]>;
 	private readonly heads: Record<string, HeadInfo>;
 	private readonly shaved: Map<string, THREE.Texture>;
 	private readonly tie = new THREE.MeshStandardMaterial({ name: "Tie", map: tieSilk(), roughness: 0.48 });
@@ -152,6 +155,7 @@ export class PlayerKit {
 		models: THREE.Object3D[];
 		anims: THREE.AnimationClip[];
 		info: Record<string, ClipInfo>;
+		assignments: ReadonlyMap<string, Player["head"]>;
 		heads: Record<string, HeadInfo>;
 		shaved: Map<string, THREE.Texture>;
 		bat: THREE.Object3D;
@@ -161,6 +165,7 @@ export class PlayerKit {
 		neural?: ArrayBuffer;
 	}) {
 		this.info = p.info;
+		this.assignments = p.assignments;
 		this.heads = p.heads;
 		this.shaved = p.shaved;
 		this.bat = lodProp(p.bat);
@@ -240,16 +245,15 @@ export class PlayerKit {
 	static async load(loader: Loader, sides: Sides) {
 		const d = "/models/players/";
 		const image = (n: string, srgb = false) => loader.texture(`${d}${n}.webp`, srgb);
-		const bald = new Set(
-			sides.flatMap((id) => TEAMS[id].players.filter((p) => p.details.includes("bald")).map((p) => p.head)),
-		);
+		const players = sides.flatMap((id) => TEAMS[id].players);
+		const assignments = matchFaces(players);
+		const bald = players.filter((p) => p.details.includes("bald")).map((p) => assignments.get(p.id) ?? p.head);
 		// Only load textures for this match. The two umpires use D and H.
-		const worn = new Set<string>(["D", "H", ...sides.flatMap((id) => TEAMS[id].players.map((p) => p.head))]);
+		const worn = new Set<string>(["D", "H", ...assignments.values()]);
 		const inMatch = (name: string) => !name.startsWith("Head_") || worn.has(name.charAt(5));
-		const [body, heads, extra, gear, anims, bat, ball, info, faces, neural, shaved, ...textures] = await Promise.all([
+		const [body, heads, gear, anims, bat, ball, info, faces, neural, shaved, ...textures] = await Promise.all([
 			loader.model(`${d}body.glb`, 3),
-			loader.model(`${d}heads.glb`, 6, inMatch),
-			loader.model(`${d}faces.glb`, 6, inMatch),
+			Promise.all(Object.keys(packs).map((pack) => loader.model(`${d}${pack}.glb`, 6, inMatch))),
 			loader.model(`${d}gear.glb`, 4),
 			loader.model(`${d}anims.glb`, 2),
 			loader.model(`${d}bat.glb`),
@@ -257,7 +261,7 @@ export class PlayerKit {
 			loader.json<Record<string, ClipInfo>>(`${d}anims.json`),
 			loader.json<Record<string, HeadInfo>>(`${d}heads.json`),
 			loader.bytes(`${d}neural.bin`, 0.15),
-			Promise.all([...bald].map(async (id) => [id, await image(`shaved_${id}`, true)] as const)),
+			Promise.all(bald.map(async (id) => [id, await image(`shaved_${id}`, true)] as const)),
 			...[...sides, "ump"].flatMap((id) => [image(`kit_${id}_shirt`, true), image(`kit_${id}_trousers`, true)]),
 			image("kit_shirt_normal"),
 			image("kit_trousers_normal"),
@@ -271,7 +275,8 @@ export class PlayerKit {
 			image("kit_classic_trousers", true),
 		]);
 		return new PlayerKit({
-			models: [body.scene, heads.scene, extra.scene, gear.scene],
+			models: [body.scene, ...heads.map((h) => h.scene), gear.scene],
+			assignments,
 			anims: anims.animations,
 			info,
 			heads: faces,
@@ -610,7 +615,12 @@ export class PlayerKit {
 		return geometry;
 	}
 
-	create(costume: Costume, side: Side, player?: Player, face = player?.head ?? "H"): Actor {
+	create(
+		costume: Costume,
+		side: Side,
+		player?: Player,
+		face = player ? (this.assignments.get(player.id) ?? player.head) : "H",
+	): Actor {
 		const root = this.bones.clone(true);
 		const bones = this.rig.names.map((n) => (root.name === n ? root : root.getObjectByName(n)) as THREE.Bone);
 		const skeleton = new THREE.Skeleton(bones, this.inverses);
@@ -748,7 +758,7 @@ function shallow(from: THREE.BufferGeometry) {
 }
 
 const PART =
-	/^(Head_[A-P]|Arms|Shirt|Trousers|Decal_\w+?|Cap|Helmet|Umpire_Hat|Sun_Hat|Sunglasses|Towel|Shoes|(?:Keeper)?(?:Pad|Glove)_[LR])(_LOD\d)?(_\d+)?$/;
+	/^(Head_[A-Z]|Arms|Shirt|Trousers|Decal_\w+?|Cap|Helmet|Umpire_Hat|Sun_Hat|Sunglasses|Towel|Shoes|(?:Keeper)?(?:Pad|Glove)_[LR])(_LOD\d)?(_\d+)?$/;
 /** The loader splits a mesh with several materials into numbered pieces, sometimes under a group. */
 function partName(mesh: THREE.Object3D): string {
 	for (let o: THREE.Object3D | null = mesh; o; o = o.parent) {
