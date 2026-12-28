@@ -120,6 +120,10 @@ class Readout {
 	private readonly time = h("span");
 	private readonly graph = h("canvas", { width: BARS * 2, height: HEIGHT });
 	private readonly rows = h("dl");
+	/** Moves the interface down by the height of the bar, which depends on how its rows wrap. */
+	private readonly sizes = new ResizeObserver(() =>
+		document.documentElement.style.setProperty("--bar", `${this.el.offsetHeight}px`),
+	);
 	private started = 0;
 	private drawn = 0;
 
@@ -129,11 +133,12 @@ class Readout {
 		if (full) this.gpu = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
 		this.el = h(
 			"div",
-			{ class: "monitor", "aria-hidden": "true" },
+			{ class: full ? "monitor full" : "monitor", "aria-hidden": "true" },
 			h("p", null, this.fps, " FPS", full && this.time),
 			full && this.graph,
 			full && this.rows,
 		);
+		if (full) this.sizes.observe(this.el);
 	}
 
 	begin(interval: number) {
@@ -190,6 +195,8 @@ class Readout {
 
 	dispose() {
 		this.gpu?.dispose();
+		this.sizes.disconnect();
+		document.documentElement.style.removeProperty("--bar");
 		this.el.remove();
 	}
 }
@@ -208,7 +215,7 @@ export class Monitor {
 		this.readout?.dispose();
 		this.readout = mode === "off" ? undefined : new Readout(this.renderer, mode === "full");
 		// Beside the interface rather than in it, since that is cleared after every match.
-		if (this.readout) document.querySelector("#ui")?.before(this.readout.el);
+		if (this.readout) document.querySelector("#ui")?.after(this.readout.el);
 	}
 	/** Call as a frame starts, with the milliseconds since the last one did. */
 	begin(interval: number) {

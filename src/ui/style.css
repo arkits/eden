@@ -43,7 +43,8 @@ body {
 }
 #ui {
 	position: fixed;
-	inset: 0;
+	/* Below the performance monitor's bar, when that is on. */
+	inset: var(--bar, 0px) 0 0;
 	pointer-events: none;
 	font-variant-numeric: tabular-nums;
 }
@@ -1771,7 +1772,7 @@ kbd {
 /* Title and set-up */
 .title {
 	/* Shrink to fit short windows, so the whole menu shows without scrolling. */
-	--u: calc(max(5.6px, min(clamp(9px, 0.52vw + 0.36vh, 17px), 1.04vh)) * var(--scale, 1));
+	--u: calc(max(5.6px, min(clamp(9px, 0.52vw + 0.36vh, 17px), (100vh - var(--bar, 0px)) * 0.0104)) * var(--scale, 1));
 	position: absolute;
 	inset: 0;
 	pointer-events: auto;
@@ -3052,22 +3053,23 @@ kbd.face {
 	font-weight: 600;
 }
 
-/* Performance monitor. It is under the rest of the interface, for screens too small to have a free corner. */
+/* Performance monitor. The frame rate hangs from the top edge, in the margin that everything else leaves there. */
 .monitor {
-	/* Between the score and the map, or above the score where that leaves no room. */
-	--map-w: calc(var(--u) * 17 * var(--map, 1));
+	--edge: max(calc(var(--u) * 2), env(safe-area-inset-top));
 	position: fixed;
-	right: calc(var(--u) * 4.8 + var(--map-w));
-	bottom: calc(
-		max(calc(var(--u) * 2.4), env(safe-area-inset-bottom)) +
-		clamp(0px, calc((var(--u) * 109 + var(--map-w) - 100vw) * 99), calc(var(--u) * 6.8))
-	);
+	left: max(calc(var(--u) * 2.4), env(safe-area-inset-left));
+	top: calc(var(--edge) - var(--u) * 2);
+	height: calc(var(--u) * 1.9);
+	display: flex;
+	align-items: center;
 	pointer-events: none;
 	background: #07130de0;
-	padding: calc(var(--u) * 0.5) calc(var(--u) * 1);
+	padding: 0 calc(var(--u) * 0.8);
 	font-weight: 600;
-	font-size: calc(var(--u) * 1.4);
+	font-size: calc(var(--u) * 1.2);
+	line-height: 1;
 	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 .monitor p {
 	display: flex;
@@ -3075,39 +3077,45 @@ kbd.face {
 	gap: 0.3em;
 }
 .monitor b {
-	font-size: 1.6em;
+	font-size: 1.35em;
 	font-weight: 800;
-	line-height: 1.1;
+}
+/* Full stats are a bar across the top, and the interface starts below it. */
+.monitor.full {
+	inset: 0 0 auto;
+	height: auto;
+	gap: calc(var(--u) * 1.6);
+	background: var(--ink);
+	padding: max(calc(var(--u) * 0.5), env(safe-area-inset-top)) max(calc(var(--u) * 2.4), env(safe-area-inset-right))
+		calc(var(--u) * 0.5) max(calc(var(--u) * 2.4), env(safe-area-inset-left));
+	font-size: max(11px, calc(var(--u) * 1.3));
+	line-height: 1.25;
+}
+.monitor.full p {
+	flex-wrap: wrap;
+	width: 5em;
 }
 .monitor p span {
-	margin-left: 0.6em;
+	flex: 1 0 100%;
 	color: var(--mute);
 }
 .monitor canvas {
-	display: block;
-	width: calc(var(--u) * 23);
-	height: calc(var(--u) * 4);
-	margin: calc(var(--u) * 0.4) 0;
+	width: calc(var(--u) * 20);
+	height: calc(var(--u) * 3.4);
 	background: #ffffff0d;
 }
 .monitor dl {
+	flex: 1;
 	display: grid;
-	grid: repeat(6, auto) / auto-flow 1fr;
-	column-gap: calc(var(--u) * 1.4);
+	grid-template-columns: repeat(auto-fill, minmax(10.5em, 1fr));
+	column-gap: 1.4em;
 }
 .monitor dl div {
 	display: flex;
 	justify-content: space-between;
-	white-space: nowrap;
 }
 .monitor dt {
 	color: var(--mute);
-}
-.is-touch .monitor {
-	inset: max(calc(var(--u) * 2), env(safe-area-inset-top)) auto auto calc(var(--u) * 2.4);
-}
-:root:has(.title) .monitor {
-	inset: auto calc(var(--u) * 2.4) max(calc(var(--u) * 2.4), env(safe-area-inset-bottom)) auto;
 }
 
 /* Settings and career */
@@ -3386,8 +3394,8 @@ kbd.face {
 	}
 }
 @media (max-width: 760px) {
-	.monitor {
-		inset: max(calc(var(--u) * 2), env(safe-area-inset-top)) auto auto 8px;
+	.monitor canvas {
+		display: none;
 	}
 	.base {
 		left: 8px;
@@ -3603,6 +3611,11 @@ kbd.face {
 	}
 }
 @media (max-height: 520px) {
+	/* The menus leave a smaller margin here. */
+	.monitor:not(.full) {
+		height: calc(var(--u) * 1.5);
+		font-size: var(--u);
+	}
 	.title {
 		--u: calc(7px * var(--scale, 1));
 	}
