@@ -6,7 +6,17 @@ import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import { BatBlur } from "./batblur.ts";
 import { BOWLS, BowlingController, type BowlingDeliveryOptions } from "./bowling.ts";
-import { faceSculpt, fitShirt, fullArms, fullFace, heavyBuild, liftSleeves, sculpt } from "./build.ts";
+import {
+	BUILDS,
+	bodySculpt,
+	faceSculpt,
+	fitShirt,
+	fullArms,
+	fullFace,
+	heavyBuild,
+	liftSleeves,
+	sculpt,
+} from "./build.ts";
 import { discard } from "./discard.ts";
 import { longSleeves, necktie, shadePlacket, tieSilk } from "./dress.ts";
 import { LifeController, type LifeRole } from "./life.ts";
@@ -233,9 +243,13 @@ export class PlayerKit {
 		const bald = new Set(
 			sides.flatMap((id) => TEAMS[id].players.filter((p) => p.details.includes("bald")).map((p) => p.head)),
 		);
-		const [body, heads, gear, anims, bat, ball, info, faces, neural, shaved, ...textures] = await Promise.all([
+		// Only load textures for this match. The two umpires use D and H.
+		const worn = new Set<string>(["D", "H", ...sides.flatMap((id) => TEAMS[id].players.map((p) => p.head))]);
+		const inMatch = (name: string) => !name.startsWith("Head_") || worn.has(name.charAt(5));
+		const [body, heads, extra, gear, anims, bat, ball, info, faces, neural, shaved, ...textures] = await Promise.all([
 			loader.model(`${d}body.glb`, 3),
-			loader.model(`${d}heads.glb`, 6),
+			loader.model(`${d}heads.glb`, 6, inMatch),
+			loader.model(`${d}faces.glb`, 6, inMatch),
 			loader.model(`${d}gear.glb`, 4),
 			loader.model(`${d}anims.glb`, 2),
 			loader.model(`${d}bat.glb`),
@@ -257,7 +271,7 @@ export class PlayerKit {
 			image("kit_classic_trousers", true),
 		]);
 		return new PlayerKit({
-			models: [body.scene, heads.scene, gear.scene],
+			models: [body.scene, heads.scene, extra.scene, gear.scene],
 			anims: anims.animations,
 			info,
 			heads: faces,
@@ -419,8 +433,13 @@ export class PlayerKit {
 	}
 
 	/** A mesh with some shape keys settled and the unused ones dropped. */
-	private part(name: string, settle: string[] = [], live: readonly string[] = [], heavy = false): Part[] {
-		const key = `${name}|${settle}|${live.length}|${heavy}`;
+	private part(
+		name: string,
+		settle: string[] = [],
+		live: readonly string[] = [],
+		build?: Player["build"] | "classic",
+	): Part[] {
+		const key = `${name}|${settle}|${live.length}|${build}`;
 		const done = this.baked.get(key);
 		if (done) return done;
 		const out = (this.parts.get(name) ?? []).map(({ geometry, source, keys: names }) => {
@@ -457,11 +476,11 @@ export class PlayerKit {
 				liftSleeves(g);
 				keys.push("sleeve_L", "sleeve_R");
 			}
-			if (heavy) {
+			if (build === "classic") {
 				if (name.startsWith("Arms")) sculpt(g, fullArms);
 				else if (name.startsWith("Trousers")) sculpt(g, heavyBuild);
 				else if (name.startsWith("Shirt")) fitShirt(g, this.rig.names);
-			}
+			} else if (build) sculpt(g, bodySculpt(build));
 			return { geometry: g, source, keys };
 		});
 		this.baked.set(key, out);
@@ -529,15 +548,15 @@ export class PlayerKit {
 			depthWrite: false,
 		});
 	}
-	private decals(lod: string): THREE.BufferGeometry {
-		const key = `decals|${lod}`;
+	private decals(lod: string, build: Player["build"]): THREE.BufferGeometry {
+		const key = `decals|${lod}|${build}`;
 		const done = this.baked.get(key)?.[0];
 		if (done) return done.geometry;
 		const live = FLESH.Shirt as string[];
-		const [first] = this.part(DECALS[0] + lod, [], live) as [Part];
+		const [first] = this.part(DECALS[0] + lod, [], live, build) as [Part];
 		const geometry = mergeGeometries(
 			DECALS.map((n) => {
-				const g = shallow((this.part(n + lod, [], live)[0] as Part).geometry);
+				const g = shallow((this.part(n + lod, [], live, build)[0] as Part).geometry);
 				const uv = g.getAttribute("uv").clone();
 				for (let i = 0; i < uv.count; i++)
 					if (n === "Decal_Name") uv.setY(i, uv.getY(i) / 4);
@@ -646,7 +665,7 @@ export class PlayerKit {
 						gloved ? (n === "Arms" ? ["gloved"] : n === "Trousers" ? ["padded"] : []) : [],
 						// Pads hide the calves.
 						(FLESH[n] as string[]).filter((k) => !gloved || !k.startsWith("calf")),
-						heavy,
+						heavy ? "classic" : player?.build,
 					),
 				),
 				...this.outfit(clothes, lod),
@@ -668,7 +687,7 @@ export class PlayerKit {
 				body.push(...finish);
 			}
 			wearing(d.always, body);
-			if (letters) add(d.always, this.decals(lod), letters).renderOrder = 1;
+			if (letters) add(d.always, this.decals(lod, player.build), letters).renderOrder = 1;
 			for (const hat of [true, false]) {
 				if (!hat && costume !== "fielder") continue;
 				const top = [
@@ -729,7 +748,7 @@ function shallow(from: THREE.BufferGeometry) {
 }
 
 const PART =
-	/^(Head_[A-H]|Arms|Shirt|Trousers|Decal_\w+?|Cap|Helmet|Umpire_Hat|Sun_Hat|Sunglasses|Towel|Shoes|(?:Keeper)?(?:Pad|Glove)_[LR])(_LOD\d)?(_\d+)?$/;
+	/^(Head_[A-P]|Arms|Shirt|Trousers|Decal_\w+?|Cap|Helmet|Umpire_Hat|Sun_Hat|Sunglasses|Towel|Shoes|(?:Keeper)?(?:Pad|Glove)_[LR])(_LOD\d)?(_\d+)?$/;
 /** The loader splits a mesh with several materials into numbered pieces, sometimes under a group. */
 function partName(mesh: THREE.Object3D): string {
 	for (let o: THREE.Object3D | null = mesh; o; o = o.parent) {
@@ -984,8 +1003,12 @@ export class Actor {
 		const build = 0.975 + (((seed >>> 7) % 101) / 101) * 0.055;
 		this.width = this.stature * build;
 		model.scale.set(this.width, this.stature, this.width);
-		// Bowlers and fielders run lean; a few carry a little extra. Heavier men are broader too.
-		const fat = parts.heavy ? 1 : clamp((build - 1) / 0.03 + ((((seed >>> 13) % 101) / 101) * 2 - 1) * 0.35, -0.8, 1);
+		// The same build drives the silhouette and the moving soft tissue.
+		const fat = parts.player
+			? BUILDS[parts.player.build].fat
+			: parts.heavy
+				? 1
+				: clamp((build - 1) / 0.03 + ((((seed >>> 13) % 101) / 101) * 2 - 1) * 0.35, -0.8, 1);
 		this.muscles = new Muscles(kit.rig, fat, parts.costume === "batter" || parts.costume === "keeper");
 		this.flesh = parts.details.flatMap((d) => fleshy(d.always));
 		this.raw = [

@@ -7,13 +7,13 @@ from common import OUT, ROOT
 from features import eyes, iris_texture, mouth, wet
 from fit import geometry
 from groom import Scalp, facial, strands
-from landmarks import marks
+from landmarks import LETTERS, marks
 from paint import plates, read, swatch
 from parts import output, part
 
 
 def build(letter, bake):
-    m = marks("ABCDEFGH".index(letter))
+    m = marks(LETTERS.index(letter))
     sheet = read(m)
     g = geometry(m)
     if bake or not (OUT / f"skin{letter}.png").exists():

@@ -103,7 +103,7 @@ class Scalp:
         p = g.shape[0]
         x, y, z = p.T
         th, ph = sphere(p)
-        valid = (g.kind == 0) & (ph > hairline(th, m.i) - 0.57) & (y > -105)
+        valid = (g.kind == 0) & (ph > hairline(th, m.style) - 0.57) & (y > -105)
         # The shell runs under the ears, never over the helix.
         valid &= ~((abs(x) > 68) & (y < 15) & (z > 13) & (z < 78))
         valid &= ~((z > 128) & (y < 23))
@@ -128,7 +128,7 @@ class Scalp:
         return p, n
 
     def length(self, th, ph):
-        i = self.m.i
+        i = self.m.style
         q = axes(th, ph)
         x, y, z = q[..., 0], q[..., 1], q[..., 2]
         top = ramp(y + 0.22 * z, 0.16, 0.92)
@@ -162,7 +162,7 @@ class Scalp:
     def mesh(self, lod):
         w, h = [(69, 18), (41, 12), (22, 8)][lod]
         t, k = np.meshgrid(np.linspace(-np.pi, np.pi, w + 1), np.linspace(0, 1, h + 1))
-        ph = mix(hairline(t, self.m.i), np.pi / 2, k)
+        ph = mix(hairline(t, self.m.style), np.pi / 2, k)
         p, n, base = self.shell(t, ph)
         p[0] -= n[0] * 1.9
         hat = base + n * (0.52 if lod < 2 else 0.18)
@@ -186,7 +186,7 @@ class Scalp:
         k, t = np.mgrid[0:h, 0:w].astype("f")
         k = 1 - k / (h - 1)
         t = (t / (w - 1) - 0.5) * (2 * np.pi)
-        ph = mix(hairline(t, m.i), np.pi * 0.5, k)
+        ph = mix(hairline(t, m.style), np.pi * 0.5, k)
         p, _n, _ = self.shell(t, ph)
         pt = p.reshape(-1, 3)
         f = sample(sheet, front(pt, m.f).reshape(h, w, 2))
@@ -195,9 +195,9 @@ class Scalp:
         shade = im.mean(2)
         # Keep photographed strands, reject background and lit skin patches.
         coat = rgb(m.hair) * [0.96, 0.98, 1.01]
-        if m.i == 7:
+        if m.style == 7:
             coat = coat * 0.91 + 44 * np.exp(-(((abs(t) - 1.46) / 0.59) ** 2))[:, :, None]
-        blend = ramp(shade, 79, 33) if m.i != 7 else ramp(shade, 142, 60)
+        blend = ramp(shade, 79, 33) if m.style != 7 else ramp(shade, 142, 60)
         blend *= ramp(abs(t), 3.05, 2.34) * ramp(k, 0.94, 0.65)
         blend *= ramp(im[:, :, 0] - im[:, :, 2], 37, 12)
         tone = mix(coat, im, blend[:, :, None] * 0.8)
@@ -205,16 +205,16 @@ class Scalp:
         # continues through the unphotographed section at the occiput.
         imp = rng.standard_normal((68, w), dtype="f")
         yy, xx = np.mgrid[:h, :w].astype("f")
-        bias = [0.3, 0.15, 0.7, -0.42, 0, -0.36, 0.55, -0.26][m.i]
+        bias = [0.3, 0.15, 0.7, -0.42, 0, -0.36, 0.55, -0.26][m.style]
         offset = xx + np.cos(yy * 0.042 + t * 5) * 6 + yy * bias * np.cos(t)
         flow = cv2.remap(imp, np.float32(offset), yy * 68 / h, cv2.INTER_CUBIC, borderMode=cv2.BORDER_WRAP)
-        power = [6, 6, 5, 9, 7, 9, 5, 18][m.i]
+        power = [6, 6, 5, 9, 7, 9, 5, 18][m.style]
         tone += flow[:, :, None] * power + rng.standard_normal((h, w, 1)) * 2
         tone += np.sin(t * 13 + k * 16)[:, :, None] * 3
         # Taper the cropped sides at skin level. Vary coverage strand by
         # strand instead of cutting a continuous dark band over the temples.
-        edge = (ph - hairline(t, m.i)) * 89
-        fade = [41, 8, 20, 8, 30, 10, 39, 13][m.i]
+        edge = (ph - hairline(t, m.style)) * 89
+        fade = [41, 8, 20, 8, 30, 10, 39, 13][m.style]
         short = ramp(abs(t), 0.68, 1.43)
         fade_length = mix(8, fade, short)
         shade = swatch(sheet, m) * 0.93
@@ -227,7 +227,7 @@ class Scalp:
         # Clustered hair roots and a soft stippled edge above the ear.
         fwidth = mix(6, fade * 0.54, short)
         alpha = sat(0.39 + (edge - 3.7) / fwidth + flow * 0.17 + grain * 0.83)
-        if m.i in (0, 4, 6):
+        if m.style in (0, 4, 6):
             # The skin atlas already contains the graduated close shave.
             # Replace the opaque lower rim with irregular sparse roots.
             band = ramp(abs(t), 0.37, 0.97)
@@ -244,7 +244,7 @@ class Scalp:
 
     def tufts(self, lod):
         m = self.m
-        i = m.i
+        i = m.style
         rng = np.random.default_rng(63345 + 31 * m.i + lod)
         count = [795, 632, 755, 795, 820, 690, 815, 810][i] if lod == 0 else 252
         seg = [4, 7, 4, 5, 2, 4, 4, 3][i] if lod == 0 else 3
@@ -377,15 +377,15 @@ class Scalp:
 def colours(m, rng, theta, beard):
     count = len(theta)
     code = rgb(m.hair)
-    if beard and m.i == 7:
+    if beard and m.style == 7:
         code = np.array([40, 31, 25])
     c = np.tile((code + 6) * 1.73, (count, 1))
     c *= rng.lognormal(0, 0.18, (count, 1))
-    if m.i == 7 and not beard:
+    if m.style == 7 and not beard:
         white = rng.random(count) < (0.31 + 0.42 * np.exp(-(((abs(theta) - 1.33) / 0.63) ** 2)))
         c[white] = rng.uniform(133, 213, (white.sum(), 1)) * [1, 1, 0.99]
         c[~white] *= 0.73
-    if m.i == 5 and not beard:
+    if m.i in (5, 13) and not beard:
         white = rng.random(count) < 0.07
         c[white] = rng.uniform(113, 189, (white.sum(), 1))
     return sat((c / 255) ** 2.15)
@@ -405,7 +405,7 @@ def facial(g, m, lod):
     i = m.i
     rng = np.random.default_rng(634 + lod * 911 + i)
     skin = cv2.imread(str(OUT / f"skin{m.letter}.png"))
-    n = [535, 35, 356, 176, 395, 695, 93, 35][i]
+    n = [535, 35, 356, 176, 395, 695, 93, 35, 245, 0, 0, 65, 512, 680, 0, 520][i]
     if lod:
         n = n // 4
     tri = g.tri[g.kind[g.tri[:, 0]] == 0]
@@ -426,6 +426,9 @@ def facial(g, m, lod):
     beard = (y < -18) & (z > 63) & ((X > 34) | (y < mouth_y - 10) | upper) & (lum < 88)
     beard &= ~((y > mouth_y - 12) & (X < 21) & (y < mouth_y + 7))
     beard &= ~((y > mouth_y + 14) & (X < 27))
+
+    if m.letter == "I":
+        beard &= upper  # Chevron moustache, clean cheeks and chin.
 
     def choice(mask, k):
         possibles = np.flatnonzero(mask)
@@ -453,7 +456,7 @@ def facial(g, m, lod):
     width = unit(np.cross(n, d))
     k = len(s)
     length = np.where(
-        brow, 5, np.where(upper, 5.8, [6.8, 2.8, 3.5, 2.8, 5.2, 8.2, 3.2, 3.1][i])
+        brow, 5, np.where(upper, 5.8, [6.8, 2.8, 3.5, 2.8, 5.2, 8.2, 3.2, 3.1, 4, 0, 0, 2.3, 6.4, 8, 0, 6.6][i])
     ) * rng.uniform(0.63, 1.43, k)
     lift = np.where(brow, 0.82, np.where(upper, 1.42, length * 0.31))
     seg = 2
@@ -466,7 +469,7 @@ def facial(g, m, lod):
     shape = (pos[:, :, None, None, :] + xyz[None]).reshape(6, -1, 3)
     nn = np.repeat(n, (seg + 1) * 2, axis=0)
     tint = colours(m, rng, s, True)
-    if i == 5:
+    if i in (5, 13):
         grey = (Y < mouth_y - 22) & (abs(X) < 27) & (rng.random(k) < 0.32)
         tint[grey] = rng.uniform(0.19, 0.65, (grey.sum(), 1))
     tiles = rng.choice([3, 4, 5, 6], k, p=[0.09, 0.24, 0.39, 0.28])

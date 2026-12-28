@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { expect, it } from "vitest";
 import { TEAMS } from "../src/data/teams.ts";
-import { fullFace, heavyBuild, sculpt } from "../src/render/build.ts";
+import { BUILDS, bodySculpt, fullFace, heavyBuild, sculpt } from "../src/render/build.ts";
 import { equipment } from "../src/render/players.ts";
 
 it("keeps the umpire's extra weight clear of his boots and collar without changing the shared mesh", () => {
@@ -56,12 +56,59 @@ it("gives each XI distinct faces and ships a scalp texture for every bald player
 		const faces = new Set<string>();
 		for (const p of team.players) {
 			expect(p.complexion).toMatch(/^#[a-f0-9]{6}$/);
-			faces.add(p.head + p.shape);
+			faces.add(p.head);
 			if (p.details.includes("bald")) {
 				const map = readFileSync(`public/models/players/shaved_${p.head}.webp`);
 				expect(map.toString("ascii", 8, 12)).toBe("WEBP");
 			}
 		}
 		expect(faces.size).toBe(team.players.length);
+	}
+});
+
+it("ships all three animated meshes for each of the fifteen playable heads", () => {
+	const used = new Set(Object.values(TEAMS).flatMap((team) => team.players.map((p) => p.head)));
+	expect(used.size).toBe(15);
+	const models = ["heads", "faces"].flatMap((file) => {
+		const bytes = readFileSync(`public/models/players/${file}.glb`);
+		return JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12))).meshes;
+	});
+	for (const letter of used) {
+		for (const suffix of ["", "_LOD1", "_LOD2"]) {
+			const name = `Head_${letter}${suffix}`;
+			const hits = models.filter((mesh) => mesh.name === name);
+			expect(hits, name).toHaveLength(1);
+			expect(hits[0].extras.targetNames).toEqual(["blink", "jawOpen", "smile", "effort", "hat"]);
+		}
+	}
+});
+
+it("gives every XI all six builds and avoids repeats among the first six", () => {
+	for (const { players } of Object.values(TEAMS)) {
+		const builds = new Set(players.slice(0, 6).map((p) => p.build));
+		expect(builds).toEqual(new Set(Object.keys(BUILDS)));
+		expect(builds.size).toBe(6);
+	}
+});
+
+it("varies chest, waist and limb proportions without moving the collar, belt, gloves or pads", () => {
+	const section = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+	const powerful = bodySculpt("powerful");
+	const stocky = bodySculpt("stocky");
+	const wiry = bodySculpt("wiry");
+	expect(powerful(section(0.15, 1.36, 0)).x - wiry(section(0.15, 1.36, 0)).x).toBeGreaterThan(0.025);
+	expect(stocky(section(0.14, 1.15, 0)).x - powerful(section(0.14, 1.15, 0)).x).toBeGreaterThan(0.025);
+	expect(powerful(section(0.3, 1.34, 0.07)).z).toBeGreaterThan(0.077);
+	expect(powerful(section(0.2, 0.8, 0)).x).toBeGreaterThan(0.208);
+	for (const { build } of TEAMS.ind.players) {
+		const cut = bodySculpt(build);
+		for (const v of [
+			section(0.08, 1.51, 0.04),
+			section(0.16, 1.01, 0),
+			section(0.51, 1.116, 0.21),
+			section(0.16, 0.59, 0.1),
+		]) {
+			expect(cut(v.clone())).toEqual(v);
+		}
 	}
 });
