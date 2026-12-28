@@ -2569,11 +2569,11 @@ export class Director {
 			] as const)
 				a.heading += clamp(wrapAngle(h - a.heading), -6 * dt, 6 * dt);
 		};
-		const release = from.infoOf("throw_under").events.release as number;
-		from.play("throw_under", { fade: 0.25, travel: false, next: "idle" });
+		const release = from.infoOf("toss_under").events.release as number;
+		from.play("toss_under", { fade: 0.25, travel: false, next: "idle" });
 		await clock.each((_, dt) => {
 			face(dt);
-			return !held(from) || from.clip !== "throw_under" || from.time >= release;
+			return !held(from) || from.clip !== "toss_under" || from.time >= release;
 		});
 		if (!held(from)) return false;
 		stage.ballHolder = undefined;

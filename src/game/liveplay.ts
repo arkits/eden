@@ -63,8 +63,10 @@ interface State {
 	wind?: Wind;
 	/** Which way they are throwing. */
 	aim?: number;
-	/** The way round to it for a throw on the turn, and how much of the clip's own travel is behind them. */
-	spin?: { from: number; by: number; gone: THREE.Vector3 };
+	/** The way round to it for a throw on the turn. */
+	spin?: { from: number; by: number };
+	/** How much of a throw's own stride is behind them. */
+	gone?: THREE.Vector3;
 	/** Backing away under a high ball, with their eyes on it. */
 	backing?: boolean;
 	/** Seconds until they react to a dropped catch. */
@@ -116,6 +118,10 @@ const GATHERS: Record<string, { name: string; at: number }> = {
 };
 /** The last seconds before the ball goes are never hurried or drawn out. */
 const DELIVERY = 0.25;
+/** Metres to the stumps within which a flick from low down is quicker than an overarm throw. */
+const FLICK = 12;
+/** Seconds after the ball has gone at which a thrower who is wanted elsewhere breaks out of the follow-through. */
+const FOLLOW = 0.5;
 /** Angle to the target from which a throw is made on the turn, and past which a right-hander goes round by their left. */
 const ON_THE_TURN = 1.3;
 const THE_LONG_WAY = 1.75;
@@ -123,6 +129,8 @@ const THE_LONG_WAY = 1.75;
 const ROUND = 0.32;
 /** Seconds they take to bring themselves round on the way into a throw. */
 const SWIVEL = 0.5;
+/** The back foot is down this long before the throw takes over. */
+const PLANTED = 0.08;
 /** Batters dive when they would be home, or short, by less than this many seconds. */
 const DIVE = { short: 0.45, home: 0.17 };
 /** Seconds into the dive at which the bat is at full stretch, and how far ahead of the hips its toe is then. */
@@ -703,12 +711,12 @@ export class LivePlay {
 				let by = wrapAngle(aim - actor.heading);
 				// Too far round to face it first, and no time to: the throw comes out of the turn.
 				const turning = Math.abs(by) > ON_THE_TURN && !DOWN.test(actor.clip) && (d >= 24 || (!!play.running && d > 8));
-				const clip = turning ? "throw_turn" : d < 24 ? "throw_under" : "throw_over";
+				const clip = turning ? "throw_turn" : d < FLICK ? "throw_under" : "throw_over";
 				if (turning) {
 					// The back foot is the pivot, so the front shoulder has less far to go this way.
 					const way = actor.lefty ? -1 : 1;
 					if (by * way < -THE_LONG_WAY) by += 2 * Math.PI * way;
-					s.spin = { from: actor.heading, by, gone: new THREE.Vector3() };
+					s.spin = { from: actor.heading, by };
 				} else s.spin = undefined;
 				const releaseTime = actor.infoOf(clip).events.release;
 				actor.play(clip, {
@@ -720,21 +728,24 @@ export class LivePlay {
 				});
 				actor.sync(0);
 				s.aim = aim;
+				s.gone = new THREE.Vector3();
 			}
 		}
-		if (s.throwing && s.spin && actor.clip === "throw_turn") {
-			// Round on the back foot, then over the front one, wherever the pick-up was still taking them.
-			const { from, by, gone } = s.spin;
+		if (s.throwing && s.gone && actor.clip.startsWith("throw_")) {
 			f.heading = s.aim as number;
-			actor.heading = wrapAngle(from + by * smoothstep(0, ROUND, actor.time));
-			const at = rootAt(actor.infoOf(actor.clip), actor.time).setY(0).multiplyScalar(actor.width);
+			// Round on the back foot, then over the front one, wherever the pick-up was still taking them.
+			if (s.spin) actor.heading = wrapAngle(s.spin.from + s.spin.by * smoothstep(0, ROUND, actor.time));
+			else this.turn(actor, f.heading, dt, 7);
+			const info = actor.infoOf(actor.clip);
+			const at = rootAt(info, actor.time).setY(0).multiplyScalar(actor.width);
 			if (actor.lefty) at.x *= -1;
 			at.applyAxisAngle(UP, f.heading);
-			f.x += at.x - gone.x;
-			f.z += at.z - gone.z;
-			gone.copy(at);
+			f.x += at.x - s.gone.x;
+			f.z += at.z - s.gone.z;
+			s.gone.copy(at);
 			pos.set(f.x, 0, f.z);
-			if (actor.done) s.throwing = false;
+			const wanted = !s.spin && (f.plan || f.goal) && this.inHand !== s;
+			if (actor.done || (wanted && actor.time > (info.events.release as number) + FOLLOW)) s.throwing = false;
 			return;
 		}
 		pos.set(f.x, 0, f.z);
@@ -890,7 +901,7 @@ export class LivePlay {
 			const way = actor.lefty ? -1 : 1;
 			if (by * way < -THE_LONG_WAY) by += 2 * Math.PI * way;
 		}
-		return { by, how: turning ? "turn" : d < 24 ? "under" : ("over" as Wind["how"]) };
+		return { by, how: turning ? "turn" : d < FLICK ? "under" : ("over" as Wind["how"]) };
 	}
 
 	/** Carry the pick-up through into the throw, so that the ball goes when the simulation lets go of it. */
@@ -918,13 +929,17 @@ export class LivePlay {
 			if (actor.lefty) by.x *= -1;
 			pos.add(by.applyAxisAngle(UP, heading));
 		};
-		if (w.time < gather.duration) step(gather, w.time, Math.min(time, gather.duration), w.heading);
+		// Round while the feet are off the ground: a planted back foot would be dragged round with them.
+		const until = gather.duration - (w.how === "turn" ? (gather.into as number) - ROUND : PLANTED);
+		const round = (t: number) => smoothstep(Math.max(w.from, until - SWIVEL), until, t);
+		// What is left of the run goes where they were going, and the stride into the throw goes at the target.
+		if (w.time < gather.duration) {
+			const way = w.how === "turn" ? 0 : round((w.time + time) / 2);
+			step(gather, w.time, Math.min(time, gather.duration), w.heading + wrapAngle(w.to - w.heading) * way);
+		}
 		if (time > gather.duration) step(act, Math.max(w.time, gather.duration) + into, time + into, w.to);
 		pos.addScaledVector(w.carry, (1 - Math.exp(-5 * dt)) / 5);
 		w.carry.multiplyScalar(Math.exp(-5 * dt));
-		// Round while the feet are off the ground and over the back foot.
-		const until = w.how === "turn" ? gather.duration - (gather.into as number) + ROUND : gather.duration;
-		const round = (t: number) => smoothstep(Math.max(w.from, until - SWIVEL), until, t);
 		const rest = 1 - round(w.time);
 		if (rest > 1e-4) actor.heading += (w.to - actor.heading) * Math.min(1, (round(time) - round(w.time)) / rest);
 		else this.turn(actor, actor.heading + wrapAngle(w.to - actor.heading), dt, 3);
@@ -939,7 +954,7 @@ export class LivePlay {
 		f.x = pos.x;
 		f.z = pos.z;
 		if (!gone) f.heading = actor.heading;
-		return !(gone && actor.done);
+		return !(gone && (actor.done || (w.time > w.lets + FOLLOW && (f.plan || f.goal))));
 	}
 
 	/** Clip time still to go before the ball does, with this many seconds left: gently hurried or drawn out in between. */

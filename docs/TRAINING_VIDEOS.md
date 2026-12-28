@@ -48,6 +48,19 @@ The catches in `catches.mjs`, `dives.mjs` and `leaps.mjs` in `tools/players/moti
 | `dive_cls.webm`         | [Diving Catches, Cricket Life Stories](https://www.youtube.com/watch?v=2Plr7cJjSdk)                        | take-off and landing                                |
 | `dive_bt.webm`          | [Fielding Drills with Coaching Tips, BT Cricket Academy](https://www.youtube.com/watch?v=p8DvtZBayJs)      | take-off and landing                                |
 
+### Ground fielding and throwing (watched, not tracked)
+
+The clips in `ground.mjs` in `tools/players/motion/touch/` were posed by eye from frames of these.
+
+| Title & link                                                                                                     | Used for                                    |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| [Michael Clarke Throwing Technique, Michael Clarke Cricket Academy](https://www.youtube.com/watch?v=n5239i-CLyc) | `throw_over`, `throw_turn`                  |
+| [Ground Fielding, Cricket Victoria](https://www.youtube.com/watch?v=W3JM_kXQmoM)                                 | `pickup_run`, `pickup_still`, `throw_under` |
+| [How To Gather & Pick-Up The Ball, Cricket Life Stories](https://www.youtube.com/watch?v=FO5gTQwWE20)            | `pickup_run`, `throw_under`                 |
+| [Cricket Fielding Guide Part 2, CoachCricXI](https://www.youtube.com/watch?v=B4ee2svy5Lk)                        | `pickup_still`                              |
+| [Popup Slide, baseballzonedotcom](https://www.youtube.com/watch?v=SWfpNp9gsxw)                                   | `slide_stop`                                |
+| [How To Pop-Up Slide, CoachUp](https://www.youtube.com/watch?v=wMZkEfiFBxc)                                      | `slide_stop`                                |
+
 ## Public-domain DVIDS videos (`tools/players/motion/extract.py`, `measure_field.py`, `boundary.py`)
 
 Cached locally in `tools/.cache/cricket/` with SHA-256 verification. Use of these measurements does not imply U.S. Department of Defense endorsement.

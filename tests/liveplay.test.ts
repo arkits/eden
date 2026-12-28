@@ -141,7 +141,7 @@ const spray = (rng: Rng, fast: [number, number], up: [number, number]) => {
 test("in a tight race the bat is over the crease when the bails come off only if the batter is in", () => {
 	const rng = new Rng(8);
 	let [inside, short] = [0, 0];
-	for (let seed = 0; seed < 700; seed++) {
+	for (let seed = 0; seed < 900; seed++) {
 		let last = 0;
 		let direct = false;
 		watch(spray(rng, [7, 27], [-2, 2]), seed, (play, { striker, nonStriker }) => {

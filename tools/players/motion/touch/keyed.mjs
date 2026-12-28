@@ -7,11 +7,12 @@ import { ankleOver, BALL, clearTurf, follow, HEEL, liftShoulder, look, TRUNK } f
 
 const RAD = Math.PI / 180;
 const [X, Y] = [vec(1, 0, 0), vec(0, 1, 0)];
-const SIDES = [
+export const SIDES = [
 	["L", 1],
 	["R", -1],
 ];
-const SOCKET = {
+/** The middle of a ball in each hand, from the wrist. */
+export const SOCKET = {
 	R: REST[B.socket_ball],
 	L: REST[B.socket_ball].clone().setX(-REST[B.socket_ball].x),
 };
