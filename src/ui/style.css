@@ -1852,6 +1852,8 @@ kbd {
 /* Competitions and their regions on the left, the teams of the chosen one on the right. */
 .panes.teams {
 	grid-template-columns: calc(var(--u) * 30) minmax(0, 1fr);
+	/* Side by side on a narrow screen too, where the scenarios are stacked. */
+	grid-template-rows: minmax(0, 1fr);
 }
 .teams .picks {
 	scroll-padding-block: 50px;
@@ -3648,6 +3650,24 @@ kbd.face {
 	}
 	:root:has(.nets) .touch :is(.move, .pads) {
 		bottom: calc(var(--u) * 11);
+	}
+}
+/* The smallest phones on their side: fewer teams to a row, so that every name fits its tile, and lower rows. */
+@media (max-width: 760px) and (max-height: 520px) and (orientation: landscape) {
+	.choices:is(.some, .many) {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+	.choices {
+		grid-auto-rows: minmax(100px, 1fr);
+	}
+	.choices .tile {
+		padding-top: 40px;
+	}
+	.choices:nth-child(n) .tile b {
+		font-size: 16px;
+	}
+	.choices .tile span {
+		padding: 5px 7px;
 	}
 }
 /* Held upright: the competitions in one row, their regions in the next, and the teams below, two to a row. */
