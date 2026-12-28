@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Rng } from "../src/core/math.ts";
-import { IPL } from "../src/data/ipl.ts";
 import { defaultOpponent, groupOf, LEAGUES, leagueOf, TEAMS } from "../src/data/teams.ts";
 import { crowdSides, VENUES } from "../src/data/venues.ts";
 import { simulateBall } from "../src/sim/headless.ts";
@@ -22,8 +21,8 @@ describe("fixtures", () => {
 				expect(existsSync(`public/models/players/kit_${id}_${piece}.webp`)).toBe(true);
 		}
 	});
-	it("ships a UI crest and a 3D replay model for every IPL club", () => {
-		for (const id of Object.keys(IPL)) {
+	it("ships a UI crest and a 3D replay model for every team", () => {
+		for (const { id } of teams) {
 			const path = `assets/crests/${id}`;
 			expect(readFileSync(`${path}.svg`, "utf8"), id).toContain("<path");
 			const glb = readFileSync(`${path}.glb`);

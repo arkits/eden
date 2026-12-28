@@ -29,7 +29,7 @@ function free(group: THREE.Object3D) {
 	});
 }
 
-/** A transparent insert over the existing wipe. Only the two clubs playing need models.
+/** A transparent insert over the existing wipe. Only the two teams playing need models.
  * Keep the stadium renderer, its exposure and its postprocessing out of the broadcast graphics. */
 export class Stinger {
 	private readonly scene = new THREE.Scene();
