@@ -2916,43 +2916,43 @@ kbd {
 	position: absolute;
 	inset: 0;
 	display: grid;
-	grid-template-columns: 1fr 1fr;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 	align-content: end;
 }
 .versus section {
+	display: flex;
+	align-items: center;
+	gap: 2vmin;
 	background: linear-gradient(0deg, var(--t), color-mix(in srgb, var(--t) 78%, transparent));
-	padding: calc(var(--u) * 2) calc(var(--u) * 5) calc(var(--u) * 3);
+	padding: calc(var(--u) * 2) min(3.25vw, calc(var(--u) * 5)) calc(var(--u) * 3);
 	border-top: calc(var(--u) * 0.8) solid var(--t2);
 	animation: slide-l 0.7s var(--ease);
 }
 .versus section + section {
+	flex-direction: row-reverse;
 	text-align: right;
 	animation-name: slide-r;
 }
 .versus .crest {
-	float: left;
+	flex: none;
 	width: min(11vw, 13vmin);
 	height: min(11vw, 13vmin);
-	margin-right: 2vmin;
-}
-.versus section + section .crest {
-	float: right;
-	margin: 0 0 0 2vmin;
+	margin: 0;
 }
 .versus h2 {
 	font-weight: 800;
-	font-size: calc(var(--u) * 9);
+	font-size: min(6.3vw, calc(var(--u) * 9));
 	line-height: 0.95;
 }
 .versus.long h2 {
-	font-size: calc(var(--u) * 5.6);
+	font-size: min(5vw, calc(var(--u) * 5.6));
 	line-height: 1;
 	text-wrap: balance;
 	margin-bottom: calc(var(--u) * 0.6);
 }
 .versus p {
 	font-weight: 600;
-	font-size: calc(var(--u) * 1.9);
+	font-size: min(3.6vw, calc(var(--u) * 1.9));
 }
 
 /* Touch */

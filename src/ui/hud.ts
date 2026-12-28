@@ -605,7 +605,12 @@ export class Hud {
 	}
 	versus(a: TeamId, b: TeamId, line: string) {
 		const side = (id: TeamId, text: string) =>
-			h("section", { class: `team-${id}` }, crest(id), h("h2", null, TEAMS[id].name), h("p", null, text));
+			h(
+				"section",
+				{ class: `team-${id}` },
+				crest(id),
+				h("div", null, h("h2", null, TEAMS[id].name), h("p", null, text)),
+			);
 		const cap = (id: TeamId) => `Captain ${TEAMS[id].players.find((p) => p.captain)?.name ?? ""}`;
 		// Club names run to three words. Both sides shrink together, so that neither looks more important.
 		const long = [a, b].some((id) => TEAMS[id].name.length > 14);
