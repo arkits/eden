@@ -164,6 +164,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    idle, hand poses and walking grip. Only the seven new clips are written.
    `node tools/players/motion/catches.mjs` draws the clips under "Catches from film", then
    `clear.mjs catch_high catch_chest catch_waist catch_low drop_catch catch_run`.
+   `node tools/players/motion/dives.mjs` draws the clips under "Dives and leaps from film", then
+   `clear.mjs dive_L dive_R keep_take_L keep_take_R catch_slip_L catch_slip_R catch_prone_hold catch_leap catch_leap_back`.
    `node tools/players/motion/gathers.mjs` draws the clips under "From the pick-up to the throw", then `clear.mjs` on all of
    them (`gather_*`). They start and end in other clips, so this comes last, and again after any change to those.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
@@ -296,8 +298,8 @@ Always follow it with `clear.mjs` as in step 7. The drawing is in `touch/archety
   The ball leaves from the same line as anybody else's. A lower arm puts the bowler's body further from the stumps.
 - `node tools/players/studio/bowlers.mjs <out> <port> side|front|main` draws them all side by side at matching moments. A test keeps
   the main joints of any two at least 8 cm apart on average at each of them.
-- `catch_slip_L/R`, from `dive_L`: the near knee folds, the far leg drives and both hands take the ball 0.3 s after the first
-  move, 0.34 m off the grass. For fielders within 18 m of the striker's stumps when the ball is below 0.8 m.
+- `catch_slip_L/R`, since redrawn (see "Dives and leaps from film"): both hands take the ball 0.3 s after the first
+  move, 0.36 m off the grass. For fielders within 18 m of the striker's stumps when the ball is below 0.8 m.
 - `keep_leg_L/R`, from `keep_take`: a keeper up at the stumps steps across to a ball about 0.3 to 1 m wide and brings the
   gloves back towards the bails, on their feet. On either side of the wicket.
 - `throw_turn`, from `throw_over`: a spin on the back foot with the shoulders trailing the hips by 30 degrees. For a throw
@@ -325,6 +327,25 @@ follow from those. All of them take the ball at 0.533 s, and the hands give with
   the head on their way down, wherever the ball has gone.
 - `node tools/players/studio/catching.mjs <outdir> <port> <name>=<x,y,z off the bat>[:seed[:drop|juggle]] ...` makes film strips
   of catches, played by the game's own code.
+
+### Dives and leaps from film
+
+These were posed by eye as well, from match and coaching footage (listed in [TRAINING_VIDEOS](TRAINING_VIDEOS.md)). `dives.mjs` and
+`leaps.mjs` in `tools/players/motion/touch/` key them. A dive is keyed along its own line, which is `ASIDE` (1.12 radians)
+round from the way the fielder faces, so `ASIDE` in `src/game/liveplay.ts` has to match.
+
+- `dive_L/R` (ball at 0.8 m, 0.5 s): a crouch, a drive off the near leg with the other trailing high, and the body at full
+  length with both hands out past the head. The forearms and chest land first, the heels swing up as it slides, and it
+  gets up through one knee. `keep_take_L/R` is the same dive in pads.
+- `catch_slip_L/R` (0.36 m, 0.3 s): a shorter, lower dive with less time to push. It lands and gets up as `dive_L/R` does.
+- `catch_prone_hold`: `dive_R`, which stays down after the slide and holds the ball up in one hand.
+- `catch_leap` (2.25 m, 0.667 s): off one foot with the other knee up, back arched and the right arm at full stretch. It comes down
+  on the back and rolls over the left shoulder with the chin tucked in.
+- `catch_leap_back` (2.1 m, 0.667 s): the same with both hands. It lands on the back and the legs swing up.
+- For the first moments after a grab in a dive, `Actor.settle` lets the ball travel on with the hands. Before, the hands stayed where
+  they had met it while the body flew on, which folded the arms.
+- `lie_ball_up` lies straight ahead and a dive lies to the side. `Actor.reface` turns the heading by `ASIDE` as one goes
+  into the other, and leaves the body where it is.
 
 ### From the pick-up to the throw
 
@@ -395,8 +416,8 @@ without the motion model. It takes a few seconds.
   The end-of-over pair `bat_talk` and `bat_listen` carry their bats low. One turns from the field and gestures with the free glove, and the other nods.
   `bat_rehearse` is the exception: a straight drive at half speed that starts in the stance and ends in `bat_idle`.
 - More catches (`touch/field.mjs`). `catch_leap` jumps back for a ball over the head, takes it in the right hand and rolls
-  over backwards; its jump is in the clip, unlike `catch_high`. `catch_scoop` drops forward on both knees to take the ball
-  just off the turf. `catch_prone_hold` is `dive_R` up to 0.85 s, then stays down and holds the ball up, so the game can
+  over a shoulder; its jump is in the clip, unlike `catch_high`. `catch_scoop` drops forward on both knees to take the ball
+  just off the turf. `catch_prone_hold` is `dive_R` up to 1.2 s, then stays down and holds the ball up, so the game can
   swap to it at the same time once a dive has worked.
 
 - How `src/game/liveplay.ts` uses the clips between the wickets and at the rope: a batter with time to spare plays
@@ -482,6 +503,7 @@ The script checks the Fairford video and a pinned archive of Monteiro et al.’s
   take the median displacement every 25 ms from 250 ms before that low point to 400 ms after it.
   Scale the curve to the reach of each keeper and outfield dive. The original rig supplies the arms,
   vertical motion and recovery.
+  The dives in the game have since been redrawn over these (see "Dives and leaps from film").
 - Fit the two palms to a shared ball position, then check the skinned arms, shirt and trousers for ground
   contact. During play, select a catch time for the ball height and keep both hands together as the
   ball moves with the player through the landing.

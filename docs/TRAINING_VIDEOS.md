@@ -35,15 +35,18 @@ Cached locally in `tools/.cache/cricket/yt/` and extracted into `~/.cache/eden-m
 
 ### Catching (watched, not tracked)
 
-The catches in `tools/players/motion/touch/catches.mjs` were posed by eye from frames of these.
+The catches in `catches.mjs`, `dives.mjs` and `leaps.mjs` in `tools/players/motion/touch/` were posed by eye from frames of these.
 
-| Cache file              | Title & link                                                                                               | Used for                     |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| `catch_high_cv.mp4`     | [High Catching, Cricket Victoria](https://www.youtube.com/watch?v=8oX2eBvkhV8)                             | `catch_high`                 |
-| `catch_flat_cv.mp4`     | [Flat Catching, Cricket Victoria](https://www.youtube.com/watch?v=lX0zAzcZs4c)                             | `catch_chest`, `catch_waist` |
-| `catch_masterclass.mp4` | [How To Catch The Ball In Cricket, Cricket Life Stories](https://www.youtube.com/watch?v=XZ8hJt99M4I)      | hands and give, all catches  |
-| `catch_slip_duzi.mp4`   | [Slip catching training with Coach Duzi](https://www.youtube.com/watch?v=SKFHTcusiBs)                      | stance, `catch_low`          |
-| `catch_ecb.mp4`         | [Unbelievable Cricket Catches, England & Wales Cricket Board](https://www.youtube.com/watch?v=nHFWwCsskwk) | catches in matches           |
+| Cache file              | Title & link                                                                                               | Used for                                            |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `catch_high_cv.mp4`     | [High Catching, Cricket Victoria](https://www.youtube.com/watch?v=8oX2eBvkhV8)                             | `catch_high`                                        |
+| `catch_flat_cv.mp4`     | [Flat Catching, Cricket Victoria](https://www.youtube.com/watch?v=lX0zAzcZs4c)                             | `catch_chest`, `catch_waist`                        |
+| `catch_masterclass.mp4` | [How To Catch The Ball In Cricket, Cricket Life Stories](https://www.youtube.com/watch?v=XZ8hJt99M4I)      | hands and give, all catches                         |
+| `catch_slip_duzi.mp4`   | [Slip catching training with Coach Duzi](https://www.youtube.com/watch?v=SKFHTcusiBs)                      | stance, `catch_low`                                 |
+| `catch_ecb.mp4`         | [Unbelievable Cricket Catches, England & Wales Cricket Board](https://www.youtube.com/watch?v=nHFWwCsskwk) | catches in matches, `catch_leap`, `catch_leap_back` |
+| `dive_phillips.mp4`     | [Superman Catches: Glenn Phillips, New Zealand Cricket](https://www.youtube.com/watch?v=GgfrCDLfUyY)       | `dive_*`, `keep_take_*`, `catch_slip_*`             |
+| `dive_cls.webm`         | [Diving Catches, Cricket Life Stories](https://www.youtube.com/watch?v=2Plr7cJjSdk)                        | take-off and landing                                |
+| `dive_bt.webm`          | [Fielding Drills with Coaching Tips, BT Cricket Academy](https://www.youtube.com/watch?v=p8DvtZBayJs)      | take-off and landing                                |
 
 ## Public-domain DVIDS videos (`tools/players/motion/extract.py`, `measure_field.py`, `boundary.py`)
 

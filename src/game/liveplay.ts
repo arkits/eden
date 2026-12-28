@@ -82,10 +82,13 @@ function mindRope(ropeGap: Play["rope"]["gap"], v: THREE.Vector3, at: THREE.Vect
 
 /** Clips that end up on the grass, so getting out of them takes a while. */
 export const DOWN = /dive|keep_take_|slide|catch_(leap|scoop|prone|slip)|lie_/;
+/** How far round from the way they face a dive goes, in radians: ASIDE in tools/players/motion/touch/dives.mjs. */
+export const ASIDE = 1.12;
 /** What they do once a catch is safe, from `at` seconds into the clip that took it. */
-const PROUD: Record<string, { clip: string; at: number; from?: number; keeper?: boolean }> = {
-	dive_L: { clip: "lie_ball_up", at: 1.05 },
-	catch_slip_L: { clip: "lie_ball_up", at: 0.82 },
+const PROUD: Record<string, { clip: string; at: number; from?: number; turn?: number; keeper?: boolean }> = {
+	// Lying along the dive, which is straight ahead in the other clip.
+	dive_L: { clip: "lie_ball_up", at: 1.05, turn: ASIDE },
+	catch_slip_L: { clip: "lie_ball_up", at: 0.82, turn: ASIDE },
 	// Already lying as the other clip has them at that moment.
 	catch_slip_R: { clip: "catch_prone_hold", at: 0.6, from: 0.8333 },
 	keep_take: { clip: "keep_rise", at: 0.75, keeper: true },
@@ -413,6 +416,7 @@ export class LivePlay {
 		if (!next || time < next.at || (next.keeper && f.role !== "keeper")) return;
 		const pos = actor.group.position;
 		const from = next.from ?? 0;
+		if (next.turn) actor.reface(actor.lefty ? -next.turn : next.turn);
 		// Going on with the same dive, the hands stay together round the ball.
 		const receive = from ? { point: act.point, grab: from - time + act.grab } : undefined;
 		actor.play(next.clip, { from, fade: from ? 0.12 : 0.3, travel: false, receive, next: "idle" });
@@ -475,7 +479,7 @@ export class LivePlay {
 			// The clips are mirrored a second time on a left-arm player.
 			const how = keeper ? "keep_take" : this.reflex(s) ? "catch_slip" : "dive";
 			clip = `${how}_${toLeft !== actor.lefty ? "L" : "R"}`;
-			if (moving) heading = line - (toLeft ? 1 : -1) * 1.12;
+			if (moving) heading = line - (toLeft ? 1 : -1) * ASIDE;
 		} else if (plan.act.startsWith("pickup") && plan.height < 0.27) {
 			clip = moving ? "pickup_run" : "pickup_still";
 			if (!moving && Math.hypot(dx, dz) > 0.5) heading = line;

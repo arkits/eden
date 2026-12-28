@@ -248,7 +248,7 @@ function scoop(clips) {
 }
 
 /** Round parts that a rolling body rests on: bone, centre, radius. */
-const ROUND = [
+export const ROUND = [
 	["hips", vec(0, 0, 0), 0.13],
 	["hips", vec(0, 0.08, 0), 0.125],
 	["spine2", vec(0, 0, 0), 0.13],
@@ -451,7 +451,7 @@ function leap(clips) {
 }
 
 /** A curve from one point and speed to another. */
-function hermite(t, t0, t1, a, va, b, vb) {
+export function hermite(t, t0, t1, a, va, b, vb) {
 	const h = t1 - t0;
 	const k = (t - t0) / h;
 	return (

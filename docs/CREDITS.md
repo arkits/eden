@@ -35,7 +35,7 @@ The running cycles (sprint, jog, run-up, running between the wickets) are motion
 
 The pickup, catch and return throw use measurements from CMU trials 26_09, 33_01, 34_01 and 141_11, using Bruce Hahne’s [MotionBuilder BVH conversion](https://sites.google.com/a/cgspeed.com/cgspeed/motion-capture/the-motionbuilder-friendly-bvh-conversion-release-of-cmus-motion-capture-database/readme-motionbuilder-2010-release). These are general pickup and ball-handling captures.
 
-The standing and running catches were posed by eye from coaching films, chiefly [High Catching](https://www.youtube.com/watch?v=8oX2eBvkhV8) and [Flat Catching](https://www.youtube.com/watch?v=lX0zAzcZs4c) by Cricket Victoria. No footage or tracking of it ships with the game. See [TRAINING_VIDEOS](TRAINING_VIDEOS.md).
+The standing and running catches were posed by eye from coaching films, chiefly [High Catching](https://www.youtube.com/watch?v=8oX2eBvkhV8) and [Flat Catching](https://www.youtube.com/watch?v=lX0zAzcZs4c) by Cricket Victoria. The diving and leaping ones were posed by eye from [Superman Catches](https://www.youtube.com/watch?v=GgfrCDLfUyY) by New Zealand Cricket and [Unbelievable Cricket Catches](https://www.youtube.com/watch?v=nHFWwCsskwk) by the England and Wales Cricket Board. No footage or tracking of it ships with the game. See [TRAINING_VIDEOS](TRAINING_VIDEOS.md).
 
 The celebration and appeal clips use the same CMU library and BVH conversion. Trials 79_69 and 142_09 supply joyful gestures, and 141_22 supplies a high-five. Eden combines an overhead reach from 13_10 with the turning hop from 83_54 for the bowler’s appeal.
 
@@ -45,7 +45,7 @@ The umpires use [CMU captures](https://mocap.cs.cmu.edu/) of traffic direction (
 
 The bowling delivery and wicketkeeper’s preparatory weight shift are measured from [BALTOPS Airmen, Fairford Locals Play Cricket](https://www.dvidshub.net/video/410900/baltops-airmen-fairford-locals-play-cricket), a public-domain video by Airman 1st Class Lauren O’Connor, 2nd Bomb Wing, via DVIDS. Use of these measurements does not imply U.S. Department of Defense endorsement.
 
-The sideways push-off for diving catches uses the median lateral displacement measured across 106 trials from [Monteiro et al.’s soccer goalkeeper dataset](https://github.com/rafaellmmonteiro/DataDivingGoalkeepers/tree/84dacd525aa5cd53f1c0bc82d0559b5e28c3b694/data) ([study](https://www.nature.com/articles/s41598-022-21508-6)). Eden ships the fitted motion. The original recordings and analysis code stay with the authors.
+The sideways push-off of the diving catches that the current ones were drawn over uses the median lateral displacement measured across 106 trials from [Monteiro et al.’s soccer goalkeeper dataset](https://github.com/rafaellmmonteiro/DataDivingGoalkeepers/tree/84dacd525aa5cd53f1c0bc82d0559b5e28c3b694/data) ([study](https://www.nature.com/articles/s41598-022-21508-6)). Eden ships the fitted motion. The original recordings and analysis code stay with the authors.
 
 Batting follow-throughs use median wrist and elbow paths measured from [Mujtaba Junaid’s cricket pose files](https://github.com/MujtabaJunaid/Cricket-Shot-Pose-Estimation/tree/13dfd6db475fcf4f398d9cebd86c6450099b4d8c/data/processed) ([MIT license](https://github.com/MujtabaJunaid/Cricket-Shot-Pose-Estimation/blob/13dfd6db475fcf4f398d9cebd86c6450099b4d8c/LICENSE)). The offline tool keeps aggregate measurements only.
 

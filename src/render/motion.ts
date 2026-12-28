@@ -423,6 +423,17 @@ export class Inertia {
 		for (const b of bones) for (let c = b * 4; c < b * 4 + 4; c++) this.last.q[c] = p.q[c] as number;
 	}
 
+	/** Turn the whole body the last pose had, so that it stays put in the world when the frame it is in turns the other way. */
+	turn(hips: number, angle: number) {
+		const [c, s] = [Math.cos(angle), Math.sin(angle)];
+		for (const p of [this.last, this.before]) {
+			rotateBy(p.q, hips * 4, 0, Math.sin(angle / 2), 0, Math.cos(angle / 2));
+			const [x, , z] = p.hips as unknown as [number, number, number];
+			p.hips[0] = c * x + s * z;
+			p.hips[2] = c * z - s * x;
+		}
+	}
+
 	private capture(p: Pose) {
 		for (let b = 0; b < this.x.length; b++) {
 			const i = b * 4;

@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 import { Rng } from "../src/core/math.ts";
 import { isSpin, type Player, TEAMS } from "../src/data/teams.ts";
 import { KeeperTake } from "../src/game/keeper.ts";
-import { BackingUp, LivePlay } from "../src/game/liveplay.ts";
+import { ASIDE, BackingUp, LivePlay } from "../src/game/liveplay.ts";
 import { moved } from "../src/game/pairs.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { type BowlingDeliveryOptions, bowlingClip } from "../src/render/bowling.ts";
@@ -394,6 +394,8 @@ it("shows one player later and to one side in a replay, and leaves the rest alon
 
 it.each([
 	[-24.6, 12.69, -23.66, "dive_L", 30],
+	[14.6, 5.99, -13.33, "dive_L", 60],
+	[-22.21, 15.07, 11.57, "catch_prone_hold", 60],
 	[19.73, 11.24, -4.99, "dive_R", 60],
 	[-2.6, 0.7, 7.1, "keep_take_L", 120],
 	[10.31, 1.64, -7.37, "pickup_run", 30],
@@ -438,9 +440,19 @@ it.each([
 	expect(a.handPosition().distanceTo(point)).toBeLessThan(0.04);
 	expect(peak).toBeLessThan(10);
 	if (play.caught || clip.startsWith("keep_take_")) {
+		// The body goes on down after the grab, and the arms stay out in front of it.
+		const joint = (name: string) => a.bones[names.indexOf(name)].getWorldPosition(new THREE.Vector3());
+		const reach = (side: string) => {
+			const [shoulder, elbow, wrist] = ["upperarm", "forearm", "hand"].map((n) => joint(`${n}_${side}`));
+			return shoulder.distanceTo(wrist) / (shoulder.distanceTo(elbow) + elbow.distanceTo(wrist));
+		};
 		for (let i = 0; i < fps * 0.5; i++) {
 			live.update(dt);
 			a.update(dt);
+			if (/^(dive|keep_take|catch_prone)_/.test(clip) && i < fps * 0.3) {
+				a.group.updateMatrixWorld(true);
+				expect((reach("L") + reach("R")) / 2, `arms ${(i / fps).toFixed(2)} s on`).toBeGreaterThan(0.75);
+			}
 			expect(a.handPosition().y).toBeGreaterThan(0.025);
 			if (clip.startsWith("dive_") || clip.startsWith("keep_take_")) {
 				expect(palm(a, "L").distanceTo(palm(a, "R"))).toBeLessThan(0.06);
@@ -458,6 +470,36 @@ it.each([
 	expect(a.time).toBeCloseTo(a.infoOf(a.clip).events.release, 4);
 	live.update(dt);
 	expect(stage.ballHolder).toBeUndefined();
+});
+
+it.each([
+	["dive_L", 1.05],
+	["catch_slip_L", 0.82],
+] as const)("goes from %s to holding the ball up without the body swinging round", (clip, at) => {
+	const p = players.find((p) => p.hand === "R" && p.bowl?.arm !== "L") as Player;
+	const a = actor("fielder", p);
+	a.place(3, 4, 0.6);
+	a.play(clip, { fade: 0, travel: false });
+	const joint = (name: string) => a.bones[names.indexOf(name)].getWorldPosition(new THREE.Vector3());
+	const step = () => {
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+	};
+	const lying = () => {
+		const d = joint("head").sub(joint("hips"));
+		return Math.atan2(d.x, d.z);
+	};
+	while (a.time < at) step();
+	const [line, head, hips] = [lying(), joint("head"), joint("hips")];
+	a.reface(ASIDE);
+	a.play("lie_ball_up", { fade: 0.3, travel: false });
+	for (let i = 0; i < 40; i++) {
+		step();
+		const off = Math.atan2(Math.sin(lying() - line), Math.cos(lying() - line));
+		expect(Math.abs(off), `turned at ${i}`).toBeLessThan(0.35);
+		expect(joint("head").distanceTo(head), `head at ${i}`).toBeLessThan(0.45);
+		expect(joint("hips").distanceTo(hips), `hips at ${i}`).toBeLessThan(0.45);
+	}
 });
 
 it.each([
@@ -2036,6 +2078,35 @@ it.each(["catch_leap", "catch_scoop", "catch_prone_hold"])("keeps %s above the t
 	}
 });
 
+it.each(["dive_L", "dive_R", "keep_take_L", "keep_take_R", "catch_slip_L", "catch_slip_R"])(
+	"stretches right out in %s and lands on the chest",
+	(name) => {
+		const { frame, point } = recorded(name);
+		const near = name.endsWith("L") ? "L" : "R";
+		const grab = Math.round((info[name].events.grab as number) * 30);
+		const along = new THREE.Vector3(near === "L" ? Math.sin(ASIDE) : -Math.sin(ASIDE), 0, Math.cos(ASIDE));
+		const ahead = (a: string, b: string) => point(a).sub(point(b)).dot(along);
+		frame(grab);
+		// Off the ground, with the hands well past the head and the feet trailing far behind.
+		for (const s of ["L", "R"]) expect(point(`foot_${s}`).y).toBeGreaterThan(0.12);
+		for (const s of ["L", "R"]) expect(ahead(`hand_${s}`, "head")).toBeGreaterThan(0.2);
+		expect(Math.min(ahead("hips", "foot_L"), ahead("hips", "foot_R"))).toBeGreaterThan(0.35);
+		expect(Math.max(ahead("hand_L", "foot_L"), ahead("hand_R", "foot_R"))).toBeGreaterThan(1.6);
+		const arm = (s: string) => {
+			const [a, b, c] = ["upperarm", "forearm", "hand"].map((n) => point(`${n}_${s}`));
+			return a.distanceTo(c) / (a.distanceTo(b) + b.distanceTo(c));
+		};
+		expect(Math.max(arm("L"), arm("R"))).toBeGreaterThan(0.8);
+		// Down flat on the front within a third of a second, still at full length.
+		frame(grab + 9);
+		for (const part of ["chest", "hips"]) expect(point(part).y, part).toBeLessThan(0.32);
+		const [l, r, neck, hips] = ["upperarm_L", "upperarm_R", "neck", "hips"].map((n) => point(n));
+		const front = l.sub(r).cross(neck.sub(hips)).normalize();
+		expect(front.y).toBeLessThan(-0.6);
+		expect(ahead("head", "hips")).toBeGreaterThan(0.4);
+	},
+);
+
 it("leaps for a catch in one hand and rolls over backwards on to the feet", () => {
 	const { frame, point } = recorded("catch_leap");
 	const grab = Math.round((info.catch_leap.events.grab as number) * 30);
@@ -2621,6 +2692,12 @@ it.each([
 	["fielder", "catch_low"],
 	["fielder", "catch_run"],
 	["fielder", "drop_catch"],
+	["fielder", "catch_leap_back"],
+	["fielder", "dive_L"],
+	["fielder", "dive_R"],
+	["fielder", "catch_slip_L"],
+	["fielder", "catch_prone_hold"],
+	["keeper", "keep_take_L"],
 ] as const)(
 	"keeps the hands of a %s out of their own clothes in %s",
 	async (costume, clip) => {

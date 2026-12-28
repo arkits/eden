@@ -932,6 +932,8 @@ export class Actor {
 	private options: PlayOptions = {};
 	/** How far each arm is round whoever is beside them, and how far the two have left the clip for it. */
 	private readonly embrace = { held: [0, 0] as [number, number], on: 0, fresh: false };
+	/** From where the hands are in a dive to where they met the ball. */
+	private carried?: THREE.Vector3;
 	/** Hands still going after a ball that has just got away from them. */
 	private snatch?: { ball: THREE.Vector3; at: THREE.Vector3; t: number; seconds: number };
 	private readonly lastRoot = V();
@@ -1088,6 +1090,7 @@ export class Actor {
 			this.reaction.reset();
 		const fade = this.motion ? (o.fade ?? 0.25) : 0;
 		this.inertia.begin(fade * 1.35);
+		this.carried = undefined;
 		this.motion = motion;
 		this.clip = name;
 		this.time = from;
@@ -1208,6 +1211,13 @@ export class Actor {
 	/** Whether an AMP physical impact or dive-absorption reaction is currently active. */
 	get reactionActive(): boolean {
 		return this.reaction.active;
+	}
+
+	/** Count their heading from another direction, with the body left as it is, for a clip that starts out facing that way. */
+	reface(by: number) {
+		this.heading += by;
+		this.group.rotation.y = this.heading;
+		this.inertia.turn(this.at.hips as number, -by);
 	}
 
 	/** Take over the clip's own travel from whoever was placing the player. */
@@ -1622,6 +1632,15 @@ export class Actor {
 		const both = !/^(pickup_run|slide_stop|gather_(run|slide)_.*|catch_leap|rope_parry)$/.test(this.clip);
 		// Curl the ball up off the grass as the hand closes.
 		const floor = (0.042 + (chase > 0 ? 0 : 0.12 * smoothstep(0, 0.3, t))) / this.stature;
+		if (LYING.test(this.clip)) {
+			// In full flight the hands carry the ball on with them, rather than stop where they met it.
+			if (t < 0) this.carried = undefined;
+			else {
+				kit.arms.pocket(pose, v2);
+				this.carried ??= point.clone().sub(v2);
+				point.copy(v2).add(this.carried);
+			}
+		}
 		if (chase > 0) point.lerp(this.escaped(v2), chase / (chase + weight));
 		const hold =
 			LYING.test(this.clip) || /^gather_(dive|save)_/.test(this.clip)

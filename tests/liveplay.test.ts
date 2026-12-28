@@ -72,6 +72,7 @@ class Puppet {
 	}
 	retreated = false;
 	pivot() {}
+	reface() {}
 	carryOn() {}
 	locomote(speed: number) {
 		this.play(speed > 3 ? "sprint" : speed > 0.6 ? "jog" : "ready");
