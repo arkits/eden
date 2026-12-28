@@ -1,6 +1,6 @@
 // One skeleton, one skinned node per head per LOD. All simplification preserves
 // original vertices so that UVs, expression deltas and skinning stay in register.
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { Document, NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS, EXTMeshoptCompression, EXTTextureWebP, KHRMeshQuantization } from "@gltf-transform/extensions";
 import { dedup } from "@gltf-transform/functions";
@@ -264,9 +264,12 @@ doc
 	.createExtension(EXTMeshoptCompression)
 	.setRequired(true)
 	.setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
-const dst = letters === "ABCDEFGH" ? "public/models/players/" : out;
+const publish = letters === "ABCDEFGH" || letters === "IJKLMNOP";
+const dst = publish ? "public/models/players/" : out;
 const path = dst + "heads.tmp.glb";
 await io.write(path, doc);
 await verify(path, letters, false, true);
-renameSync(path, dst + "heads.glb");
-writeFileSync(dst + "heads.json", JSON.stringify(meta, null, "\t") + "\n");
+renameSync(path, dst + (letters === "IJKLMNOP" ? "faces.glb" : "heads.glb"));
+const swatches = dst + "heads.json";
+const previous = publish && existsSync(swatches) ? JSON.parse(readFileSync(swatches)) : {};
+writeFileSync(swatches, JSON.stringify({ ...previous, ...meta }, null, "\t") + "\n");

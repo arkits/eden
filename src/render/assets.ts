@@ -114,9 +114,16 @@ export class Loader {
 		// Once the graphics card has it, the decoded copy is only taking up room.
 		if (t.image instanceof ImageBitmap && this.small) t.onUpdate = () => (t.image as ImageBitmap).close();
 	}
-	async model(url: string, weight = 1): Promise<GLTF> {
+	async model(url: string, weight = 1, includeRoot?: (name: string) => boolean): Promise<GLTF> {
 		const folder = url.replace(/\.glb$/, "");
 		const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register((p) => this.besides(p, folder));
+		// Select roots before Three requests their geometry and material dependencies.
+		if (includeRoot)
+			gltf.register(({ json }) => {
+				for (const scene of json.scenes)
+					scene.nodes = scene.nodes.filter((i: number) => includeRoot(json.nodes[i].name ?? ""));
+				return { name: "Eden_roots" };
+			});
 		const g = await this.track(gltf.loadAsync(asset(url)), weight);
 		g.scene.traverse((o) => {
 			const m = (o as THREE.Mesh).material;

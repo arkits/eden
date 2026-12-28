@@ -233,9 +233,13 @@ export class PlayerKit {
 		const bald = new Set(
 			sides.flatMap((id) => TEAMS[id].players.filter((p) => p.details.includes("bald")).map((p) => p.head)),
 		);
-		const [body, heads, gear, anims, bat, ball, info, faces, neural, shaved, ...textures] = await Promise.all([
+		// Only load textures for this match. The two umpires use D and H.
+		const worn = new Set<string>(["D", "H", ...sides.flatMap((id) => TEAMS[id].players.map((p) => p.head))]);
+		const inMatch = (name: string) => !name.startsWith("Head_") || worn.has(name.charAt(5));
+		const [body, heads, extra, gear, anims, bat, ball, info, faces, neural, shaved, ...textures] = await Promise.all([
 			loader.model(`${d}body.glb`, 3),
-			loader.model(`${d}heads.glb`, 6),
+			loader.model(`${d}heads.glb`, 6, inMatch),
+			loader.model(`${d}faces.glb`, 6, inMatch),
 			loader.model(`${d}gear.glb`, 4),
 			loader.model(`${d}anims.glb`, 2),
 			loader.model(`${d}bat.glb`),
@@ -257,7 +261,7 @@ export class PlayerKit {
 			image("kit_classic_trousers", true),
 		]);
 		return new PlayerKit({
-			models: [body.scene, heads.scene, gear.scene],
+			models: [body.scene, heads.scene, extra.scene, gear.scene],
 			anims: anims.animations,
 			info,
 			heads: faces,
@@ -729,7 +733,7 @@ function shallow(from: THREE.BufferGeometry) {
 }
 
 const PART =
-	/^(Head_[A-H]|Arms|Shirt|Trousers|Decal_\w+?|Cap|Helmet|Umpire_Hat|Sun_Hat|Sunglasses|Towel|Shoes|(?:Keeper)?(?:Pad|Glove)_[LR])(_LOD\d)?(_\d+)?$/;
+	/^(Head_[A-P]|Arms|Shirt|Trousers|Decal_\w+?|Cap|Helmet|Umpire_Hat|Sun_Hat|Sunglasses|Towel|Shoes|(?:Keeper)?(?:Pad|Glove)_[LR])(_LOD\d)?(_\d+)?$/;
 /** The loader splits a mesh with several materials into numbered pieces, sometimes under a group. */
 function partName(mesh: THREE.Object3D): string {
 	for (let o: THREE.Object3D | null = mesh; o; o = o.parent) {

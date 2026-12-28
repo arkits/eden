@@ -3,6 +3,7 @@
 import json
 
 import numpy as np
+from landmarks import LETTERS
 from common import ORIGIN, OUT, hat_height, sat
 from scipy.spatial import cKDTree
 
@@ -70,7 +71,7 @@ def check(letter, lod):
 
 if __name__ == "__main__":
     worst = 0
-    for s in "ABCDEFGH":
+    for s in LETTERS:
         levels = [check(s, l) for l in range(3)]
         worst = max(worst, *[d for d, count in levels])
         print(s, "max hat offset in mm", *[round(float(d), 3) for d, count in levels])

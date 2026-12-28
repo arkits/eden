@@ -19,13 +19,14 @@ if ! "$venv/bin/python" -c 'import cv2,numpy,scipy,PIL' 2>/dev/null; then
 fi
 case "${1:-build}" in
     build)
-        "$venv/bin/python" "$here/build.py"
+        "$venv/bin/python" "$here/build.py" "${2:-ABCDEFGH}"
         ;;
     pack)
-        node "$here/pack.mjs"
+        node "$here/pack.mjs" "${2:-ABCDEFGH}"
         ;;
     check)
         node "$here/verify.mjs" public/models/players/heads.glb ABCDEFGH --dump
+        node "$here/verify.mjs" public/models/players/faces.glb IJKLMNOP --dump
         "$venv/bin/python" "$here/clearance.py"
         ;;
     render)

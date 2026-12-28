@@ -95,6 +95,214 @@
 		"worst": 32.8,
 		"lost": 2.1
 	},
+	"public/models/players/faces/fibres.ktx2": {
+		"from": "fc5c70f772",
+		"block": 8,
+		"quality": 80,
+		"decibels": 48.6,
+		"worst": 43.2,
+		"lost": 8.5
+	},
+	"public/models/players/faces/normalI.ktx2": {
+		"from": "09621c9528",
+		"block": 4,
+		"quality": 85,
+		"decibels": 45.1,
+		"worst": 35.8,
+		"lost": 18.8
+	},
+	"public/models/players/faces/normalJ.ktx2": {
+		"from": "a4fd52579b",
+		"block": 4,
+		"quality": 85,
+		"decibels": 46,
+		"worst": 38.3,
+		"lost": 20.4
+	},
+	"public/models/players/faces/normalK.ktx2": {
+		"from": "7c2064772a",
+		"block": 4,
+		"quality": 85,
+		"decibels": 47.1,
+		"worst": 37.1,
+		"lost": 21.7
+	},
+	"public/models/players/faces/normalL.ktx2": {
+		"from": "e123b361ea",
+		"block": 4,
+		"quality": 60,
+		"decibels": 44,
+		"worst": 36.9,
+		"lost": 22.2
+	},
+	"public/models/players/faces/normalM.ktx2": {
+		"from": "ad06583317",
+		"block": 4,
+		"quality": 85,
+		"decibels": 43.5,
+		"worst": 33.3,
+		"lost": 12.2
+	},
+	"public/models/players/faces/normalN.ktx2": {
+		"from": "f4d5a3e54e",
+		"block": 4,
+		"quality": 85,
+		"decibels": 42,
+		"worst": 32.3,
+		"lost": 19.6
+	},
+	"public/models/players/faces/normalO.ktx2": {
+		"from": "cc20158dfe",
+		"block": 4,
+		"quality": 85,
+		"decibels": 48,
+		"worst": 36.5,
+		"lost": 22.1
+	},
+	"public/models/players/faces/normalP.ktx2": {
+		"from": "6516bc4699",
+		"block": 4,
+		"quality": 60,
+		"decibels": 41.2,
+		"worst": 32.6,
+		"lost": 23
+	},
+	"public/models/players/faces/ormI.ktx2": {
+		"from": "068610f97a",
+		"block": 4,
+		"quality": 60,
+		"decibels": 50.3,
+		"worst": 40.9,
+		"lost": 10.5
+	},
+	"public/models/players/faces/ormJ.ktx2": {
+		"from": "b56f92a12d",
+		"block": 8,
+		"quality": 50,
+		"decibels": 49.4,
+		"worst": 40.8,
+		"lost": 6.2
+	},
+	"public/models/players/faces/ormK.ktx2": {
+		"from": "014e83f0b9",
+		"block": 4,
+		"quality": 60,
+		"decibels": 53.5,
+		"worst": 42.3,
+		"lost": 7.9
+	},
+	"public/models/players/faces/ormL.ktx2": {
+		"from": "1d8e4184f9",
+		"block": 4,
+		"quality": 60,
+		"decibels": 53.5,
+		"worst": 43.6,
+		"lost": 15.5
+	},
+	"public/models/players/faces/ormM.ktx2": {
+		"from": "a42a236fe9",
+		"block": 4,
+		"quality": 60,
+		"decibels": 49.4,
+		"worst": 39.9,
+		"lost": 13.4
+	},
+	"public/models/players/faces/ormN.ktx2": {
+		"from": "a13b44f918",
+		"block": 4,
+		"quality": 85,
+		"decibels": 49.2,
+		"worst": 38.6,
+		"lost": 11.9
+	},
+	"public/models/players/faces/ormO.ktx2": {
+		"from": "31ce186dc5",
+		"block": 8,
+		"quality": 80,
+		"decibels": 52.3,
+		"worst": 42.7,
+		"lost": 10.9
+	},
+	"public/models/players/faces/ormP.ktx2": {
+		"from": "80bad9bcca",
+		"block": 8,
+		"quality": 50,
+		"decibels": 46.7,
+		"worst": 37.3,
+		"lost": 10.5
+	},
+	"public/models/players/faces/skinI.ktx2": {
+		"from": "4adb24d7f2",
+		"block": 4,
+		"quality": 60,
+		"decibels": 41.4,
+		"worst": 30,
+		"lost": 20.3
+	},
+	"public/models/players/faces/skinJ.ktx2": {
+		"from": "00883c49b5",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.6,
+		"worst": 35.7,
+		"lost": 21.7
+	},
+	"public/models/players/faces/skinK.ktx2": {
+		"from": "b98d72c5a7",
+		"block": 4,
+		"quality": 85,
+		"decibels": 45.2,
+		"worst": 35.6,
+		"lost": 16.1
+	},
+	"public/models/players/faces/skinL.ktx2": {
+		"from": "ffddac1874",
+		"block": 4,
+		"quality": 85,
+		"decibels": 45.8,
+		"worst": 36.3,
+		"lost": 22.2
+	},
+	"public/models/players/faces/skinM.ktx2": {
+		"from": "ec12ee6992",
+		"block": 4,
+		"quality": 60,
+		"decibels": 41.9,
+		"worst": 33.4,
+		"lost": 12.7
+	},
+	"public/models/players/faces/skinN.ktx2": {
+		"from": "3627b4eb88",
+		"block": 4,
+		"quality": 60,
+		"decibels": 40.2,
+		"worst": 29.8,
+		"lost": 17.5
+	},
+	"public/models/players/faces/skinO.ktx2": {
+		"from": "df36c04f70",
+		"block": 4,
+		"quality": 85,
+		"decibels": 45.8,
+		"worst": 35.4,
+		"lost": 14.9
+	},
+	"public/models/players/faces/skinP.ktx2": {
+		"from": "d7b59532e3",
+		"block": 4,
+		"quality": 60,
+		"decibels": 42,
+		"worst": 32.8,
+		"lost": 14.9
+	},
+	"public/models/players/faces/strands.ktx2": {
+		"from": "19b3facd00",
+		"block": 4,
+		"quality": 85,
+		"decibels": 43.9,
+		"worst": 37.1,
+		"lost": 0.5
+	},
 	"public/models/players/gear/Headwear_base.ktx2": {
 		"from": "cddec93aa0",
 		"block": 4,

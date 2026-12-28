@@ -56,12 +56,29 @@ it("gives each XI distinct faces and ships a scalp texture for every bald player
 		const faces = new Set<string>();
 		for (const p of team.players) {
 			expect(p.complexion).toMatch(/^#[a-f0-9]{6}$/);
-			faces.add(p.head + p.shape);
+			faces.add(p.head);
 			if (p.details.includes("bald")) {
 				const map = readFileSync(`public/models/players/shaved_${p.head}.webp`);
 				expect(map.toString("ascii", 8, 12)).toBe("WEBP");
 			}
 		}
 		expect(faces.size).toBe(team.players.length);
+	}
+});
+
+it("ships all three animated meshes for each of the fifteen playable heads", () => {
+	const used = new Set(Object.values(TEAMS).flatMap((team) => team.players.map((p) => p.head)));
+	expect(used.size).toBe(15);
+	const models = ["heads", "faces"].flatMap((file) => {
+		const bytes = readFileSync(`public/models/players/${file}.glb`);
+		return JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12))).meshes;
+	});
+	for (const letter of used) {
+		for (const suffix of ["", "_LOD1", "_LOD2"]) {
+			const name = `Head_${letter}${suffix}`;
+			const hits = models.filter((mesh) => mesh.name === name);
+			expect(hits, name).toHaveLength(1);
+			expect(hits[0].extras.targetNames).toEqual(["blink", "jawOpen", "smile", "effort", "hat"]);
+		}
 	}
 });

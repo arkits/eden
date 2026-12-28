@@ -19,7 +19,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from landmarks import marks
+from landmarks import LETTERS, marks
 
 parser = argparse.ArgumentParser()
 parser.add_argument("letters", nargs="?", default="ABCDEFGH")
@@ -37,7 +37,8 @@ if not args.skip_decode:
             "node",
             "tools/players/heads/verify.mjs",
             args.packed,
-            "ABCDEFGH" if args.packed.startswith("public") else args.letters,
+            ("IJKLMNOP" if args.packed.endswith("/faces.glb") else "ABCDEFGH")
+            if args.packed.startswith("public") else args.letters,
             "--dump",
         ],
         cwd=ROOT,
@@ -249,7 +250,7 @@ def render(assets, views, sun, cols, size, letter):
 
 
 def comparison(letter, imgs, m):
-    sheet = Image.open(ROOT / f"tools/players/ref/face_{letter}.webp").convert("RGB")
+    sheet = Image.open(ROOT / f"tools/players/ref/face_{letter}.webp").convert("RGB").resize((3072, 1280))
     f, r = m.f, m.r
     size = args.size
     w = round(size * 0.755)
@@ -278,7 +279,7 @@ def comparison(letter, imgs, m):
 for letter in args.letters:
     start = time.monotonic()
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    m = marks("ABCDEFGH".index(letter))
+    m = marks(LETTERS.index(letter))
     assets = load(letter)
     yaw = m.o[-1] * 45
     base = [(0, None), (yaw, None), (90, None), (180, None)]

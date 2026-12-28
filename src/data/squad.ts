@@ -30,8 +30,8 @@ export interface Player {
 	field: number;
 	bowl?: Bowling;
 	captain?: boolean;
-	/** Which head variant (A-G) of the player model to wear. */
-	head: "A" | "B" | "C" | "D" | "E" | "F" | "G";
+	/** H is reserved for the square-leg umpire. */
+	head: "A" | "B" | "C" | "D" | "E" | "F" | "G" | "I" | "J" | "K" | "L" | "M" | "N" | "O" | "P";
 	complexion: string;
 	shape: FaceShape;
 	details: Detail[];

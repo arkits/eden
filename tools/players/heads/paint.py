@@ -44,7 +44,8 @@ def blur(image, sigma):
 
 
 def read(m):
-    return np.array(Image.open(REF / f"face_{m.letter}.webp").convert("RGB"))
+    sheet = Image.open(REF / f"face_{m.letter}.webp").convert("RGB")
+    return np.array(sheet.resize((3072, 1280), Image.Resampling.LANCZOS))
 
 
 def sample(sheet, coords):
@@ -164,7 +165,7 @@ def swatch(sheet, m):
         )
 
     cheeks = np.mean([patch(f.x + s * 88, f.y + 62, 25) for s in (-1, 1)], axis=0)
-    neck = patch(f.x + 69, 543, 33)
+    neck = patch(f.x + 69, 568 if m.letter in "MNP" else 543, 33)
     return 0.62 * cheeks + 0.38 * neck
 
 
@@ -191,7 +192,7 @@ def plates(m, g, sheet):
     X = abs(x)
     nx, ny, nz = n.transpose(2, 0, 1)
     th, ph = sphere(p.reshape(-1, 3))
-    edge = (ph - hairline(th, m.i)).reshape(y.shape).astype("f")
+    edge = (ph - hairline(th, m.style)).reshape(y.shape).astype("f")
     ear = ramp(X, 67, 73) * ramp(z, 74, 61) * ramp(z, 17, 32) * ramp(y, 7, 0) * ramp(y, -64, -53)
     # Keep a single view on the eyes, nose, philtrum and mouth. Prefer the
     # near-facing plate in the periphery. Use a broader band at low frequency.
@@ -207,6 +208,17 @@ def plates(m, g, sheet):
     images = []
     for j in range(3):
         im = sample(sheet, proj[:, :, 2 * j : 2 * j + 2])
+        if j == 0 and m.letter in "IKM":
+            # These fringes fall below the sculpted hairline. Continue the
+            # exposed forehead under the roots, keeping the brow untouched.
+            u, v = proj[:, :, 0], proj[:, :, 1]
+            if m.letter == "K":
+                u = m.f.x + abs(u - m.f.x) * 0.78
+            clear = m.f.brow - 24
+            v = clear - 0.48 * np.maximum(clear - v, 0)
+            clean = sample(sheet, np.stack([u, v], 2))
+            mask = ramp(y, 21 if m.letter == "K" else 26, 26 if m.letter == "K" else 32) * ramp(z, 88, 115)
+            im = mix(im, clean, mask[:, :, None])
         patch = (X > 39) & (X < 52) & (y < -21) & (y > -35) & (z > 101)
         tone = np.median(im[patch], 0)
         if j == 0:
@@ -272,7 +284,7 @@ def plates(m, g, sheet):
     color = mix(color, eye_tint, eyem[:, :, None] * 0.99)
     # Never bake the mass of the hair into the skin. The fade below the
     # edge is real photographed stubble. The denser part has a close shadow.
-    short = [1.0, 0.12, 0.31, 0.03, 0.86, 0.19, 0.88, 0.17][m.i]
+    short = [1.0, 0.12, 0.31, 0.03, 0.86, 0.19, 0.88, 0.17][m.style]
     lateral = ramp(abs(th).reshape(y.shape).astype("f"), 0.68, 1.31)
     side_fade = short * lateral
     # Feather the same shadow into the short crop and the neck. Remove
@@ -364,8 +376,8 @@ if __name__ == "__main__":
     import sys
 
     from fit import geometry
-    from landmarks import marks
+    from landmarks import LETTERS, marks
 
     for letter in sys.argv[1] if len(sys.argv) > 1 else "ABCDEFGH":
-        m = marks("ABCDEFGH".index(letter))
+        m = marks(LETTERS.index(letter))
         print(letter, plates(m, geometry(m), read(m)), flush=True)
