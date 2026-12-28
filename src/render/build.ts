@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { smoothstep } from "../core/math.ts";
-import type { FaceShape } from "../data/teams.ts";
+import { lerp, smoothstep } from "../core/math.ts";
+import type { FaceShape, Player } from "../data/teams.ts";
 
 type Sculpt = (v: THREE.Vector3) => THREE.Vector3;
 
@@ -37,6 +37,53 @@ export function sculpt(g: THREE.BufferGeometry, shape: Sculpt) {
 	g.setAttribute("position", p);
 	g.setAttribute("normal", n);
 	if (t) g.setAttribute("tangent", t);
+}
+
+// Change cross sections around the existing skeleton so that bat contact,
+// release points and foot planting stay the same. All sizes are fractional.
+export const BUILDS = {
+	wiry: { fat: -0.75, chest: -0.07, waist: -0.11, arm: -0.1, thigh: -0.11 },
+	lanky: { fat: -0.42, chest: 0.025, waist: -0.07, arm: -0.055, thigh: -0.07 },
+	compact: { fat: 0.12, chest: 0.025, waist: 0.035, arm: 0.035, thigh: 0.095 },
+	powerful: { fat: -0.26, chest: 0.125, waist: -0.065, arm: 0.16, thigh: 0.13 },
+	stocky: { fat: 0.88, chest: 0.085, waist: 0.16, arm: 0.095, thigh: 0.1 },
+	athletic: { fat: -0.15, chest: 0.055, waist: -0.035, arm: 0.05, thigh: 0.01 },
+} satisfies Record<Player["build"], Record<string, number>>;
+
+/** Keep shirt lettering on the fabric and the upper arm inside its sleeve.
+ * Fade to the original cut at the collar, belt, wrist and above the pads. */
+export function bodySculpt(build: Player["build"]): Sculpt {
+	const { chest, waist, arm, thigh } = BUILDS[build];
+	return (v) => {
+		const x = Math.abs(v.x),
+			sign = Math.sign(v.x);
+		const { y, z } = v;
+		if (y < 0.97) {
+			const amount = thigh * smoothstep(0.62, 0.78, y) * smoothstep(0.97, 0.82, y) * smoothstep(0, 0.07, x);
+			// Thigh centre runs from the hip to the knee on each side.
+			const t = (0.977 - y) / 0.427;
+			v.x += sign * (x - 0.11 - 0.04 * t) * amount;
+			v.z += (z + 0.008 - 0.035 * t) * amount;
+			return v;
+		}
+		const torso = smoothstep(0.27, 0.165, x) * smoothstep(1.04, 1.15, y) * smoothstep(1.505, 1.42, y);
+		const girth = torso * lerp(waist, chest, smoothstep(1.14, 1.36, y));
+		// Carry the yoke out over the shoulder, tapering to zero by the elbow.
+		const yoke = smoothstep(0.16, 0.255, x) * smoothstep(0.37, 0.26, x) * smoothstep(1.22, 1.4, y);
+		v.x += v.x * girth + sign * 0.155 * chest * yoke;
+		v.z += (z - 0.02) * girth;
+
+		// Widen each arm across its axis, leaving the joints in place.
+		const upper = (x - 0.204) * 0.661 - (y - 1.438) * 0.75;
+		const sleeve = arm * smoothstep(0.18, 0.265, x) * smoothstep(0.265, 0.19, upper);
+		const radial = ((x - 0.204) * 0.75 + (y - 1.438) * 0.661) * sleeve;
+		const fore = (x - 0.374) * 0.51 - (y - 1.246) * 0.48 + (z - 0.016) * 0.72;
+		const forearm = arm * smoothstep(0.31, 0.37, x) * smoothstep(-0.01, 0.065, fore) * smoothstep(0.21, 0.14, fore);
+		v.x += sign * (0.75 * radial + forearm * (x - 0.374 - fore * 0.51));
+		v.y += 0.661 * radial + forearm * (y - 1.246 + fore * 0.48);
+		v.z += (z - 0.017) * sleeve + forearm * (z - 0.016 - fore * 0.72);
+		return v;
+	};
 }
 
 /** The official's cheeks and jaw carry weight down to the neck.

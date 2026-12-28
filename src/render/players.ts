@@ -6,7 +6,17 @@ import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import { BatBlur } from "./batblur.ts";
 import { BOWLS, BowlingController, type BowlingDeliveryOptions } from "./bowling.ts";
-import { faceSculpt, fitShirt, fullArms, fullFace, heavyBuild, liftSleeves, sculpt } from "./build.ts";
+import {
+	BUILDS,
+	bodySculpt,
+	faceSculpt,
+	fitShirt,
+	fullArms,
+	fullFace,
+	heavyBuild,
+	liftSleeves,
+	sculpt,
+} from "./build.ts";
 import { discard } from "./discard.ts";
 import { longSleeves, necktie, shadePlacket, tieSilk } from "./dress.ts";
 import { LifeController, type LifeRole } from "./life.ts";
@@ -423,8 +433,13 @@ export class PlayerKit {
 	}
 
 	/** A mesh with some shape keys settled and the unused ones dropped. */
-	private part(name: string, settle: string[] = [], live: readonly string[] = [], heavy = false): Part[] {
-		const key = `${name}|${settle}|${live.length}|${heavy}`;
+	private part(
+		name: string,
+		settle: string[] = [],
+		live: readonly string[] = [],
+		build?: Player["build"] | "classic",
+	): Part[] {
+		const key = `${name}|${settle}|${live.length}|${build}`;
 		const done = this.baked.get(key);
 		if (done) return done;
 		const out = (this.parts.get(name) ?? []).map(({ geometry, source, keys: names }) => {
@@ -461,11 +476,11 @@ export class PlayerKit {
 				liftSleeves(g);
 				keys.push("sleeve_L", "sleeve_R");
 			}
-			if (heavy) {
+			if (build === "classic") {
 				if (name.startsWith("Arms")) sculpt(g, fullArms);
 				else if (name.startsWith("Trousers")) sculpt(g, heavyBuild);
 				else if (name.startsWith("Shirt")) fitShirt(g, this.rig.names);
-			}
+			} else if (build) sculpt(g, bodySculpt(build));
 			return { geometry: g, source, keys };
 		});
 		this.baked.set(key, out);
@@ -533,15 +548,15 @@ export class PlayerKit {
 			depthWrite: false,
 		});
 	}
-	private decals(lod: string): THREE.BufferGeometry {
-		const key = `decals|${lod}`;
+	private decals(lod: string, build: Player["build"]): THREE.BufferGeometry {
+		const key = `decals|${lod}|${build}`;
 		const done = this.baked.get(key)?.[0];
 		if (done) return done.geometry;
 		const live = FLESH.Shirt as string[];
-		const [first] = this.part(DECALS[0] + lod, [], live) as [Part];
+		const [first] = this.part(DECALS[0] + lod, [], live, build) as [Part];
 		const geometry = mergeGeometries(
 			DECALS.map((n) => {
-				const g = shallow((this.part(n + lod, [], live)[0] as Part).geometry);
+				const g = shallow((this.part(n + lod, [], live, build)[0] as Part).geometry);
 				const uv = g.getAttribute("uv").clone();
 				for (let i = 0; i < uv.count; i++)
 					if (n === "Decal_Name") uv.setY(i, uv.getY(i) / 4);
@@ -650,7 +665,7 @@ export class PlayerKit {
 						gloved ? (n === "Arms" ? ["gloved"] : n === "Trousers" ? ["padded"] : []) : [],
 						// Pads hide the calves.
 						(FLESH[n] as string[]).filter((k) => !gloved || !k.startsWith("calf")),
-						heavy,
+						heavy ? "classic" : player?.build,
 					),
 				),
 				...this.outfit(clothes, lod),
@@ -672,7 +687,7 @@ export class PlayerKit {
 				body.push(...finish);
 			}
 			wearing(d.always, body);
-			if (letters) add(d.always, this.decals(lod), letters).renderOrder = 1;
+			if (letters) add(d.always, this.decals(lod, player.build), letters).renderOrder = 1;
 			for (const hat of [true, false]) {
 				if (!hat && costume !== "fielder") continue;
 				const top = [
@@ -988,8 +1003,12 @@ export class Actor {
 		const build = 0.975 + (((seed >>> 7) % 101) / 101) * 0.055;
 		this.width = this.stature * build;
 		model.scale.set(this.width, this.stature, this.width);
-		// Bowlers and fielders run lean; a few carry a little extra. Heavier men are broader too.
-		const fat = parts.heavy ? 1 : clamp((build - 1) / 0.03 + ((((seed >>> 13) % 101) / 101) * 2 - 1) * 0.35, -0.8, 1);
+		// The same build drives the silhouette and the moving soft tissue.
+		const fat = parts.player
+			? BUILDS[parts.player.build].fat
+			: parts.heavy
+				? 1
+				: clamp((build - 1) / 0.03 + ((((seed >>> 13) % 101) / 101) * 2 - 1) * 0.35, -0.8, 1);
 		this.muscles = new Muscles(kit.rig, fat, parts.costume === "batter" || parts.costume === "keeper");
 		this.flesh = parts.details.flatMap((d) => fleshy(d.always));
 		this.raw = [

@@ -1,3 +1,5 @@
+import { Rng } from "../core/math.ts";
+
 export type BowlStyle = "fast" | "medium" | "offspin" | "legspin" | "orthodox";
 export type Hand = "R" | "L";
 
@@ -14,6 +16,8 @@ export interface Bowling {
 
 type Detail = "hat" | "shades" | "towel" | "bald";
 export type FaceShape = "oval" | "square" | "broad" | "tapered" | "lean" | "round";
+
+const builds = ["wiry", "lanky", "compact", "powerful", "stocky", "athletic"] as const;
 
 export interface Player {
 	id: string;
@@ -34,6 +38,7 @@ export interface Player {
 	head: "A" | "B" | "C" | "D" | "E" | "F" | "G" | "I" | "J" | "K" | "L" | "M" | "N" | "O" | "P";
 	complexion: string;
 	shape: FaceShape;
+	build: (typeof builds)[number];
 	details: Detail[];
 }
 
@@ -64,8 +69,15 @@ type Row = [
 	bowl?: [BowlStyle, Hand, number, number, number],
 ];
 
-export const squad = (team: string, captain: number, rows: Row[]): Player[] =>
-	rows.map(([name, number, role, hand, bat, power, field, [head, complexion, shape, ...details], bowl], i) => ({
+export function squad(team: string, captain: number, rows: Row[]): Player[] {
+	// Deal each build once before repeating, in a stable order for each XI.
+	const rng = new Rng([...team].reduce((a, c) => a * 31 + c.charCodeAt(0), 7));
+	const remaining: Player["build"][] = [];
+	function nextBuild() {
+		if (!remaining.length) remaining.push(...builds);
+		return remaining.splice(Math.floor(rng.next() * remaining.length), 1)[0];
+	}
+	return rows.map(([name, number, role, hand, bat, power, field, [head, complexion, shape, ...details], bowl], i) => ({
 		id: `${team}-${i}`,
 		name,
 		short: name.split(" ").at(-1) as string,
@@ -78,9 +90,11 @@ export const squad = (team: string, captain: number, rows: Row[]): Player[] =>
 		head,
 		complexion,
 		shape,
+		build: nextBuild(),
 		details,
 		captain: i === captain,
 		...(bowl && {
 			bowl: { style: bowl[0], arm: bowl[1], pace: bowl[2], skill: bowl[3], movement: bowl[4] },
 		}),
 	}));
+}
