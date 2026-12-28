@@ -168,6 +168,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    `clear.mjs dive_L dive_R keep_take_L keep_take_R catch_slip_L catch_slip_R catch_prone_hold catch_leap catch_leap_back`.
    `node tools/players/motion/necks.mjs` draws the clips under "Heads, necks and helmets", then
    `clear.mjs keep_crouch keep_take keep_leg_L keep_leg_R`.
+   `node tools/players/motion/ground.mjs` draws the clips under "Ground fielding and throws from film", then
+   `clear.mjs throw_over throw_turn throw_under toss_under pickup_still slide_stop pickup_run`.
    `node tools/players/motion/gathers.mjs` draws the clips under "From the pick-up to the throw", then `clear.mjs` on all of
    them (`gather_*`). They start and end in other clips, so this comes last, and again after any change to those.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
@@ -349,6 +351,25 @@ round from the way the fielder faces, so `ASIDE` in `src/game/liveplay.ts` has t
 - `lie_ball_up` lies straight ahead and a dive lies to the side. `Actor.reface` turns the heading by `ASIDE` as one goes
   into the other, and leaves the body where it is.
 
+### Ground fielding and throws from film
+
+Posed by eye as well (films in [TRAINING_VIDEOS](TRAINING_VIDEOS.md)). `touch/ground.mjs` keys them with `touch/keyed.mjs`, which
+takes the hips, the lean and turn of pelvis and chest, the feet, and either the ball or the way each arm points.
+
+- `throw_over`: side on with the front arm at the target, a braced front leg, hips before chest before elbow before hand, then
+  down over the front knee with the back foot up behind and a step through.
+- `throw_turn`: its own hips and feet, with the arms of `throw_over`. They used to bring the ball across the face.
+- `throw_under`: a flick from beside the back knee without standing up. It is used within 12 m of the stumps (`FLICK`), and
+  overarm throws beyond that. It used to be 24 m. The speed of the ball is the simulation's, as before.
+- `toss_under`: the older, gentler underarm, for lobbing the ball back to the bowler.
+- `pickup_still`: down with the knees, one foot behind the ball, and up into the stomach in both hands.
+- `pickup_run`: the older clip up to the grab. Then the left hand comes over the ball and both take it to the chest.
+- `slide_stop`: sits into the slide on the folded leg and pops up over the front foot, as a baseball player does.
+
+All throws take their own stride in the game (`State.gone` in `liveplay.ts`), so the feet hold. In a gather the travel comes
+round to the target with the body, by the time the back foot is down (`PLANTED`). Someone wanted elsewhere breaks out of the
+follow-through 0.5 s after the ball has gone (`FOLLOW`).
+
 ### Heads, necks and helmets
 
 Clearing the clothes says nothing about the head, so check it apart, close up and from more than one side.
@@ -367,7 +388,8 @@ takes the helmet, grille and neck as three balls: the elbows go round them, both
 the head leans away from what is left. The gloves and the bat don't move while bat and ball meet.
 
 The tests play every stroke for both hands, to a middling, a low and a high ball, hit and missed. No arm may be more than
-12 mm in, and no joint may snap to get out. They also hold the keeper's neck to 27 degrees back and the palms to the ball.
+12 mm in, and no joint may snap to get out. They also hold the keeper's neck to 27 degrees back and the palms to the ball, and
+keep the arms off the head in every pick-up, gather and throw.
 
 ### From the pick-up to the throw
 

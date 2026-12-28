@@ -25,7 +25,7 @@ const RUN = {
 	brake: [0.16, 0.6],
 	hop: 0.05,
 	R: [[0.23, 0.45]],
-	L: [[0.16, 0.53]],
+	L: [[0.16, 0.5]],
 };
 /** From a stoop or a crouch there is only time to step back into it. */
 const STOOPED = {
@@ -47,23 +47,15 @@ const LAID_OUT = {
 	R: [[0.84, 1.1]],
 	L: [[0.96, 1.2]],
 };
-/** The slide stands them up: back foot under the hips, the other past it, and hop. */
+/** The slide stands them up over the front foot: then back foot under the hips, front foot out, and hop. */
 const SLID = {
 	start: 0.2,
-	to: 1.33,
-	body: [0.25, 1.3],
-	loaded: 0.13,
-	brake: [0.25, 0.95],
-	tempo: [[0.25, 0.25, 0.3]],
+	to: 1.2,
+	body: [0.55, 1.15],
+	brake: [0.55, 1.05],
 	hop: 0.04,
-	R: [
-		[0.32, 0.66, [0.05, -0.12]],
-		[1.02, 1.25],
-	],
-	L: [
-		[0.42, 0.86, [0.3, 0.12]],
-		[1.08, 1.33],
-	],
+	R: [[0.72, 0.98]],
+	L: [[0.92, 1.2]],
 };
 const BOTH = ["over", "under"];
 /** A turn takes the time of a longer hop. */

@@ -3385,10 +3385,10 @@ it.each([
 // was started from wherever the pick-up had got to these came to 98, 83, 85, 42, 43 and 96 over many balls.
 it.each([
 	["pickup_run", "over", [-12.44, 11.96, 7.24], 3, "attack", 80],
-	["pickup_run", "under", [-11.21, 0.48, 5.77], 44, "defend", 68],
-	["pickup_run", "turn", [-11.43, 12.14, 8.59], 6, "defend", 66],
+	["pickup_run", "under", [5.07, 0.11, -6.63], 34, "defend", 68],
+	["pickup_run", "turn", [-11.43, 12.14, 8.59], 6, "defend", 70],
 	["slide_stop", "over", [-4.5, 0.3, 13.14], 45, "attack", 36],
-	["dive_L", "under", [-17.04, 1.76, -17.7], 40, "defend", 38],
+	["dive_L", "over", [-17.04, 1.76, -17.7], 40, "defend", 38],
 	["pickup_still", "over", [-22, 2.9, -22.63], 20, "defend", 80],
 ] as const)("goes from %s into a throw (%s) in one movement", (source, how, [x, y, z], seed, field, most) => {
 	const parts = ["head", "hand_L", "hand_R", "foot_L", "foot_R", "toe_L", "toe_R"].map((n) => names.indexOf(n));
@@ -3654,4 +3654,22 @@ it.each(["keep_take", "keep_leg_L", "keep_leg_R"])("has the keeper's palms round
 		expect(f.z).toBeGreaterThan(0.6);
 		expect(f.y).toBeGreaterThan(0.2);
 	}
+});
+
+it("keeps the arms off the head and the neck in every pick-up and throw", () => {
+	const a = actor("fielder", players[2]);
+	const pose = (a as unknown as { pose: Parameters<Arms["inHelmet"]>[0] }).pose;
+	const bad: string[] = [];
+	for (const name of Object.keys(info)) {
+		if (!/^(pickup|slide_stop|throw|toss|gather)_?/.test(name)) continue;
+		a.play(name, { fade: 0, travel: false });
+		let deep = 0;
+		for (let t = 0; t < info[name].duration; t += 1 / 60) {
+			a.update(1 / 60);
+			deep = Math.max(deep, kit.arms.inHelmet(pose));
+		}
+		// Measured as for a helmet, which is a couple of centimetres bigger than a cap.
+		if (deep > GRAZE) bad.push(`${name}: ${(deep * 1000).toFixed(0)} mm`);
+	}
+	expect(bad).toEqual([]);
 });
