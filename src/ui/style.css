@@ -1957,9 +1957,6 @@ kbd {
 .choices.many .tile b {
 	font-size: calc(var(--u) * 2.3);
 }
-:is(.some, .many) .tile small {
-	display: none;
-}
 .choices .tile b {
 	font-size: calc(var(--u) * 3.5);
 }
@@ -3394,9 +3391,6 @@ kbd.face {
 	}
 	.choices .tile b {
 		font-size: calc(var(--u) * 2.8);
-	}
-	.choices .tile small {
-		font-size: max(14px, calc(var(--u) * 1.75));
 	}
 	.carousel {
 		--slide: 84%;
