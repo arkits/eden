@@ -358,7 +358,7 @@ export class Opening {
 		}
 	}
 
-	/** Two players loosening up beside the rope. Keep the raised glove and the low take in frame. */
+	/** Two players loosening up beside the rope. Keep the raised glove and the wide stance in frame. */
 	private warmup(a: Actor, b: Actor, seconds: number) {
 		const batting = a.costume === "batter";
 		const { at, heading, place } = this.gate(12);

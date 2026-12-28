@@ -478,8 +478,8 @@ without the motion model. It takes a few seconds.
   Two optional opening shots also supply shorter cutaways between deliveries. In `batWarmup`, `bat_stretch` carries
   the bat low in the walking grip while the free glove reaches overhead. In `bat_twist`, the hips lead the shoulders
   into each turn. One glove grips the handle and the other cups the blade near the toe to hold the bat horizontal.
-  In `fieldWarmup`, `field_shoulder` braces the throwing elbow across the chest and `field_crouch` practises
-  two low catches from a wide stance. These are cut into place, with the feet planted throughout each clip.
+  In `fieldWarmup`, `field_shoulder` braces the throwing elbow across the chest and `field_crouch` sinks
+  over one bent knee and then the other from a wide stance, both hands on the thighs (`warmup.mjs`). These are cut into place, with the feet planted throughout each clip.
   The end-of-over pair `bat_talk` and `bat_listen` carry their bats low. One turns from the field and gestures with the free glove, and the other nods.
   `bat_rehearse` is the exception: a straight drive at half speed that starts in the stance and ends in `bat_idle`.
 - More catches (`touch/field.mjs`). `catch_leap` jumps back for a ball over the head, takes it in the right hand and rolls

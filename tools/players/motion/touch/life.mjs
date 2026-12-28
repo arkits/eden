@@ -14,6 +14,7 @@ const HANDS = Object.fromEntries(
 	}),
 );
 const TIP = 0.165;
+const FLAT = quat();
 
 /** A one-off clip made from a loop. */
 export function during(name, loop, seconds) {
@@ -109,7 +110,7 @@ export function life(clips) {
 		sideBend(idle, clips.get("bat_walk")),
 		batTurns(idle, clips.get("bat_walk")),
 		shoulderStretch(idle, running),
-		catchingDrill(idle),
+		sideLunge(idle),
 		wipe(idle, loose),
 		warmup(idle, running),
 		talk(idle, clips.get("bat_walk"), grips(clips.get("clap")).R),
@@ -583,47 +584,64 @@ function shoulderStretch(idle, running) {
 	return smoothWarmupArms(clip);
 }
 
-/** Two low takes from a wide slip stance. Sit back on the heels, gather and give with the hands. */
-function catchingDrill(idle) {
+/**
+ * Side to side in a wide stance: sit back over one bent knee with the other leg long, hold it, then across to the other.
+ * The hands lean on the thighs from first to last.
+ */
+export function sideLunge(idle) {
 	const clip = during("field_crouch", idle, 4.5);
-	const dip = curve([
-		// Knee bend, lateral shift, hands coming together.
-		[0, 0, 0, 0],
-		[0.55, 0.32, 0.036, 0.08],
-		[1.07, 0.97, 0.105, 0.78],
-		[1.28, 0.86, 0.086, 1],
-		[1.96, 0.42, -0.01, 0.12],
-		[2.68, 1, -0.108, 0.76],
-		[2.91, 0.84, -0.092, 1],
-		[3.52, 0.34, 0.029, 0.18],
-		[4.38, 0, 0, 0],
+	const sway = curve([
+		// Metres over to the left, how far the hips sink, and lean of the trunk.
+		[0, 0, 0.175, 0.62],
+		[0.3, -0.02, 0.17, 0.62],
+		[1.25, 0.225, 0.285, 0.74],
+		[1.8, 0.24, 0.3, 0.77],
+		[2.35, 0, 0.18, 0.64],
+		[3.05, -0.225, 0.285, 0.74],
+		[3.6, -0.24, 0.3, 0.77],
+		[4.5, -0.03, 0.17, 0.62],
 	]);
 	clip.each((b, t) => {
-		const [low, shift, gather] = dip(t);
-		b.root.set(shift, 0, -0.16 * low);
-		b.o[B.hips].y -= 0.045 + 0.18 * low;
+		const [over, low, lean] = sway(t);
+		const side = over / 0.24;
+		b.o[B.hips].x += over;
+		b.o[B.hips].y -= low;
+		b.o[B.hips].z -= 0.17 + 0.03 * Math.abs(side);
 		b.solve();
-		const hinge = 0.35 * low;
-		b.turn(["hips"], about(X, hinge));
-		b.turn(TRUNK, about(Y, shift * 1.7).multiply(about(X, 0.43 * low)));
-		b.turn(["neck", "head"], about(X, -0.53 * low));
-		for (const [side, sign] of [
+		b.turn(["hips"], about(X, 0.62 * lean));
+		// The chest stays over the bent knee and turns a little towards it.
+		b.turn(TRUNK, about(Y, 0.16 * side).multiply(about(X, 0.55 * lean)));
+		b.turn(["neck", "head"], about(X, -0.85 * lean).multiply(about(Y, -0.1 * side)));
+		for (const [s, sign] of [
 			["L", 1],
 			["R", -1],
 		]) {
-			b.reach(`leg_${side}`, vec(sign * 0.29, 0.1066, sign * 0.025), {
-				pole: vec(sign * 0.4, 0, 1),
-				rotation: about(Y, sign * 0.19),
+			b.reach(`leg_${s}`, vec(sign * 0.47, 0.1066, 0), {
+				pole: vec(sign * 0.55, 0, 1),
+				rotation: about(Y, sign * 0.38),
 			});
-			const hand = vec(sign * (0.13 - 0.263 * gather) + shift * 0.5, -0.43 + 0.11 * gather, 0.21 + 0.15 * low);
-			const wrist = b.at(`upperarm_${side}`).add(hand);
-			b.reach(`arm_${side}`, wrist, {
-				pole: vec(sign, -0.28, -0.82),
-				rotation: facing(side, vec(-sign * 0.18, -1, 0.37 + 0.53 * gather), vec(-sign * 0.6, 0.3, 1)),
+			const [hip, knee] = [b.at(`thigh_${s}`), b.at(`shin_${s}`)];
+			const thigh = knee.clone().sub(hip).normalize();
+			const top = vec(sign * -0.1, 1, 0.75);
+			top.addScaledVector(thigh, -top.dot(thigh)).normalize();
+			const out = vec(sign, 0, 0);
+			out.addScaledVector(thigh, -out.dot(thigh)).normalize();
+			// Just above the bent knee, and further up the leg that is stretched out.
+			const far = 0.8 - 0.22 * ease(-side * sign);
+			const fingers = thigh.clone().addScaledVector(out, 0.3).addScaledVector(top, -0.15).normalize();
+			const wrist = hip
+				.lerp(knee, far)
+				.addScaledVector(top, 0.13 + 0.04 * ease(-side * sign))
+				.addScaledVector(fingers, -0.075);
+			b.reach(`arm_${s}`, wrist, {
+				pole: vec(sign, 0.1, -0.7),
+				rotation: facing(s, fingers, top.clone().negate()),
 			});
+			// Spread flat on the cloth.
+			for (const f of fingersOf(s)) b.q[f].slerp(FLAT, 0.6);
 		}
 	});
-	return smoothWarmupArms(clip);
+	return clip;
 }
 
 /** A shoulder swing at the mark. Load the back leg, round over the ball, then let the arms

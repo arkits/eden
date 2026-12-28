@@ -1225,25 +1225,41 @@ it.each(["L", "R"])("keeps the bat horizontal in both gloves through a %s-handed
 	}
 });
 
-it("braces the throwing elbow through the hold and gathers low on both sides in the catching drill", () => {
+it("braces the throwing elbow through the hold", () => {
 	const stretch = recorded("field_shoulder");
 	for (const i of [52, 63, 74]) {
 		stretch.frame(i);
 		expect(stretch.point("hand_R").x).toBeGreaterThan(0.2);
 		expect(stretch.point("middle_01_L").distanceTo(stretch.point("forearm_R"))).toBeLessThan(0.15);
 	}
+});
+
+it("sinks over one knee and then the other with both hands on the thighs throughout", () => {
 	const { frame, point } = recorded("field_crouch");
-	for (const [i, sign] of [
-		[38, 1],
-		[87, -1],
-	]) {
+	const bend = (side: string) =>
+		point(`thigh_${side}`)
+			.sub(point(`shin_${side}`))
+			.angleTo(point(`foot_${side}`).sub(point(`shin_${side}`)));
+	for (let i = 0; i < info.field_crouch.rootMotion.length; i++) {
 		frame(i);
-		const left = point("hand_L");
-		const right = point("hand_R");
-		expect(left.distanceTo(right)).toBeLessThan(0.19);
-		const mid = left.lerp(right, 0.5);
-		expect(mid.x * sign).toBeGreaterThan(0.09);
-		expect(mid.y).toBeLessThan(0.85);
+		for (const side of ["L", "R"]) {
+			const [hip, knee] = [point(`thigh_${side}`), point(`shin_${side}`)];
+			const palm = point(`middle_01_${side}`);
+			const near = new THREE.Line3(hip, knee).closestPointToPoint(palm, true, new THREE.Vector3());
+			// Resting on the cloth, on top of the leg and short of the knee: never held out in the air.
+			expect(palm.distanceTo(near), `${side} ${i}`).toBeLessThan(0.17);
+			expect(palm.y, `${side} ${i}`).toBeGreaterThan(near.y);
+			expect(near.distanceTo(hip), `${side} ${i}`).toBeGreaterThan(0.2);
+		}
+	}
+	for (const [i, bent, long, sign] of [
+		[54, "L", "R", 1],
+		[108, "R", "L", -1],
+	] as const) {
+		frame(i);
+		expect(point("hips").x * sign).toBeGreaterThan(0.18);
+		expect(bend(bent)).toBeLessThan(1.95);
+		expect(bend(long)).toBeGreaterThan(2.6);
 	}
 });
 
