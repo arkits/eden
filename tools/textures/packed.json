@@ -303,6 +303,278 @@
 		"worst": 37.1,
 		"lost": 0.5
 	},
+	"public/models/players/faces2/fibres.ktx2": {
+		"from": "fc5c70f772",
+		"block": 8,
+		"quality": 80,
+		"decibels": 48.6,
+		"worst": 43.2,
+		"lost": 8.5
+	},
+	"public/models/players/faces2/normalQ.ktx2": {
+		"from": "4720dcb890",
+		"block": 4,
+		"quality": 85,
+		"decibels": 45.7,
+		"worst": 34.4,
+		"lost": 19.9
+	},
+	"public/models/players/faces2/normalR.ktx2": {
+		"from": "37cb88f76a",
+		"block": 4,
+		"quality": 85,
+		"decibels": 45.6,
+		"worst": 36.9,
+		"lost": 19.3
+	},
+	"public/models/players/faces2/normalS.ktx2": {
+		"from": "345b792279",
+		"block": 4,
+		"quality": 85,
+		"decibels": 45.6,
+		"worst": 36.7,
+		"lost": 13.1
+	},
+	"public/models/players/faces2/normalT.ktx2": {
+		"from": "16ffb9affe",
+		"block": 4,
+		"quality": 85,
+		"decibels": 46.6,
+		"worst": 37.5,
+		"lost": 23.4
+	},
+	"public/models/players/faces2/normalU.ktx2": {
+		"from": "f2b58f7e8d",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.7,
+		"worst": 35.5,
+		"lost": 21.6
+	},
+	"public/models/players/faces2/ormQ.ktx2": {
+		"from": "f66f5bc959",
+		"block": 4,
+		"quality": 60,
+		"decibels": 52.4,
+		"worst": 42.9,
+		"lost": 10.6
+	},
+	"public/models/players/faces2/ormR.ktx2": {
+		"from": "22acda5fa1",
+		"block": 8,
+		"quality": 50,
+		"decibels": 47.9,
+		"worst": 38.1,
+		"lost": 10
+	},
+	"public/models/players/faces2/ormS.ktx2": {
+		"from": "fa5da433ae",
+		"block": 8,
+		"quality": 50,
+		"decibels": 48.2,
+		"worst": 38.9,
+		"lost": 7
+	},
+	"public/models/players/faces2/ormT.ktx2": {
+		"from": "3898666f15",
+		"block": 8,
+		"quality": 50,
+		"decibels": 50.4,
+		"worst": 40.1,
+		"lost": 6.7
+	},
+	"public/models/players/faces2/ormU.ktx2": {
+		"from": "7526e10317",
+		"block": 4,
+		"quality": 60,
+		"decibels": 50.5,
+		"worst": 40.7,
+		"lost": 9.8
+	},
+	"public/models/players/faces2/skinQ.ktx2": {
+		"from": "ac676afab4",
+		"block": 4,
+		"quality": 60,
+		"decibels": 42.5,
+		"worst": 31.9,
+		"lost": 18.7
+	},
+	"public/models/players/faces2/skinR.ktx2": {
+		"from": "9e48f5c888",
+		"block": 4,
+		"quality": 60,
+		"decibels": 42.1,
+		"worst": 30.6,
+		"lost": 21.4
+	},
+	"public/models/players/faces2/skinS.ktx2": {
+		"from": "35d567cb0d",
+		"block": 4,
+		"quality": 60,
+		"decibels": 42.8,
+		"worst": 32.6,
+		"lost": 16.2
+	},
+	"public/models/players/faces2/skinT.ktx2": {
+		"from": "ea3ed3925a",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.5,
+		"worst": 34.9,
+		"lost": 22.3
+	},
+	"public/models/players/faces2/skinU.ktx2": {
+		"from": "c98fe15ab8",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.9,
+		"worst": 35.3,
+		"lost": 13.5
+	},
+	"public/models/players/faces2/strands.ktx2": {
+		"from": "19b3facd00",
+		"block": 4,
+		"quality": 85,
+		"decibels": 43.9,
+		"worst": 37.1,
+		"lost": 0.5
+	},
+	"public/models/players/faces3/fibres.ktx2": {
+		"from": "fc5c70f772",
+		"block": 8,
+		"quality": 80,
+		"decibels": 48.6,
+		"worst": 43.2,
+		"lost": 8.5
+	},
+	"public/models/players/faces3/normalV.ktx2": {
+		"from": "9866d981fe",
+		"block": 4,
+		"quality": 85,
+		"decibels": 43.3,
+		"worst": 36.3,
+		"lost": 12.3
+	},
+	"public/models/players/faces3/normalW.ktx2": {
+		"from": "2f5dce01c2",
+		"block": 4,
+		"quality": 85,
+		"decibels": 48,
+		"worst": 37.3,
+		"lost": 21.2
+	},
+	"public/models/players/faces3/normalX.ktx2": {
+		"from": "f9ef71757d",
+		"block": 4,
+		"quality": 85,
+		"decibels": 46.5,
+		"worst": 36,
+		"lost": 20.2
+	},
+	"public/models/players/faces3/normalY.ktx2": {
+		"from": "279ae0a8b0",
+		"block": 4,
+		"quality": 85,
+		"decibels": 46.1,
+		"worst": 35.5,
+		"lost": 17.4
+	},
+	"public/models/players/faces3/normalZ.ktx2": {
+		"from": "d51c9beec7",
+		"block": 4,
+		"quality": 85,
+		"decibels": 42.5,
+		"worst": 33.6,
+		"lost": 12.9
+	},
+	"public/models/players/faces3/ormV.ktx2": {
+		"from": "a9de3a6e61",
+		"block": 4,
+		"quality": 85,
+		"decibels": 49.7,
+		"worst": 41.6,
+		"lost": 14.7
+	},
+	"public/models/players/faces3/ormW.ktx2": {
+		"from": "b2373e87e2",
+		"block": 8,
+		"quality": 80,
+		"decibels": 51.7,
+		"worst": 40.6,
+		"lost": 10
+	},
+	"public/models/players/faces3/ormX.ktx2": {
+		"from": "0bc0db46a5",
+		"block": 4,
+		"quality": 60,
+		"decibels": 52.3,
+		"worst": 42.1,
+		"lost": 12.9
+	},
+	"public/models/players/faces3/ormY.ktx2": {
+		"from": "294e978bcb",
+		"block": 4,
+		"quality": 60,
+		"decibels": 51.4,
+		"worst": 39.8,
+		"lost": 11.1
+	},
+	"public/models/players/faces3/ormZ.ktx2": {
+		"from": "f4645bb538",
+		"block": 4,
+		"quality": 60,
+		"decibels": 46.3,
+		"worst": 39.5,
+		"lost": 11.2
+	},
+	"public/models/players/faces3/skinV.ktx2": {
+		"from": "3cecf129a3",
+		"block": 4,
+		"quality": 60,
+		"decibels": 41.1,
+		"worst": 34.3,
+		"lost": 15.6
+	},
+	"public/models/players/faces3/skinW.ktx2": {
+		"from": "cecb4f3810",
+		"block": 4,
+		"quality": 60,
+		"decibels": 43,
+		"worst": 31.5,
+		"lost": 23.7
+	},
+	"public/models/players/faces3/skinX.ktx2": {
+		"from": "59e0be042d",
+		"block": 4,
+		"quality": 85,
+		"decibels": 45,
+		"worst": 35.1,
+		"lost": 14.3
+	},
+	"public/models/players/faces3/skinY.ktx2": {
+		"from": "a8b618a6eb",
+		"block": 4,
+		"quality": 60,
+		"decibels": 42.9,
+		"worst": 32.7,
+		"lost": 14.2
+	},
+	"public/models/players/faces3/skinZ.ktx2": {
+		"from": "39d1e10b8e",
+		"block": 4,
+		"quality": 60,
+		"decibels": 40.8,
+		"worst": 31.1,
+		"lost": 15.2
+	},
+	"public/models/players/faces3/strands.ktx2": {
+		"from": "19b3facd00",
+		"block": 4,
+		"quality": 85,
+		"decibels": 43.9,
+		"worst": 37.1,
+		"lost": 0.5
+	},
 	"public/models/players/gear/Headwear_base.ktx2": {
 		"from": "cddec93aa0",
 		"block": 4,

@@ -27,6 +27,8 @@ case "${1:-build}" in
     check)
         node "$here/verify.mjs" public/models/players/heads.glb ABCDEFGH --dump
         node "$here/verify.mjs" public/models/players/faces.glb IJKLMNOP --dump
+        node "$here/verify.mjs" public/models/players/faces2.glb QRSTU --dump
+        node "$here/verify.mjs" public/models/players/faces3.glb VWXYZ --dump
         "$venv/bin/python" "$here/clearance.py"
         ;;
     render)

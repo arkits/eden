@@ -264,12 +264,13 @@ doc
 	.createExtension(EXTMeshoptCompression)
 	.setRequired(true)
 	.setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
-const publish = letters === "ABCDEFGH" || letters === "IJKLMNOP";
-const dst = publish ? "public/models/players/" : out;
-const path = dst + "heads.tmp.glb";
+const packs = JSON.parse(readFileSync("src/data/head-packs.json"));
+const pack = Object.keys(packs).find((key) => packs[key] === letters);
+const dst = pack ? "public/models/players/" : out;
+const path = out + letters + ".tmp.glb";
 await io.write(path, doc);
 await verify(path, letters, false, true);
-renameSync(path, dst + (letters === "IJKLMNOP" ? "faces.glb" : "heads.glb"));
+renameSync(path, dst + (pack ?? "heads") + ".glb");
 const swatches = dst + "heads.json";
-const previous = publish && existsSync(swatches) ? JSON.parse(readFileSync(swatches)) : {};
+const previous = pack && existsSync(swatches) ? JSON.parse(readFileSync(swatches)) : {};
 writeFileSync(swatches, JSON.stringify({ ...previous, ...meta }, null, "\t") + "\n");

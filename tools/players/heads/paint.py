@@ -165,7 +165,7 @@ def swatch(sheet, m):
         )
 
     cheeks = np.mean([patch(f.x + s * 88, f.y + 62, 25) for s in (-1, 1)], axis=0)
-    neck = patch(f.x + 69, 568 if m.letter in "MNP" else 543, 33)
+    neck = patch(f.x + 69, 568 if m.letter in "MNPQSTWXZ" else 543, 33)
     return 0.62 * cheeks + 0.38 * neck
 
 
@@ -208,7 +208,7 @@ def plates(m, g, sheet):
     images = []
     for j in range(3):
         im = sample(sheet, proj[:, :, 2 * j : 2 * j + 2])
-        if j == 0 and m.letter in "IKM":
+        if j == 0 and m.letter in "IKMTUXZ":
             # These fringes fall below the sculpted hairline. Continue the
             # exposed forehead under the roots, keeping the brow untouched.
             u, v = proj[:, :, 0], proj[:, :, 1]

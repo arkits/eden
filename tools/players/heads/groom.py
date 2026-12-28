@@ -405,7 +405,7 @@ def facial(g, m, lod):
     i = m.i
     rng = np.random.default_rng(634 + lod * 911 + i)
     skin = cv2.imread(str(OUT / f"skin{m.letter}.png"))
-    n = [535, 35, 356, 176, 395, 695, 93, 35, 245, 0, 0, 65, 512, 680, 0, 520][i]
+    n = m.beard_count
     if lod:
         n = n // 4
     tri = g.tri[g.kind[g.tri[:, 0]] == 0]
@@ -427,8 +427,16 @@ def facial(g, m, lod):
     beard &= ~((y > mouth_y - 12) & (X < 21) & (y < mouth_y + 7))
     beard &= ~((y > mouth_y + 14) & (X < 27))
 
-    if m.letter == "I":
+    if m.letter == "S":
+        # On this plate the cheeks are as dark as stubble. Follow the thin
+        # beard along the jaw rather than seeding cards over the whole face.
+        brow &= lum < 49
+        beard &= (lum < 59) & (upper | (y < mouth_y - 19 + 0.28 * X))
+    if m.letter in "IUX":
         beard &= upper  # Chevron moustache, clean cheeks and chin.
+
+    if m.letter in "QY":
+        beard &= upper | (X < 24)  # Goatee.
 
     def choice(mask, k):
         possibles = np.flatnonzero(mask)
@@ -455,9 +463,7 @@ def facial(g, m, lod):
     d = unit(d - n * (d * n).sum(1, keepdims=True))
     width = unit(np.cross(n, d))
     k = len(s)
-    length = np.where(
-        brow, 5, np.where(upper, 5.8, [6.8, 2.8, 3.5, 2.8, 5.2, 8.2, 3.2, 3.1, 4, 0, 0, 2.3, 6.4, 8, 0, 6.6][i])
-    ) * rng.uniform(0.63, 1.43, k)
+    length = np.where(brow, 5, np.where(upper, 5.8, m.beard_length)) * rng.uniform(0.63, 1.43, k)
     lift = np.where(brow, 0.82, np.where(upper, 1.42, length * 0.31))
     seg = 2
     step = np.linspace(0, 1, seg + 1)[None, :]

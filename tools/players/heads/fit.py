@@ -203,9 +203,9 @@ def solve(m):
     front = ramp(z, 37, 138) * ramp(y, 50, 10) * ramp(y, -165, -113)
     p[:, 1] += front * np.interp(y, [-135, -80, -48, -10, 18, 45], [10, 14, 12, 10.5, 5, 0])
     p[:, 2] -= front * np.interp(y, [-135, -80, -48, -10, 18, 45], [6, 9, 6, 12, 8, 0])
-    p += delta("head/head-age-incr") * [0.12, 0, 0.24, 0.10, 0.27, 0.54, 0, 0.86, 0.34, 0.19, 0, 0.1, 0.28, 0.48, 0.07, 0.37][m.i]
+    p += delta("head/head-age-incr") * m.age
     for side in "lr":
-        p += delta("eyes/" + side + "-eye-bag-incr") * [0.34, 0.1, 0.22, 0.15, 0.23, 0.38, 0.1, 0.59, 0.28, 0.2, 0.08, 0.19, 0.23, 0.41, 0.1, 0.32][m.i]
+        p += delta("eyes/" + side + "-eye-bag-incr") * m.bags
     mat = dictionary()
     A = (mat[ids] * w[:, None, None]).reshape(len(ids) * 3, -1)
     b = ((goal - p[ids]) * w[:, None]).ravel()
@@ -229,7 +229,7 @@ def solve(m):
         + ramp(y, -25, -62)
         * ramp(y, -116, -89)
         * ramp(z, 55, 88)
-        * [0.024, 0.021, 0.016, 0.025, 0.073, 0.04, 0.01, 0.022, 0.04, 0.015, 0.03, 0.018, 0.062, 0.035, 0.03, 0.012][m.i]
+        * m.jaw_width
     )
     # Remove the angular fold behind the ramus before extending the neck.
     for j in (9, 10, 11, 12, 13):
@@ -379,7 +379,7 @@ def neck(p, m):
         aa = mix(a, np.linspace(-np.pi, np.pi, len(a)), t * 0.72)
         yy = mix(top[0, :, 1], -233, t)
         ww = np.interp(yy, [-233, -190, -167, -142, -104], [85, 78, 68, 60, 56])
-        ww *= [1.03, 0.94, 0.98, 0.98, 1.085, 1.02, 0.95, 0.96, 1.06, 0.98, 0.95, 0.99, 1.07, 1.01, 1.04, 0.96][m.i]
+        ww *= m.neck_width
         # A uniform collar circumference avoids gaps when heads are swapped.
         ww = mix(ww, np.full_like(ww, 86), ramp(yy, -180, -229))
         zz = np.interp(yy, [-233, -179, -150, -115], [20, 22, 25, 33])

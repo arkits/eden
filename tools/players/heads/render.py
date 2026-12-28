@@ -32,13 +32,13 @@ parser.add_argument("--packed", default="public/models/players/heads.glb")
 parser.add_argument("--skip-decode", action="store_true")
 args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])
 if not args.skip_decode:
+    packs = json.loads((ROOT / "src/data/head-packs.json").read_text())
     subprocess.run(
         [
             "node",
             "tools/players/heads/verify.mjs",
             args.packed,
-            ("IJKLMNOP" if args.packed.endswith("/faces.glb") else "ABCDEFGH")
-            if args.packed.startswith("public") else args.letters,
+            packs.get(Path(args.packed).stem, args.letters) if args.packed.startswith("public") else args.letters,
             "--dump",
         ],
         cwd=ROOT,
