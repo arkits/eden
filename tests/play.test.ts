@@ -74,6 +74,7 @@ test("opponents are clumsiest on easy, and the player's own side on hard", () =>
 		expect(odds(0)).toBe(0);
 		expect(odds(1e9)).toBeLessThanOrEqual(1);
 	}
+	expect(dropChance(80, { dive: false, t: 2, speed: 18 }, easy.slips.theirs)).toBeGreaterThan(0.3);
 });
 
 test("harder chances and weaker fielders spill more", () => {
