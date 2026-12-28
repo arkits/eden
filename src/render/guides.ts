@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Vec3 } from "../core/math.ts";
 import { lengthShare } from "../sim/analytics.ts";
 import { STUMPS_Z } from "../sim/ballistics.ts";
+import { Reticle } from "./reticle.ts";
 import { canvas, canvasTexture } from "./textures.ts";
 
 const flat = (map: THREE.Texture, w: number, h: number, color = 0xffffff) => {
@@ -28,52 +29,15 @@ const MARKS = 20;
 /** On-pitch graphics: landing marker, shot direction, ball-tracking for reviews, and the flight of a six. */
 export class Guides {
 	readonly group = new THREE.Group();
-	private readonly marker: THREE.Mesh;
-	private readonly cue: THREE.Mesh;
+	private readonly reticle = new Reticle();
 	private readonly line: THREE.Mesh;
 	private readonly fan: THREE.Mesh;
 	private readonly feet: THREE.Mesh;
 	private readonly track = new THREE.Group();
 	private readonly six = new THREE.Group();
 	private sixPath: Vec3[] = [];
-	private clock = 0;
-	private cueSize = 1;
 
 	constructor() {
-		const [c, g] = canvas(256, 256);
-		g.strokeStyle = "#fff";
-		g.lineWidth = 18;
-		g.beginPath();
-		g.arc(128, 128, 96, 0, Math.PI * 2);
-		g.stroke();
-		g.lineWidth = 10;
-		for (let i = 0; i < 4; i++) {
-			const a = (i * Math.PI) / 2;
-			g.beginPath();
-			g.moveTo(128 + Math.cos(a) * 70, 128 + Math.sin(a) * 70);
-			g.lineTo(128 + Math.cos(a) * 36, 128 + Math.sin(a) * 36);
-			g.stroke();
-		}
-		g.fillStyle = "#fff";
-		g.beginPath();
-		g.arc(128, 128, 13, 0, Math.PI * 2);
-		g.fill();
-		this.marker = flat(canvasTexture(c), 0.62, 0.8);
-
-		// Bolder than the marker: a filled spot with a dark rim, so its colour reads on a pale pitch.
-		const [q, qg] = canvas(256, 256);
-		qg.beginPath();
-		qg.arc(128, 128, 100, 0, Math.PI * 2);
-		qg.fillStyle = "rgba(255,255,255,0.5)";
-		qg.fill();
-		qg.strokeStyle = "rgba(0,0,0,0.6)";
-		qg.lineWidth = 44;
-		qg.stroke();
-		qg.strokeStyle = "#fff";
-		qg.lineWidth = 30;
-		qg.stroke();
-		this.cue = flat(canvasTexture(q), 0.74, 0.96);
-
 		const [l, lg] = canvas(32, 256);
 		lg.fillStyle = "#fff";
 		for (let i = 0; i < 8; i++) lg.fillRect(6, i * 32 + 6, 20, 18);
@@ -123,22 +87,16 @@ export class Guides {
 			new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false }),
 		);
 		spare.visible = false;
-		this.group.add(this.marker, this.cue, this.line, this.fan, this.feet, this.track, this.six, spare);
+		this.group.add(this.reticle.group, this.line, this.fan, this.feet, this.track, this.six, spare);
 	}
 
-	showMarker(p: { x: number; z: number } | undefined, color = 0xffb42e) {
-		this.marker.visible = p !== undefined;
-		if (!p) return;
-		this.marker.position.set(p.x, 0.02, p.z);
-		(this.marker.material as THREE.MeshBasicMaterial).color.set(color);
-	}
-	/** The landing marker that says when to play. */
-	showCue(p: { x: number; z: number } | undefined, color = 0xffffff, size = 1) {
-		this.cue.visible = p !== undefined;
-		if (!p) return;
-		this.cue.position.set(p.x, 0.02, p.z);
-		(this.cue.material as THREE.MeshBasicMaterial).color.set(color);
-		this.cueSize = size;
+	/**
+	 * Where the ball will land. `near` is the share of its way there that has gone, for a ball that has been bowled. Left
+	 * out, the spot is only being aimed at.
+	 */
+	showCue(p: { x: number; z: number } | undefined, color = 0xffffff, size = 1, near?: number) {
+		if (p) this.reticle.show(p, color, size, near);
+		else this.reticle.hide();
 	}
 	/** Expected path after the bounce. */
 	showLine(a?: { x: number; z: number }, b?: { x: number; z: number }) {
@@ -285,8 +243,7 @@ export class Guides {
 		this.sixPath = [];
 	}
 	hideAll() {
-		this.showMarker(undefined);
-		this.showCue(undefined);
+		this.reticle.hide(true);
 		this.showLine();
 		this.showAim(undefined);
 		this.showFeet(undefined);
@@ -294,9 +251,6 @@ export class Guides {
 		this.clearSixArc();
 	}
 	update(dt: number) {
-		this.clock += dt;
-		const s = 1 + Math.sin(this.clock * 5) * 0.05;
-		this.marker.scale.set(s, 1, s);
-		this.cue.scale.set(s * this.cueSize, 1, s * this.cueSize);
+		this.reticle.update(dt);
 	}
 }
