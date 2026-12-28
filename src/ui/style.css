@@ -1926,9 +1926,18 @@ kbd {
 	padding: calc(var(--u) * 0.8) calc(var(--u) * 1.1) calc(var(--u) * 0.9);
 }
 /* Two lines each, so that long and short names line up. */
+.choices.some .tile {
+	container-type: inline-size;
+}
 .choices.some .tile b {
 	font-size: calc(var(--u) * 2.5);
 	min-height: 2em;
+}
+/* "Royal Challengers" is 6.6em wide. The type shrinks to keep it on one line, unless that would make it too small. */
+@container (min-width: 130px) {
+	.choices.some .tile b {
+		font-size: min(calc(var(--u) * 2.5), (100cqw - var(--u) * 2.2) / 6.65);
+	}
 }
 .choices.many .tile b {
 	font-size: calc(var(--u) * 2.3);
@@ -1938,6 +1947,10 @@ kbd {
 }
 .choices .tile b {
 	font-size: calc(var(--u) * 3.5);
+}
+/* Every name plate is as tall as the tallest in the group, so that the pictures match too. Measured in teams.ts. */
+.choices .tile span {
+	min-height: var(--plate, auto);
 }
 .choices .tile img {
 	height: 80%;
@@ -3550,7 +3563,6 @@ kbd.face {
 	}
 	.choices .tile span {
 		padding: 5px 9px;
-		min-height: 0;
 	}
 	.choices .tile img {
 		object-position: 50% 20%;

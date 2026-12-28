@@ -17,6 +17,13 @@ export function teamPicker(start: TeamId, pick: (id: TeamId) => void, exclude?: 
 		const tiles = [...pane.querySelectorAll<HTMLElement>(".tile")];
 		(tiles.find((e) => e.dataset.id === start) ?? tiles[0])?.focus();
 	};
+	// Names and captains wrap onto more lines in some tiles than in others.
+	const level = () => {
+		pane.style.removeProperty("--plate");
+		const plates = [...pane.querySelectorAll<HTMLElement>(".tile span")];
+		pane.style.setProperty("--plate", `${Math.max(...plates.map((e) => e.getBoundingClientRect().height))}px`);
+	};
+	new ResizeObserver(level).observe(pane);
 	const choose = (g: Group) => {
 		if (g === shown) return;
 		shown = g;
@@ -44,6 +51,7 @@ export function teamPicker(start: TeamId, pick: (id: TeamId) => void, exclude?: 
 				),
 			),
 		);
+		level();
 	};
 	const row = (g: Group, cls: string): [Group, HTMLElement] => [
 		g,
