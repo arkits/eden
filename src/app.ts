@@ -154,7 +154,6 @@ class App {
 		document.documentElement.classList.toggle("calm", !s.flashes);
 		this.stage?.comfort(s.flashes, s.fps);
 		document.documentElement.style.setProperty("--map", String(MAP_SCALE[s.mapSize] ?? 1));
-		document.documentElement.classList.toggle("auto-position", s.autoPosition);
 		this.director?.assist(s);
 		this.monitor.show(s.monitor);
 	};
@@ -264,22 +263,14 @@ class App {
 
 	/** Batting practice, until the player has had enough. */
 	private async playNets(enclosed: boolean): Promise<Destination> {
-		const {
-			team: human,
-			opponent,
-			venue,
-			time = VENUES[venue].time,
-			difficulty,
-			autoRun,
-			autoPosition,
-		} = this.settings;
+		const { team: human, opponent, venue, time = VENUES[venue].time, difficulty, autoRun } = this.settings;
 		const sides: Sides = [human, opponent];
 		await this.prepare(venue, sides, time);
 		const hud = new NetsHud(this.ui, (a) => this.input.emit(a));
 		void this.audio.preload([]);
 		void this.audio.enterGround(enclosed);
 		const untouch = this.input.touch ? touchControls(this.ui, this.input) : undefined;
-		const options = { venue, difficulty, human, autoRun, autoPosition };
+		const options = { venue, difficulty, human, autoRun };
 		const nets = new Nets(this.stage as Stage, hud, this.audio, this.input, options, sides);
 		doing("playing");
 		log("Nets started", { venue, team: human, difficulty });
@@ -435,7 +426,6 @@ class App {
 				difficulty,
 				human,
 				autoRun: s.autoRun,
-				autoPosition: s.autoPosition,
 				seed: seed ? Number(seed) : undefined,
 				// For a look at particular shots, e.g. ?auto=watch&opening=crowd,practice
 				opening: q.get("opening")?.split(",").filter(isScene),

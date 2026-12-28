@@ -131,7 +131,10 @@ await page.evaluate(
 				for (const e of p.effects ?? []) if (e.uniforms.has("uGrain")) e.uniforms.get("uGrain").value = 0;
 		}
 		// The scenes only plan the shots, not where to stand for them.
-		d.assist({ autoRun: true, autoPosition: true });
+		d.assist({ autoRun: true });
+		// Batters get all the way into line by themselves, whatever the difficulty.
+		d.stance = () => undefined;
+		d.shuffle = () => {};
 		// Past the first few balls the key hints are gone.
 		d.ballsSeen = 20;
 		// A silent sound desk that keeps notes.

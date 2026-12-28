@@ -23,10 +23,12 @@ import { Analytics, exitSpeed, type Spot, type Trace } from "../sim/analytics.ts
 import { BALL_R, CREASE_Z, newBall, ROPE_X, ROPE_Z, STUMPS_Z, stepAir } from "../sim/ballistics.ts";
 import {
 	atFeet,
+	type BallAtBat,
 	byeChance,
 	type Contact,
 	chooseShot,
 	type Footwork,
+	inLine,
 	LEAN,
 	lbwCheck,
 	offPads,
@@ -119,7 +121,7 @@ import {
 import { Clock } from "./clock.ts";
 import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from "./cutaway.ts";
 import { Feet } from "./footwork.ts";
-import type { Action, Input, Prompt } from "./input.ts";
+import type { Action, Input } from "./input.ts";
 import { DIVE_LEAD, KeeperTake, passes } from "./keeper.ts";
 import { BackingUp, bailsOff, CLOSE_IN, DOWN, LivePlay } from "./liveplay.ts";
 import { Opening, type Scene } from "./opening.ts";
@@ -139,8 +141,6 @@ export interface MatchOptions {
 	human?: TeamId;
 	/** Batters judge ordinary runs by themselves. */
 	autoRun: boolean;
-	/** The batter gets into line with the ball by themselves, instead of the player moving them across. */
-	autoPosition: boolean;
 	seed?: number;
 	/** Shots to open with, instead of a random choice. */
 	opening?: Scene[];
@@ -405,9 +405,8 @@ export class Director {
 		this.onAction?.(a);
 	}
 	/** Change how much the batters do by themselves, from the settings screen. */
-	assist(a: Pick<MatchOptions, "autoRun" | "autoPosition">) {
+	assist(a: Pick<MatchOptions, "autoRun">) {
 		this.o.autoRun = a.autoRun;
-		this.o.autoPosition = a.autoPosition;
 	}
 	simulateTo(end: "over" | "innings") {
 		this.simTo = end;
@@ -415,7 +414,6 @@ export class Director {
 	}
 	abandon() {
 		this.clock.close();
-		this.input.keepAim(false);
 		this.unsubscribe();
 	}
 
@@ -1385,7 +1383,7 @@ export class Director {
 						["ground", this.o.difficulty === "easy" ? "Hit when the ring turns green" : "Hit along the ground"],
 						["loft", "Loft"],
 						["defend", "Defend"],
-						...(this.o.autoPosition ? [] : ([["step", "Move across to reach the ball"]] as [Prompt, string][])),
+						["step", "Move across to reach the ball"],
 						["run", "Run"],
 						["back", "Send back"],
 					]); // prettier-ignore
@@ -1479,12 +1477,15 @@ export class Director {
 			on: Math.hypot(a.x, a.y) > 0.3,
 		};
 	}
-	/** Move the striker across the crease while the player holds a key for it. */
-	protected shuffle(s: BallScene, dt: number) {
-		if (!this.humanBats || this.o.autoPosition) return;
+	/**
+	 * Move the striker across the crease while the player holds a key for it. Once the ball is on its way to `line` they
+	 * also go some of the way by themselves, as far as the difficulty lets them.
+	 */
+	protected shuffle(s: BallScene, dt: number, line?: number) {
+		if (!this.humanBats) return;
 		// Left and right are the picture's, whichever end it is seen from.
 		const right = this.stage.world.camera.matrixWorld.elements[0] as number;
-		s.shuffle.step(this.input.step() * Math.sign(right), dt);
+		s.shuffle.step(this.input.step() * Math.sign(right), dt, line, this.tune.line);
 	}
 	/** Send the striker down the pitch or back into the crease, if that is what was pressed. */
 	private sendFeet(s: BallScene, a: Action, flown = 0) {
@@ -1555,7 +1556,7 @@ export class Director {
 				d,
 				intent,
 				timing,
-				{ batter: s.striker, side: s.side, window, settled, stance },
+				{ batter: s.striker, side: s.side, window, settled, stance, help: this.tune.line },
 				this.alley,
 			);
 			const a = s.batActor;
@@ -1631,7 +1632,7 @@ export class Director {
 					return;
 				}
 				const timing = (t - ideal) / scale;
-				decide(this.humanIntent(a, d, s), timing, this.tune.window);
+				decide(this.humanIntent(a, readBall(d, s.side, this.stance(s)), s), timing, this.tune.window);
 				this.feedback(contact as unknown as Contact, stride(feet.choice, readBall(d, s.side)).error, feet.choice);
 			};
 		}
@@ -1642,6 +1643,12 @@ export class Director {
 		const showSpot = this.humanBats && this.o.difficulty !== "hard";
 		const cued = this.humanBats && this.o.difficulty === "easy";
 		const spot = d.pitched ? { p: d.pitched, t: d.pitched.t } : { p: d.atBat.p, t: d.atBat.t };
+		/** Where to stand for the stroke they are shaping to play. A wide is left alone, unless the player goes after it. */
+		const line = () => {
+			if (wide || !this.tune.line) return undefined;
+			const ball = readBall(d, s.side);
+			return inLine(this.humanIntent("ground", ball, s), ball);
+		};
 		const spread = () =>
 			timingSpread({ batter: s.striker, window: this.tune.window, settled }) *
 			stride(feet.choice, readBall(d, s.side)).window;
@@ -1681,7 +1688,7 @@ export class Director {
 			t += gdt;
 			if (!contact) {
 				s.lift.step(-t / scale, dt);
-				this.shuffle(s, dt);
+				this.shuffle(s, dt, line());
 				feet.step(-t / scale, dt);
 			}
 			if (cued) {
@@ -1718,6 +1725,7 @@ export class Director {
 		this.radar(s, false);
 		return this.missed(s, d, c, wide, path, t, () => {
 			place(t);
+			this.input.keepAim(false);
 			common();
 			if (!keeperReady) keeperReady = true;
 		});
@@ -1740,14 +1748,14 @@ export class Director {
 		return path;
 	}
 
-	/** Metres the player has the striker across from their guard, or undefined if the batter sees to it. */
+	/** Metres the player's striker is across from their guard, or undefined for a batter who sees to it all themselves. */
 	private stance(s: BallScene) {
-		return this.humanBats && !this.o.autoPosition ? s.shuffle.moved : undefined;
+		return this.humanBats ? s.shuffle.moved : undefined;
 	}
-	private humanIntent(a: "ground" | "loft" | "defend", d: Delivery, s: BallScene): ShotIntent {
+	private humanIntent(a: "ground" | "loft" | "defend", from: BallAtBat, s: BallScene): ShotIntent {
 		const aim = this.worldAim();
 		const footwork = s.feet.choice;
-		const ball = atFeet(readBall(d, s.side, this.stance(s)), footwork);
+		const ball = atFeet(from, footwork);
 		if (a === "defend") return { kind: "defend", angle: ball.x > 0.1 ? 18 : -12, footwork };
 		if (aim.on)
 			return { ...steer(a, (Math.atan2(aim.x * s.side, -aim.z) * 180) / Math.PI, ball, s.fielders, s.side), footwork };

@@ -44,6 +44,8 @@ The players, kits, sponsors and in-game ground names are fictional. Eden is not 
 | Simulate the over                                | N                  |              |
 | Pause                                            | Esc                | Start        |
 
+On Easy the batter does most of the work of getting into line with the ball, on Medium some of it, and on Hard none.
+
 In the practice nets, V or RB changes the bowler, Q and E or the D-pad change the ball, and G or up on the D-pad changes the length. Keys 1 to 5 go straight to a kind of bowler.
 
 Every menu works with the D-pad, A and B, and LB and RB switch tabs. Touch screens get an on-screen stick and buttons.

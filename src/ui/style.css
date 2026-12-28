@@ -2818,9 +2818,6 @@ kbd {
 	line-height: 1;
 	touch-action: none;
 }
-.auto-position .steps {
-	display: none;
-}
 /* Only a batter moves across. */
 :root:has(:is(.menu-balls, .meter)) .steps {
 	visibility: hidden;

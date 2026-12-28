@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { Rng } from "../src/core/math.ts";
 import { type Player, TEAMS } from "../src/data/teams.ts";
 import { VENUES } from "../src/data/venues.ts";
@@ -12,6 +12,7 @@ import {
 	astray,
 	type BallAtBat,
 	chooseShot,
+	inLine,
 	NEEDS,
 	playShot,
 	readBall,
@@ -261,4 +262,66 @@ test("the batter moves for as long as they are asked, up to a limit, and stops",
 		s.step(0, 1 / 60);
 		expect(x).toBeCloseTo(at, 4);
 	}
+});
+
+describe("help getting into line", () => {
+	const SHARE = { easy: DIFFICULTY.easy.line, medium: DIFFICULTY.medium.line, hard: DIFFICULTY.hard.line };
+	const actor = { sidle: () => {} } as unknown as Actor;
+	/** Where a batter who is left alone ends up in 0.8 s, for a ball that wants them at `line`. */
+	const left = (line: number, help: number, from = 0) => {
+		const s = new Shuffle(actor, 1);
+		for (let i = 0; s.moved < from && i < 200; i++) s.step(1, 1 / 60);
+		for (let i = 0; i < 48; i++) s.step(0, 1 / 60, line, help);
+		return s.moved;
+	};
+
+	test("goes most of the way on easy, some of it on medium and nowhere on hard", () => {
+		expect(left(0.4, SHARE.easy)).toBeGreaterThan(0.28);
+		expect(left(0.4, SHARE.medium)).toBeGreaterThan(0.1);
+		expect(left(0.4, SHARE.medium)).toBeLessThan(0.2);
+		expect(left(0.4, SHARE.hard)).toBe(0);
+		expect(left(-0.4, SHARE.easy)).toBeCloseTo(-left(0.4, SHARE.easy));
+	});
+
+	test("goes to a wide ball, but hardly backs away from a straight one", () => {
+		const cover = { kind: "ground", angle: 40 } as const;
+		const at = (x: number): BallAtBat => ({ x, y: 0.4, len: 3, speed: 33, kmh: 135 });
+		expect(inLine(cover, at(0.95))).toBeGreaterThan(0.25);
+		expect(inLine(cover, at(0.05))).toBeGreaterThanOrEqual(-0.15);
+		expect(inLine({ kind: "ground", angle: -60 }, at(-0.4))).toBeLessThan(-0.3);
+	});
+
+	test("starts from where the player has moved them, and never fights a held key", () => {
+		expect(left(0.4, SHARE.medium, 0.3)).toBeGreaterThan(0.3);
+		const s = new Shuffle(actor, 1);
+		for (let i = 0; i < 60; i++) s.step(-1, 1 / 60, 0.4, SHARE.easy);
+		expect(s.moved).toBeCloseTo(-0.6);
+	});
+
+	test("makes a stroke from the wrong place better the easier the game is, and changes nothing on hard", () => {
+		const bowler = TEAMS.aus.players.find((p) => p.bowl) as Player;
+		const from = releasePoint(bowler);
+		const plan = {
+			variation: "stock",
+			target: { x: 0.6, z: LENGTHS.full },
+			release: 1,
+			noball: false,
+			effort: 0.3,
+		} as const;
+		const hits = (help?: number) => {
+			const rng = new Rng(3);
+			let n = 0;
+			for (let i = 0; i < 300; i++) {
+				const d = bowl(rng, bowler, plan, VENUES.marine, from);
+				const c = playShot(rng, d, { kind: "ground", angle: 0 }, 0, { ...ctx, stance: -0.05, help });
+				if (c.quality === "perfect" || c.quality === "good") n++;
+			}
+			return n / 300;
+		};
+		const [easy, medium, hard] = [hits(SHARE.easy), hits(SHARE.medium), hits(SHARE.hard)];
+		expect(easy).toBeGreaterThan(0.85);
+		expect(medium).toBeGreaterThan(hard);
+		expect(easy).toBeGreaterThan(medium);
+		expect(hard).toBe(hits());
+	});
 });

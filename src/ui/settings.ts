@@ -23,8 +23,6 @@ export interface Settings {
 	overs: number;
 	difficulty: Difficulty;
 	autoRun: boolean;
-	/** The batter gets into line with the ball by themselves. */
-	autoPosition: boolean;
 	mapSize: MapSize;
 	quality: QualityName | "auto";
 	/** Frames per second to aim for. 0 follows the display. */
@@ -51,7 +49,6 @@ const DEFAULTS: Settings = {
 	overs: 5,
 	difficulty: "easy",
 	autoRun: true,
-	autoPosition: false,
 	mapSize: "medium",
 	quality: "auto",
 	fps: 0,
@@ -148,7 +145,7 @@ export function settingsScreen(root: HTMLElement, s: Settings, o: SettingsHooks)
 		};
 		const onOff = (
 			legend: string,
-			k: "autoRun" | "autoPosition" | "captions" | "flashes" | "rumble" | "reports" | "sound",
+			k: "autoRun" | "captions" | "flashes" | "rumble" | "reports" | "sound",
 			on = "On",
 			off = "Off",
 		) =>
@@ -181,7 +178,6 @@ export function settingsScreen(root: HTMLElement, s: Settings, o: SettingsHooks)
 		const PAGES: Record<string, () => (HTMLElement | false | undefined)[]> = {
 			Game: () => [
 				onOff("Running between wickets", "autoRun", "Assisted", "Manual"),
-				onOff("Moving into line with the ball", "autoPosition", "Assisted", "Manual"),
 				// There is no room for the map beside the touch controls.
 				!o.input.touch &&
 					options(

@@ -180,6 +180,20 @@ export function astray(shot: ShotName, b: BallAtBat): number {
 	return Math.max(0, b.x - far - LEAN) + Math.min(0, b.x - near + LEAN);
 }
 
+/** Metres a planted batter has to move towards the off side to have the ball in the middle of the stroke's reach. */
+function offLine(shot: ShotName, b: BallAtBat): number {
+	const [near, far] = NEEDS[shot].reach;
+	return shot === "leave" ? 0 : b.x - (near + far) / 2;
+}
+/** Furthest a batter who is seeing to it themselves backs away from a ball to make room. More than this leaves the stumps open. */
+const ROOM = 0.15;
+/** Where a batter who gets into line by themselves stands for this ball, in metres towards the off side of their guard. */
+export function inLine(intent: ShotIntent, b: BallAtBat): number {
+	return Math.max(offLine(chooseShot(intent, b), b), Math.min(b.x, 0) - ROOM);
+}
+/** Furthest the stride into the stroke itself can take them. */
+const LAST_STEP = 0.35;
+
 /** What it adds to a planted batter's error to have the ball anywhere but in the middle of the stroke's reach. */
 function misplaced(shot: ShotName, b: BallAtBat): number {
 	if (!b.planted) return 0;
@@ -298,6 +312,8 @@ export interface BatContext {
 	settled: number;
 	/** Metres they have moved towards the off side, to play from there. Left out, they get into line by themselves. */
 	stance?: number;
+	/** Share of what is still missing after that which their last stride makes up. */
+	help?: number;
 }
 
 /** Seconds of mistiming the batter can absorb: the scale every timing error is judged on. */
@@ -340,6 +356,7 @@ export function playShot(
 function contact(rng: Rng, d: Delivery, intent: ShotIntent, timing: number, c: BatContext): Contact {
 	const ball = readBall(d, c.side, c.stance);
 	const shot = chooseShot(intent, ball);
+	if (ball.planted && c.help) ball.x -= clamp(offLine(shot, ball) * c.help, -LAST_STEP, LAST_STEP);
 	const base: Contact = {
 		shot,
 		quality: "leave",

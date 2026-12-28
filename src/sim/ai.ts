@@ -18,13 +18,15 @@ export interface Tuning {
 	aiControl: number;
 	/** How slowly the ball travels while the human bats. */
 	ballTime: number;
+	/** Share of the way into line with the ball that the human's batter finds by themselves. 0 leaves it all to the player. */
+	line: number;
 	/** How error-prone the fielders are, 1 being a fair contest: the side the human bats against, and their own. */
 	slips: { theirs: number; ours: number };
 }
 export const DIFFICULTY: Record<Difficulty, Tuning> = {
-	easy: { window: 1.75, aiError: 1.2, aiControl: 0.62, ballTime: 0.56, slips: { theirs: 2, ours: 0.6 } },
-	medium: { window: 1.3, aiError: 1, aiControl: 0.78, ballTime: 0.66, slips: { theirs: 1.1, ours: 0.9 } },
-	hard: { window: 0.95, aiError: 0.86, aiControl: 0.9, ballTime: 0.78, slips: { theirs: 0.65, ours: 1.4 } },
+	easy: { window: 1.75, aiError: 1.2, aiControl: 0.62, ballTime: 0.56, line: 0.8, slips: { theirs: 2, ours: 0.6 } },
+	medium: { window: 1.3, aiError: 1, aiControl: 0.78, ballTime: 0.66, line: 0.35, slips: { theirs: 1.1, ours: 0.9 } },
+	hard: { window: 0.95, aiError: 0.86, aiControl: 0.9, ballTime: 0.78, line: 0, slips: { theirs: 0.65, ours: 1.4 } },
 };
 
 /** Fifty overs: see off the new ball, build through the middle and leave wickets for the last ten. */
