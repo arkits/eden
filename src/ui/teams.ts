@@ -18,7 +18,7 @@ export function teamPicker(start: TeamId, pick: (id: TeamId) => void, exclude?: 
 		const tiles = [...pane.querySelectorAll<HTMLElement>(".tile")];
 		(tiles.find((e) => e.dataset.id === start) ?? tiles[0])?.focus();
 	};
-	// Names and captains wrap onto more lines in some tiles than in others.
+	// Names wrap onto more lines in some tiles than in others.
 	const level = () => {
 		pane.style.removeProperty("--plate");
 		const plates = [...pane.querySelectorAll<HTMLElement>(".tile span")];
@@ -49,7 +49,7 @@ export function teamPicker(start: TeamId, pick: (id: TeamId) => void, exclude?: 
 					},
 					h("img", { src: picture(t.id), alt: "" }),
 					crest(t.id),
-					h("span", null, h("b", null, t.name), h("small", null, `Captain ${t.players.find((p) => p.captain)?.name}`)),
+					h("span", null, h("b", null, t.name)),
 				),
 			),
 		);
