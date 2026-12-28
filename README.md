@@ -29,7 +29,7 @@ The players, kits, sponsors and in-game ground names are fictional. Eden is not 
 
 |                                                  | Keyboard           | Gamepad      |
 | ------------------------------------------------ | ------------------ | ------------ |
-| Aim a shot, move the landing marker              | WASD or arrow keys | Left stick   |
+| Aim a shot (kept for that ball), move the marker | WASD or arrow keys | Left stick   |
 | Hit along the ground, start and release the ball | Space              | A            |
 | Loft                                             | K                  | B            |
 | Defend                                           | L                  | X            |

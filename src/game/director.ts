@@ -413,6 +413,7 @@ export class Director {
 	}
 	abandon() {
 		this.clock.close();
+		this.input.keepAim(false);
 		this.unsubscribe();
 	}
 
@@ -1180,6 +1181,8 @@ export class Director {
 		// Aiming the ball needs a closer look at the pitch than the run-up does.
 		stage.camera.cut(this.humanBowls ? shots.still(this.mainAt(s.arm)) : this.playShotCamera(s));
 
+		// A direction chosen for this ball stays until it is played.
+		this.input.keepAim(this.humanBats);
 		if (this.humanBats) {
 			this.onAction = (a) => this.sendFeet(s, a);
 			hud.footwork(s.feet.choice);
@@ -1187,6 +1190,7 @@ export class Director {
 		const plan = await this.preBall(s);
 		if (!plan) {
 			this.onAction = undefined;
+			this.input.keepAim(false);
 			return undefined;
 		}
 		this.scene = s;
@@ -1282,6 +1286,7 @@ export class Director {
 			if (this.humanBats) this.showAim(s);
 			if (cam !== this.batCam) {
 				cam = this.batCam;
+				this.input.turnAim();
 				stage.camera.cut(this.playShotCamera(s));
 			}
 			return released;
@@ -1696,6 +1701,7 @@ export class Director {
 			return contact !== undefined && t >= meets;
 		});
 		this.onAction = undefined;
+		this.input.keepAim(false);
 		stage.guides.hideAll();
 		hud.hints(undefined);
 		hud.footwork(undefined);

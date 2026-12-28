@@ -136,8 +136,63 @@ export function padKind(id: string): "xbox" | "playstation" | "nintendo" {
 	return "xbox";
 }
 
+const OPPOSITE: Record<Aim, Aim> = { up: "down", down: "up", left: "right", right: "left" };
+/** Milliseconds between letting go of two keys that still count as letting go of both together. */
+const TOGETHER = 150;
+
+/** The direction keys. While `keep` is on, a direction stays chosen after its keys are let go, until another is pressed. */
+export class AimKeys {
+	private readonly held = new Set<Aim>();
+	private kept?: Set<Aim>;
+	/** When one key was let go with another still down. */
+	private loose?: number;
+
+	press(k: Aim) {
+		if (this.kept && !this.held.has(k)) {
+			// The first key down starts a new choice. Any more pressed with it make a diagonal.
+			if (!this.held.size) this.kept.clear();
+			this.kept.delete(OPPOSITE[k]);
+			this.kept.add(k);
+			this.loose = undefined;
+		}
+		this.held.add(k);
+	}
+	release(k: Aim, now: number) {
+		this.held.delete(k);
+		this.loose = this.held.size ? now : undefined;
+	}
+	/** Let go of everything, without changing what was chosen. */
+	drop() {
+		this.held.clear();
+		this.loose = undefined;
+	}
+	/** Start keeping what is pressed, beginning with whatever is down now, or stop and forget it. */
+	keep(on: boolean) {
+		this.kept = on ? new Set(this.held) : undefined;
+		this.loose = undefined;
+	}
+	/** The picture is now seen from the other end, so the same way on the ground is the opposite way on the screen. */
+	turn() {
+		if (this.kept) this.kept = new Set([...this.kept].map((k) => OPPOSITE[k]));
+	}
+	/** What is down now. */
+	get down(): Iterable<Aim> {
+		return this.held;
+	}
+	chosen(now: number): Iterable<Aim> {
+		if (!this.kept) return this.held;
+		// One key of a pair was let go and the other was not, so the other is what they want.
+		if (this.loose !== undefined && now - this.loose > TOGETHER) {
+			this.kept = new Set(this.held);
+			this.loose = undefined;
+		}
+		return this.kept;
+	}
+}
+
 export class Input {
-	private readonly held = new Set<Aim | Side>();
+	private readonly keys = new AimKeys();
+	private readonly held = new Set<Side>();
 	private readonly listeners = new Set<(a: Action) => void>();
 	private readonly padHeld = new Set<number>();
 	private codes = new Map<string, Bind>();
@@ -180,16 +235,19 @@ export class Input {
 				const control = e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement;
 				if (control && (e.code === "Space" || e.code === "Enter")) return;
 				e.preventDefault();
-				if (isAim(b) || isSide(b)) this.held.add(b);
+				if (isAim(b)) this.keys.press(b);
+				else if (isSide(b)) this.held.add(b);
 				if (!isAim(b) && !e.repeat) this.emit(b);
 			},
 			true,
 		);
 		addEventListener("keyup", (e) => {
 			const b = this.codes.get(e.code);
-			if (b && (isAim(b) || isSide(b))) this.held.delete(b);
+			if (!b) return;
+			if (isAim(b)) this.keys.release(b, performance.now());
+			else if (isSide(b)) this.held.delete(b);
 		});
-		addEventListener("blur", () => this.held.clear());
+		addEventListener("blur", () => this.letGo());
 		addEventListener("pointermove", (e) => {
 			if (e.pointerType === "mouse" && Math.hypot(e.movementX, e.movementY) > 3) this.use("keys");
 		});
@@ -203,7 +261,11 @@ export class Input {
 			for (const c of custom[b] ? codes.slice(1) : codes) this.codes.set(c, b);
 		// Chosen keys win over any default on the same key.
 		for (const [b, c] of Object.entries(custom) as [Bind, string][]) this.codes.set(c, b);
+		this.letGo();
+	}
+	private letGo() {
 		this.held.clear();
+		this.keys.drop();
 	}
 	/** Key shown for a binding on the keyboard. */
 	key(b: Bind) {
@@ -263,13 +325,22 @@ export class Input {
 	aim(): { x: number; y: number } {
 		let x = this.stick.x + this.padStick.x;
 		let y = this.stick.y + this.padStick.y;
-		for (const k of this.held) {
-			if (isSide(k)) continue;
+		// A stick says where it points for itself, so a direction kept from the keys gives way to it.
+		for (const k of Math.hypot(x, y) > 0.15 ? this.keys.down : this.keys.chosen(performance.now())) {
 			x += AIM[k][0];
 			y += AIM[k][1];
 		}
 		const l = Math.hypot(x, y);
 		return l > 1 ? { x: x / l, y: y / l } : { x, y };
+	}
+
+	/** Whether a direction pressed on the keyboard stays chosen once it is let go. Turning it on or off forgets the last one. */
+	keepAim(on: boolean) {
+		this.keys.keep(on);
+	}
+	/** Point the kept direction the same way over the ground when the camera changes ends. */
+	turnAim() {
+		this.keys.turn();
 	}
 
 	/** Hold or let go of a way across, from an on-screen button. */
