@@ -1895,11 +1895,18 @@ kbd {
 	font-size: calc(var(--u) * 2.4);
 	font-weight: 700;
 }
+/* Up to --cols teams to a row, or fewer where a tile would be narrower than --least, which the longest word needs. */
 .choices {
+	--cols: 3;
+	--least: calc(var(--u) * 17.9);
+	--gap: calc(var(--u) * 1.2);
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
+	grid-template-columns: repeat(
+			auto-fill,
+			minmax(max(var(--least), (100% - (var(--cols) - 1) * var(--gap)) / var(--cols) - 0.1px), 1fr)
+		);
 	grid-auto-rows: minmax(calc(var(--u) * 17), 1fr);
-	gap: calc(var(--u) * 1.2);
+	gap: var(--gap);
 	/* Room for the outline of the chosen one, which would be cut off at the edge. */
 	padding: calc(var(--u) * 0.5);
 	overflow: hidden auto;
@@ -1908,17 +1915,23 @@ kbd {
 	scrollbar-width: thin;
 	scrollbar-color: #ffffff44 transparent;
 }
-.choices.pair {
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-}
+.choices.pair,
 .choices.few:has(> :last-child:nth-child(4)) {
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+	--cols: 2;
 }
 .choices.some {
-	grid-template-columns: repeat(5, minmax(0, 1fr));
+	--cols: 5;
+	--least: calc(var(--u) * 12.2);
 }
 .choices.many {
-	grid-template-columns: repeat(6, minmax(0, 1fr));
+	--cols: 6;
+	--least: calc(var(--u) * 11.6);
+}
+/* Lower rows, so that four of them still show at once. */
+@media (min-height: 521px) {
+	.choices.many {
+		grid-auto-rows: minmax(calc(var(--u) * 14.5), 1fr);
+	}
 }
 .choices .tile {
 	scroll-margin: 6px;
@@ -3655,9 +3668,10 @@ kbd.face {
 /* The smallest phones on their side: fewer teams to a row, so that every name fits its tile, and lower rows. */
 @media (max-width: 760px) and (max-height: 520px) and (orientation: landscape) {
 	.choices:is(.some, .many) {
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		--cols: 3;
 	}
-	.choices {
+	.choices:nth-child(n) {
+		--least: 0px;
 		grid-auto-rows: minmax(100px, 1fr);
 	}
 	.choices .tile {
