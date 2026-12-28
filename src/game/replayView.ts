@@ -6,6 +6,7 @@ import { CREASE_Z, STUMPS_Z } from "../sim/ballistics.ts";
 import { h } from "../ui/dom.ts";
 import { lens, type Shot, toRope, type View } from "./camera.ts";
 import type { Stage } from "./stage.ts";
+import type { BallInfo } from "./tapes.ts";
 
 // ---------------------------------------------------------------- speed ramp
 
@@ -183,19 +184,12 @@ export function presetView(which: Preset, { main, side, ball, gone }: Scene): Vi
 export function borrow(stage: Stage): () => void {
 	const { camera, world, ball, guides, fx, replayAt } = stage;
 	const back = [camera.keep(), world.keepFocus(), stage.bringBack()] as const;
-	const { recorder } = stage;
-	const live = recorder.save();
-	// The ball-tracking pictures have everyone out of the way.
-	const hidden = stage.inNets ? [] : stage.allActors.filter((a) => a.hidden);
-	for (const a of hidden) a.hidden = false;
 	const { streak, spin } = ball;
 	const shown = [guides.group.visible, fx.group.visible] as const;
 	ball.streak = guides.group.visible = fx.group.visible = false;
 	stage.replayAt = 0;
 	return () => {
-		recorder.restore(live);
 		stage.replayAt = replayAt;
-		for (const a of hidden) a.hidden = true;
 		Object.assign(ball, { streak, spin });
 		ball.clearTrail();
 		[guides.group.visible, fx.group.visible] = shown;
@@ -205,29 +199,73 @@ export function borrow(stage: Stage): () => void {
 
 // ---------------------------------------------------------------- the screen
 
+/** What to call a ball. */
+export interface Caption {
+	/** What it goes under in the list. Either may be empty. */
+	team: string;
+	over: string;
+	/** On its button. */
+	label: string;
+	/** Which one it was, and what came of it. */
+	number: string;
+	title: string;
+	/** A wicket or a boundary. */
+	big: boolean;
+}
+/** A ball that can be shown. */
+export interface Clip extends Caption, Pick<BallInfo, "striker" | "bowler" | "side" | "arm"> {
+	/** Get it ready. What this gives puts it on the stage, once the stage has been borrowed. */
+	open(): Promise<() => void>;
+}
+
 export interface ReplayOptions {
 	stage: Stage;
 	/** Where the controls go. Everything else in here is out of sight meanwhile. */
 	root: HTMLElement;
-	batter: Actor;
-	side: 1 | -1;
-	/** Where the main camera stands, once the ground is the right way round. */
-	main(): [number, number, number];
+	/** First to last. */
+	clips: readonly Clip[];
+	/** The one to begin with, already open. */
+	at: number;
+	first: () => void;
+	/** Go through them all at full speed, one after another. */
+	all?: boolean;
+	/** Told when one cannot be opened. */
+	lost?(e: unknown): void;
+	/** Where the main camera stands for a bowler's arm, once the ground is the right way round. */
+	main(arm: 1 | -1): [number, number, number];
 	/** Which way the player holds the aim keys, to turn the camera. */
 	aim?(): { x: number; y: number };
 }
 type Follow = "ball" | "batter";
+const about = (c: Clip) => `${c.number}, ${c.bowler.name} to ${c.striker.name}`;
+/** Seconds on the last frame before the next ball follows. */
+const REST = 0.5;
 
-/** The last ball again, at any speed and from anywhere, with the match waiting. */
+/** The next ball to show, or the one before. `only` leaves out all but wickets and boundaries. */
+export function neighbour(clips: readonly Pick<Caption, "big">[], at: number, by: 1 | -1, only: boolean) {
+	for (let i = at + by; i >= 0 && i < clips.length; i += by) if (!only || clips[i]?.big) return i;
+	return undefined;
+}
+
+/** Any ball of the match again, at any speed and from anywhere, with the match waiting. */
 export class ReplayView {
 	/** Settles once everything is back as it was. */
 	readonly closed: Promise<void>;
-	readonly head: Playhead;
+	head = new Playhead(0);
 	private readonly o: ReplayOptions;
 	private readonly restore: () => void;
 	private readonly orbit = new Orbit();
-	private readonly contact: number;
-	private readonly main: [number, number, number];
+	/** Which ball is on show, and the last one asked for. */
+	private now = -1;
+	private wanted: number;
+	/** Only wickets and boundaries. */
+	private only = false;
+	/** Go on to the next ball at the end of each. */
+	private onwards: boolean;
+	private rest = 0;
+	private batter?: Actor;
+	private contact = Number.POSITIVE_INFINITY;
+	private main: [number, number, number] = [0, 0, 0];
 	private preset?: Preset = "main";
 	private follow?: Follow;
 	/** What a free camera circles while it follows nobody. */
@@ -235,8 +273,15 @@ export class ReplayView {
 	private readonly at = new THREE.Vector3();
 	private readonly el: HTMLElement;
 	private readonly slider: HTMLInputElement;
+	private readonly rail = h("div", { class: "track" });
+	private readonly jumps = h("div", { class: "opts", role: "group", "aria-label": "Jump to" });
+	private readonly title = h("h2", { "aria-live": "polite" });
+	private readonly detail = h("p");
+	private readonly chips: HTMLButtonElement[] = [];
+	private readonly prev = h("button", { onclick: () => this.skip(-1), title: "Previous ball (B)" }, "Prev");
+	private readonly next = h("button", { onclick: () => this.skip(1), title: "Next ball (N)" }, "Next");
 	private readonly time = h("output");
-	private readonly play = h("button", { class: "play", onclick: () => this.head.toggle() });
+	private readonly play = h("button", { class: "play", onclick: () => this.toggle() });
 	private readonly choices: { el: HTMLElement; on: () => boolean }[] = [];
 	private readonly fingers = new Map<number, { x: number; y: number }>();
 	private moved = 0;
@@ -244,86 +289,90 @@ export class ReplayView {
 
 	constructor(o: ReplayOptions) {
 		this.o = o;
-		const { recorder } = o.stage;
+		this.wanted = o.at;
+		this.onwards = !!o.all;
+		this.head.speed = o.all ? 1 : 0.25;
 		this.restore = borrow(o.stage);
-		this.main = o.main();
-		this.head = new Playhead(recorder.duration);
-		const ticks = eventTicks((name) => recorder.at(name), this.head.duration);
-		this.contact = recorder.at("contact") ?? Number.POSITIVE_INFINITY;
-		this.head.seek((ticks[0]?.at ?? 0) - 0.6);
-		this.head.playing = true;
 
-		const choice = (label: string, on: () => boolean, pick: () => void) => {
-			const el = h("button", { onclick: pick }, label);
+		const choice = (label: string, on: () => boolean, pick: () => void, title?: string) => {
+			const el = h("button", { onclick: pick, title }, label);
 			this.choices.push({ el, on });
 			return el;
 		};
-		const { head } = this;
 		const group = (label: string, ...of: HTMLElement[]) =>
 			h("div", { class: "opts", role: "group", "aria-label": label }, ...of);
 		this.slider = h("input", {
 			type: "range",
 			min: 0,
-			max: head.duration,
 			step: 1 / RATE,
 			"aria-label": "Position in the replay",
 			oninput: () => {
-				head.playing = false;
-				head.seek(Number(this.slider.value));
+				this.head.playing = false;
+				this.head.seek(Number(this.slider.value));
 			},
 		});
-		const place = (at: number) => ({ "--at": String(at / (head.duration || 1)) });
+		const several = o.clips.length > 1;
+		const some = o.clips.some((c) => c.big);
 		this.el = h(
 			"div",
-			{ class: "panel film", role: "dialog", "aria-modal": "true", "aria-label": "Instant replay" },
+			{ class: "panel film", role: "dialog", "aria-modal": "true", "aria-label": "Replays" },
 			// First, so that it answers the back button while everything else is hidden.
 			h("div", { class: "unhide" }),
+			h("div", { class: "slate" }, this.title, this.detail),
 			h(
 				"div",
 				{ class: "desk" },
-				h(
-					"div",
-					{ class: "line" },
-					h("div", { class: "track" }, this.slider, ...ticks.map((e) => h("i", { style: place(e.at) }))),
-					this.time,
-				),
+				several &&
+					h(
+						"div",
+						{ class: "line" },
+						group("Ball", this.prev, this.next),
+						this.list(),
+						group(
+							"Go through",
+							choice(
+								"Play on",
+								() => this.onwards,
+								() => {
+									this.onwards = !this.onwards;
+								},
+								"Go on to the next ball at the end of each",
+							),
+							...(some
+								? [
+										choice(
+											"Highlights",
+											() => this.only,
+											() => this.sift(!this.only),
+											"Fours, sixes and wickets only",
+										),
+									]
+								: []),
+						),
+					),
+				h("div", { class: "line" }, this.rail, this.time),
 				h(
 					"div",
 					{ class: "row" },
 					group(
 						"Playback",
-						h("button", { onclick: () => head.step(-1), title: "Back one frame (,)" }, "-1f"),
+						h("button", { onclick: () => this.head.step(-1), title: "Back one frame (,)" }, "-1f"),
 						this.play,
-						h("button", { onclick: () => head.step(1), title: "On one frame (.)" }, "+1f"),
+						h("button", { onclick: () => this.head.step(1), title: "On one frame (.)" }, "+1f"),
 					),
 					group(
 						"Speed",
 						...SPEEDS.map((x) =>
 							choice(
 								`${x}x`,
-								() => head.speed === x,
+								() => this.head.speed === x,
 								() => {
-									head.speed = x;
+									this.head.speed = x;
 								},
 							),
 						),
 					),
-					ticks.length > 0 &&
-						group(
-							"Jump to",
-							...ticks.map((e) =>
-								h(
-									"button",
-									{
-										onclick: () => {
-											head.playing = false;
-											head.seek(e.at);
-										},
-									},
-									e.label,
-								),
-							),
-						),
+					this.jumps,
 				),
 				h(
 					"div",
@@ -372,20 +421,26 @@ export class ReplayView {
 		this.closed = new Promise((resolve) => {
 			this.finish = resolve;
 		});
-		this.cut("main");
-		this.draw();
+		o.first();
+		this.show(o.at);
 	}
 
 	/** Advance by `dt` real seconds and pose everyone. Returns how much of the recording went by. */
 	tick(dt: number) {
+		const { playing } = this.head;
 		const by = this.head.tick(dt);
+		if (playing && this.head.ended) this.rest = REST;
+		else if (this.rest > 0) {
+			this.rest = this.head.ended && this.wanted === this.now ? this.rest - dt : 0;
+			if (this.rest <= 0 && this.head.ended && this.onwards) this.skip(1);
+		}
 		const { stage, aim } = this.o;
 		stage.replayAt = this.head.at;
 		stage.recorder.pose(this.head.at);
 		const { x, y } = aim?.() ?? { x: 0, y: 0 };
 		if (x || y) this.free().turn(-x * dt * 1.6, y * dt * 1.1);
-		const { x: fx, z: fz } = this.follow === "batter" ? this.o.batter.group.position : stage.ball.position;
-		stage.world.setFocus(clamp(fx, -70, 70), clamp(fz, -72, 72), 14);
+		const at = this.follow === "batter" && this.batter ? this.batter.group.position : stage.ball.position;
+		stage.world.setFocus(clamp(at.x, -70, 70), clamp(at.z, -72, 72), 14);
 		this.draw();
 		return by;
 	}
@@ -411,17 +466,154 @@ export class ReplayView {
 		}
 	}
 
+	// ---- balls
+
+	/** Every ball under its over, and every over under its innings. */
+	private list() {
+		const list = h("div", { class: "overs opts" });
+		let [team, over] = ["", ""];
+		let row: HTMLElement | undefined;
+		this.o.clips.forEach((c, i) => {
+			if (!row || c.team !== team || c.over !== over) {
+				// The side batting is only named where it changes.
+				const name = [c.team !== team && c.team, c.over].filter(Boolean).join(", ");
+				row = h("div", { role: "group", "aria-label": `${c.team} ${c.over}`.trim() || "Balls" }, h("span", null, name));
+				[team, over] = [c.team, c.over];
+				list.append(row);
+			}
+			const chip = h(
+				"button",
+				{
+					class: c.big && "big",
+					"aria-label": `${c.title}. ${about(c)}`,
+					onclick: () => this.go(i),
+				},
+				c.label,
+			);
+			this.chips.push(chip);
+			row.append(chip);
+		});
+		list.addEventListener(
+			"wheel",
+			(e) => {
+				e.stopPropagation();
+				list.scrollLeft += e.deltaY + e.deltaX;
+			},
+			{ passive: true },
+		);
+		return list;
+	}
+	/** Leave out all but wickets and boundaries, or bring the rest back. */
+	private sift(only: boolean) {
+		this.only = only;
+		this.o.clips.forEach((c, i) => {
+			(this.chips[i] as HTMLElement).hidden = only && !c.big;
+		});
+		for (const row of this.el.querySelectorAll<HTMLElement>(".overs > div"))
+			row.hidden = !row.querySelector("button:not([hidden])");
+		// The first of them, if there is none after this one.
+		if (only && !this.o.clips[this.now]?.big)
+			this.go(neighbour(this.o.clips, this.now, 1, true) ?? neighbour(this.o.clips, -1, 1, true) ?? this.now);
+		this.point();
+	}
+	private skip(by: 1 | -1) {
+		const to = neighbour(this.o.clips, this.wanted, by, this.only);
+		if (to !== undefined) this.go(to);
+	}
+	/** Show another ball, as soon as it is unpacked. Whatever is on stays until then. */
+	private async go(to: number) {
+		const clip = this.o.clips[to];
+		if (!clip) return;
+		this.wanted = to;
+		this.point();
+		try {
+			const show = await clip.open();
+			// Another may have been asked for since, or the player may have left.
+			if (this.wanted !== to || !this.el.isConnected) return;
+			show();
+			this.show(to);
+		} catch (e) {
+			this.o.lost?.(e);
+			(this.chips[to] as HTMLButtonElement).disabled = true;
+			if (this.wanted === to) this.wanted = this.now;
+			this.point();
+		}
+	}
+	/** Mark the ball that is on, or about to be, and bring it into view. */
+	private point() {
+		const { clips } = this.o;
+		this.chips.forEach((chip, i) => {
+			chip.setAttribute("aria-pressed", String(i === this.wanted));
+		});
+		this.prev.disabled = neighbour(clips, this.wanted, -1, this.only) === undefined;
+		this.next.disabled = neighbour(clips, this.wanted, 1, this.only) === undefined;
+		const chip = this.chips[this.wanted];
+		const list = chip?.closest<HTMLElement>(".overs");
+		if (!chip || !list) return;
+		const [a, b] = [chip.getBoundingClientRect(), list.getBoundingClientRect()];
+		list.scrollLeft += a.left + a.width / 2 - b.left - b.width / 2;
+	}
+	/** Set everything here to the ball now on the stage, from just before it was bowled. */
+	private show(at: number) {
+		const { stage, clips, main } = this.o;
+		const { recorder } = stage;
+		const clip = clips[at] as Clip;
+		this.now = at;
+		this.rest = 0;
+		this.title.textContent = clip.title;
+		this.detail.textContent = about(clip);
+		this.main = main(clip.arm);
+		this.batter = stage.allActors.find((a) => a.costume === "batter" && a.player?.id === clip.striker.id);
+		const { speed } = this.head;
+		const head = new Playhead(recorder.duration);
+		this.head = head;
+		head.speed = speed;
+		const ticks = eventTicks((name) => recorder.at(name), head.duration);
+		this.contact = recorder.at("contact") ?? Number.POSITIVE_INFINITY;
+		// At full speed there has to be longer to look up.
+		head.seek((ticks[0]?.at ?? 0) - 0.5 - speed);
+		head.playing = true;
+		this.slider.max = String(head.duration);
+		const place = (t: number) => ({ "--at": String(t / (head.duration || 1)) });
+		this.rail.replaceChildren(this.slider, ...ticks.map((e) => h("i", { style: place(e.at) })));
+		this.jumps.replaceChildren(
+			...ticks.map((e) =>
+				h(
+					"button",
+					{
+						onclick: () => {
+							head.playing = false;
+							head.seek(e.at);
+						},
+					},
+					e.label,
+				),
+			),
+		);
+		stage.replayAt = head.at;
+		recorder.pose(head.at);
+		stage.ball.clearTrail();
+		stage.camera.cut(this.shot);
+		this.point();
+		this.draw();
+	}
+	private toggle() {
+		this.rest = 0;
+		this.head.toggle();
+	}
+
 	// ---- cameras
 
 	private presetNow(which: Preset) {
-		const { stage, side } = this.o;
+		const { stage, clips } = this.o;
+		const side = clips[this.now]?.side ?? 1;
 		const gone = this.head.at - this.contact;
 		return presetView(which, { main: this.main, side, ball: stage.ball.position, gone });
 	}
 	private centre() {
 		if (!this.follow) return this.still;
 		if (this.follow === "ball") return this.at.copy(this.o.stage.ball.position);
-		return this.at.copy(this.o.batter.group.position).setY(1.05);
+		return this.batter ? this.at.copy(this.batter.group.position).setY(1.05) : this.still;
 	}
 	private readonly shot: Shot = () => (this.preset ? this.presetNow(this.preset) : this.orbit.view(this.centre()));
 	private cut(to: Preset) {
@@ -463,9 +655,11 @@ export class ReplayView {
 		if (e.ctrlKey || e.metaKey || e.altKey) return;
 		const { head } = this;
 		const preset = (Object.keys(PRESETS) as Preset[])[Number(/^Digit([1-4])$/.exec(e.code)?.[1] ?? 0) - 1];
-		if (e.code === "Space" && !(e.target instanceof HTMLButtonElement)) head.toggle();
+		if (e.code === "Space" && !(e.target instanceof HTMLButtonElement)) this.toggle();
 		else if (e.code === "Comma") head.step(-1);
 		else if (e.code === "Period") head.step(1);
+		else if (e.code === "KeyB") this.skip(-1);
+		else if (e.code === "KeyN") this.skip(1);
 		else if (e.code === "KeyH" && !e.repeat) this.bare(!this.el.classList.contains("bare"));
 		else if (preset) this.cut(preset);
 		else return;

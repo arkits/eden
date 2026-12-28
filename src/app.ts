@@ -486,6 +486,7 @@ class App {
 	private async perform(director: Director, hud: Hud, untouch?: () => void) {
 		this.director = director;
 		director.onPause = () => this.pause(hud);
+		director.onLost = (e) => report(e, "Replay could not be opened");
 		this.hud = hud;
 		const { stage } = director;
 		if (q.has("debug") || q.has("auto"))
@@ -511,6 +512,7 @@ class App {
 			this.audio.leaveGround();
 			void this.audio.music(undefined);
 			stage.replayAt = undefined;
+			stage.forget();
 			stage.guides.hideAll();
 		}
 		if (failure) {

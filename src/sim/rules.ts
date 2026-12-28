@@ -111,6 +111,22 @@ export function ballLabel(r: BallResult): string {
 	return r.runs ? String(r.runs) : "•";
 }
 
+/** What came of a ball, spelt out. */
+export function ballText(r: BallResult): string {
+	const { runs, boundary, extra, byes, wicket } = r;
+	const count = (n: number, of = "run") => `${n} ${of}${n === 1 ? "" : "s"}`;
+	if (wicket) {
+		const how = { bowled: "bowled", caught: "caught", lbw: "leg before", runout: "run out", stumped: "stumped" };
+		return `Out, ${how[wicket.how]}`;
+	}
+	if (extra === "wide") return runs ? `Wide, ${count(runs + 1)}` : "Wide";
+	const made = byes ? count(runs, byes === "bye" ? "bye" : "leg bye") : count(runs);
+	const hit = boundary && !byes ? { 4: "Four", 6: "Six" }[boundary] : runs ? made : "No run";
+	return extra === "noball" ? `No-ball${runs ? `, ${hit.toLowerCase()}` : ""}` : hit;
+}
+/** A wicket, a four or a six. */
+export const isBig = (r: BallResult) => !!r.wicket || !!r.boundary;
+
 export class Match {
 	readonly overs: number;
 	readonly sides: Sides;

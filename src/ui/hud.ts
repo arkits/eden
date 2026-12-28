@@ -773,7 +773,14 @@ export class Hud {
 	}
 	scorecard(
 		m: Match,
-		o: { title?: string; button: string; extra?: { label: string; value: string }; index?: number },
+		o: {
+			title?: string;
+			button: string;
+			extra?: { label: string; value: string };
+			index?: number;
+			/** Shows the balls so far, and settles once the player has seen enough. */
+			replays?: () => Promise<void>;
+		},
 	): Promise<void> {
 		return this.ask("", (done) => {
 			const holder = h("div", { style: { display: "contents" } });
@@ -819,9 +826,26 @@ export class Hud {
 								{ class: "btns", style: { "justify-content": "space-between" } },
 								h("div", { class: "opts" }, ...tabs),
 								h(
-									"button",
-									{ class: "btn", "data-back": o.button === "Back" ? "" : undefined, onclick: () => done() },
-									o.button,
+									"div",
+									// The way on comes first, for whoever just presses a button, though it is drawn last.
+									{ class: "btns", style: { "flex-direction": "row-reverse" } },
+									h(
+										"button",
+										{ class: "btn", "data-back": o.button === "Back" ? "" : undefined, onclick: () => done() },
+										o.button,
+									),
+									o.replays &&
+										h(
+											"button",
+											{
+												class: "btn quiet replays",
+												onclick: async () => {
+													await o.replays?.();
+													holder.querySelector<HTMLElement>(".replays")?.focus({ preventScroll: true });
+												},
+											},
+											"Watch every ball",
+										),
 								),
 							),
 						),
@@ -859,7 +883,7 @@ export class Hud {
 						"div",
 						{ class: "btns stack" },
 						h("button", { class: "btn", "data-back": "", onclick: () => done("resume") }, "Resume"),
-						replay && h("button", { class: "btn quiet", onclick: () => done("replay") }, "Instant Replay"),
+						replay && h("button", { class: "btn quiet", onclick: () => done("replay") }, "Replays"),
 						!nets && h("button", { class: "btn quiet", onclick: () => done("card") }, "Scorecard"),
 						h("button", { class: "btn quiet", onclick: () => done("settings") }, "Settings"),
 						h("button", { class: "btn quiet", onclick: () => done("help") }, "How to play"),

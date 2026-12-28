@@ -85,7 +85,9 @@ import {
 	type BallResult,
 	type BatterCard,
 	type BowlerCard,
+	ballText,
 	type Innings,
+	isBig,
 	Match,
 	type MatchResult,
 	oversText,
@@ -127,11 +129,12 @@ import { BackingUp, bailsOff, CLOSE_IN, DOWN, LivePlay } from "./liveplay.ts";
 import { Opening, type Scene } from "./opening.ts";
 import { standFor } from "./pairs.ts";
 import { Farewell, Rejoicing, Triumph } from "./rejoice.ts";
-import { ReplayView, rampRate } from "./replayView.ts";
+import { type Caption, type Clip, ReplayView, rampRate } from "./replayView.ts";
 import { drawScreens } from "./scoreboard.ts";
 import { Shuffle } from "./shuffle.ts";
 import { STANCE_Z, type Stage } from "./stage.ts";
 import { pickStrip, type Strip } from "./strips.ts";
+import type { BallInfo } from "./tapes.ts";
 
 export interface MatchOptions {
 	overs: number;
@@ -320,14 +323,14 @@ export class Director {
 	private midOver = false;
 	/** The ball being bowled or just finished. */
 	private scene?: BallScene;
-	/** The ball in the recording. */
-	private filmed?: BallScene;
-	/** Open while the player goes back over the last ball. */
+	/** Open while the player goes back over earlier balls. */
 	private view?: ReplayView;
 	private onAction?: (a: Action) => void;
 	/** Where the main camera is in its zoom. */
 	private moment: Moment = { toRelease: 0 };
 	onPause?: () => void;
+	/** A recording could not be opened. */
+	onLost?: (e: unknown) => void;
 	/** Last camera shot of live play, restored after a replay. */
 	private readonly ends: Record<"near" | "far", Record<"S" | "N" | "E" | "W", [number, number, number]>>;
 
@@ -357,6 +360,11 @@ export class Director {
 		const turned = ([x, y, z]: [number, number, number]): [number, number, number] => [-x, y, -z];
 		this.ends = { near: { S, N, E, W }, far: { S: turned(N), N: turned(S), E: turned(W), W: turned(E) } };
 		stage.setEnd(false);
+		stage.forget();
+		stage.matters = (ball) => {
+			const played = this.resultOf(ball);
+			return !!played && isBig(played.result);
+		};
 		this.unsubscribe = input.on((a) => this.act(a));
 	}
 
@@ -436,23 +444,72 @@ export class Director {
 
 	/** There is a ball to look back at. */
 	get replayable() {
-		return this.filmed !== undefined && this.stage.replayable;
+		return this.stage.tapes.all.length > 0 || this.stage.last !== undefined;
 	}
-	/** Let the player go back over the last ball while the match is paused. */
-	async review() {
-		const { filmed: s, stage, hud, input } = this;
-		if (!s || !this.replayable || this.view) return;
+	/** Every ball there is a recording of, first to last. */
+	private clips(): Clip[] {
+		const { stage } = this;
+		const { last } = stage;
+		const back = stage.reel();
+		return [
+			...stage.tapes.all.map((tape) => ({ info: tape.info, open: () => stage.unpack(tape) })),
+			...(last ? [{ info: last, open: async () => back }] : []),
+		].map(({ info, open }) => ({ ...info, ...this.caption(info), open }));
+	}
+	private resultOf({ innings, ball }: BallInfo) {
+		return this.match.innings[innings]?.log[ball];
+	}
+	/** What to call a ball in the list of replays. */
+	protected caption(info: BallInfo): Caption {
+		const i = this.match.innings[info.innings] as Innings;
+		const played = this.resultOf(info);
+		return {
+			team: `${TEAMS[i.batting].code}${i.superOver ? " super over" : ""}`,
+			over: `Over ${Math.floor(Number(info.number)) + 1}`,
+			label: played?.label ?? "Now",
+			number: info.number,
+			title: played ? ballText(played.result) : "This ball",
+			big: !!played && isBig(played.result),
+		};
+	}
+	/** Let the player go back over the balls so far, from the latest one or with `all` from the first. The clock must be stopped. */
+	async review(all = false) {
+		const { stage, hud, input } = this;
+		if (!this.replayable || this.view) return;
+		const clips = this.clips();
+		// While the bowler is still running in, the ball worth seeing is the one before.
+		const { last } = stage;
+		const early = last && !this.resultOf(last) && !stage.recorder.marks.has("contact");
+		const at = all ? 0 : Math.max(0, clips.length - (early ? 2 : 1));
+		let first: () => void;
+		try {
+			first = await (clips[at] as Clip).open();
+		} catch (e) {
+			return this.onLost?.(e);
+		}
 		this.view = new ReplayView({
 			stage,
 			root: hud.root,
-			batter: s.batActor,
-			side: s.side,
-			main: () => this.mainAt(s.arm),
+			clips,
+			at,
+			first,
+			all,
+			lost: (e) => this.onLost?.(e),
+			main: (arm) => this.mainAt(arm),
 			// A stick moves around the controls instead.
 			aim: () => (input.device === "keys" ? input.aim() : { x: 0, y: 0 }),
 		});
 		await this.view.closed;
 		this.view = undefined;
+	}
+	/** The same from a scorecard, with whatever is going on behind it held still. */
+	private get lookBack() {
+		if (!this.replayable) return undefined;
+		return async () => {
+			this.clock.paused = true;
+			await this.review(true);
+			this.clock.paused = false;
+		};
 	}
 
 	/** Hold for a moment. The player can skip ahead. */
@@ -1146,6 +1203,11 @@ export class Director {
 		if (this.scene === s && stage.replayAt === undefined) hud.speed(d.kmh, d.variation.label);
 	}
 
+	/** The next ball as commentators count them: the sixth of the first over is 0.6. */
+	protected get ballNumber() {
+		const { balls } = this.match.current;
+		return `${Math.floor(balls / 6)}.${(balls % 6) + 1}`;
+	}
 	protected async ball(newOver = false): Promise<RecordOutcome | undefined> {
 		const { stage, hud, clock, match: m } = this;
 		const card = m.bowlerCard as BowlerCard;
@@ -1202,8 +1264,15 @@ export class Director {
 		}
 
 		// ---- run-up
-		stage.record();
-		this.filmed = s;
+		stage.record({
+			innings: m.innings.length - 1,
+			ball: s.i.log.length,
+			number: this.ballNumber,
+			striker: s.striker,
+			bowler,
+			side: s.side,
+			arm: s.arm,
+		});
 		const b = s.bowlerActor;
 		const { rate, lean } = s.runUp;
 		const release = b.infoOf(s.clip).events.release as number;
@@ -3455,6 +3524,7 @@ export class Director {
 			extra: tied
 				? { label: "Scores are level", value: "one over each will decide it" }
 				: { label: "Target", value: `${next.name} need ${i.runs + 1} from ${i.maxOvers} overs` },
+			replays: this.lookBack,
 		});
 		void audio.music(undefined);
 		hud.visible(true);
@@ -3504,6 +3574,7 @@ export class Director {
 			title: result.text,
 			button: this.o.leave ?? "Main menu",
 			extra: result.playerOfMatch && { label: "Player of the match", value: result.playerOfMatch.name },
+			replays: this.lookBack,
 		});
 	}
 

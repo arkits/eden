@@ -18,6 +18,7 @@ A cricket game for the browser and desktop, presented like a TV broadcast. Pick 
 - Bowling with a choice of ball, a landing marker and a release meter
 - Powerplays, free hits, bowling limits, reviews with ball tracking and a sound trace, and super overs
 - TV cameras, slow-motion replays, two commentators and a reacting crowd
+- Every ball you have watched can be replayed from the pause menu or the scorecard, at any speed and from any angle, one at a time or as highlights
 - A career record, 25 achievements, and matches you can leave and pick up later
 - Full controller support, and Steam features on desktop
 - Fills the screen and turns sideways on phones, where the browser allows it
@@ -43,6 +44,7 @@ The players, kits, sponsors and in-game ground names are fictional. Eden is not 
 | Skip a replay                                    | Enter              | A            |
 | Simulate the over                                | N                  |              |
 | Pause                                            | Esc                | Start        |
+| In replays: previous ball, next ball             | B, N               | D-pad        |
 
 On Easy the batter does most of the work of getting into line with the ball, on Medium some of it, and on Hard none.
 
@@ -73,7 +75,7 @@ Git hooks run Biome and the type checker before each commit, and the tests befor
 
 - `src/sim` holds the laws, ball physics, batting, fielding and AI. It has no rendering code, so a whole match can run in a test.
 - `src/game` plays a match on screen. `director.ts` is the script for each ball, and `camera.ts` has the shots. `nets.ts` is the same script with nobody in the field and nothing scored.
-- `src/render` draws it with Three.js.
+- `src/render` draws it with Three.js. `replay.ts` records the ball being played, and `tape.ts` packs it down to about 400 KB when the next one starts, so that a whole match fits in memory. Leaving a match lets the recordings go.
 - `src/ui` and `src/audio` cover the graphics overlay and the sound.
 - `tools/blender` builds the stadiums, `tools/trees` and `tools/crowd` what fills them, and `tools/players` the cricketers: heads, kit, and animation in `tools/players/motion`.
 - `tools/textures` packs the large pictures for the graphics card.

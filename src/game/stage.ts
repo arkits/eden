@@ -23,6 +23,7 @@ import { Wicket } from "../render/wicket.ts";
 import { World } from "../render/world.ts";
 import { CREASE_Z } from "../sim/ballistics.ts";
 import { CameraRig } from "./camera.ts";
+import { type BallInfo, type Role, type Struck, type Tape, Tapes } from "./tapes.ts";
 
 export const STANCE_Z = CREASE_Z + 0.22;
 /** How many players new to the ground may have a piece of them got ready in one frame. */
@@ -45,6 +46,23 @@ function flagTexture(): THREE.Texture {
 	t.colorSpace = THREE.SRGBColorSpace;
 	t.flipY = false;
 	return t;
+}
+
+/** A recording, and what it takes to show it. */
+interface Film {
+	recorder: Recorder;
+	/** Everyone in it. */
+	cast: Actor[];
+	/** Bowled from the far end. */
+	far: boolean;
+	glass: Struck;
+}
+
+type Look = Pick<Role, "hidden" | "worn">;
+function dress(a: Actor, look?: Look) {
+	if (!look) return;
+	a.hidden = look.hidden;
+	a.worn = look.worn;
 }
 
 /** The ground and everyone on it. */
@@ -81,12 +99,21 @@ export class Stage {
 	private filmed: Actor[] = [];
 	private gone: Actor[] = [];
 	private filmedFar = false;
+	/** Which ball that is. */
+	private info?: BallInfo;
+	/** The balls before it. */
+	readonly tapes: Tapes;
+	/** Whether a ball is one to keep for longest, when there is no room for all. */
+	matters: (ball: BallInfo) => boolean = () => false;
 	private reviewing = false;
+	/** Brought back for an old recording, and only for that. */
+	private extras: Actor[] = [];
 	private readonly loader: Loader;
 	private practice?: PracticeGround;
 
 	private constructor(p: Pick<Stage, "world" | "stadium" | "field" | "kit" | "wickets" | "venue">, loader: Loader) {
 		this.loader = loader;
+		this.tapes = new Tapes(loader.phone);
 		this.world = p.world;
 		this.stadium = p.stadium;
 		this.field = p.field;
@@ -182,6 +209,7 @@ export class Stage {
 
 	/** Bring out the fielding side. */
 	setFielding(team: TeamId) {
+		this.bank();
 		for (const a of this.fielders.values()) a.dispose();
 		for (const a of this.batters.values()) a.dispose();
 		this.fielders.clear();
@@ -262,23 +290,60 @@ export class Stage {
 		this.ball.rolling = false;
 	}
 
-	/** Start recording, rebuilding the buffer if the cast has changed. */
-	record() {
+	/** Everything that moves by itself. */
+	private get loose() {
+		return [this.ball.object, ...this.wickets.striker.parts, ...this.wickets.bowler.parts];
+	}
+	/** Start recording, rebuilding the buffer if the cast has changed. The last ball is packed away, if it said which it was. */
+	record(info?: BallInfo) {
+		this.bank();
 		const actors = this.allActors;
 		const key = [...(this.active ?? this.fielders.keys()), ...this.batters.keys()].join();
 		if (key !== this.castKey) {
 			this.castKey = key;
 			this.dropFilmed();
 			this.filmed = actors;
-			this.recorder = new Recorder(actors, [
-				this.ball.object,
-				...this.wickets.striker.parts,
-				...this.wickets.bowler.parts,
-			]);
+			this.recorder = new Recorder(actors, this.loose);
 		}
 		this.filmedFar = this.farEnd;
+		this.info = info;
+		this.looks = this.filmed.map((a) => ({ hidden: a.hidden, worn: a.worn }));
 		this.glass?.reset();
 		this.recorder.start();
+	}
+	/** Hats and hiding are not in the poses, so they are noted as the recording starts. */
+	private looks: Look[] = [];
+	/** Pack the last recording away before it is lost. */
+	private bank() {
+		const { info, recorder, filmed, looks } = this;
+		this.info = undefined;
+		// Without a delivery there is nothing to see.
+		if (!info || !filmed.length || recorder.at("release") === undefined || recorder.duration <= 0) return;
+		const { slack, moved } = recorder;
+		const cast = filmed.map((a, i): Role => {
+			const { costume, side, player } = a;
+			const { hidden, worn } = looks[i] as (typeof looks)[number];
+			return { costume, side, player, hidden, worn, bat: a.hasBat, main: a === this.umpires.main };
+		});
+		const { frames, marks } = recorder.take();
+		this.tapes.add(
+			{
+				info,
+				cast,
+				far: this.filmedFar,
+				glass: this.glass?.struck,
+				marks,
+				moved: moved && { by: moved.by, later: moved.later, who: filmed.indexOf(moved.actor) },
+			},
+			frames,
+			slack,
+			(t) => this.matters(t.info),
+		);
+	}
+	/** Let go of every recording. */
+	forget() {
+		this.info = undefined;
+		this.tapes.clear();
 	}
 	private dropFilmed() {
 		for (const a of this.gone) a.dispose();
@@ -289,18 +354,83 @@ export class Stage {
 	get replayable() {
 		return this.filmed.length > 0 && this.recorder.duration > 0;
 	}
+	/** The ball being recorded, or recorded last. */
+	get last(): BallInfo | undefined {
+		return this.replayable ? this.info : undefined;
+	}
+	private get film(): Film {
+		return { recorder: this.recorder, cast: this.filmed, far: this.filmedFar, glass: this.glass?.struck };
+	}
+	/** Everyone at the ground, on camera or not. */
+	private get present() {
+		return [...this.fielders.values(), ...this.batters.values(), ...this.gone, this.umpires.main, this.umpires.leg];
+	}
+
 	/** Swap whoever is out there now for those in the recording, at the end it was made. Call what this returns to swap back. */
 	bringBack(): () => void {
-		const { farEnd } = this;
-		const swap = (on: boolean) => {
-			const before = this.allActors;
-			this.reviewing = on;
+		const { farEnd, film, present } = this;
+		// Any of them may be wanted for an older recording.
+		const still = new Recorder(present, this.loose);
+		const poses = still.save();
+		const looks = present.map((a) => ({ hidden: a.hidden, worn: a.worn }));
+		for (const a of this.allActors) a.group.visible = false;
+		this.reviewing = true;
+		this.show(film, this.looks);
+		return () => {
+			this.show(film);
+			for (const a of this.filmed) a.group.visible = false;
+			this.reviewing = false;
 			// Drawing the next frame brings back whoever belongs in it.
-			for (const a of [...before, ...this.allActors]) a.group.visible = false;
-			this.setEnd(on ? this.filmedFar : farEnd);
+			for (const a of this.allActors) a.group.visible = false;
+			this.setEnd(farEnd);
+			still.restore(poses);
+			for (const [i, a] of present.entries()) dress(a, looks[i]);
 		};
-		swap(true);
-		return () => swap(false);
+	}
+	/** While everyone is swapped out, a way back to the last recording. Call `bringBack` first. */
+	reel(): () => void {
+		const { film, looks } = this;
+		return () => this.show(film, looks);
+	}
+	/** Unpack an older ball. What this gives shows it, while everyone is swapped out. */
+	async unpack(tape: Tape): Promise<() => void> {
+		const frames = await this.tapes.frames(tape);
+		return () => {
+			const cast = this.assemble(tape.cast);
+			const recorder = new Recorder(cast, this.loose);
+			recorder.load(frames, tape.marks);
+			const { moved, far, glass } = tape;
+			if (moved) recorder.moved = { ...moved, actor: cast[moved.who] as Actor };
+			this.show({ recorder, cast, far, glass }, tape.cast);
+		};
+	}
+	private show({ recorder, cast, far, glass }: Film, looks: Look[] = []) {
+		for (const a of this.filmed) a.group.visible = false;
+		this.recorder = recorder;
+		this.filmed = cast;
+		this.filmedFar = far;
+		if (this.glass) this.glass.struck = glass;
+		for (const [i, a] of cast.entries()) dress(a, looks[i]);
+		this.setEnd(far);
+		for (const a of this.extras) if (!cast.includes(a)) a.dispose();
+		this.extras = this.extras.filter((a) => cast.includes(a));
+	}
+	/** Whoever played these parts, with stand-ins for those who have left the ground since. */
+	private assemble(roles: readonly Role[]): Actor[] {
+		const { main, leg } = this.umpires;
+		const here = [...this.present, ...this.extras];
+		return roles.map((r) => {
+			if (r.costume === "umpire") return r.main ? main : leg;
+			const same = (a: Actor) => a.costume === r.costume && a.side === r.side && a.player?.id === r.player?.id;
+			const found = here.find(same);
+			if (found) return found;
+			const a = this.kit.create(r.costume, r.side, r.player);
+			if (r.bat) a.giveBat();
+			a.group.visible = false;
+			this.world.scene.add(a.group);
+			this.extras.push(a);
+			return a;
+		});
 	}
 
 	/** Advance animation. `gdt` is game time, `dt` real time. */
@@ -401,6 +531,7 @@ export class Stage {
 	private spare?: Actor;
 
 	dispose() {
+		this.forget();
 		this.active = undefined;
 		for (const a of this.allActors) a.dispose();
 		this.spare?.dispose();

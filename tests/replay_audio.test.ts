@@ -7,6 +7,7 @@ import {
 	borrow,
 	type EventName,
 	eventTicks,
+	neighbour,
 	Orbit,
 	Playhead,
 	PRESETS,
@@ -16,6 +17,7 @@ import {
 	rampRate,
 } from "../src/game/replayView.ts";
 import { Stage } from "../src/game/stage.ts";
+import { type BallInfo, type Tape, Tapes } from "../src/game/tapes.ts";
 import type { Actor } from "../src/render/players.ts";
 import { RATE, Recorder } from "../src/render/replay.ts";
 import { ROPE_X, ROPE_Z } from "../src/sim/ballistics.ts";
@@ -174,10 +176,17 @@ describe("replay cameras", () => {
 });
 
 /** As much of a player as the recorder needs. */
-const player = () => {
+const player = (id = "", costume = "umpire") => {
 	const group = new THREE.Group();
 	return {
 		group,
+		costume,
+		side: "ind",
+		player: { id },
+		hasBat: costume === "batter",
+		worn: { bare: false, dirt: 0, sweat: 0 },
+		giveBat() {},
+		poseSlack: (f: Float32Array, i: number) => f.fill(0.001, i, i + 3),
 		hidden: false,
 		disposed: false,
 		dispose() {
@@ -203,9 +212,20 @@ function ground() {
 	};
 	const rig = new CameraRig(world as never);
 	const ball = { object: new THREE.Object3D(), streak: true, spin: 38, clearTrail: vi.fn() };
-	const [bowler, out, fresh] = [player(), player(), player()];
+	const [bowler, out, fresh] = [player("bowler", "fielder"), player("out", "batter"), player("fresh", "batter")];
+	const made: ReturnType<typeof player>[] = [];
+	const create = (costume: string, _side: string, p: { id: string }) => {
+		const a = player(p.id, costume);
+		made.push(a);
+		return a;
+	};
 	const stage = Object.assign(Object.create(Stage.prototype) as object, {
-		world,
+		world: { ...world, scene: new THREE.Scene() },
+		kit: { create },
+		tapes: new Tapes(),
+		matters: () => false,
+		looks: [],
+		extras: [],
 		camera: rig,
 		ball,
 		guides: { group: new THREE.Group() },
@@ -225,9 +245,10 @@ function ground() {
 		},
 		recorder: new Recorder([], []),
 	}) as unknown as Stage;
-	const film = (frames: number) => {
-		stage.record();
+	const film = (frames: number, info?: BallInfo) => {
+		stage.record(info);
 		for (let i = 0; i < frames; i++) {
+			if (i === 10) stage.recorder.mark("release");
 			ball.object.position.x = i;
 			bowler.group.position.z = i;
 			out.group.position.z = -i;
@@ -238,7 +259,7 @@ function ground() {
 		(stage as unknown as { batters: Map<string, unknown> }).batters.set("fresh", fresh);
 		stage.setBatters("ind", [{ id: "fresh" }] as never);
 	};
-	return { stage, rig, camera, ball, bowler, out, fresh, focus, film, swapBatter };
+	return { stage, rig, camera, ball, bowler, out, fresh, made, focus, film, swapBatter };
 }
 
 describe("borrowing the stage for a replay", () => {
@@ -328,6 +349,76 @@ describe("borrowing the stage for a replay", () => {
 		stage.record();
 		expect(out.disposed).toBe(true);
 		expect(stage.replayable).toBe(false);
+	});
+});
+
+const ball = (n: number) => ({ innings: 0, ball: n, number: `0.${n + 1}` }) as BallInfo;
+describe("going back to older balls", () => {
+	it("keeps every ball that was bowled, once the next one starts", () => {
+		const { stage, film } = ground();
+		film(60, ball(0));
+		expect([stage.tapes.all.length, stage.last?.ball]).toEqual([0, 0]);
+		film(40, ball(1));
+		// Stopped before it was bowled, so there is nothing to see.
+		film(5, ball(2));
+		film(30, ball(3));
+		expect(stage.tapes.all.map((t) => t.info.ball)).toEqual([0, 1]);
+		expect(stage.last?.ball).toBe(3);
+		stage.forget();
+		expect(stage.tapes.all).toEqual([]);
+		expect(stage.last).toBeUndefined();
+	});
+	it("shows an old ball with whoever was there, then puts everything back", async () => {
+		const { stage, bowler, out, fresh, made, film, swapBatter } = ground();
+		bowler.worn = { bare: true, dirt: 0, sweat: 0 };
+		film(60, ball(0));
+		swapBatter();
+		stage.setEnd(true);
+		bowler.worn = { bare: false, dirt: 0.5, sweat: 0 };
+		film(40, ball(1));
+		expect(out.disposed).toBe(true);
+		const live = stage.recorder;
+		const restore = borrow(stage);
+		const latest = stage.reel();
+		(await stage.unpack(stage.tapes.all[0] as Tape))();
+		expect(stage.farEnd).toBe(false);
+		expect(stage.recorder.duration).toBeCloseTo(59 / RATE);
+		expect(stage.recorder.at("release")).toBeCloseTo(10 / RATE, 1);
+		stage.recorder.pose(0.5);
+		expect(bowler.group.position.z).toBeCloseTo(30, 2);
+		expect(bowler.worn.bare).toBe(true);
+		expect(made.map((a) => [a.player.id, a.costume])).toEqual([["out", "batter"]]);
+		expect(made[0]?.group.position.z).toBeCloseTo(-30, 2);
+		expect(stage.allActors).not.toContain(fresh as unknown as Actor);
+		latest();
+		expect(made[0]?.disposed).toBe(true);
+		expect(stage.allActors).toContain(fresh as unknown as Actor);
+		expect(stage.farEnd).toBe(true);
+		restore();
+		expect(stage.recorder).toBe(live);
+		expect(bowler.group.position.z).toBe(39);
+		expect(bowler.worn).toEqual({ bare: false, dirt: 0.5, sweat: 0 });
+	});
+	it("lets the oldest ordinary balls go first when room runs out", async () => {
+		const tapes = new Tapes();
+		Object.assign(tapes, { room: 1000 });
+		for (let n = 0; n < 6; n++) {
+			const frames = Array.from({ length: 60 }, () => Float32Array.from({ length: 4 }, () => Math.random()));
+			tapes.add({ info: ball(n) } as Tape, frames, new Float32Array(4).fill(0.001), (t) => t.info.ball === 0);
+			await tapes.all.at(-1)?.packed;
+		}
+		const left = tapes.all.map((t) => t.info.ball);
+		expect(left[0]).toBe(0);
+		expect(left.at(-1)).toBe(5);
+		expect(left).not.toContain(1);
+	});
+	it("steps from ball to ball, or from one big moment to the next", () => {
+		const clips = [false, true, false, false, true].map((big) => ({ big }));
+		expect(neighbour(clips, 1, 1, false)).toBe(2);
+		expect(neighbour(clips, 1, 1, true)).toBe(4);
+		expect(neighbour(clips, 4, -1, true)).toBe(1);
+		expect(neighbour(clips, 4, 1, false)).toBeUndefined();
+		expect(neighbour(clips, 1, -1, true)).toBeUndefined();
 	});
 });
 

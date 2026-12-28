@@ -358,7 +358,7 @@ const HOW: [string, [Prompt, string][]][] = [
 		"Any time",
 		[
 			["skip", "Skip replays and cutscenes"],
-			["pause", "Pause, scorecard and settings"],
+			["pause", "Pause, replays, scorecard and settings"],
 		],
 	],
 ];

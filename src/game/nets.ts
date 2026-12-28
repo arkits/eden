@@ -30,7 +30,9 @@ import type { NetsHud } from "../ui/nets.ts";
 import { lens, type Shot, shots } from "./camera.ts";
 import { type BallScene, Director, type MatchOptions } from "./director.ts";
 import type { Action, Input } from "./input.ts";
+import type { Caption } from "./replayView.ts";
 import type { Stage } from "./stage.ts";
+import type { BallInfo } from "./tapes.ts";
 
 // ------------------------------------------------------------------ what to bowl
 
@@ -243,6 +245,12 @@ export class Nets extends Director {
 		}
 	}
 
+	protected override get ballNumber() {
+		return String(this.ballsSeen);
+	}
+	protected override caption({ number }: BallInfo): Caption {
+		return { team: "", over: "", label: number, number: `Ball ${number}`, title: "In the nets", big: false };
+	}
 	private draw() {
 		this.panel.controls(this.session.labels);
 		this.panel.reading(this.session.balls.at(-1), this.session.summary);

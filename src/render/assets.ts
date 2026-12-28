@@ -69,9 +69,11 @@ export class Loader {
 	private done = 0;
 	private total = 0;
 	onProgress?: (fraction: number) => void;
+	readonly phone: boolean;
 
 	/** `shrink` is how many times smaller to make large pictures each way. A phone has copies made for it. */
 	constructor(renderer: THREE.WebGLRenderer, shrink = 1, phone = false) {
+		this.phone = phone;
 		this.packed = new PackedPictures(renderer, shrink, phone);
 		if (shrink > 1) this.small = new SmallPictures(shrink);
 	}

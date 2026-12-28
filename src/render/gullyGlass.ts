@@ -174,18 +174,30 @@ export class GullyGlass {
 		this.damage.visible = false;
 	}
 
+	/** What the last ball broke. */
+	get struck() {
+		return this.hit;
+	}
+	/** Show what another ball broke instead. */
+	set struck(hit) {
+		this.hit = hit;
+		this.damage.visible = false;
+		if (!hit) return;
+		const { target, car, offset } = hit;
+		this.indicators.position.x = offset;
+		this.cracks.rotation.x = car ? -Math.atan(CARS.rake) : 0;
+		this.cracks.scale.setScalar(car ? 0.45 : 1);
+		this.damage.position.copy(target);
+		this.damage.rotation.y = target.z > 0 ? Math.PI : 0;
+	}
+
 	start(e: Boundary, roll: number) {
-		this.hit = windowHit(e, roll);
+		this.struck = windowHit(e, roll);
 		if (!this.hit) return;
 		const { target, time, car } = this.hit;
 		// Give the much shorter run to a windscreen enough time on camera.
 		this.duration = Math.max(car ? 0.48 : 0, time * STRETCH);
 		this.age = -this.duration;
-		this.indicators.position.x = this.hit.offset;
-		this.cracks.rotation.x = car ? -Math.atan(CARS.rake) : 0;
-		this.cracks.scale.setScalar(car ? 0.45 : 1);
-		this.damage.position.copy(target);
-		this.damage.rotation.y = target.z > 0 ? Math.PI : 0;
 		if (car) {
 			const pos = new THREE.Vector3(target.x - Math.sign(target.x) * 1.62, 1.65, Math.sign(target.z) * 19.7);
 			return { pos, look: target.clone().setY(0.88), focus: target, fov: 29 };

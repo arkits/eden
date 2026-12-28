@@ -6,20 +6,26 @@ export const RATE = 60;
 /** Seconds of run-up kept before the ball is released. */
 const LEAD = 1;
 
+/** Someone to show a little to one side of where they were, and as they were `later`, so that a close look agrees with the decision. */
+export interface Moved {
+	actor: Actor;
+	by: THREE.Vector3;
+	later: number;
+}
+
 /** Ring of recorded frames: every bone, every actor, plus loose objects such as the ball and stumps. */
 export class Recorder {
 	private readonly actors: Actor[];
 	private readonly loose: THREE.Object3D[];
 	private readonly stride: number;
-	private readonly frames: Float32Array[] = [];
+	private frames: Float32Array[] = [];
 	private readonly max: number;
 	private clock = 0;
 	private recorded = 0;
 	recording = false;
 	/** Named moments, in recorded seconds. */
 	readonly marks = new Map<string, number>();
-	/** Someone to show a little to one side of where they were, and as they were `later`, so that a close look agrees with the decision. */
-	moved?: { actor: Actor; by: THREE.Vector3; later: number };
+	moved?: Moved;
 
 	constructor(actors: Actor[], loose: THREE.Object3D[], seconds = 14) {
 		this.actors = actors;
@@ -28,8 +34,39 @@ export class Recorder {
 		this.stride = actors.reduce((s, a) => s + a.poseSize, 0) + loose.length * 8;
 	}
 
+	/** Hand over everything recorded, which leaves nothing here. */
+	take() {
+		const { frames } = this;
+		this.stop();
+		const marks = new Map([...this.marks.keys()].map((name) => [name, this.at(name) as number]));
+		this.frames = [];
+		return { frames, marks };
+	}
+	/** Hold a recording made earlier. */
+	load(frames: Float32Array[], marks: ReadonlyMap<string, number>) {
+		this.start();
+		this.stop();
+		this.frames = frames;
+		this.recorded = this.duration;
+		for (const [name, at] of marks) this.marks.set(name, at);
+	}
+	/** How far off each number in a frame may be. See `poseSlack`. */
+	get slack() {
+		const f = new Float32Array(this.stride);
+		let i = 0;
+		for (const a of this.actors) {
+			a.poseSlack(f, i);
+			i += a.poseSize;
+		}
+		for (; i < this.stride; i += 8)
+			f.fill(0.0004, i, i + 3)
+				.fill(0.002, i + 3, i + 7)
+				.fill(0.25, i + 7, i + 8);
+		return f;
+	}
+
 	start() {
-		this.frames.length = 0;
+		this.frames = [];
 		this.marks.clear();
 		this.moved = undefined;
 		this.clock = 0;

@@ -904,6 +904,7 @@ export class Actor {
 	readonly group = new THREE.Group();
 	readonly player?: Player;
 	readonly costume: Costume;
+	readonly side: Side;
 	readonly bones: THREE.Bone[];
 	readonly lefty: boolean;
 	/** Size against the 1.80 m model. */
@@ -994,6 +995,7 @@ export class Actor {
 		this.wear = parts.wear ?? { dirt: { value: 0 }, sweat: { value: 0 } };
 		this.player = parts.player;
 		this.costume = parts.costume;
+		this.side = parts.side;
 		this.capOff(false);
 		this.lefty = (parts.costume === "batter" ? parts.player?.hand : parts.player?.bowl?.arm) === "L";
 		this.bones = bones;
@@ -2016,6 +2018,32 @@ export class Actor {
 		for (let b = 0; b < this.bones.length; b++) (this.bones[b] as THREE.Bone).quaternion.toArray(f, i + 20 + b * 4);
 		f.set(this.muscles.state, i + 20 + this.bones.length * 4);
 	}
+	/** How far off each number in a saved pose may be before anyone could tell, even right up close. */
+	poseSlack(f: Float32Array, i: number) {
+		const bones = i + 20 + this.bones.length * 4;
+		// Metres, then turns: a turn this far off moves a hand at arm's length by half a millimetre.
+		f.fill(0.0007, i, i + 20);
+		f.fill(TURN, i + 20, bones);
+		f[i + 3] = TURN;
+		f.fill(TURN, i + 10, i + 14);
+		// Fingers and cloth have nothing hanging from them to carry the error further out.
+		this.kit.rig.names.forEach((n, b) => {
+			if (!CARRIES.test(n)) f.fill(TURN * 4, i + 20 + b * 4, i + 24 + b * 4);
+		});
+		f.fill(0.004, bones, i + this.poseSize);
+	}
+	/** What a pose leaves out: hat, dirt and sweat. */
+	get worn() {
+		return { bare: this.bare, dirt: this.dirt, sweat: this.sweat };
+	}
+	set worn({ bare, dirt, sweat }) {
+		this.bare = bare;
+		this.wear.dirt.value = dirt;
+		this.wear.sweat.value = sweat;
+	}
+	get hasBat() {
+		return this.bat !== undefined;
+	}
 	/** Redraw a moment `k` of the way between two saved frames. */
 	loadPose(a: Float32Array, b: Float32Array, i: number, k: number) {
 		const L = (j: number) => (a[i + j] as number) + ((b[i + j] as number) - (a[i + j] as number)) * k;
@@ -2092,6 +2120,9 @@ const X = new THREE.Vector3(1, 0, 0);
 const Z = new THREE.Vector3(0, 0, 1);
 const DOWN = new THREE.Vector3(0, -1, 0);
 const SPHERE = new THREE.Sphere();
+const TURN = 1 / 2700;
+/** Bones with others hanging from them, or a whole limb to show it when they are off. */
+const CARRIES = /^(hips|spine|chest|neck|head|thigh|shin|foot|clavicle|upperarm|forearm|hand)/;
 /** Splitting a signed twist in half directly gives opposite skin rotations
  * at +π and -π. Fade the helper through neutral at that ambiguous pose. */
 function sharedTwist(q: Float32Array, bone: number, axis: THREE.Vector3) {

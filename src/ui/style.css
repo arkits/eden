@@ -947,6 +947,7 @@ kbd {
 	padding: 0;
 	background: none;
 	place-items: end stretch;
+	grid-template-columns: minmax(0, 1fr);
 	overflow: hidden;
 	touch-action: none;
 	animation: none;
@@ -958,7 +959,66 @@ kbd {
 .film.bare {
 	cursor: none;
 }
-.film.bare .desk {
+.film.bare :is(.desk, .slate) {
+	display: none;
+}
+/* Which ball it is */
+.film .slate {
+	position: absolute;
+	top: max(calc(var(--u) * 2.4), env(safe-area-inset-top));
+	left: max(calc(var(--u) * 2.4), env(safe-area-inset-left));
+	padding: calc(var(--u) * 0.7) calc(var(--u) * 1.6);
+	background: #07130de0;
+	pointer-events: none;
+}
+.film .slate h2 {
+	font-size: calc(var(--u) * 3);
+	font-weight: 700;
+	line-height: 1.1;
+}
+.film .slate p {
+	font-weight: 600;
+	color: var(--mute);
+}
+/* Every ball, on one line that scrolls */
+.film .overs {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-wrap: nowrap;
+	gap: calc(var(--u) * 1.6);
+	overflow-x: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: none;
+	touch-action: pan-x;
+}
+.film .overs > div {
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 0.4);
+}
+.film .overs span {
+	margin-right: calc(var(--u) * 0.4);
+	font-weight: 600;
+	color: var(--mute);
+	white-space: nowrap;
+}
+.film .overs button {
+	min-width: 34px;
+	padding-inline: calc(var(--u) * 0.6);
+	text-align: center;
+}
+.film .overs button.big:not([aria-pressed="true"]) {
+	box-shadow: inset 0 -3px var(--gold);
+}
+.film .line .opts:not(.overs) {
+	flex: none;
+	flex-wrap: nowrap;
+}
+.film button:disabled {
+	opacity: 0.4;
+}
+.film [hidden] {
 	display: none;
 }
 .film .unhide {
@@ -991,6 +1051,9 @@ kbd {
 }
 .film .desk {
 	display: grid;
+	/* No wider than the screen, however many balls there are. */
+	grid-template-columns: minmax(0, 1fr);
+	min-width: 0;
 	gap: calc(var(--u) * 0.8);
 	padding: calc(var(--u) * 1.2) max(calc(var(--u) * 2.4), env(safe-area-inset-right))
 		max(calc(var(--u) * 1.4), env(safe-area-inset-bottom)) max(calc(var(--u) * 2.4), env(safe-area-inset-left));
