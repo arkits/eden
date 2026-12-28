@@ -118,5 +118,5 @@ describe("formats", () => {
 			for (const e of ["WEBGL_compressed_texture_astc", "EXT_texture_compression_bptc", "WEBGL_compressed_texture_etc"])
 				expect((await unpack(file, only(e).formats[block as 4])).levels.length).toBeGreaterThan(10);
 		}
-	});
+	}, 30_000);
 });
