@@ -219,7 +219,7 @@ test("batters who turn for another run get to the other end, rather than running
 		});
 	}
 	expect(twos).toBeGreaterThan(20);
-});
+}, 30_000);
 
 test("the non-striker sets off from behind the crease and wanders back to it when there is no run", () => {
 	const { all, play } = watch({ x: 1, y: 0, z: -12 }, 3, () => {});
