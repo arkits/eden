@@ -1601,7 +1601,10 @@ export class Actor {
 				kit.legs.stretch(pose, 1, sink, plant, lefty);
 			}
 			kit.arms.grip(pose, lefty, lift);
-		}
+			// The bat stays with the ball while they meet, and the elbows and the head do what they can.
+			if (info.contactPoint) kit.arms.clearHelmet(pose, smoothstep(0.02, 0.1, Math.abs(time - info.events.contact)));
+			else if (this.clip === "bat_bowled") kit.arms.clearHelmet(pose, 1);
+		} else if (this.costume === "batter" && /^bat_(rehearse|stretch)$/.test(this.clip)) kit.arms.clearHelmet(pose, 1);
 		const chase = this.reachAfter(dt);
 		const take = options.receive;
 		if (!take) {

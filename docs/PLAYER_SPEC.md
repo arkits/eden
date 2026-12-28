@@ -166,6 +166,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    `clear.mjs catch_high catch_chest catch_waist catch_low drop_catch catch_run`.
    `node tools/players/motion/dives.mjs` draws the clips under "Dives and leaps from film", then
    `clear.mjs dive_L dive_R keep_take_L keep_take_R catch_slip_L catch_slip_R catch_prone_hold catch_leap catch_leap_back`.
+   `node tools/players/motion/necks.mjs` draws the clips under "Heads, necks and helmets", then
+   `clear.mjs keep_crouch keep_take keep_leg_L keep_leg_R`.
    `node tools/players/motion/gathers.mjs` draws the clips under "From the pick-up to the throw", then `clear.mjs` on all of
    them (`gather_*`). They start and end in other clips, so this comes last, and again after any change to those.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
@@ -346,6 +348,26 @@ round from the way the fielder faces, so `ASIDE` in `src/game/liveplay.ts` has t
   they had met it while the body flew on, which folded the arms.
 - `lie_ball_up` lies straight ahead and a dive lies to the side. `Actor.reface` turns the heading by `ASIDE` as one goes
   into the other, and leaves the body where it is.
+
+### Heads, necks and helmets
+
+Clearing the clothes says nothing about the head, so check it apart, close up and from more than one side.
+
+`touch/necks.mjs` draws these over the clips of the commit named in `necks.mjs`:
+
+- `keep_take`: up out of the crouch only as far as the ball, chest over the knees, chin down behind the gloves, palms to
+  the ball and fingers to the ground. `keep_leg_L/R` come from it.
+- `keep_crouch`: the neck comes forward out of the shoulders and the chin tucks in, with the eyes where they were.
+- `loft_straight` in all its versions, and `scoop`: the left elbow folds under the hands after the ball. It used to go over
+  the head, through the helmet.
+
+A stroke in the game is a blend of versions, with the head turned after the ball, so clean clips are not enough.
+`Arms.clearHelmet` runs on the finished pose of every stroke and of `bat_bowled`, `bat_rehearse` and `bat_stretch`. It
+takes the helmet, grille and neck as three balls: the elbows go round them, both gloves and the bat move off as one, and
+the head leans away from what is left. The gloves and the bat don't move while bat and ball meet.
+
+The tests play every stroke for both hands, to a middling, a low and a high ball, hit and missed. No arm may be more than
+12 mm in, and no joint may snap to get out. They also hold the keeper's neck to 27 degrees back and the palms to the ball.
 
 ### From the pick-up to the throw
 

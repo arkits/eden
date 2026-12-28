@@ -588,6 +588,15 @@ class Chain {
 			.toArray(p.q, 4 * this.tip);
 	}
 
+	/** A point of the limb: 0 to 1 from the shoulder to the elbow, and on to 2 at the wrist. */
+	point(u: number, out: THREE.Vector3) {
+		const { v } = this;
+		out.copy(this.first).applyQuaternion(this.a);
+		if (u <= 1) out.multiplyScalar(u);
+		else out.addScaledVector(v.copy(this.second).applyQuaternion(this.b), u - 1);
+		return out.add(this.start);
+	}
+
 	/** Turn the elbow or knee round the line from shoulder to wrist, towards a direction. */
 	swivel(p: Pose, pole: THREE.Vector3, weight: number) {
 		const { axis, bend, v, r } = this;
@@ -770,6 +779,15 @@ export class Legs {
 	}
 }
 
+/** A helmet with its grille, and the neck under it, as balls: the bone each is on, where from there, and how big. */
+const HELMET = [
+	{ on: "head", at: new THREE.Vector3(0, 0.06, 0), r: 0.13 },
+	{ on: "head", at: new THREE.Vector3(0, 0, 0.065), r: 0.105 },
+	{ on: "neck", at: new THREE.Vector3(0, 0.06, 0.02), r: 0.07 },
+] as const;
+/** Points along an arm from the shoulder, as `Chain.point` counts them, and how thick it is there. */
+const ALONG = [0.45, 0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5, 1.7, 1.85, 2].map((u) => ({ u, r: u < 1 ? 0.055 : 0.045 }));
+
 /** Radians the thumb turns out of the way of whatever is under a flat hand. */
 const SPREAD = 0.7;
 /** Where a hand rests, in the clip's own space. */
@@ -794,9 +812,18 @@ export class Arms {
 	private readonly v = V();
 	private readonly delta = V();
 	private readonly other = V();
+	private readonly neck: number;
+	private readonly head: number;
+	private readonly balls = HELMET.map(() => V());
+	private readonly pushes = [
+		{ elbow: V(), hand: V() },
+		{ elbow: V(), hand: V() },
+	];
 
 	constructor(rig: Rig) {
 		this.rig = rig;
+		this.neck = rig.names.indexOf("neck");
+		this.head = rig.names.indexOf("head");
 		this.spine = ["spine", "spine2", "chest"].map((n) => rig.names.indexOf(n));
 		this.arms = ["L", "R"].map((s) => new Chain(rig, s, ["upperarm", "forearm", "hand"]));
 		this.socket = rig.rest[rig.names.indexOf("socket_ball")];
@@ -859,6 +886,106 @@ export class Arms {
 		}
 		top.move(p, delta);
 		bottom.move(p, delta.add(other));
+	}
+
+	/** Where the balls of the helmet are, with the arms as last read. */
+	private helmet(p: Pose) {
+		const { rig, q, v, delta, balls } = this;
+		// As far as the bottom of the neck, then up to the skull.
+		delta.copy(rig.rest[this.neck]).applyQuaternion(this.body).add(this.chest);
+		q.fromArray(p.q, 4 * this.neck).premultiply(this.body);
+		for (const [i, { on, at }] of HELMET.entries()) if (on === "neck") balls[i].copy(at).applyQuaternion(q).add(delta);
+		delta.add(v.copy(rig.rest[this.head]).applyQuaternion(q));
+		q.multiply(R().fromArray(p.q, 4 * this.head));
+		for (const [i, { on, at }] of HELMET.entries()) if (on === "head") balls[i].copy(at).applyQuaternion(q).add(delta);
+	}
+
+	/** How deep the arms are in the helmet or the neck, in metres. */
+	inHelmet(p: Pose) {
+		this.read(p);
+		this.helmet(p);
+		let deep = 0;
+		for (const arm of this.arms)
+			for (const { u, r } of ALONG) {
+				arm.point(u, this.v);
+				for (const [i, ball] of this.balls.entries()) deep = Math.max(deep, HELMET[i].r + r - this.v.distanceTo(ball));
+			}
+		return deep;
+	}
+
+	/**
+	 * Keep a batter's arms out of their helmet and neck: the elbows go round, both gloves and the bat move off as one by
+	 * `free` of what they should, and the head leans away from what is left.
+	 */
+	clearHelmet(p: Pose, free: number) {
+		const { v, delta, other, pushes } = this;
+		for (let pass = 0; pass < 14; pass++) {
+			this.read(p);
+			this.helmet(p);
+			let deepest = 0;
+			for (const [k, arm] of this.arms.entries()) {
+				const push = pushes[k];
+				push.elbow.set(0, 0, 0);
+				push.hand.set(0, 0, 0);
+				for (const { u, r } of ALONG) {
+					arm.point(u, v);
+					for (const [i, ball] of this.balls.entries()) {
+						other.subVectors(v, ball);
+						const d = other.length();
+						const deep = HELMET[i].r + r - d;
+						if (deep <= 0 || d < 1e-4) continue;
+						deepest = Math.max(deepest, deep);
+						other.multiplyScalar(deep / d);
+						// Whichever joint is nearer has the more of it to do.
+						const share = u <= 1 ? 0 : u - 1;
+						other.multiplyScalar(1 - share);
+						if (other.lengthSq() > push.elbow.lengthSq()) push.elbow.copy(other);
+						other.multiplyScalar(share < 1 ? (share + 0.35) / (1 - share) : 0);
+						if (share === 1) other.subVectors(v, ball).multiplyScalar(deep / d);
+						if (other.lengthSq() > push.hand.lengthSq()) push.hand.copy(other);
+					}
+				}
+			}
+			if (deepest < 1e-3) return;
+			// The head gives way to the arms as they are, a little at a time.
+			other.set(0, 0, 0);
+			for (const { elbow, hand } of pushes) other.sub(elbow.lengthSq() > hand.lengthSq() ? elbow : hand);
+			this.leanHead(p, other.multiplyScalar(0.35));
+			delta
+				.copy(pushes[0].hand)
+				.add(pushes[1].hand)
+				.multiplyScalar(0.8 * free);
+			for (let i = 0; i < 3; i++) for (const arm of this.arms) arm.limit(delta);
+			for (const [k, arm] of this.arms.entries()) {
+				arm.move(p, other.copy(delta));
+				const { elbow } = pushes[k];
+				if (elbow.lengthSq() < 1e-8) continue;
+				// Round the line from the shoulder to the wrist, which leaves the glove where it is.
+				arm.point(1, v).sub(arm.start).addScaledVector(elbow, 1.2);
+				arm.swivel(p, v, 1);
+			}
+		}
+	}
+
+	/** Lean the neck so that the head goes over by `by`, with the eyes kept where they were. */
+	private leanHead(p: Pose, by: THREE.Vector3) {
+		if (by.lengthSq() < 1e-8) return;
+		const { q, v, body } = this;
+		const up = this.balls[0].clone();
+		up.sub(v.copy(this.rig.rest[this.neck]).applyQuaternion(body).add(this.chest));
+		const to = up.clone().add(by.clampLength(0, 0.03));
+		const lean = R().setFromUnitVectors(up.normalize(), to.normalize());
+		const neck = q.fromArray(p.q, 4 * this.neck).premultiply(body);
+		const head = R()
+			.fromArray(p.q, 4 * this.head)
+			.premultiply(neck);
+		neck.premultiply(lean);
+		neck
+			.clone()
+			.invert()
+			.multiply(head)
+			.toArray(p.q, 4 * this.head);
+		neck.premultiply(R().copy(body).invert()).toArray(p.q, 4 * this.neck);
 	}
 
 	private readPockets(p: Pose) {

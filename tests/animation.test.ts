@@ -3512,3 +3512,108 @@ it("gets the keeper down from standing without a jolt", () => {
 	expect(fastest).toBeLessThan(3.2);
 	expect(at.setFromMatrixPosition(tracked[0].matrixWorld).y).toBeLessThan(0.75);
 });
+
+// Metres an arm may sink into the helmet, its grille or the neck, which are measured as balls a little bigger than they are.
+const GRAZE = 0.012;
+it.each(["R", "L"])("keeps the arms out of the batter's helmet and neck in every stroke (%s)", (hand) => {
+	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+	const pose = (a as unknown as { pose: Parameters<Arms["inHelmet"]>[0] }).pose;
+	const bad: string[] = [];
+	for (const [name, c] of Object.entries(info)) {
+		if (!c.contactPoint || name.includes("__")) continue;
+		// Hit, or missed and gone through to the keeper.
+		for (const [side, up] of [
+			[0, 0],
+			[-0.25, -0.35],
+			[0.25, 0.4],
+		])
+			for (const gone of [-9, 12]) {
+				a.place(0, 0, 0);
+				a.play("bat_trigger", { fade: 0, from: 0.48, travel: false });
+				a.update(1 / 60);
+				const [x, y] = [c.contactPoint[0] + side, c.contactPoint[1] + up];
+				a.play(name, { fade: 0.13, stroke: { height: Math.max(0.1, y), line: x, step: new THREE.Vector3() } });
+				let [deep, when] = [0, 0];
+				const joints = ["forearm_L", "forearm_R", "hand_L", "hand_R", "head"].map((n) => a.bones[names.indexOf(n)]);
+				const was = joints.map(() => new THREE.Vector3());
+				while (!a.done) {
+					const k = a.time - c.events.contact;
+					a.watch = new THREE.Vector3(x, Math.max(0.1, y), (c.contactPoint[2] as number) + k * (k > 0 ? gone : -30));
+					a.update(1 / 60);
+					const d = kit.arms.inHelmet(pose);
+					if (d > deep) [deep, when] = [d, a.time];
+					a.group.updateMatrixWorld(true);
+					for (const [i, j] of joints.entries()) {
+						const at = j.getWorldPosition(new THREE.Vector3());
+						// Clear of it without a snap: no more than the quickest hands in the clips themselves.
+						const jump = at.distanceTo(was[i]);
+						if (a.time > 0.05 && jump > (i < 2 ? 0.18 : i < 4 ? 0.33 : 0.08))
+							bad.push(`${name} ${side} ${gone}: ${j.name} jumps ${jump.toFixed(2)} m at ${a.time.toFixed(2)}`);
+						was[i].copy(at);
+					}
+				}
+				if (deep > GRAZE) bad.push(`${name} ${side} ${gone}: ${(deep * 1000).toFixed(0)} mm at ${when.toFixed(2)}`);
+			}
+	}
+	expect(bad).toEqual([]);
+});
+
+it.each(["bat_rehearse", "bat_stretch", "bat_bowled"])(
+	"keeps the arms out of the batter's helmet between balls in %s",
+	(name) => {
+		const a = actor("batter", players[0]);
+		const pose = (a as unknown as { pose: Parameters<Arms["inHelmet"]>[0] }).pose;
+		a.play(name, { fade: 0 });
+		let deep = 0;
+		for (let t = 0; t < info[name].duration; t += 1 / 60) {
+			a.update(1 / 60);
+			deep = Math.max(deep, kit.arms.inHelmet(pose));
+		}
+		expect(deep).toBeLessThan(GRAZE);
+	},
+);
+
+it.each(["keep_crouch", "keep_take", "keep_leg_L", "keep_leg_R"])(
+	"carries the keeper's head on a natural neck in %s",
+	(name) => {
+		const a = actor("keeper", players[1]);
+		const up = new THREE.Vector3();
+		const [neck, head] = ["neck", "head"].map((n) => a.bones[names.indexOf(n)]);
+		a.play(name, { fade: 0, travel: false });
+		let [back, tilt] = [0, 0];
+		for (let t = 0; t < info[name].duration; t += 1 / 60) {
+			a.update(1 / 60);
+			// How far the neck leans back out of the shoulders, and the head over to one side.
+			up.set(0, 1, 0).applyQuaternion(neck.quaternion);
+			back = Math.max(back, Math.atan2(-up.z, up.y));
+			a.group.updateMatrixWorld(true);
+			up.set(1, 0, 0).transformDirection(head.matrixWorld);
+			tilt = Math.max(tilt, Math.abs(Math.asin(up.y)));
+		}
+		// It was 40 to 46 degrees back and up to 20 over, which showed as a long bare throat.
+		expect(THREE.MathUtils.radToDeg(back)).toBeLessThan(27);
+		expect(THREE.MathUtils.radToDeg(tilt)).toBeLessThan(12);
+	},
+);
+
+it.each(["keep_take", "keep_leg_L", "keep_leg_R"])("has the keeper's palms round the ball in %s", (name) => {
+	const a = actor("keeper", players[1]);
+	const { grab } = info[name].events;
+	a.play(name, { fade: 0, from: grab, travel: false });
+	a.update(1 / 600);
+	a.group.updateMatrixWorld(true);
+	const point = (n: string) => a.bones[names.indexOf(n)].getWorldPosition(new THREE.Vector3());
+	const faces = ["L", "R"].map((side) => {
+		const fingers = point(`middle_01_${side}`).sub(point(`hand_${side}`));
+		const across = point(`pinky_01_${side}`).sub(point(`index_01_${side}`));
+		return across
+			.cross(fingers)
+			.normalize()
+			.multiplyScalar(side === "L" ? 1 : -1);
+	});
+	// The ball comes from down the pitch, and lies in them, not on the backs of the gloves.
+	for (const f of faces) {
+		expect(f.z).toBeGreaterThan(0.6);
+		expect(f.y).toBeGreaterThan(0.2);
+	}
+});
