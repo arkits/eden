@@ -100,6 +100,19 @@ function shirt(v: THREE.Vector3) {
 	v.y += 0.025 * hem;
 	v.x += 0.041 * x * hem;
 	v.z += z * hem * 0.17;
+	// Bridge the hollow above the waist instead of tracing the waistband
+	// through the stomach. The front falls smoothly into the lower folds.
+	v.z += 0.012 * Math.exp(-(((y - 1.16) / 0.056) ** 2)) * smoothstep(0.08, 0.17, z);
+	if (v.y < 1.2) {
+		// Ease the surplus cloth back into the belt. The back has more
+		// to take in, with loose, slightly skewed gathers at the sides.
+		const a = Math.atan2(x, z);
+		const tuck = smoothstep(1.068, 1.003, v.y);
+		const folds = smoothstep(1.19, 1.07, v.y) * smoothstep(1.004, 1.055, v.y) * smoothstep(0.03, 0.13, Math.abs(x));
+		const gather = folds * (0.016 * Math.sin(14 * a + 12 * y) + 0.009 * Math.sin(23 * a - 17 * y));
+		v.x *= 1 + gather - 0.064 * tuck;
+		v.z *= 1 + gather - (0.054 + 0.107 * smoothstep(0, -0.09, z)) * tuck;
+	}
 	return v;
 }
 

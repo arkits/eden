@@ -63,7 +63,7 @@ export function longSleeves(shirt: THREE.BufferGeometry, rig: Rig, inverses: THR
 		const start = panel.position.length / 3;
 		const rows = [26, 15, 9][level];
 		const cuff = rig.rest[wrist].length() - 0.051;
-		for (let row = 0; row <= rows + 5; row++) {
+		for (let row = 0; row <= rows + 7; row++) {
 			const t = Math.min(1, row / rows);
 			const length = -0.046 + (cuff + 0.046) * t;
 			const turn = smoothstep(-0.048, 0.039, length);
@@ -74,24 +74,26 @@ export function longSleeves(shirt: THREE.BufferGeometry, rig: Rig, inverses: THR
 			const out = across.clone().addScaledVector(d, -across.dot(d)).normalize();
 			const front = out.clone().cross(d);
 			const distance = row - rows;
-			const radius = 0.066 - 0.014 * t - 0.003 * t ** 4;
+			const radius = 0.066 - 0.016 * t - 0.004 * t ** 4;
 			for (const [k, i] of ring.entries()) {
 				const u = uv.getX(i);
 				const a = ((u - (sign === 1 ? 0.25 : 0.75)) / 0.48) * Math.PI * 2;
 				const radial = out.clone().multiplyScalar(Math.cos(a)).addScaledVector(front, Math.sin(a));
-				const pleat = (Math.sin(6 * a + 3 * t) + 0.56 * Math.sin(9 * a - t * 2)) * (0.0008 + 0.0015 * t);
+				const pleat = (Math.sin(6 * a + 3 * t) + 0.56 * Math.sin(9 * a - t * 2)) * (0.0009 + 0.0024 * t);
 				const folds =
-					0.0028 *
+					0.0037 *
 					Math.sin(23 * t + 3 * Math.cos(a) + sign * 0.47 + 3 * Math.sin(6 * t + a)) *
 					(0.16 + 0.84 * Math.sin(2 * a + t) ** 2);
 				const v = center.clone().addScaledVector(radial, radius + pleat + folds);
 				if (distance > 0) {
 					const [reach, r] = [
-						[0.004, 0.046],
-						[0.005, 0.047],
-						[0.05, 0.044],
-						[0.051, 0.041],
-						[0.043, 0.04],
+						[0.003, 0.041],
+						[0.004, 0.043],
+						[0.006, 0.043],
+						[0.048, 0.038],
+						[0.05, 0.038],
+						[0.051, 0.036],
+						[0.042, 0.035],
 					][distance - 1];
 					v.copy(center).addScaledVector(axis, reach).addScaledVector(radial, r);
 				}
@@ -114,7 +116,7 @@ export function longSleeves(shirt: THREE.BufferGeometry, rig: Rig, inverses: THR
 				panel.vertex(
 					v,
 					k / (ring.length - 1),
-					distance > 0 ? 0.9 + distance * 0.016 : 0.69 + 0.146 * t,
+					distance > 0 ? 0.9 + distance * 0.009 : 0.69 + 0.146 * t,
 					bones,
 					weights,
 				);
