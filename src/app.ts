@@ -396,7 +396,7 @@ class App {
 		await this.prepare(venue, sides, time);
 		const stage = this.stage as Stage;
 		const human = event ? event.human : back ? back.human : s.spectate ? undefined : s.team;
-		const hud = new Hud(this.ui, (a) => this.input.emit(a), event?.mode === "scenario" ? "challenge" : "match");
+		const hud = new Hud(this.ui, (a) => this.input.emit(a), event?.mode === "scenario" ? "challenge" : "match", sides);
 		hud.visible(false);
 		void this.audio.preload(linesFor(venue, sides));
 		void this.audio.enterGround();

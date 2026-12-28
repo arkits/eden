@@ -1,4 +1,5 @@
 import { type Group, groupOf, LEAGUES, TEAMS, type TeamId } from "../data/teams.ts";
+import { crest } from "./crest.ts";
 import { h } from "./dom.ts";
 import { picture, point } from "./modes.ts";
 
@@ -47,6 +48,7 @@ export function teamPicker(start: TeamId, pick: (id: TeamId) => void, exclude?: 
 						onpointerenter: point,
 					},
 					h("img", { src: picture(t.id), alt: "" }),
+					crest(t.id),
 					h("span", null, h("b", null, t.name), h("small", null, `Captain ${t.players.find((p) => p.captain)?.name}`)),
 				),
 			),

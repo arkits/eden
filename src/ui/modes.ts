@@ -30,6 +30,7 @@ import {
 	type Tournament,
 	type TournamentSize,
 } from "../sim/tournament.ts";
+import { crest, fixture } from "./crest.ts";
 import { h } from "./dom.ts";
 import { options, type Settings } from "./settings.ts";
 import { teamPicker } from "./teams.ts";
@@ -118,7 +119,7 @@ export function modeScreens({ settings: s, set, step, begin, home }: Host) {
 				"div",
 				{ class: `team-${id} ${id === x.human ? "you" : ""}` },
 				h("i"),
-				h("span", null, TEAMS[id].name),
+				h("span", null, crest(id), TEAMS[id].name),
 				h("small", null, overs),
 				h("b", null, runs),
 			);
@@ -315,7 +316,7 @@ export function modeScreens({ settings: s, set, step, begin, home }: Host) {
 				h(
 					"div",
 					{ class: "form" },
-					h("h3", { class: "fixture" }, `You play as ${TEAMS[human].name}`),
+					h("h3", { class: "fixture" }, crest(human), `You play as ${TEAMS[human].name}`),
 					h("p", { class: "lede" }, "Everyone plays everyone once. The top four go through to the semi-finals."),
 					options<TournamentSize>(
 						"Teams",
@@ -366,7 +367,7 @@ export function modeScreens({ settings: s, set, step, begin, home }: Host) {
 			"div",
 			{ class: `team-${id} ${cls} ${id === t.human ? "you" : ""}` },
 			h("i"),
-			h("span", null, TEAMS[id].name),
+			h("span", null, crest(id), TEAMS[id].name),
 			score && h("b", null, `${score.runs}/${score.wickets}`),
 		);
 	};
@@ -418,7 +419,7 @@ export function modeScreens({ settings: s, set, step, begin, home }: Host) {
 									class: `team-${r.team} ${r.team === t.human ? "you" : ""} ${k === QUALIFIERS - 1 && rows.length > QUALIFIERS ? "cut" : ""}`,
 								},
 								h("td", null, k + 1),
-								h("td", null, TEAMS[r.team].name),
+								h("td", null, crest(r.team), TEAMS[r.team].name),
 								...[r.played, r.won, r.lost, nrrText(r.nrr)].map((v) => h("td", null, v)),
 								h("td", null, h("b", null, r.points)),
 							),
@@ -445,7 +446,7 @@ export function modeScreens({ settings: s, set, step, begin, home }: Host) {
 								"span",
 								null,
 								h("small", { class: "where" }, where(next.venue, next.time)),
-								h("b", null, `${TEAMS[next.sides[0]].name} v ${TEAMS[next.sides[1]].name}`),
+								h("b", null, fixture(...next.sides)),
 								h("small", null, t.match ? `In progress. ${t.match.summary}` : `${t.overs} overs a side`),
 							),
 						),
@@ -513,6 +514,7 @@ export function modeScreens({ settings: s, set, step, begin, home }: Host) {
 						h(
 							"button",
 							{ type: "button", class: `change team-${s.team}`, onclick: () => batFor(enclosed) },
+							crest(s.team),
 							TEAMS[s.team].name,
 							h("small", null, "Change"),
 						),

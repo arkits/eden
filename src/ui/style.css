@@ -214,6 +214,25 @@ button {
 	padding-left: calc(var(--u) * 1.8);
 	border-left: calc(var(--u) * 0.7) solid var(--t2);
 }
+.crest {
+	width: 1.18em;
+	height: 1.18em;
+	vertical-align: -0.19em;
+	margin-right: 0.32em;
+	object-fit: contain;
+	filter: drop-shadow(0 1px 2px #0005);
+}
+.bug .total .crest {
+	width: calc(var(--u) * 4.6);
+	height: calc(var(--u) * 4.6);
+	margin: 0 0 0 calc(var(--u) * -0.8);
+}
+.bug .bowl .crest {
+	vertical-align: -0.23em;
+}
+.bug .bowl p:has(.crest) {
+	align-items: center;
+}
 .bug .total b {
 	font-size: calc(var(--u) * 4.4);
 	font-weight: 800;
@@ -629,6 +648,54 @@ button {
 	font-size: calc(var(--u) * 3);
 	font-weight: 600;
 	transform: skewX(16deg);
+}
+.wipe .club {
+	background:
+		radial-gradient(circle, #070d21 0 22vmin, transparent 62vmin),
+		repeating-radial-gradient(
+			circle,
+			transparent 0 41vmin,
+			#fff2 41.15vmin,
+			transparent 41.4vmin 42vmin,
+			#fff1 42.15vmin,
+			transparent 42.4vmin 52vmin
+		),
+		repeating-linear-gradient(105deg, #ffffff06, transparent 3px 9px),
+		linear-gradient(110deg, #04071c 26%, var(--t) 54%, #04071c 76%);
+	box-shadow:
+		inset 1.2vmin 0 #0b1334,
+		inset -1.2vmin 0 #0b1334,
+		inset 1.5vmin 0 var(--t2),
+		inset -1.5vmin 0 var(--t2);
+}
+.wipe .club section {
+	display: grid;
+	justify-items: center;
+	transform: skewX(16deg);
+}
+.wipe .club :is(canvas, .crest) {
+	width: 84vmin;
+	height: 84vmin;
+}
+.wipe .club :is(b, span) {
+	transform: none;
+}
+.wipe .club .crest {
+	padding: 14vmin;
+	margin: 0;
+}
+.wipe .club b {
+	font-size: 4.7vmin;
+	letter-spacing: 0.08em;
+	color: var(--t2);
+}
+.wipe .club span {
+	font-size: 4.8vmin;
+	font-weight: 800;
+	text-transform: uppercase;
+	font-style: italic;
+	letter-spacing: 0.03em;
+	text-shadow: 0 2px 6px #0009;
 }
 .replay {
 	position: absolute;
@@ -1961,6 +2028,19 @@ kbd {
 .choices.pair .tile img {
 	height: 90%;
 }
+.choices .tile .crest {
+	inset: auto auto calc(var(--plate) + 3%) 5%;
+	width: 32%;
+	height: min(36%, calc(100% - var(--plate) - 6%));
+	object-fit: contain;
+	object-position: left bottom;
+	filter: drop-shadow(0 2px 4px #000b);
+}
+.club-name {
+	display: inline-block;
+	max-width: 100%;
+	font-weight: inherit;
+}
 .fixture {
 	font-size: calc(var(--u) * 3.5);
 	color: var(--gold);
@@ -1975,7 +2055,7 @@ kbd {
 	padding: calc(var(--u) * 11) 0 0;
 	background: var(--ink-2);
 }
-.tile img {
+.tile > img {
 	position: absolute;
 	inset: 0;
 	width: 100%;
@@ -2671,6 +2751,10 @@ kbd {
 	font-weight: 800;
 	font-size: calc(var(--u) * 2.8);
 }
+.change .crest {
+	align-self: center;
+	margin-right: 0;
+}
 .change small {
 	font-weight: 600;
 	font-size: calc(var(--u) * 1.9);
@@ -2770,6 +2854,16 @@ kbd {
 .versus section + section {
 	text-align: right;
 	animation-name: slide-r;
+}
+.versus .crest {
+	float: left;
+	width: min(11vw, 13vmin);
+	height: min(11vw, 13vmin);
+	margin-right: 2vmin;
+}
+.versus section + section .crest {
+	float: right;
+	margin: 0 0 0 2vmin;
 }
 .versus h2 {
 	font-weight: 800;

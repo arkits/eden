@@ -6,6 +6,7 @@ import { desktop, load } from "../platform.ts";
 import { ACHIEVEMENTS, type Career } from "../profile.ts";
 import type { SavedMatch } from "../sim/savegame.ts";
 import { carousel } from "./carousel.ts";
+import { fixture } from "./crest.ts";
 import { h } from "./dom.ts";
 import { type Child, type Destination, face, groundPicture, modeScreens, picture, point, type Start } from "./modes.ts";
 import { key, padBar } from "./prompts.ts";
@@ -231,7 +232,7 @@ export function titleScreen(
 					h(
 						"div",
 						{ class: "form" },
-						h("h3", { class: "fixture" }, `${TEAMS[s.team].name} v ${TEAMS[s.opponent].name}`),
+						h("h3", { class: "fixture" }, fixture(s.team, s.opponent)),
 						options<TimeOfDay>(
 							"Time of day",
 							[

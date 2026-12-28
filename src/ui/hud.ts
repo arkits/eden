@@ -10,9 +10,11 @@ import type { VariationInfo } from "../sim/delivery.ts";
 import type { Sound } from "../sim/reviews.ts";
 import { type BatterCard, type BowlerCard, type Innings, type Match, oversText } from "../sim/rules.ts";
 import { CHART_VIEWS, type ChartView, chartView, wagonPanel } from "./charts.ts";
+import { crest } from "./crest.ts";
 import { h } from "./dom.ts";
 import { type FieldEdit, FieldEditor } from "./fieldEditor.ts";
 import { key, padBar } from "./prompts.ts";
+import { Stinger } from "./stinger.ts";
 
 export const howOut = (b: BatterCard): string => {
 	if (!b.out) return b.in ? "not out" : "";
@@ -70,13 +72,15 @@ export class Hud {
 	});
 	protected readonly emit: (a: Action) => void;
 	private readonly mode: HudMode;
+	private readonly stinger?: Stinger;
 	/** The call for a run on screen, if there is one. */
 	private cued?: string;
 	/** Every ball of the match being shown, for the charts. */
 	analytics?: Analytics;
 	alley = false;
 
-	constructor(root: HTMLElement, emit: (a: Action) => void, mode: HudMode = "match") {
+	constructor(root: HTMLElement, emit: (a: Action) => void, mode: HudMode = "match", sides?: readonly TeamId[]) {
+		if (sides) this.stinger = new Stinger(sides);
 		this.root = root;
 		this.emit = emit;
 		this.mode = mode;
@@ -136,6 +140,7 @@ export class Hud {
 			h(
 				"div",
 				{ class: `total team-${i.batting}` },
+				crest(i.batting),
 				h("span", { class: "code" }, team.code),
 				h("b", null, `${i.runs}/${i.wickets}`),
 				h(
@@ -152,7 +157,7 @@ export class Hud {
 				h(
 					"p",
 					null,
-					h("span", null, bowler ? bowler.player.short : TEAMS[i.bowling].name),
+					h("span", null, crest(i.bowling), bowler ? bowler.player.short : TEAMS[i.bowling].name),
 					bowler && h("b", null, `${figures(bowler)} (${oversText(bowler.balls)})`),
 				),
 				h(
@@ -210,10 +215,13 @@ export class Hud {
 		);
 	}
 	lower(team: TeamId, title: string, sub: string, stats: Stat[] = [], seconds = 5) {
+		// Keep neutral captions (the venue or the umpire's decision) unbranded.
+		const side = TEAMS[team];
+		const branded = stats.length > 0 || title.includes(side.name) || side.players.some((p) => p.name === title);
 		const el = h(
 			"div",
 			{ class: `lower team-${team}` },
-			h("header", null, h("h3", null, title), h("p", null, sub)),
+			h("header", null, h("h3", null, branded && crest(team), title), h("p", null, sub)),
 			stats.length > 0 &&
 				h("div", { class: "stats" }, ...stats.map((s) => h("div", null, h("b", null, s.value), s.label))),
 		);
@@ -300,7 +308,15 @@ export class Hud {
 
 	/** Streaks of light, then a card that fills the picture from 0.3 to 0.6 seconds. Cut behind it. */
 	wipe(team: TeamId) {
-		const card = h("div", null, h("b", null, "Eden"), h("span", null, TEAMS[team].name));
+		const mark = crest(team);
+		const calm =
+			document.documentElement.classList.contains("calm") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+		const insert = mark && !calm ? this.stinger?.play(team) : undefined;
+		const brand = h("b", null, "Eden");
+		const name = h("span", null, TEAMS[team].name);
+		const card = mark
+			? h("div", { class: "club" }, h("section", null, brand, insert ?? mark, name))
+			: h("div", null, brand, name);
 		this.show("wipe", h("div", { class: `wipe team-${team}` }, h("i"), h("i"), h("i"), card), 1);
 	}
 	/** The commentator's words, for anyone playing with captions on. */
@@ -589,7 +605,7 @@ export class Hud {
 	}
 	versus(a: TeamId, b: TeamId, line: string) {
 		const side = (id: TeamId, text: string) =>
-			h("section", { class: `team-${id}` }, h("h2", null, TEAMS[id].name), h("p", null, text));
+			h("section", { class: `team-${id}` }, crest(id), h("h2", null, TEAMS[id].name), h("p", null, text));
 		const cap = (id: TeamId) => `Captain ${TEAMS[id].players.find((p) => p.captain)?.name ?? ""}`;
 		// Club names run to three words. Both sides shrink together, so that neither looks more important.
 		const long = [a, b].some((id) => TEAMS[id].name.length > 14);
@@ -785,7 +801,7 @@ export class Hud {
 						h(
 							"header",
 							null,
-							h("h2", null, o.title ?? TEAMS[i.batting].name),
+							h("h2", null, crest((o.title && m.result?.winner) || i.batting), o.title ?? TEAMS[i.batting].name),
 							h(
 								"b",
 								null,
@@ -866,6 +882,7 @@ export class Hud {
 		this.drawRadar(undefined);
 	}
 	dispose() {
+		this.stinger?.dispose();
 		this.clear();
 		this.root.replaceChildren();
 	}
