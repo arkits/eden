@@ -102,6 +102,8 @@ const GATHERS: Record<string, { name: string; at: number }> = {
 	pickup_still: { name: "still", at: 0.04 },
 	catch_low: { name: "low", at: 0.04 },
 	catch_high: { name: "high", at: 0.04 },
+	catch_chest: { name: "chest", at: 0.04 },
+	catch_waist: { name: "waist", at: 0.04 },
 	keep_take: { name: "keep", at: 0.04 },
 	slide_stop: { name: "slide", at: 0.24 },
 	dive_L: { name: "dive_L", at: 0.5 },
@@ -373,12 +375,25 @@ export class LivePlay {
 			const how = e.type === "drop" ? "drop" : e.how;
 			s.actor.grasp(this.stage.ball.position, how === "juggle" ? 0.75 : how === "drop" ? 0.55 : 0.4);
 			if (s.act) s.act.spilled = how;
+			if (s.act && how === "drop") this.spill(s, s.act);
 			if (e.fielder.plan?.again) s.act = undefined;
 			if (how === "drop") {
 				this.culprit = s;
 				this.dismay(s);
 			}
 		}
+	}
+
+	/** Out it pops: a body that was giving with the ball goes down after it instead. */
+	private spill({ actor }: State, act: Act) {
+		if (!/^catch_(high|chest|waist)$/.test(act.clip) || actor.clip !== act.clip) return;
+		act.clip = "drop_catch";
+		act.grab = 0;
+		act.landed = this.play.t;
+		act.heading = actor.heading;
+		act.root.set(0, 0, 0);
+		act.to.copy(actor.group.position);
+		actor.play("drop_catch", { fade: 0.14, travel: false });
 	}
 
 	/** A catch goes down: those nearby can hardly believe it. */
@@ -442,8 +457,10 @@ export class LivePlay {
 		const left = dx * Math.cos(toBall) - dz * Math.sin(toBall);
 		const keeper = f.role === "keeper";
 		// Juggled: stay in the same shape, hands up, and go again.
-		const again = plan.again && /^(catch_(high|low)|keep_take)$/.test(actor.clip);
-		const high = plan.height > 1.58;
+		const again = plan.again && /^(catch_(high|chest|waist|low)|keep_take)$/.test(actor.clip);
+		const takes = plan.height > 0.6 || plan.act === "take";
+		const v = play.velocity();
+		const flat = Math.hypot(v.x, v.z) > Math.abs(v.y - 9.81 * T);
 		const leaps = this.leaps(s);
 		const parry = plan.act === "ropeLeap" || (plan.act === "parry" && plan.height > 1.9);
 		let heading = moving ? line : toBall;
@@ -474,11 +491,12 @@ export class LivePlay {
 		} else if (plan.act === "catchLow" && !plan.again && plan.height < 0.45 && !keeper) {
 			clip = "catch_scoop";
 			heading = toBall;
-		} else if (high) clip = "catch_high";
+		} else if (plan.height > (moving ? 1.58 : flat ? 1.72 : 1.55)) clip = "catch_high";
 		else if (plan.height > 1.09 && moving) clip = "catch_run";
-		else if (plan.height > 1.28) clip = "catch_high";
-		else if (plan.height > 0.6 || plan.act === "take") clip = "keep_take";
-		else clip = "catch_low";
+		else if (keeper) clip = plan.height > 1.28 ? "catch_high" : takes ? "keep_take" : "catch_low";
+		// Fingers up if they can get them behind the ball. Under one that drops steeply they need more height for it.
+		else if (plan.height > (flat ? 1.05 : 1.2)) clip = "catch_chest";
+		else clip = takes ? "catch_waist" : "catch_low";
 		if (again) [clip, heading] = [actor.clip, actor.heading];
 		// Back from over the rope: they are inside it by now, and turn round to the ball.
 		else if (f.goal && /^(pickup|catch)/.test(plan.act)) {
@@ -511,7 +529,7 @@ export class LivePlay {
 		const most = T * clamp(v0.length() + 7 * T + (plan.act === "dive" || plan.act === "ropeDive" ? 2.5 : 0), 1.6, 8.6);
 		const gap = to.clone().sub(pos);
 		if (gap.length() > most) to.copy(pos).addScaledVector(gap.normalize(), most);
-		const standing = /^(keep_take|catch_low|catch_high|pickup_still)$/.test(clip);
+		const standing = /^(keep_take|catch_(high|chest|waist|low)|pickup_still)$/.test(clip);
 		actor.play(clip, {
 			from,
 			fade: Math.min(0.16, T * 0.52),
@@ -637,9 +655,14 @@ export class LivePlay {
 					? 1.35
 					: act.clip === "rope_parry"
 						? 0.75
-						: act.spilled === "drop" || act.spilled === "parry"
-							? 0.42
-							: 0.24;
+						: act.clip === "drop_catch"
+							? // Nothing left to do about it but look.
+								f.plan
+								? 0.5
+								: 0.85
+							: act.spilled === "drop" || act.spilled === "parry"
+								? 0.42
+								: 0.24;
 			const missed = this.inHand !== s && play.t > act.at + until && f.plan?.at !== act.at;
 			if (
 				actor.done ||
@@ -776,7 +799,7 @@ export class LivePlay {
 		const d = Math.hypot(f.x, end * STUMPS_Z - f.z);
 		const { by, how } = this.aim(s, d, end);
 		// Only on the move, or with a high one, is there time to go round.
-		if (how === "turn" && !/^(run|catch|high)$/.test(join.name)) return false;
+		if (how === "turn" && !/^(run|catch|high|chest)$/.test(join.name)) return false;
 		const clip = `gather_${join.name}_${how}`;
 		const info = actor.infoOf(clip);
 		const grab = info.events.grab as number;

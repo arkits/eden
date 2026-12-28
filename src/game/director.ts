@@ -2507,7 +2507,7 @@ export class Director {
 		if (!held(from)) return false;
 		stage.ballHolder = undefined;
 		const start = stage.ball.position.clone();
-		const { point: reach, time: grab } = to.grabPose("keep_take", 1);
+		const { point: reach, time: grab } = to.grabPose("catch_waist", 1);
 		const point = to.toWorld(reach.toArray(), line + Math.PI);
 		const time = clamp(start.distanceTo(point) / 12, 0.5, 1.7);
 		const drop = 4.905 * time * time;
@@ -2516,8 +2516,8 @@ export class Director {
 			if (!held()) return true;
 			t = Math.min(time, t + dt);
 			face(dt);
-			if (to.clip !== "keep_take" && time - t <= grab)
-				to.play("keep_take", {
+			if (to.clip !== "catch_waist" && time - t <= grab)
+				to.play("catch_waist", {
 					from: grab - (time - t),
 					travel: false,
 					receive: { point, grab },

@@ -1596,14 +1596,7 @@ export class Actor {
 		const take = options.receive;
 		if (!take) {
 			if (chase > 0) {
-				kit.arms.receive(
-					pose,
-					lefty,
-					this.toClip(v1.copy((this.snatch as { at: THREE.Vector3 }).at)),
-					chase,
-					true,
-					0.042,
-				);
+				kit.arms.receive(pose, lefty, this.escaped(v1), chase, true, 0.042);
 				this.inertia.remember(pose);
 			}
 			return;
@@ -1629,8 +1622,7 @@ export class Actor {
 		const both = !/^(pickup_run|slide_stop|gather_(run|slide)_.*|catch_leap|rope_parry)$/.test(this.clip);
 		// Curl the ball up off the grass as the hand closes.
 		const floor = (0.042 + (chase > 0 ? 0 : 0.12 * smoothstep(0, 0.3, t))) / this.stature;
-		if (chase > 0)
-			point.lerp(this.toClip(v2.copy((this.snatch as { at: THREE.Vector3 }).at)), chase / (chase + weight));
+		if (chase > 0) point.lerp(this.escaped(v2), chase / (chase + weight));
 		const hold =
 			LYING.test(this.clip) || /^gather_(dive|save)_/.test(this.clip)
 				? smoothstep(-0.14, 0, t) * (1 - smoothstep(0.48, 0.75, t))
@@ -1643,6 +1635,17 @@ export class Actor {
 	private toClip(p: THREE.Vector3) {
 		p.sub(this.group.position).applyAxisAngle(UP, -this.heading);
 		return p.set(p.x / this.width, p.y / this.stature, p.z / this.width);
+	}
+	/** Where the hands go for the ball that got away. Down and out in front of a dropped one, clear of the head, even if it
+	 * has looped up or gone over a shoulder. */
+	private escaped(to: THREE.Vector3) {
+		const { at, t } = this.snatch as { at: THREE.Vector3; t: number };
+		this.toClip(to.copy(at));
+		if (this.clip === "drop_catch") {
+			to.z = Math.max(to.z, 0.5);
+			to.y = Math.min(to.y, 1.85 - 3 * t);
+		}
+		return to;
 	}
 	/** Follow the ball that got away, and say how strongly the hands still want it. */
 	private reachAfter(dt: number) {

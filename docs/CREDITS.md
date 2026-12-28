@@ -35,6 +35,8 @@ The running cycles (sprint, jog, run-up, running between the wickets) are motion
 
 The pickup, catch and return throw use measurements from CMU trials 26_09, 33_01, 34_01 and 141_11, using Bruce Hahne’s [MotionBuilder BVH conversion](https://sites.google.com/a/cgspeed.com/cgspeed/motion-capture/the-motionbuilder-friendly-bvh-conversion-release-of-cmus-motion-capture-database/readme-motionbuilder-2010-release). These are general pickup and ball-handling captures.
 
+The standing and running catches were posed by eye from coaching films, chiefly [High Catching](https://www.youtube.com/watch?v=8oX2eBvkhV8) and [Flat Catching](https://www.youtube.com/watch?v=lX0zAzcZs4c) by Cricket Victoria. No footage or tracking of it ships with the game. See [TRAINING_VIDEOS](TRAINING_VIDEOS.md).
+
 The celebration and appeal clips use the same CMU library and BVH conversion. Trials 79_69 and 142_09 supply joyful gestures, and 141_22 supplies a high-five. Eden combines an overhead reach from 13_10 with the turning hop from 83_54 for the bowler’s appeal.
 
 The batters' celebrations after a four or six use the same library: 79_69 for the roar and fist pump, 142_09 for the leap and 141_23, a handshake, for the glove punch. The arms in the leap follow a batter measured in [Team America Takes on Cricket Tournament](https://www.dvidshub.net/video/342661/team-america-takes-cricket-tournament), a public-domain video by Sgt. Woodbridge Dean Bullock via DVIDS. Use of these measurements does not imply U.S. Department of Defense endorsement.

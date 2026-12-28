@@ -162,6 +162,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    `clear.mjs bowl_medium bowl_offspin bowl_legspin bowl_sling catch_slip_L catch_slip_R throw_turn` takes the arms out of their clothes.
    Run `node tools/players/motion/celebrations.mjs` to add the seven solo celebrations. It uses the installed
    idle, hand poses and walking grip. Only the seven new clips are written.
+   `node tools/players/motion/catches.mjs` draws the clips under "Catches from film", then
+   `clear.mjs catch_high catch_chest catch_waist catch_low drop_catch catch_run`.
    `node tools/players/motion/gathers.mjs` draws the clips under "From the pick-up to the throw", then `clear.mjs` on all of
    them (`gather_*`). They start and end in other clips, so this comes last, and again after any change to those.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
@@ -301,6 +303,28 @@ Always follow it with `clear.mjs` as in step 7. The drawing is in `touch/archety
 - `throw_turn`, from `throw_over`: a spin on the back foot with the shoulders trailing the hips by 30 degrees. For a throw
   of 24 m or more, or a run-out chance from 8 m, that begins over 75 degrees away from its target. The clip faces the target
   throughout and `liveplay.ts` brings the heading round by 0.32 s, starting in the gather, towards the side that suits the throwing arm.
+
+### Catches from film
+
+The catches on the feet were posed by eye from frames of coaching films (listed in [TRAINING_VIDEOS](TRAINING_VIDEOS.md)). Nothing
+was tracked. `tools/players/motion/touch/catches.mjs` keys the ball, the palms, the trunk and the feet, and the arms
+follow from those. All of them take the ball at 0.533 s, and the hands give with it from there.
+
+| Clip          | Ball at | What it does                                                                                                                 |
+| ------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `catch_high`  | 1.82 m  | Hands leave the waist late, thumbs together, elbows wide. Ball over the forehead, then all of it sinks to the chest.         |
+| `catch_chest` | 1.37 m  | Wide half crouch, fingers up in front of the chin. The ball is drawn back to the right shoulder and the chest turns with it. |
+| `catch_waist` | 0.88 m  | Fingers down and out in front, one palm under and one beside. Back to the right hip with the head over it.                   |
+| `catch_low`   | 0.40 m  | Down with the knees, backs of the hands to the grass, and up into the stomach.                                               |
+| `catch_run`   | 1.46 m  | The arms pump until late, make a cradle at the chest and hug the ball. Its legs are those of the older clip.                 |
+| `drop_catch`  | none    | A stride after a ball that popped out, hands snatching down at it.                                                           |
+
+- `LivePlay.begin` picks by the height of the ball and by whether it arrives flatter than 45 degrees. A flat one is taken with
+  the fingers up from 1.05 to 1.72 m, a steep one from 1.2 to 1.55 m. The keeper has `keep_take` instead of the chest and waist catches.
+- `LivePlay.spill` goes from a high, chest or waist catch into `drop_catch` when the ball is dropped. The hands stay in front of
+  the head on their way down, wherever the ball has gone.
+- `node tools/players/studio/catching.mjs <outdir> <port> <name>=<x,y,z off the bat>[:seed[:drop|juggle]] ...` makes film strips
+  of catches, played by the game's own code.
 
 ### From the pick-up to the throw
 

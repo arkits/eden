@@ -33,6 +33,18 @@ Cached locally in `tools/.cache/cricket/yt/` and extracted into `~/.cache/eden-m
 | ---------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------- | ---------------- |
 | `dive_fielding_yt.mp4` | [How to take a diving catch in cricket](https://www.youtube.com/watch?v=Ttaktire0iU) | `18.0–45.0 s`, `55.0–85.0 s`, `95.0–125.0 s` | `diving:dive_yt` |
 
+### Catching (watched, not tracked)
+
+The catches in `tools/players/motion/touch/catches.mjs` were posed by eye from frames of these.
+
+| Cache file              | Title & link                                                                                               | Used for                     |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `catch_high_cv.mp4`     | [High Catching, Cricket Victoria](https://www.youtube.com/watch?v=8oX2eBvkhV8)                             | `catch_high`                 |
+| `catch_flat_cv.mp4`     | [Flat Catching, Cricket Victoria](https://www.youtube.com/watch?v=lX0zAzcZs4c)                             | `catch_chest`, `catch_waist` |
+| `catch_masterclass.mp4` | [How To Catch The Ball In Cricket, Cricket Life Stories](https://www.youtube.com/watch?v=XZ8hJt99M4I)      | hands and give, all catches  |
+| `catch_slip_duzi.mp4`   | [Slip catching training with Coach Duzi](https://www.youtube.com/watch?v=SKFHTcusiBs)                      | stance, `catch_low`          |
+| `catch_ecb.mp4`         | [Unbelievable Cricket Catches, England & Wales Cricket Board](https://www.youtube.com/watch?v=nHFWwCsskwk) | catches in matches           |
+
 ## Public-domain DVIDS videos (`tools/players/motion/extract.py`, `measure_field.py`, `boundary.py`)
 
 Cached locally in `tools/.cache/cricket/` with SHA-256 verification. Use of these measurements does not imply U.S. Department of Defense endorsement.

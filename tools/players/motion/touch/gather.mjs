@@ -75,6 +75,8 @@ const SOURCES = {
 	low: { clip: "catch_low", ...STOOPED, throws: BOTH },
 	keep: { clip: "keep_take", ...STOOPED, throws: BOTH },
 	high: { clip: "catch_high", ...HIGH, throws: [...BOTH, "turn"], turn: TURN },
+	chest: { clip: "catch_chest", ...HIGH, throws: [...BOTH, "turn"], turn: TURN },
+	waist: { clip: "catch_waist", ...STOOPED, throws: BOTH },
 	slide: { clip: "slide_stop", ...SLID, throws: BOTH },
 	dive_L: { clip: "dive_L", ...LAID_OUT, throws: BOTH },
 	dive_R: { clip: "dive_R", ...LAID_OUT, throws: BOTH },

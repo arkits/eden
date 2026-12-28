@@ -400,6 +400,9 @@ it.each([
 	[-14.54, 3.39, -23.21, "slide_stop", 60],
 	[-0.92, 14.67, -22.61, "catch_run", 30],
 	[14.49, 9.67, -7.1, "catch_high", 60],
+	[2.38, 7.64, -11.61, "catch_chest", 60],
+	[0.99, 16.96, -8.17, "catch_chest", 30],
+	[-23.36, 12.58, -15.11, "catch_waist", 60],
 ] as const)("meets a live ball (%d, %d, %d) with %s at %d fps", (x, y, z, clip, fps) => {
 	const bowler = players.find((p) => p.bowl?.style === "legspin") as Player;
 	const fielders = makeFielders(players, bowler.id, placeField("balanced", 5, 1), keeperSpot(true, 1));
@@ -496,16 +499,23 @@ it.each([
 	let spilled = false;
 	let near = Infinity;
 	let leap = 0;
+	// A catch dropped on the feet takes the hands down after it, rather than leaving them held out in front.
+	let low = Infinity;
 	while (!play.dead && play.t < 20) {
 		const was = a.group.position.clone();
 		for (const e of live.update(dt)) spilled ||= e.type === "drop" || (e.type === "fumble" && e.how === how);
 		a.update(dt);
 		leap = Math.max(leap, a.group.position.distanceTo(was) / dt);
+		if (a.clip === "drop_catch") {
+			const hands = ["L", "R"].map((side) => palm(a, side as "L" | "R").y);
+			low = Math.min(low, Math.max(...hands));
+		}
 		if (spilled && play.t < at + 0.2) {
 			for (const side of ["L", "R"] as const) near = Math.min(near, palm(a, side).distanceTo(ball.position));
 		}
 	}
 	expect(spilled).toBe(true);
+	if (how === "drop" && z > -10) expect(low).toBeLessThan(0.95);
 	// It comes off the hands, and whoever spilled it never jumps across the grass.
 	expect(near).toBeLessThan(0.3);
 	expect(leap).toBeLessThan(11);
@@ -2000,19 +2010,22 @@ it.each(["pickup_run", "pickup_still"])("recovers from %s without folding past h
 	}
 });
 
-it.each(["catch_low", "catch_high", "catch_run", "keep_take"])("cushions %s into the body", (name) => {
-	const { frame, point } = recorded(name);
-	const c = info[name];
-	const grab = c.rootMotion.findIndex(([t]) => t === c.events.grab);
-	const reach = (i: number) => {
-		frame(i);
-		const wrists = point("hand_L").lerp(point("hand_R"), 0.5);
-		return wrists.distanceTo(point("upperarm_L").lerp(point("upperarm_R"), 0.5));
-	};
-	const give = reach(grab) - reach(grab + 5);
-	expect(give).toBeGreaterThan(0.025);
-	expect(give).toBeLessThan(0.17);
-});
+it.each(["catch_low", "catch_waist", "catch_chest", "catch_high", "catch_run", "keep_take"])(
+	"cushions %s into the body",
+	(name) => {
+		const { frame, point } = recorded(name);
+		const c = info[name];
+		const grab = c.rootMotion.findIndex(([t]) => t === c.events.grab);
+		const reach = (i: number) => {
+			frame(i);
+			const wrists = point("hand_L").lerp(point("hand_R"), 0.5);
+			return wrists.distanceTo(point("upperarm_L").lerp(point("upperarm_R"), 0.5));
+		};
+		const give = reach(grab) - reach(grab + 5);
+		expect(give).toBeGreaterThan(0.025);
+		expect(give).toBeLessThan(0.17);
+	},
+);
 
 it.each(["catch_leap", "catch_scoop", "catch_prone_hold"])("keeps %s above the turf", (name) => {
 	const { frame, point } = recorded(name);
@@ -2602,6 +2615,12 @@ it.each([
 	["fielder", "talk"],
 	["fielder", "catch_leap"],
 	["fielder", "catch_scoop"],
+	["fielder", "catch_high"],
+	["fielder", "catch_chest"],
+	["fielder", "catch_waist"],
+	["fielder", "catch_low"],
+	["fielder", "catch_run"],
+	["fielder", "drop_catch"],
 ] as const)(
 	"keeps the hands of a %s out of their own clothes in %s",
 	async (costume, clip) => {
@@ -3026,7 +3045,7 @@ it.each([
 		(play, _, cast) => {
 			const f = play.fielders.find((f) => f.role === role) as Fielder;
 			const a = cast.get(f.player.id) as Actor;
-			if (play.thrown && a.clip === "keep_take") {
+			if (play.thrown && a.clip === (role === "keeper" ? "keep_take" : "catch_waist")) {
 				if (!replay) {
 					replay = new Recorder([a], []);
 					replay.start();
