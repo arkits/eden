@@ -33,7 +33,7 @@ await Promise.all([
 	document.fonts.load('800 40px "Barlow Condensed"'),
 	document.fonts.load('700 40px "Barlow Condensed"'),
 ]);
-const loader = new Loader();
+const loader = new Loader(renderer);
 const world = new World(host, renderer, venue, quality, time);
 const sides = [(query.get("team") ?? "ind") as TeamId, (query.get("opponent") ?? "pak") as TeamId] as const;
 const flag = new THREE.Texture();
