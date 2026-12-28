@@ -758,7 +758,7 @@ function retime(from, name, keys, seconds, events, fps = from.fps) {
 
 const twin = (n) => (n.endsWith("_L") ? `${n.slice(0, -1)}R` : n.endsWith("_R") ? `${n.slice(0, -1)}L` : n);
 /** The same on the other side of the body. Bones rest unrotated, so this is a plain reflection in X. */
-function mirrored(clip, name) {
+export function mirrored(clip, name) {
 	const out = clip.clone(name);
 	for (const [k, b] of out.frames.entries()) {
 		const from = clip.frames[k];
@@ -774,7 +774,7 @@ function mirrored(clip, name) {
 }
 
 /** Mark where the two hands meet the ball. */
-function grabbed(clip) {
+export function grabbed(clip) {
 	const b = clip.event("grab");
 	clip.info.grabPoint = pocket(b, true).sub(b.root).toArray();
 	return clip;
@@ -884,7 +884,7 @@ function slip(clips) {
 
 /** A keeper up at the stumps takes one down the leg side: the near foot goes out, the hips follow it, the gloves give
  * with the ball and come straight back to the bails. */
-function legSide(clips) {
+export function legSide(clips) {
 	const clip = retime(
 		clips.get("keep_take"),
 		"keep_leg_L",
