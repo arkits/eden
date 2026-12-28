@@ -172,6 +172,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    `clear.mjs throw_over throw_turn throw_under toss_under pickup_still slide_stop pickup_run`.
    `node tools/players/motion/gathers.mjs` draws the clips under "From the pick-up to the throw", then `clear.mjs` on all of
    them (`gather_*`). They start and end in other clips, so this comes last, and again after any change to those.
+   `node tools/players/motion/hold.mjs` turns the bat round in the clips under "Holding the bat between balls", then
+   `clear.mjs bat_fifty bat_bowled bat_leap`. It touches no fielding clip, so its place in the order only matters after `necks.mjs`.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
@@ -390,6 +392,27 @@ the head leans away from what is left. The gloves and the bat don't move while b
 The tests play every stroke for both hands, to a middling, a low and a high ball, hit and missed. No arm may be more than
 12 mm in, and no joint may snap to get out. They also hold the keeper's neck to 27 degrees back and the palms to the ball, and
 keep the arms off the head in every pick-up, gather and throw.
+
+### Holding the bat between balls
+
+A batter who waits shows the back of the bat, or an edge, to whoever is in front. The grip of every stroke does that by
+itself once the hands hang: it is the grip of someone who picked the bat up off its face. The bake turned the bat half
+round inside the gloves on the way into `bat_idle`, and everything that starts or ends there showed the face.
+`touch/hold.mjs` works on the clips of the commit named in `hold.mjs`:
+
+- `bat_idle`: the bat turned back, the weight on the back leg, the shoulders dropped and the toe of the bat 11 cm off the
+  turf, where it was 19 cm. Two gloves on the handle do not reach low enough to rest it. `bat_look`, `bat_gloves` and `bat_helmet`
+  are drawn over it again.
+- Every stroke and all its versions, `leave` and `bat_rehearse`: the bat keeps the grip of the follow-through all the way
+  down. Nothing changes before the end of the follow-through.
+- `bat_run_in`, `bat_turn` and `bat_backup`: the one-handed grip of `bat_run`, which slides the bat in on its edge.
+- `bat_fifty`, `bat_leap`, `bat_pump`, `bat_roar`, `bat_spread` and `bat_sword`: the forearm rolls out of its twist while
+  the bat hangs. The first four start and finish in the idle hold.
+- `bat_bowled`: the bat stays low while the batter looks back. Both gloves used to come up to the chin.
+
+`keepOut` swings the toe round the pads and off the turf where the new way down would have gone through them. In the bat's
+own frame +Z is the flat face and -Z the spine. When a turn of the hand comes near half way round, take it the same way
+round on every frame (`turns`), or the wrist flips.
 
 ### From the pick-up to the throw
 

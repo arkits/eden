@@ -92,6 +92,59 @@ it.each(["R", "L"])("settles over the shoulders after a boundary (%s)", (hand) =
 	}
 });
 
+/** How far a bat hangs down, and how squarely its flat face looks the way the hips do: 1 is straight at whoever stands in front. */
+function shown(bat: THREE.Object3D, hips: THREE.Object3D) {
+	const point = (y: number, z: number) => bat.localToWorld(new THREE.Vector3(0, y, z));
+	const face = point(0.69, 1).sub(point(0.69, 0));
+	const down = -point(1, 0).sub(point(0, 0)).y;
+	const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(hips.getWorldQuaternion(new THREE.Quaternion()));
+	return { down, front: face.setY(0).normalize().dot(ahead.setY(0).normalize()), toe: point(0.86, 0).y };
+}
+
+// The grip lays the face of a hanging bat towards the batter's own legs, so anyone in front sees the back of it or an edge.
+// `from` is when the ball has gone, or would have gone in the practice drive. In bat_turn the hips go round a bat that stays on the turf.
+it.each(["R", "L"])("never shows the face of a hanging bat between balls (%s)", (hand) => {
+	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+	const hips = a.bones[names.indexOf("hips")];
+	const front: string[] = [];
+	for (const [name, c] of Object.entries(info)) {
+		const stroke = Boolean(c.contactPoint);
+		if (!stroke && (!name.startsWith("bat_") || name === "bat_turn")) continue;
+		const from = stroke ? c.duration - 0.3 : ({ bat_bowled: 0.85, bat_rehearse: 1.7 }[name] ?? 0);
+		a.play(name, { fade: 0, from, travel: false, next: name });
+		for (let t = from; t < c.duration - 0.02; t += 1 / 30) {
+			a.update(t === from ? 0 : 1 / 30);
+			a.group.updateMatrixWorld(true);
+			const s = shown(bat, hips);
+			if (s.down > 0.6 && s.front > 0.5) front.push(`${name} at ${t.toFixed(2)}: ${s.front.toFixed(2)}`);
+			if (name === "bat_idle") {
+				expect(s.front).toBeLessThan(-0.8);
+				expect(s.toe).toBeGreaterThan(0.02);
+				expect(s.toe).toBeLessThan(0.15);
+			}
+		}
+	}
+	expect(front).toEqual([]);
+});
+
+it("brings every version of every stroke down with the face to the batter's legs", () => {
+	const root = gltf.scene.clone();
+	const mixer = new THREE.AnimationMixer(root);
+	const [bat, hips] = ["socket_bat", "hips"].map((n) => root.getObjectByName(n) as THREE.Object3D);
+	const strokes = gltf.animations.filter((c) => info[c.name.split("__")[0]].contactPoint);
+	expect(strokes.length).toBeGreaterThan(100);
+	for (const clip of strokes) {
+		mixer.stopAllAction();
+		mixer.clipAction(clip).play();
+		mixer.setTime(clip.duration - 0.01);
+		root.updateMatrixWorld(true);
+		const s = shown(bat, hips);
+		expect(s.front, clip.name).toBeLessThan(-0.7);
+		expect(s.toe, clip.name).toBeGreaterThan(0);
+	}
+});
+
 it.each([
 	["batter", "bat_stance"],
 	["fielder", "ready"],

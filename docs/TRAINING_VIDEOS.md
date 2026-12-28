@@ -61,6 +61,16 @@ The clips in `ground.mjs` in `tools/players/motion/touch/` were posed by eye fro
 | [Popup Slide, baseballzonedotcom](https://www.youtube.com/watch?v=SWfpNp9gsxw)                                   | `slide_stop`                                |
 | [How To Pop-Up Slide, CoachUp](https://www.youtube.com/watch?v=wMZkEfiFBxc)                                      | `slide_stop`                                |
 
+### Holding the bat (watched, not tracked)
+
+The way the bat hangs in `hold.mjs` in `tools/players/motion/touch/` was judged by eye from frames of these.
+
+| Title & link                                                                                                                                                           | Used for                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| ["I do some weird stuff": Smith's batting quirks, cricket.com.au](https://www.youtube.com/watch?v=6xOzSQzvTX0)                                                         | `bat_idle`: the back of the bat to the front (0:30) |
+| [Why Does Virat Kohli Tap His Bat? 😱 The Secret Revealed! 🏏 #shorts, CRIQZEN](https://www.youtube.com/watch?v=wm7gkUuO-vI)                                           | waiting between balls in the nets (0:10)            |
+| [How To Bat In Cricket With The CORRECT Grip, Backlift & Set-Up - Technical Foundations Of Batting, CRICKET LIFE STORIES](https://www.youtube.com/watch?v=UxX4IQL03UU) | the grip                                            |
+
 ## Public-domain DVIDS videos (`tools/players/motion/extract.py`, `measure_field.py`, `boundary.py`)
 
 Cached locally in `tools/.cache/cricket/` with SHA-256 verification. Use of these measurements does not imply U.S. Department of Defense endorsement.

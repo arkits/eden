@@ -294,7 +294,7 @@ function talk(idle, carry, flat) {
 }
 
 /** Tug the strap of the top glove tight, twice. */
-function gloves(idle, loose) {
+export function gloves(idle, loose) {
 	const clip = during("bat_gloves", idle, 3.6);
 	const up = at("chest", {
 		wrist: [0.05, -0.13, 0.33],
@@ -338,7 +338,7 @@ function gloves(idle, loose) {
 }
 
 /** Settle the helmet with a hand on the peak. */
-function helmet(idle, loose) {
+export function helmet(idle, loose) {
 	const clip = during("bat_helmet", idle, 2.8);
 	glance(clip, [
 		[0, 0, 0, 0],
@@ -365,7 +365,7 @@ function helmet(idle, loose) {
 }
 
 /** Look round the field, one side and then the other. */
-function glancing(idle) {
+export function glancing(idle) {
 	const clip = during("bat_look", idle, 5.2);
 	shiftHips(
 		clip,
