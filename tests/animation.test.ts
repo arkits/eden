@@ -1470,6 +1470,41 @@ it.each(["R", "L"])("holds the bat clear of the head on every walk off, and join
 	expect(touching.get("bat_dejected_lash")).toBe(0);
 });
 
+it.each(["bat_dejected", "bat_dejected_tuck", "bat_dejected_shoulder", "bat_dejected_rue", "bat_dejected_lash"])(
+	"walks %s like a person: the hips turn, the weight shifts and the boots stay where they land",
+	(clip) => {
+		const { duration, speed = 0 } = info[clip];
+		const a = actor("batter", players[0]);
+		const at = (name: string) => a.bones[names.indexOf(name)].getWorldPosition(new THREE.Vector3());
+		a.place(0, 0, 0);
+		a.play(clip, { fade: 0 });
+		a.group.position.set(0, 0, 0);
+		const yaw: number[] = [];
+		const chest: number[] = [];
+		const slips: number[] = [];
+		let was: THREE.Vector3[] = [];
+		const frames = Math.round(duration * 60);
+		for (let i = 0; i <= frames; i++) {
+			if (i) a.group.position.z += speed / 60;
+			a.update(i ? 1 / 60 : 0);
+			a.group.updateMatrixWorld(true);
+			const across = at("thigh_L").sub(at("thigh_R"));
+			yaw.push(Math.atan2(-across.z, across.x) * THREE.MathUtils.RAD2DEG);
+			chest.push(at("chest").x);
+			const toes = [at("toe_L"), at("toe_R")];
+			const low = Math.min(toes[0].y, toes[1].y);
+			// Whichever ball of a foot is down.
+			for (const [k, p] of toes.entries())
+				if (was[k] && p.y < low + 0.002) slips.push(Math.hypot(p.x - was[k].x, p.z - was[k].z) * 60);
+			was = toes;
+		}
+		expect(Math.max(...yaw) - Math.min(...yaw)).toBeGreaterThan(10);
+		expect(Math.max(...chest) - Math.min(...chest)).toBeGreaterThan(0.03);
+		slips.sort((p, q) => p - q);
+		expect(slips[Math.floor(slips.length / 2)]).toBeLessThan(speed * 0.08);
+	},
+);
+
 it("keeps the bat out of the turf", () => {
 	for (const n of Object.keys(info).filter((k) => k.startsWith("bat_") || info[k].contactPoint)) {
 		const { frame, point } = recorded(n);

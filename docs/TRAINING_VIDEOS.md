@@ -73,7 +73,7 @@ The way the bat hangs in `hold.mjs` in `tools/players/motion/touch/` was judged 
 
 ### Walking off (watched, not tracked)
 
-The walks in `walkoffs.mjs` in `tools/players/motion/touch/` were posed by eye from frames of these. The second and third pan over
+What the batters do in `walkoffs.mjs` in `tools/players/motion/touch/` was posed by eye from frames of these. The walking itself is from the CMU library below. The second and third pan over
 still photographs, so they show poses and no timing.
 
 | Title & link                                                                                                                     | Used for                                                                                               |
@@ -96,5 +96,5 @@ Cached locally in `tools/.cache/cricket/` with SHA-256 verification. Use of thes
 Used alongside the videos above during offline extraction and training (see [CREDITS.md](CREDITS.md#animation) for full license notes):
 
 - **3,000-track cricket batting pose archive** (MIT): [MujtabaJunaid/Cricket-Shot-Pose-Estimation](https://github.com/MujtabaJunaid/Cricket-Shot-Pose-Estimation/tree/13dfd6db475fcf4f398d9cebd86c6450099b4d8c/data/processed) (`extract.py`, `capture.py`)
-- **CMU Graphics Lab Motion Capture Database** (free for any use): [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu) via [MotionBuilder BVH conversion](https://sites.google.com/a/cgspeed.com/cgspeed/motion-capture/the-motionbuilder-friendly-bvh-conversion-release-of-cmus-motion-capture-database/readme-motionbuilder-2010-release) (`cmu.py`, `measure_field.py`, `reactions.py`, `boundary.py`, `umpire.py`)
+- **CMU Graphics Lab Motion Capture Database** (free for any use): [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu) via [MotionBuilder BVH conversion](https://sites.google.com/a/cgspeed.com/cgspeed/motion-capture/the-motionbuilder-friendly-bvh-conversion-release-of-cmus-motion-capture-database/readme-motionbuilder-2010-release) (`cmu.py`, `measure_field.py`, `reactions.py`, `boundary.py`, `umpire.py`, `touch/captured.mjs`)
 - **Goalkeeper diving dataset**: [Monteiro et al. DataDivingGoalkeepers](https://github.com/rafaellmmonteiro/DataDivingGoalkeepers/tree/84dacd525aa5cd53f1c0bc82d0559b5e28c3b694/data) ([Scientific Reports paper](https://www.nature.com/articles/s41598-022-21508-6)) (`measure_keeper.py`)

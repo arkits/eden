@@ -33,7 +33,7 @@ export const at = (on, place) => ({ on, elbow: [0, -1, 0], ...place });
 export const facing = (side, fingers, palm) =>
 	basis(fingers, palm).multiply(basis(HANDS[side].fingers, HANDS[side].palm).invert());
 
-function resolve(b, side, { on, level, tip, wrist, fingers, palm, bat, elbow, grip }) {
+export function resolve(b, side, { on, level, tip, wrist, fingers, palm, bat, elbow, grip }) {
 	const turn = level ? quat() : b.R[B[on]];
 	const own = HANDS[side];
 	const along = bat ? vec(0, 1, 0).applyQuaternion(b.q[B.socket_bat]) : own.fingers;

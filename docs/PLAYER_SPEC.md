@@ -177,8 +177,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    `node tools/players/motion/hold.mjs` turns the bat round in the clips under "Holding the bat between balls", then
    `clear.mjs bat_fifty bat_bowled bat_leap`. It touches no fielding clip, so its place in the order only matters after `necks.mjs`.
    `node tools/players/motion/walkoffs.mjs` draws the walks back after getting out, then
-   `clear.mjs bat_dejected_tuck bat_dejected_shoulder bat_dejected_rue bat_dejected_lash`. It uses the finished `bat_dejected`,
-   `bat_walk` and grips, so run it after `hold.mjs`.
+   `clear.mjs bat_dejected bat_dejected_tuck bat_dejected_shoulder bat_dejected_rue bat_dejected_lash`. It uses the finished
+   `bat_walk` and grips and replaces the baked `bat_dejected`, so run it after `hold.mjs`. It downloads the CMU files it needs.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
@@ -474,10 +474,16 @@ without the motion model. It takes a few seconds.
   batter can do. It has a blend-space like the others.
 - `bat_walk`, `bat_dejected`: the handle lies across the palm, with each padded finger curled around it. The broad face
   of the blade points towards the pad. The wrist follows the arm swing and keeps the toe off the turf.
-- The walks back (`touch/walkoffs.mjs`): `bat_dejected_tuck` has the bat under the arm and tugs at the strap of a glove,
+- The walks back (`touch/walkoffs.mjs`): `bat_dejected` hangs the head and trails the bat, `bat_dejected_tuck` has the bat under the arm and tugs at the strap of a glove,
   `bat_dejected_shoulder` has it over the shoulder and looks up at the big screen with a hand on the hip, `bat_dejected_rue` puts a
-  glove to the peak of the helmet and shakes the head, and `bat_dejected_lash` strides off with an angry two-handed swish. Each is five
-  strides long with no two steps alike, and what the batter does falls in the first 3.4 s, which is how long the picture stays.
+  glove to the peak of the helmet and shakes the head, and `bat_dejected_lash` strides off with an angry two-handed swish. What the
+  batter does falls in the first 3.4 s, which is how long the picture stays.
+  The steps, the slump, the sway of the hips and the swing of the arms are motion capture (`touch/captured.mjs`): CMU 142_15
+  (sad), 91_14 (depressed), 142_13 (relaxed), 142_05 (depressed) and 91_17 (quick). Each is a loop of several real strides, no two alike,
+  between the two moments that match best. The boots are then locked where they land, from the heel over the flat foot to the
+  ball. The acting goes on top without stopping the walk: the head keeps the nod of every step, a hand passes through places
+  on its way, the wrist and then the fingers trail the arm, and the bat swings a little after the hand. An earlier version copied one
+  stride five times and stopped the hands at every pose, and it looked robotic.
   `walkOff` in `src/game/celebration.ts` picks one from the score and how they got out, never the same twice running. The swish is
   for low scores and run-outs, and not for an alley. The walk behind the celebrations is always `bat_dejected`, since it fades
   in from `bat_idle` and only a bat in the hand can do that. `node tools/players/studio/walks.mjs <outdir> <port> <clip>` films them.
