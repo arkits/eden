@@ -53,7 +53,7 @@ def strands():
     rng = np.random.default_rng(87171)
     w, h = 256, 512
     atlas = np.zeros((2 * h, 4 * w, 4), "uint8")
-    for i, count in enumerate([109, 87, 63, 42, 26, 15, 7, 48]):
+    for i, count in enumerate([190, 150, 112, 80, 52, 32, 16, 48]):
         tile = np.zeros((h, w, 4), "uint8")
         for j in range(count):
             x = rng.uniform(17, w - 17)
@@ -73,10 +73,10 @@ def strands():
             if i == 7:
                 x += t**2 * 19
             pts = np.int32(np.stack([x, y], 1))
-            level = int(np.clip(rng.normal(151, 42), 77, 255))
+            level = int(np.clip(rng.normal(162, 30), 92, 255))
             col = (level, level, level, 255)
             cv2.polylines(
-                tile, [pts], False, col, 1 if i == 7 else int(rng.choice([1, 2, 2, 2, 3])), cv2.LINE_AA
+                tile, [pts], False, col, 1 if i == 7 else int(rng.choice([1, 1, 1, 2])), cv2.LINE_AA
             )
         grey = tile[:, :, 0].astype("f")
         y = np.linspace(0, 1, h)[:, None]
@@ -172,7 +172,7 @@ class Scalp:
         if i in (1, 3):  # Curls and long waves stand off the head.
             return np.zeros_like(t)
         if i == 4:
-            return ramp(t, 2.2, 1.75) * ramp(up, 0.93, 0.74)
+            return ramp(up, 0.93, 0.74)  # The skin carries the shave all the way round.
         return ramp(t, 2.05, 1.6) * ramp(t, 0.5, 0.75) * ramp(up, 0.74, 0.36)
 
     def shell(self, th, ph):
@@ -243,19 +243,37 @@ class Scalp:
         if m.style == 7:
             coat = coat * 0.91 + 44 * np.exp(-(((abs(t) - 1.46) / 0.59) ** 2))[:, :, None]
         # The colour of the hair in the photograph above the ears.
-        near = (abs(t) > 1.2) & (abs(t) < 1.8) & (k > 0.3) & (k < 0.65)
+        grown = blur(self.grows(t, ph).astype("f"), 4)
+        near = (abs(t) > 1.2) & (abs(t) < 1.8) & (k > 0.2) & (k < 0.65)
+        if (near & (grown > 0.7)).sum() > 500:
+            near &= grown > 0.7
         seen = np.percentile(im[near], 68 if m.style == 7 else 50, axis=0)
         if m.style == 7:
             coat = mix(coat, seen, 0.85)
         else:
             coat = seen * 0.92 if m.style == 4 else mix(coat, np.minimum(seen, coat.mean() * 1.7), 0.7)
         if m.style == 7:
-            coat = coat * [1.1, 1.13, 1.2]  # The shader warms it again.
+            # The shader warms it again.
+            coat = mix(coat, np.asarray(coat).mean(-1, keepdims=True), 0.8) * [1.04, 1.08, 1.17]
         m.coat = np.asarray(coat).reshape(-1, 3).mean(0)
         blend = ramp(shade, 79, 33) if m.style != 7 else ramp(shade, 142, 60)
-        blend *= ramp(abs(t), 3.05, 2.34) * ramp(k, 0.94, 0.65)
+        # The side photograph falls into shade behind the ear.
+        blend *= ramp(abs(t), 2.1, 1.7) * ramp(k, 0.94, 0.65)
         blend *= ramp(im[:, :, 0] - im[:, :, 2], 37, 12)
-        tone = mix(coat, im, blend[:, :, None] * 0.8)
+        # Behind the ear, begin with the photographed colour at the same height, and leave it gradually.
+        beside_ear = (abs(t) > 1.35) & (abs(t) < 1.65)
+        # A shave is as much skin as hair, so it counts whole.
+        rim = (beside_ear * (np.maximum(grown, 1e-3) ** 3 if m.style != 4 else 1.0)).astype("f")
+
+        def by_height(a):
+            return blur(np.repeat(a.sum(1, keepdims=True), 9, 1).astype("f"), 14)[:, 4]
+
+        total = by_height(rim)
+        rim_tone = np.stack([by_height(im[:, :, c] * rim) for c in range(3)], 1) / total[:, None]
+        trust = ramp(total / beside_ear.sum(1), 0.1, 0.45)[:, None]
+        reach = ramp(abs(t), 2.9, 1.7) if m.style != 4 else 0.6 * ramp(abs(t), 2.6, 1.9)
+        base_tone = mix(coat, rim_tone[:, None, :], (0.9 * trust * reach * ramp(k, 0.8, 0.55))[:, :, None])
+        tone = mix(base_tone, im, blend[:, :, None] * 0.8)
         # Fine combing in the shadowed lower layer; high frequency detail
         # continues through the unphotographed section at the occiput.
         imp = rng.standard_normal((68, w), dtype="f")
@@ -299,7 +317,7 @@ class Scalp:
         # Where the layer goes under the skin, it thins out strand by strand in the colour of the hair it meets.
         meet = self.photographed(t, ph).astype("f")
         met = np.stack([blur(im[:, :, c].astype("f"), 14) for c in range(3)], 2) + flow[:, :, None] * power
-        tone = mix(tone, met, (0.85 * ramp(meet, 0.0, 0.22) * ramp(abs(t), 2.5, 2.0))[:, :, None])
+        tone = mix(tone, met, (0.85 * ramp(meet, 0.0, 0.22) * ramp(abs(t), 2.05, 1.7))[:, :, None])
         alpha = np.minimum(alpha, np.maximum(ramp(meet + flow * 0.07 + grain * 0.5, 0.36, 0.1), 0.02))
         save("crop" + m.letter, np.dstack([tone, np.round(alpha * 15) * 17]), 88)
         height = blur((tone.mean(2) - blur(tone.mean(2), 4)).astype("f"), 0.6) * 0.042
@@ -310,28 +328,33 @@ class Scalp:
         m = self.m
         i = m.style
         rng = np.random.default_rng(63345 + 31 * m.i + lod)
-        count = [795, 632, 755, 795, 820, 690, 815, 810][i] if lod == 0 else 252
+        count = [1450, 850, 1450, 1300, 1400, 1450, 1450, 1450][i] if lod == 0 else 300
         seg = [4, 7, 4, 5, 2, 4, 4, 3][i] if lod == 0 else 3
-        th = rng.uniform(-np.pi, np.pi, count)
-        th[: count // 4] = rng.uniform(-1.2, 1.2, count // 4)
-        t = 1 - np.sqrt(1 - rng.uniform(0, 0.99, count))
-        t[: count // 5] *= 0.23
-        t[count // 2 : count * 3 // 5] *= 0.07
+        # Try more places than there are locks, and keep the ones where hair grows.
+        tries = count * 3
+        th = rng.uniform(-np.pi, np.pi, tries)
+        t = 1 - np.sqrt(1 - rng.uniform(0, 0.99, tries))
+        some = rng.random(tries)
+        th = np.where(some < 0.2, th * 0.382, th)
+        t = np.where(some < 0.16, t * 0.23, np.where(some > 0.92, t * 0.07, t))
         root = hairline(th, i)
         ph = mix(root, np.pi / 2, t)
         bald = (self.grows(th, ph) < 0.55) | ((abs(th) > 2) & (t < 0.09)) | (self.photographed(th, ph) > 0.75)
-        if i != 3:  # Short hair lies flat behind.
-            bald |= (abs(th) > 1.7) & (np.sin(ph) < 0.72)
+        if i == 4:  # A shave has no locks behind.
+            bald |= (abs(th) > 1.7) & (np.sin(ph) < 0.8)
+        th, ph, t, root = (a[~bald][:count] for a in (th, ph, t, root))
+        count = len(th)
+        # Behind and beside, short hair lies flat along the head.
+        flat_lay = ramp(abs(th), 1.2, 1.8) * ramp(np.sin(ph), 0.88, 0.6) * (i != 3)
         _p, n, base = self.shell(th, ph)
 
         # Locks follow the direction of the comb, not the radial UV seams.
         fore = ramp(n[:, 2], -0.13, 0.51)
         top = ramp(n[:, 1], 0.22, 0.83)
-        width = [9, 10, 10, 11, 6, 8, 10, 8][i]
+        width = [5.6, 8, 6, 7, 4, 5.4, 6, 5.2][i]
         length = [35, 24, 41, 43, 8.5, 28, 31, 23][i]
         if lod:
-            width *= 1.27
-        width = width * ~bald
+            width *= 2.1
         length = length * rng.uniform(0.73, 1.45, count) * (0.62 + 0.38 * top)
         length *= 1 - 0.42 * ramp(-n[:, 1], 0.28, 0.54) * ramp(-n[:, 2], 0.21, 0.53)
         if i in [0, 6]:
@@ -353,16 +376,16 @@ class Scalp:
             direction[:, 2] += 1.61 * fore
         if i == 1:
             direction += 1.1 * rng.normal(size=direction.shape)
-        direction += rng.normal(size=direction.shape) * (0.2 if i != 4 else 0.47)
+        direction += rng.normal(size=direction.shape) * (0.1 if i != 4 else 0.4)
         d = unit(direction - n * (direction * n).sum(1, keepdims=True))
         lateral = unit(np.cross(n, d))
         phase = rng.random(count) * 2 * np.pi
-        spin = rng.normal(0, 0.28, count)
+        spin = rng.normal(0, 0.2, count) * (1 - 0.6 * flat_lay)
         fly = rng.random(count) < 0.17
         step = np.linspace(0, 1, seg + 1)[None, :]
         arc = np.sin(step * np.pi)
         bend = [0.115, 0.39, 0.067, 0.157, 0.07, 0.084, 0.14, 0.11][i]
-        jitter = np.sin(step * 5.8 + phase[:, None]) if i != 1 else np.sin(step * 6.2 + phase[:, None])
+        jitter = 0.6 * np.sin(step * 3.1 + phase[:, None]) if i != 1 else np.sin(step * 6.2 + phase[:, None])
         drift = (step * length[:, None])[:, :, None] * d[:, None, :] + (
             jitter * arc * length[:, None] * bend
         )[:, :, None] * lateral[:, None, :]
@@ -376,7 +399,7 @@ class Scalp:
             ] * lateral[:, None, :]
             drift = 0.51 * drift + curl * 0.83
         if i == 3:
-            drift += np.sin(step * 6.12)[:, :, None] * lateral[:, None, :] * 3.4
+            drift += np.sin(step * 4.4 + phase[:, None])[:, :, None] * lateral[:, None, :] * 2.2
         q = base[:, None, :] + drift
         an, el = sphere(q.reshape(-1, 3))
         rootpos, no = self.base(an, el)
@@ -387,6 +410,7 @@ class Scalp:
         rise = fluff * rng.uniform(0.53, 1.53, count) * (0.48 + 0.52 * top)
         rise *= np.where(fly, 1.24, 1)
         short = ramp(abs(th), 0.6, 1.39) * ramp(ph, 0.91, 0.02)
+        rise *= 1 - 0.72 * flat_lay
         rise *= 1 - short * [0.78, 0.09, 0.23, 0, 0.62, 0.28, 0.81, 0.35][i]
         z = hh + (arc * 0.93 + step * 0.12) * rise[:, None] - (1 - step) ** 3 * 2.4
         z += arc * jitter * rise[:, None] * (0.32 if i == 1 else 0.22)
@@ -449,7 +473,7 @@ def colours(m, rng, theta, beard):
     if beard and m.style == 7:
         code = np.array([40, 31, 25])
     c = np.tile((code + 6) * 1.73, (count, 1))
-    c *= rng.lognormal(0, 0.18, (count, 1))
+    c *= rng.lognormal(0, 0.18 if beard else 0.09, (count, 1))
     if m.style == 7 and not beard:
         white = rng.random(count) < (0.31 + 0.42 * np.exp(-(((abs(theta) - 1.33) / 0.63) ** 2)))
         c[white] = rng.uniform(133, 213, (white.sum(), 1)) * [1, 1, 0.99]

@@ -111,7 +111,7 @@ def skin(m, g, sheet):
     seen = looks(m, g)
     sky = occlusion(g)
     ids = g.verts
-    fields = np.column_stack([g.shape[0], g.n, *(s[np.minimum(ids, len(s) - 1)] for s in seen), sky[ids], 1 + g.kind])
+    fields = np.column_stack([g.shape[0], g.n, *(s[np.minimum(ids, len(s) - 1)] for s in seen), sky[ids], 1 + g.kind, np.linalg.norm(g.raw[1] - g.raw[0], axis=1)[ids]])
     flat = bake(W, W, g.tri, g.uv, fields)
     ok = flat[:, :, 16] > 0.5
     socket = abs(flat[:, :, 16] - 2) < 0.4
@@ -195,6 +195,12 @@ def skin(m, g, sheet):
     at = project(g.to_plate(fold.reshape(-1, 3)), g.fit.cams[2], 90).reshape(W, W, 2)
     coat = sample(sheet, at / 2)
     short = np.maximum(rgb(m.hair), 20) + 4
+    if m.style == 4:  # A shave is part skin. Carry on the mixture seen above the ear.
+        temple = ok & (known > 0.7) & (X > 50) & (z > 22) & (z < 66) & (y > 12) & (y < 52)
+        if temple.sum() > 500:
+            above = ok & (known > 0.7) & (X > 25) & (z > 22) & (z < 80) & (y > 58) & (y < 84)
+            higher = np.median(color[above], 0) if above.sum() > 500 else short
+            short = mix(np.median(color[temple], 0), higher * 0.9, ramp(y + noise * 3, 18, 72)[:, :, None])
     coat = mix(short, coat, ramp(sample(back, at / 2), 16, 36)[:, :, None])
     # Down the nape the clippers leave less and less.
     from groom import hairline, sphere
@@ -202,12 +208,14 @@ def skin(m, g, sheet):
     around, up = sphere(p.reshape(-1, 3))
     edge = ((up - hairline(around, m.style)) * 89).reshape(W, W)
     behind = ramp(z, 34, 4)
+    # Nothing covers a shaved head behind, so none of the backdrop round the photograph may show.
+    shaven = m.style == 4
     faded = m.style in (0, 4, 6)
     grown = ramp(edge + noise * 2.2, *((-10, 34) if faded else (-13, 9))) ** 1.3
     crown = mix(crown, np.maximum(grown, crown * ramp(edge, 34, 60)), behind)
-    coat = mix(coat, short + noise[:, :, None] * 5, (behind * ramp(edge, 70, 45))[:, :, None])
+    coat = mix(coat, short + (noise * 5 + blur(noise, 1.4) * (34 if shaven else 0))[:, :, None], (behind * (1 if shaven else ramp(edge, 70, 45)))[:, :, None])
     unseen = mix(fill, coat, crown[:, :, None])
-    color = mix(unseen, color, (known * (1 - far) * (1 - behind * ramp(edge, 60, 40)))[:, :, None])
+    color = mix(unseen, color, (known * (1 - far) * (1 - behind * (1 if shaven else ramp(edge, 60, 40))))[:, :, None])
 
     # The edge of the jaw's shadow draws a dark line across the throat.
     line = ramp(y, -86, -100) * ramp(y, -150, -136) * ramp(z, 20, 40) * ok
@@ -226,11 +234,28 @@ def skin(m, g, sheet):
     white = ramp(color.min(2), tone.min() * 1.05, tone.min() * 1.45) * lid
     color = mix(color, tone * [0.86, 0.66, 0.62], white[:, :, None])
 
+    # An open eye folds its lid away. When it closes, the lashes photographed on it would smear, so paint plain skin
+    # there and a thin line of lash roots along the edge.
+    closing = ramp(blur(flat[:, :, 17], 2), 2.0, 5.0) * (z > 95) * ok * 0.94
+    plain = blur(color * (ok & (closing < 0.02))[:, :, None].astype("f"), 26) / np.maximum(1e-3, blur((ok & (closing < 0.02)).astype("f"), 26))[:, :, None]
+    lidskin = mix(tone * [0.86, 0.8, 0.79], plain, 0.35) + sample(tile, np.stack([np.mod(x * 9, 178) / 2, np.mod(y * 9, 178) / 2], 2)) * 0.6
+    color = mix(color, lidskin, closing[:, :, None])
+    for side in (1, -1):
+        edge_ = g.raw[0][g.rims[side, True]]
+        steps = np.linspace(0, len(edge_) - 1, 240)
+        line_ = np.stack([np.interp(steps, np.arange(len(edge_)), edge_[:, c]) for c in range(3)], 1)
+        rows = np.flatnonzero((closing > 0).ravel() & (np.sign(x) == side).ravel())
+        off = cKDTree(line_).query(p.reshape(-1, 3)[rows])[0]
+        flat_color = color.reshape(-1, 3)
+        flat_color[rows] *= 1 - 0.8 * ramp(off + noise.ravel()[rows] * 0.12, 1.5, 0.35)[:, None]
+        color = flat_color.reshape(W, W, 3)
+
     def finish(color):
         color = pad(color, ok)
         color += (color - blur(color, 1.6)) * 0.45
         color[~ok] = tone
         color[socket] = [70, 26, 26]
+        color[socket & (y > -22)] = tone * [0.72, 0.6, 0.58]  # Behind the lids.
         return color
 
     bald = fill + tone * 0.97 - throat
@@ -271,6 +296,7 @@ def skin(m, g, sheet):
     if m.letter in "AG":  # Hidden by the hair, and in the way without it.
         smooth = 1 - 0.85 * ramp(edge, -14, 0) * ramp(y, -60, -20)
         dx, dy = dx * smooth, dy * smooth
+    dx, dy = dx * (1 - 0.85 * closing), dy * (1 - 0.85 * closing)
     normal = unit(np.stack([-dx, dy, np.ones_like(dx)], 2))
     normal[~ok | socket] = [0, 0, 1]
     lips = np.exp(-((x / 25) ** 4) - ((y - g.mouth[1]) / 9) ** 4) * ramp(z, 130, 143)

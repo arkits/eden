@@ -29,7 +29,7 @@ Every player is invented. The faces, kit and equipment were designed on referenc
 
 Heads and bodies start from the CC0 MakeHuman hm08 mesh and its shape targets, distributed with [MPFB 2.0.18](https://extensions.blender.org/add-ons/mpfb/) by the MakeHuman community, Data Collection AB, Joel Palmius and Jonas Hauquier.
 
-The shapes of heads A to H come from [ICT-FaceKit](https://github.com/ICT-VGL/ICT-FaceKit) by the USC Institute for Creative Technologies (MIT), a face model built from many scans. It is fitted to our own pictures of invented people, with the help of the [MediaPipe](https://github.com/google-ai-edge/mediapipe) face landmarker (Apache 2.0), which does not ship with the game.
+The shapes of the players’ heads come from [ICT-FaceKit](https://github.com/ICT-VGL/ICT-FaceKit) by the USC Institute for Creative Technologies (MIT), a face model built from many scans. It is fitted to our own pictures of invented people, with the help of the [MediaPipe](https://github.com/google-ai-edge/mediapipe) face landmarker (Apache 2.0), which does not ship with the game.
 
 The folds of the shirt and trousers are measured from three 3D scans in [HSRD-100](https://huggingface.co/datasets/digitalrealitylab/HSRD-100) by Digital Reality Lab, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We changed them: only the relief of the cloth is used, never the people's faces or colours. See `tools/players/garments/scans/README.md`.
 
