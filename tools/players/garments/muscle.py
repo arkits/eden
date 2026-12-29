@@ -317,7 +317,8 @@ def cloth_swell(kind, p):
     else:
         h = thigh.lobe(p, 0.235, 162, (0.085, 0.075), 30, 15.0) + thigh.lobe(p, 0.235, -152, (0.085, 0.075), 30, 13.0)
         h += thigh.lobe(p, 0.330, 180, 0.045, 14, -4.0)
-    return h * 1000 * on
+    # Loose trousers hide about half of it.
+    return h * 1000 * on * 0.5
 
 
 def shapes(part, p, n, tri, w):

@@ -30,6 +30,69 @@ def frame(p, uv, tri, n):
     return np.column_stack([T, hand])
 
 
+# Folds of the loose cloth, which the short settle irons flat: height of the line on the leg, how it climbs towards the
+# outside, the angle it is centred on (0 in front, 90 outside, 180 behind) and how far round it goes, how deep it is in
+# millimetres, and how wide. No two legs hang alike.
+FOLDS = {
+    "L": [
+        # From the crotch down over the front of the thigh.
+        (0.842, -0.030, 10, 62, 7.0, 13), (0.798, -0.062, 24, 60, 6.0, 12), (0.744, -0.078, 40, 58, 5.5, 13),
+        # Gathered above the knee, and above a pad.
+        (0.690, 0.030, 4, 74, 6.5, 12), (0.655, -0.024, 28, 66, 5.0, 10),
+        # Under the seat, and from there to the outside of the knee.
+        (0.838, 0.026, 176, 60, 8.0, 13), (0.792, 0.054, 160, 62, 7.0, 13), (0.735, 0.074, 142, 60, 6.0, 14),
+        (0.668, 0.040, 186, 66, 6.0, 12),
+        # Loose below the knee.
+        (0.418, 0.046, 150, 66, 5.0, 14), (0.350, -0.052, 60, 70, 4.5, 15), (0.262, 0.036, 200, 72, 5.0, 14),
+    ],
+    "R": [
+        (0.850, -0.040, 16, 60, 6.5, 12), (0.812, -0.050, 6, 66, 6.5, 13), (0.758, -0.090, 48, 56, 5.5, 13),
+        (0.704, 0.018, 18, 72, 6.0, 12), (0.664, -0.034, -6, 66, 5.5, 11),
+        (0.848, 0.034, 168, 62, 7.5, 13), (0.806, 0.044, 188, 60, 7.0, 12), (0.748, 0.082, 150, 58, 6.5, 14),
+        (0.682, 0.030, 172, 68, 6.0, 12),
+        (0.436, 0.038, 164, 66, 5.0, 14), (0.366, -0.044, 40, 70, 4.5, 15), (0.276, 0.046, 178, 72, 5.0, 14),
+    ],
+}
+
+
+WAIST = [
+    (1.105, 0.020, 60, 60, 4.5, 12), (1.072, -0.026, -50, 66, 4.5, 13), (1.128, -0.030, 170, 58, 5.5, 13),
+    (1.060, 0.024, 140, 60, 5.5, 13), (1.092, 0.026, -130, 60, 6.0, 12), (1.146, -0.020, -80, 50, 3.5, 11),
+]
+
+
+def crease(kind, p):
+    """How far the folds push each point of the settled cloth out, in metres. Deep enough to show in the outline."""
+    x, y, z = p.T
+    h = np.zeros(len(p))
+
+    def press(a, folds, on, reach):
+        # Where hands rest and elbows come past, the cloth folds inwards from where it was.
+        near = fade((95 - abs(a)) / 35) * reach
+        out = np.zeros(len(p))
+        for y0, slope, a0, width, deep, w in folds:
+            d = (a - a0 + 180) % 360 - 180
+            k = (y - y0 - slope * np.radians(d)) / (0.001 * w * np.hypot(1, slope / 0.09))
+            line = np.exp(-k**2) - 0.5 * np.exp(-((k - 1.5) * 1.1) ** 2)
+            line -= near * np.exp(-((k / 2.6) ** 2))
+            out += on * 0.001 * deep * line * np.exp(-((d / width) ** 2))
+        return out
+
+    if kind == "shirt":
+        # The tail hangs in flutes, deepest at the hem, and the spare length settles in soft folds round the waist.
+        a = np.arctan2(x * 0.73, z - 0.015)
+        flute = np.sin(5 * a + 0.8 + 7 * (y - 0.95)) + 0.6 * np.sin(9 * a - 1.1 - 11 * (y - 0.95))
+        h = 0.0036 * (flute + 1.1) * fade((1.05 - y) / 0.10) * (1 - 0.45 * fade(np.cos(a) * 1.6))
+        h += press(np.degrees(a), WAIST, 1, fade((y - 1.01) / 0.03))
+    else:
+        a = np.degrees(np.arctan2(abs(x) - (0.216 - 0.123 * y), z - 0.014))
+        for side, s in [("L", 1), ("R", -1)]:
+            h += press(a, FOLDS[side], s * x > 0, fade((y - 0.45) / 0.10))
+        # Not across the crotch seam, where the two legs meet.
+        h *= fade((abs(x) - 0.012) / 0.035) * fade((0.915 - y) / 0.05)
+    return h
+
+
 def settle(kind, res):
     pat = pattern(kind)
     high = pattern(kind, res)
@@ -54,6 +117,8 @@ def settle(kind, res):
         hi -= 0.00016 * np.exp(-((y - 0.55) / 0.046)**2)[:, None] * unit(hi - axis)
         # Finish the band below the bend between hips and spine.
         hi[:, 1] -= 0.017 * fade((hi[:, 1] - 0.985) / 0.071)
+    folds = smooth(crease(kind, hi)[:, None], high.wf, 2, 0.4)
+    hi = hi + normals(hi, triangulate(high.wf)) * folds
     mid = hi[sample(pat, high, res)]
     low = smooth(mid[pat.ii], pat.wf, 2, 0.36, True)[pat.rev]
     return pat, low, high, hi
@@ -293,10 +358,36 @@ def clear_panels(pat, p):
     return q[pat.rev]
 
 
+def ride(p, w, res):
+    """The shirt tail lies on the trousers, so it goes where the cloth under it goes, and still swings from the hem."""
+    from mathutils.kdtree import KDTree
+
+    pat, q, _, _ = settle("trousers", res)
+    under = fit("trousers", q[pat.ii], pat.wf)
+    q = q[pat.ii]
+    tree = KDTree(len(q))
+    for i, point in enumerate(q):
+        tree.insert(point, i)
+    tree.balance()
+    hems = [I["hem_" + k] for k in "FLBR"]
+    swing = w[:, hems].sum(1)[:, None]
+    follow = np.zeros_like(w)
+    for i in np.flatnonzero(p[:, 1] < 1.06):
+        for point, j, d in tree.find_n(p[i], 8):
+            follow[i] += under[j] / (0.004 + d) ** 2
+    follow /= np.maximum(follow.sum(1), 1e-9)[:, None]
+    follow *= 1 - swing
+    follow[:, hems] += w[:, hems]
+    return mix(w, follow, 0.95 * fade((1.045 - p[:, 1]) / 0.075)[:, None])
+
+
 def garment(kind, res):
     pat, p, _, _ = settle(kind, res)
     p = clear_panels(pat, p)
-    w = fit(kind, p[pat.ii], pat.wf)[pat.rev]
+    w = fit(kind, p[pat.ii], pat.wf)
+    if kind == "shirt":
+        w = ride(p[pat.ii], w, res)
+    w = w[pat.rev]
     out = Assembly(pat, p, w)
     if kind == "shirt":
         for panel in ["front", "back", "L", "R"]:

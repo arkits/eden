@@ -48,51 +48,51 @@
 		"lost": 6.6
 	},
 	"public/models/players/body/arms.ktx2": {
-		"from": "2f53dd259a",
+		"from": "85a0bce0bf",
 		"block": 4,
 		"quality": 85,
 		"decibels": 43.7,
 		"worst": 35,
-		"lost": 20.8
+		"lost": 21.1
 	},
 	"public/models/players/body/arms_normal.ktx2": {
-		"from": "1885d06561",
+		"from": "9bdd47e5df",
 		"block": 4,
 		"quality": 95,
 		"decibels": 51.3,
-		"worst": 40.9,
-		"lost": 8.1
+		"worst": 40.5,
+		"lost": 8
 	},
 	"public/models/players/body/arms_orm.ktx2": {
-		"from": "469d8f9876",
+		"from": "b228951662",
 		"block": 8,
 		"quality": 50,
 		"decibels": 44.8,
 		"worst": 37.2,
-		"lost": 7.7
+		"lost": 8.1
 	},
 	"public/models/players/body/kit_shirt_orm.ktx2": {
-		"from": "e45e04087c",
-		"block": 8,
-		"quality": 80,
-		"decibels": 43.9,
-		"worst": 41.5,
-		"lost": 7.6
-	},
-	"public/models/players/body/kit_trousers_orm.ktx2": {
-		"from": "994b0e2f21",
+		"from": "5d2f9ef0f4",
 		"block": 8,
 		"quality": 50,
 		"decibels": 43,
-		"worst": 38.5,
-		"lost": 11.2
+		"worst": 37.9,
+		"lost": 10.9
+	},
+	"public/models/players/body/kit_trousers_orm.ktx2": {
+		"from": "ed6904d528",
+		"block": 8,
+		"quality": 80,
+		"decibels": 43.9,
+		"worst": 39.9,
+		"lost": 7.6
 	},
 	"public/models/players/body_masks.ktx2": {
-		"from": "fd906d0a2a",
+		"from": "4fcd5ff9a6",
 		"block": 8,
 		"quality": 50,
 		"decibels": 43.9,
-		"worst": 32.8,
+		"worst": 32.5,
 		"lost": 2.1
 	},
 	"public/models/players/faces/fibres.ktx2": {
@@ -1184,12 +1184,12 @@
 		"lost": 1.7
 	},
 	"public/models/players/kit_shirt_normal.ktx2": {
-		"from": "90f4953250",
+		"from": "7f88fbc5d2",
 		"block": 8,
 		"quality": 80,
 		"decibels": 46,
-		"worst": 37.2,
-		"lost": 10.1
+		"worst": 37.7,
+		"lost": 10.4
 	},
 	"public/models/players/kit_sl_shirt.ktx2": {
 		"from": "0d8e0f6b31",
@@ -1224,12 +1224,12 @@
 		"lost": 1.8
 	},
 	"public/models/players/kit_trousers_normal.ktx2": {
-		"from": "f3607287dd",
+		"from": "b6c0e92a6f",
 		"block": 8,
 		"quality": 50,
-		"decibels": 44.2,
+		"decibels": 43.7,
 		"worst": 38.7,
-		"lost": 11.5
+		"lost": 11.8
 	},
 	"public/models/players/kit_ump_shirt.ktx2": {
 		"from": "28329c9b7d",
@@ -1328,27 +1328,27 @@
 		"lost": 11.7
 	},
 	"public/models/players/shirt_fold_raise.ktx2": {
-		"from": "cebdc215ae",
+		"from": "5ebfca3c0e",
 		"block": 8,
 		"quality": 80,
-		"decibels": 47.3,
-		"worst": 38.4,
-		"lost": 9.6
-	},
-	"public/models/players/shirt_fold_twist.ktx2": {
-		"from": "18fcec589c",
-		"block": 8,
-		"quality": 80,
-		"decibels": 47.3,
-		"worst": 38.1,
+		"decibels": 47.2,
+		"worst": 38.5,
 		"lost": 10
 	},
+	"public/models/players/shirt_fold_twist.ktx2": {
+		"from": "f15f0a13c2",
+		"block": 8,
+		"quality": 80,
+		"decibels": 47.3,
+		"worst": 38.3,
+		"lost": 10.3
+	},
 	"public/models/players/trousers_fold_bend.ktx2": {
-		"from": "dde8214f4a",
+		"from": "54c452b969",
 		"block": 8,
 		"quality": 50,
-		"decibels": 45.3,
-		"worst": 39.1,
+		"decibels": 45.1,
+		"worst": 39.3,
 		"lost": 10.6
 	},
 	"public/models/props/trees/bark.ktx2": {

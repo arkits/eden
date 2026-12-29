@@ -40,7 +40,7 @@ def sculpt(kind, pat, p):
         h += side * (0.0063 * fold(d, 0.010) + 0.0038 * fold(d - 0.031 + 0.22 * (u - 0.1), 0.007))
         h += 0.0045 * fold(y - 1.034 - 0.36 * (u - 0.06) - 0.012 * s, 0.009) * bell(u - 0.077, 0.055)
         h += 0.0017 * fold(u - 0.077 - (y - 1.138) * (0.24 + 0.06 * s), 0.012) * bell(y - 1.14, 0.102)
-        h *= fade((y - 0.995) / 0.035) * fade((1.51 - y) / 0.058)
+        h *= fade((y - 0.935) / 0.035) * fade((1.51 - y) / 0.058)
         # Two oblique buckles under the deltoid. The outer sleeve stays
         # smooth across the sponsor mark and the bound opening.
         sleeve = 0.0035 * fold(arm - 0.119 + 0.45 * outside + s * 0.007) * bell(abs(a) - 2.05, 0.85)
@@ -48,7 +48,7 @@ def sculpt(kind, pat, p):
         sleeve += 0.0021 * fold(outside - 0.019 - 0.37 * (arm - 0.071), 0.008) * bell(arm - 0.086, 0.073)
         h = mix(h, sleeve * fade((0.184 - arm) / 0.06), cap)
         pin = 0.21 + 0.78 * fade((y - 1.432) / 0.064)
-        pin = np.maximum(pin, 0.63 * fade((1.07 - y) / 0.066))
+        pin = np.maximum(pin, 0.63 * fade((1.03 - y) / 0.066))
         pin = np.maximum(pin, cap * (0.33 + 0.34 * fade((arm - 0.108) / 0.068)))
     else:
         # Wrap the knees from the outside towards the compressed rear.

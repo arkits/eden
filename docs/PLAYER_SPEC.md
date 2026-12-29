@@ -62,11 +62,15 @@ units, axes, right-handedness and reproducibility. Where the two differ on playe
 T20 kit is a polo shirt that hangs from the shoulders over straight-legged trousers. Measured against the body
 underneath, at rest:
 
-- Shirt: chest ease 6-8 cm round the body, waist 11-13 cm, hem 8-10 cm. It falls from the shoulder blades and does not
-  follow the small of the back. The front stays within 15 mm of the body, as hands and gloves rest there in the clips.
-  Side seams must not flare below the waist. Shoulder seam on the shoulder point.
+- Shirt: chest ease 6-8 cm round the body, waist 13-15 cm, hem 17-19 cm. It falls from the shoulder blades and does not
+  follow the small of the back. The front stays within 15 mm of the body down to the waistband, as hands and gloves rest
+  there in the clips. Shoulder seam on the shoulder point.
+- The tail is worn out: it ends at about y = 0.92, over the hips, and hangs clear of the trousers all round so that it
+  throws a shadow on them. It takes its skin weights from the trousers under it, so it rides up with the thighs.
 - Sleeves: end 5 cm above the elbow, 5-6 cm ease round the biceps. No bell shape.
-- Trousers: straight cut. Thigh ease 8-9 cm, knee and calf 11-13 cm, hem opening 40 cm round, breaking once on the shoe.
+- Trousers: straight cut. Thigh ease 12-14 cm, knee and calf 13-14 cm, hem opening 40 cm round, breaking once on the shoe.
+  The room is in the seat and the back and outside of the thigh. The simulation irons folds flat, so `crease` in
+  `garments/geometry.py` presses them in afterwards. In front they only go inwards.
   Seen from the side, the leg falls from the knee and the calf without following either. The inside of the thighs keeps a
   closer fit, so the legs do not rub through each other, and so does the front, for the hands.
   Under pads the leg is gathered in by the `padded` target.

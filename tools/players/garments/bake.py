@@ -100,7 +100,8 @@ def residual(kind, mode, res):
 
     p = stream("POSITION", 3).astype(float)
     if mode != "rest":
-        detail = creases(q, mode)
+        # A limb that bends keeps most of the folds it had.
+        detail = creases(q, mode) + 0.75 * crease(kind, q)
         q = np.load(OUT / f"{kind}_{res}_{mode}.npy").astype(float)
         q = smooth(q, hi.wf, 4, 0.46, True)
         q += normals(q, triangulate(hi.wf)) * detail[:, None]

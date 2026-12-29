@@ -76,27 +76,36 @@ def envelope(part, y, angle, ease):
     return np.stack([pt[..., 0], y, pt[..., 1]], -1)
 
 
+# Metres the shirt falls below the hip bone.
+LONGER = 0.062
+
+
 def shirt(pat):
     out = pat.p.copy()
     for name, s in [("front", 1), ("back", -1)]:
         ids = pat.panels[name]
         r, t = np.meshgrid(np.linspace(-1, 1, ids.shape[1]), np.linspace(0, 40, len(ids)))
-        # Keep the tail over the waistband, above the thigh crease. A little
-        # extra length at centre back gives a curved finish to the side vent.
+        # Worn out, over the hips. A little extra length at centre back
+        # gives a curved finish to the side vent.
         a = r * np.pi / 2
         hem = 0.991 - (0.009 if s > 0 else 0.018) * np.cos(a)
         y = mix(hem, 1.319, np.minimum(t / 24, 1))
-        # The body hangs from the chest and the shoulder blades, clear of the waist.
-        heights = [0.97, 1.02, 1.13, 1.21, 1.265, 1.319]
-        ease = np.interp(y, heights, [0.019, 0.021, 0.0225, 0.0185, 0.015, 0.0112])
+        # Let the length in below the prints, so that they keep their shape.
+        y -= LONGER * np.maximum(0, (1.15 - y) / (1.15 - hem)) ** 1.35
+        # The body hangs straight from the chest and the shoulder blades, clear
+        # of the waist and of the trousers.
+        heights = [0.92, 0.97, 1.02, 1.13, 1.21, 1.265, 1.319]
+        ease = np.interp(y, heights, [0.031, 0.030, 0.0245, 0.0225, 0.0185, 0.015, 0.0112])
         if s < 0:
-            ease += 0.006 * np.cos(a) * np.exp(-((y - 1.12) / 0.075) ** 2)
+            loose = np.interp(y, heights, [0.033, 0.033, 0.034, 0.034, 0.0245, 0.0165, 0.0112])
+            ease = mix(ease, loose, fade((1 - abs(r)) / 0.45))
+            ease += 0.004 * np.cos(a) * np.exp(-((y - 1.12) / 0.075) ** 2)
         else:
             # Closer in front, where the hands rest and the gloves come past.
-            front = np.interp(y, heights, [0.0125, 0.013, 0.0135, 0.0142, 0.0145, 0.0112])
+            front = np.interp(y, heights, [0.0205, 0.0185, 0.0138, 0.0135, 0.0142, 0.0145, 0.0112])
             ease = mix(front, ease, fade((abs(r) - 0.72) / 0.28))
         # Less at the side seams, where the arms hang.
-        ease *= 1 - 0.22 * r**4
+        ease *= 1 - 0.22 * r**4 * fade((y - 0.98) / 0.08)
         p = envelope("body", y, s * (np.pi / 2 - a), ease)
         vent = fade((3 - t) / 3) * r**12
         p[..., 2] += s * 0.002 * vent
@@ -144,11 +153,11 @@ def pants(pat):
         # A straight leg, which falls from the knee and the calf. The inside of
         # the thighs keeps a closer fit, as they would rub through each other.
         heights = [0.15, 0.27, 0.38, 0.45, 0.55, 0.68, 0.75, 0.85]
-        ease = np.interp(y, heights, [0.030, 0.0305, 0.0235, 0.022, 0.024, 0.0265, 0.025, 0.015])
-        inner = np.interp(y, heights, [0.024, 0.0245, 0.0175, 0.0165, 0.0165, 0.012, 0.0104, 0.0095])
+        ease = np.interp(y, heights, [0.031, 0.0335, 0.0285, 0.029, 0.0355, 0.0435, 0.0445, 0.036])
+        inner = np.interp(y, heights, [0.024, 0.0245, 0.0180, 0.0170, 0.0165, 0.0122, 0.0104, 0.0095])
         # So does the front of the thigh, where hands rest and swing past.
-        front = np.interp(y, heights, [0.030, 0.0305, 0.0235, 0.020, 0.0145, 0.0155, 0.0150, 0.0125])
-        ease = mix(ease, front, fade((0.35 - np.sin(a)) / 0.5))
+        front = np.interp(y, heights, [0.030, 0.0310, 0.0245, 0.021, 0.0150, 0.0158, 0.0152, 0.0128])
+        ease = mix(ease, front, fade((0.15 - np.sin(a)) / 0.5))
         ease = mix(ease, np.minimum(ease, inner), fade(0.5 - np.cos(a)))
         p = envelope("leg", y, -a, ease)
         # One tilted opening wraps the heel and reaches the laces. Bring
@@ -166,19 +175,21 @@ def pants(pat):
         u = abs(a) / np.pi
         k = np.minimum(1, u * 18 / 14)
         gusset = np.maximum(0, (u * 18 - 14) / 4)
-        seat = envelope("body", y, -np.sign(a) * k * np.pi / 2, 0.009)
-        seat[..., 1] -= 0.034 * gusset
+        seat = envelope("body", y, -np.sign(a) * k * np.pi / 2, np.where(np.sin(a) > 0, 0.028, 0.009))
+        seat[..., 1] -= 0.050 * gusset
         seat[..., 2] = mix(seat[..., 2], 0.032, 1 - np.cos(gusset * np.pi / 2))
         p = mix(p, seat, fade((t - 41) / 5)[..., None])
         out[lower] = p * [s, 1, 1]
         a, t = np.meshgrid(np.linspace(-np.pi / 2, np.pi / 2, rise.shape[1]) * s, np.linspace(0, 1, len(rise)))
         y = mix(0.851, 1.055, t)
-        ease = 0.009 - 0.003 * fade((y - 0.915) / 0.06)
+        # Full in the seat, and close again under the shirt tail.
+        ease = 0.028 - 0.018 * fade((y - 0.862) / 0.068) - 0.003 * fade((y - 0.94) / 0.06)
+        ease = mix(np.minimum(ease, 0.009), ease, fade((np.sin(a) + 0.35) / 0.7))
         out[rise] = envelope("body", y, -a, ease) * [s, 1, 1]
     # Hollow the rise at centre front. The upper thighs support the
     # fabric either side of the crotch rather than forming a single dome.
     x, y, z = out.T
-    z -= 0.019 * np.exp(-(x / 0.072)**2) * fade((z - 0.035) / 0.085) * fade((0.982 - y) / 0.100)
+    z -= 0.015 * np.exp(-(x / 0.072)**2) * fade((z - 0.035) / 0.085) * fade((0.982 - y) / 0.100)
     return out[pat.ii]
 
 
