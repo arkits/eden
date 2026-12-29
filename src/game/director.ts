@@ -3436,7 +3436,7 @@ export class Director {
 				clip === "bat_dejected_drag"
 					? { span: 2.6, angle: 0.75 * top, drop: 0.74 }
 					: clip === "bat_dejected_smash"
-						? { span: 2.85, angle: 0.6 * top, drop: 0.66 }
+						? { span: 2.7, angle: 0.6 * top, drop: 0.7 }
 						: { span: 1.9, angle: 0.35 };
 			// The fielders are still running to each other.
 			stage.camera.cut(this.closeUp(gone, { ...framing, ahead: [0.5, 1, 1.5, 2, 2.5, 3] }));
@@ -3469,8 +3469,8 @@ export class Director {
 						const [x, , z] = groundPoint as [number, number, number];
 						const at = new THREE.Vector3(x * top, 0, z).multiplyScalar(gone.width).applyEuler(gone.group.rotation);
 						stage.fx.turfThump(at.add(gone.group.position), gone.heading, this.o.venue);
-						audio.sfx("bounce", 0.8);
-						audio.sfx("bat_soft", 0.7);
+						audio.sfx("bounce", 0.6);
+						audio.sfx("bat_soft", 0.55);
 					}
 					duck?.step(elapsed / duration, elapsed - quackAt);
 					return elapsed >= duration;

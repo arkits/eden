@@ -497,16 +497,19 @@ without the motion model. It takes a few seconds.
 - The walks back (`touch/walkoffs.mjs`): `bat_dejected` hangs the head and trails the bat, `bat_dejected_tuck` has the bat under the arm and tugs at the strap of a glove,
   `bat_dejected_shoulder` has it over the shoulder and looks up at the big screen with a hand on the hip, `bat_dejected_rue` puts a
   glove to the peak of the helmet and shakes the head, `bat_dejected_lash` strides off with an angry two-handed swish,
-  `bat_dejected_drag` pulls the bat along the turf behind by the end of the handle, and `bat_dejected_smash` stops, beats the
-  turf with the bat in both hands, stays bent over it and walks on. What the
+  `bat_dejected_drag` pulls the bat along the turf behind by the end of the handle, and `bat_dejected_smash` lifts the
+  bat in one hand and slaps its toe on the turf without breaking step. What the
   batter does falls in the first 3.4 s, which is how long the picture stays.
-  The steps, the slump, the sway of the hips and the swing of the arms are motion capture (`touch/captured.mjs`): CMU 142_15
-  (sad), 91_14 (depressed), 142_13 (relaxed), 142_05 (depressed) and 91_17 (quick). Each is a loop of several real strides, no two alike,
+  The steps, the slump and the swing of the arms are motion capture (`touch/captured.mjs`): CMU 142_15 (sad), 142_13 (relaxed)
+  and 142_05 (depressed), and the plain walks 16_15, 35_02, 35_28 and 35_33 for the others. Each is a loop of several real strides, no two alike,
   between the two moments that match best. The boots are then locked where they land, from the heel over the flat foot to the
   ball. People without pads put one foot in front of the other or across it, which looks cross-legged on a batter, so the steps
-  land at least 11 cm to either side of the line walked, the toes turn out a little, and the swinging leg keeps clear of the other.
-  The dragged toe follows the hand as anything towed does. `bat_dejected_smash` covers the ground unevenly, and `Trudge` moves
-  the batter by its `rootMotion`. The acting goes on top without stopping the walk: the head keeps the nod of every step, a hand passes through places
+  land at least 9 cm to either side of the line walked, the toes turn out a little, and the swinging leg keeps clear of the other.
+  The hips do not follow a foot that has been moved out, and `calm` takes most of the acted roll and twist out of the trunk: they
+  go 4.5 cm from side to side, as in `walk`, where they once went 11 to 15 and waddled. The leg in front lands all but straight and
+  the heel behind comes up to let it, since hips that come down for the leg behind make a walk with bent knees.
+  The dragged toe follows the hand as anything towed does, with the palm to the thigh and the handle slantwise in the fingers
+  (`slant`). The acting goes on top without stopping the walk: the head keeps the nod of every step, a hand passes through places
   on its way, the wrist and then the fingers trail the arm, and the bat swings a little after the hand. An earlier version copied one
   stride five times and stopped the hands at every pose, and it looked robotic.
   `walkOff` in `src/game/celebration.ts` picks one from the score and how they got out, never the same twice running. The swish

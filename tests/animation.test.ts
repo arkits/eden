@@ -1478,7 +1478,7 @@ const WALK_OFFS = ["", "_tuck", "_shoulder", "_rue", "_lash", "_drag", "_smash"]
 const gone = (clip: string, t: number) => rootAt(info[clip], t).z;
 
 it.each([...WALK_OFFS, "bat_enter_whirl", "bat_enter_glove"])(
-	"walks %s like a person: the hips turn, the weight shifts, the boots stay where they land and the legs never cross",
+	"walks %s like a person: level hips, straight legs, boots that stay where they land and never cross",
 	(clip) => {
 		const { duration, speed = 0 } = info[clip];
 		const a = actor("batter", players[0]);
@@ -1486,8 +1486,10 @@ it.each([...WALK_OFFS, "bat_enter_whirl", "bat_enter_glove"])(
 		a.place(0, 0, 0);
 		a.play(clip, { fade: 0 });
 		a.group.position.set(0, 0, 0);
-		const yaw: number[] = [];
-		const chest: number[] = [];
+		const hips = { x: [] as number[], turn: [] as number[], tilt: [] as number[] };
+		/** How far the leg in front is bent as it lands. */
+		const landed: number[] = [];
+		let stride: number[] = [];
 		const slips: number[] = [];
 		let was: THREE.Vector3[] = [];
 		const frames = Math.round(duration * 60);
@@ -1496,11 +1498,26 @@ it.each([...WALK_OFFS, "bat_enter_whirl", "bat_enter_glove"])(
 			a.update(i ? 1 / 60 : 0);
 			a.group.updateMatrixWorld(true);
 			const across = at("thigh_L").sub(at("thigh_R"));
-			yaw.push(Math.atan2(-across.z, across.x) * THREE.MathUtils.RAD2DEG);
-			chest.push(at("chest").x);
+			hips.turn.push(Math.atan2(-across.z, across.x) * THREE.MathUtils.RAD2DEG);
+			hips.tilt.push(Math.asin(across.normalize().y) * THREE.MathUtils.RAD2DEG);
+			hips.x.push((at("thigh_L").x + at("thigh_R").x) / 2);
+			const ahead = at("foot_L").z - at("foot_R").z;
+			stride = [...stride, ahead].slice(-3);
+			if (stride.length === 3 && Math.abs(stride[1]) > 0.3 && (stride[1] - stride[0]) * (stride[2] - stride[1]) <= 0) {
+				const s = ahead > 0 ? "L" : "R";
+				const knee = at(`shin_${s}`);
+				landed.push(
+					degrees(
+						knee
+							.clone()
+							.sub(at(`thigh_${s}`))
+							.angleTo(at(`foot_${s}`).sub(knee)),
+					),
+				);
+			}
 			// There is a pad on each of them.
 			for (const n of ["shin", "foot"])
-				expect(at(`${n}_L`).x - at(`${n}_R`).x, `${n} at ${(i / 60).toFixed(2)}`).toBeGreaterThan(0.12);
+				expect(at(`${n}_L`).x - at(`${n}_R`).x, `${n} at ${(i / 60).toFixed(2)}`).toBeGreaterThan(0.1);
 			const toes = [at("toe_L"), at("toe_R")];
 			const low = Math.min(toes[0].y, toes[1].y);
 			// Whichever ball of a foot is down.
@@ -1508,8 +1525,17 @@ it.each([...WALK_OFFS, "bat_enter_whirl", "bat_enter_glove"])(
 				if (was[k] && p.y < low + 0.002) slips.push(Math.hypot(p.x - was[k].x, p.z - was[k].z) * 60);
 			was = toes;
 		}
-		expect(Math.max(...yaw) - Math.min(...yaw)).toBeGreaterThan(10);
-		expect(Math.max(...chest) - Math.min(...chest)).toBeGreaterThan(0.03);
+		const range = (v: number[]) => Math.max(...v) - Math.min(...v);
+		// They were 0.11 to 0.15 m, up to 20 degrees and up to 12, which is a waddle. `walk` goes 0.044 m from side to side.
+		expect(range(hips.x)).toBeGreaterThan(0.03);
+		expect(range(hips.x)).toBeLessThan(0.065);
+		expect(range(hips.turn)).toBeGreaterThan(3);
+		expect(range(hips.turn)).toBeLessThan(13);
+		expect(range(hips.tilt)).toBeLessThan(9);
+		// Neither do they walk sitting down: that was 40 to 50 degrees, and is 21 in `walk`.
+		landed.sort((p, q) => p - q);
+		expect(landed.length).toBeGreaterThan(2);
+		expect(landed[landed.length >> 1]).toBeLessThan(clip.endsWith("drag") ? 40 : 28);
 		slips.sort((p, q) => p - q);
 		expect(slips[Math.floor(slips.length / 2)]).toBeLessThan(speed * 0.08);
 	},
@@ -1543,31 +1569,40 @@ it("drags the toe of the bat along the turf behind", () => {
 		expect(point("hand_L").z - toe.z, `trails at ${i}`).toBeGreaterThan(0.3);
 		// Out of the way of the heel that swings back.
 		expect(toe.x - point("foot_L").x, `beside the boot at ${i}`).toBeGreaterThan(0.12);
+		// The palm is on the side of the leg, and the wrist is not cocked. It was half a turn round once.
+		const hand = point("hand_L");
+		const knuckles = point("middle_01_L").sub(hand);
+		const back = point("index_01_L").sub(point("pinky_01_L")).cross(knuckles).normalize();
+		expect(back.x, `palm at ${i}`).toBeGreaterThan(0.9);
+		expect(degrees(hand.sub(point("forearm_L")).angleTo(knuckles)), `wrist at ${i}`).toBeLessThan(60);
 	}
 });
 
-it("stops to beat the turf with the bat, bent double, and walks on", () => {
+it("slaps the bat on the turf with one hand, and walks on through it", () => {
 	const name = "bat_dejected_smash";
 	const { duration, events, speed = 0 } = info[name];
 	const { frame, point } = recorded(name);
 	const toe = () => point("socket_bat", new THREE.Vector3(0, 0.86, 0));
 	const at = (t: number) => frame(Math.round(t * 30));
-	at(events.ground - 0.27);
-	expect(toe().y).toBeGreaterThan(2.2);
-	at(events.ground);
-	expect(toe().y).toBeLessThan(0.05);
-	expect(toe().z - point("hips").z).toBeGreaterThan(0.7);
-	// Bent over it for half a second, and not going anywhere.
-	for (let t = events.ground; t < events.ground + 0.5; t += 1 / 30) {
+	let highest = 0;
+	for (let t = 0; t < duration; t += 1 / 30) {
 		at(t);
-		expect(toe().y, `${t}`).toBeLessThan(0.12);
-		expect(point("neck").y - point("hips").y, `${t}`).toBeLessThan(0.35);
+		highest = Math.max(highest, toe().y);
+		const handle = point("socket_bat");
+		expect(point("hand_L").distanceTo(handle), `left at ${t}`).toBeLessThan(0.2);
+		expect(point("hand_R").distanceTo(handle), `right at ${t}`).toBeGreaterThan(0.25);
+		// Cross, and no more than that: the back bends to reach the turf, and never folds.
+		const spine = point("neck").sub(point("hips"));
+		expect(degrees(spine.angleTo(new THREE.Vector3(0, 1, 0))), `back at ${t}`).toBeLessThan(45);
 	}
-	expect(gone(name, events.ground + 0.5) - gone(name, events.ground - 0.4)).toBeLessThan(0.02);
-	// All of it is over within the one shot there is of it, and they are on their way again.
-	at(3.3);
-	expect(point("neck").y - point("hips").y).toBeGreaterThan(0.45);
-	expect(gone(name, 3.4) - gone(name, 3.2)).toBeGreaterThan(0.2 * speed);
+	// Up to the chest or the face, and not over the head.
+	expect(highest).toBeGreaterThan(1.2);
+	expect(highest).toBeLessThan(1.7);
+	at(events.ground + 1 / 60);
+	expect(toe().y).toBeLessThan(0.06);
+	expect(toe().z - point("hips").z).toBeGreaterThan(0.4);
+	// It never slows down.
+	for (let t = 0; t < duration - 0.1; t += 0.1) expect(gone(name, t + 0.1) - gone(name, t)).toBeCloseTo(speed * 0.1, 2);
 	expect(gone(name, duration)).toBeCloseTo(speed * duration, 1);
 });
 
