@@ -226,6 +226,56 @@ function cuts({ POSITION: p, TEXCOORD_0: uv }) {
 	}
 	return lock;
 }
+/** The rows and columns kept of the collar at each distance. Two layers of cloth lie millimetres apart in it, and the
+ * simplifier, thinning them one by one, let the lower one through. On shared columns they stay in order. */
+const COLLAR = [
+	{
+		rows: [0, 3, 5, 6, 7, 8, 10, 11],
+		columns: Array.from({ length: 25 }, (_, i) => i * 2),
+	},
+	{
+		rows: [0, 4, 6, 8, 11],
+		columns: [0, 2, 5, 9, 14, 19, 24, 29, 34, 39, 43, 46, 48],
+	},
+];
+/** Splits the collar's triangles from the rest of the shirt, and gives a function that weaves it more coarsely. */
+function collar(uv, indices) {
+	// As `collar` lays it out in geometry.py.
+	const [LEFT, RIGHT, TOP, BOTTOM, COLUMNS, HEM] = [0.015, 0.65, 0.902, 0.951, 48, 8];
+	const within = (v, a, b) => v > a - 1e-4 && v < b + 1e-4;
+	const mine = (i) => within(uv[2 * i], LEFT, RIGHT) && within(uv[2 * i + 1], TOP, BOTTOM);
+	const rest = [];
+	const own = [];
+	for (let i = 0; i < indices.length; i += 3) {
+		const t = indices.slice(i, i + 3);
+		(t.every(mine) ? own : rest).push(...t);
+	}
+	const heights = [...new Set(own.map((i) => uv[2 * i + 1]))].sort((a, b) => a - b);
+	const place = (i) => [Math.round(((uv[2 * i] - LEFT) / (RIGHT - LEFT)) * COLUMNS), heights.indexOf(uv[2 * i + 1])];
+	const at = new Map(own.map((i) => [place(i).join(), i]));
+	assert.equal(at.size, (COLUMNS + 1) * 12);
+	const [a, b, c] = own.slice(0, 3).map(place);
+	const facing = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0;
+	const weave = ({ rows, columns }) => {
+		const out = [];
+		for (let r = 1; r < rows.length; r++)
+			for (let k = 1; k < columns.length; k++) {
+				const [p, q, s, t] = [
+					[k - 1, r - 1],
+					[k, r - 1],
+					[k, r],
+					[k - 1, r],
+				].map(([x, y]) => at.get([columns[x], rows[y]].join()));
+				// Past the hem the rows run back up beneath the leaf. Split both layers along the same line, the same way on
+				// either side of the neck.
+				const fall = columns[k] > COLUMNS / 2 !== rows[r - 1] >= HEM;
+				const two = fall ? [p, q, t, q, s, t] : [p, q, s, p, s, t];
+				out.push(...(facing ? two : two.reverse()));
+			}
+		return out;
+	};
+	return { rest: new Uint32Array(rest), weave };
+}
 /** Share of the triangles kept at each distance. The forearms are far denser than the cloth close up. */
 const KEEP = { Arms: [0.16, 0.0225], cloth: [0.3, 0.07] };
 for (const [part, desc] of Object.entries(schema)) {
@@ -240,6 +290,8 @@ for (const [part, desc] of Object.entries(schema)) {
 		const suffix = level ? "_LOD" + level : "";
 		let inds = original.slice();
 		if (level) {
+			const neck = part === "Shirt" && collar(data.TEXCOORD_0, original);
+			if (neck) inds = neck.rest;
 			const target = Math.floor((inds.length / 3) * (KEEP[part] ?? KEEP.cloth)[level - 1]) * 3;
 			const attr = new Float32Array((data.POSITION.length / 3) * 5);
 			for (let i = 0; i < data.POSITION.length / 3; i++) {
@@ -258,6 +310,7 @@ for (const [part, desc] of Object.entries(schema)) {
 				1,
 				["RegularizeLight", "Permissive"],
 			);
+			if (neck) inds = Uint32Array.from([...inds, ...neck.weave(COLLAR[level - 1])]);
 		}
 		if (part === "Shirt") {
 			decal("Name", suffix, data, inds, 0, 1.401, 0.303, 0.062, -1);

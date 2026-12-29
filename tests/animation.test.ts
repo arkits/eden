@@ -2640,6 +2640,70 @@ it.each(["Shirt", "Trousers", "Arms"])(
 	},
 );
 
+it("keeps the underside of a distant collar beneath its leaf", async () => {
+	await MeshoptDecoder.ready;
+	const io = new NodeIO()
+		.registerExtensions(ALL_EXTENSIONS)
+		.registerDependencies({ "meshopt.decoder": MeshoptDecoder });
+	const meshes = (await io.read("public/models/players/body.glb")).getRoot().listMeshes();
+	for (const lod of ["", "_LOD1", "_LOD2"]) {
+		const prim = meshes.find((m) => m.getName() === `Shirt${lod}`)?.listPrimitives()[0];
+		const uv = prim?.getAttribute("TEXCOORD_0");
+		const ids = prim?.getIndices()?.getArray() ?? [];
+		const leaf: THREE.Vector3[][] = [];
+		const under: THREE.Vector3[][] = [];
+		for (let i = 0; i < ids.length; i += 3) {
+			const t = [0, 1, 2].map((k) => ids[i + k] as number);
+			const at = t.map((k) => uv?.getElement(k, []) ?? []) as number[][] as [number, number][];
+			// The strip of the texture that is the collar runs from the seam over the ridge to the hem and back up.
+			if (!at.every(([u, v]) => u < 0.651 && v > 0.9 && v < 0.952)) continue;
+			const layer = at.every(([, v]) => v > 0.9435)
+				? under
+				: at.every(([, v]) => v > 0.917 && v < 0.9445)
+					? leaf
+					: null;
+			layer?.push(
+				t.map(
+					(k) =>
+						new THREE.Vector3(
+							...((prim?.getAttribute("POSITION")?.getElement(k, []) ?? []) as number[] as [number, number, number]),
+						),
+				),
+			);
+		}
+		expect(leaf.length).toBeGreaterThan(10);
+		expect(under.length).toBeGreaterThan(5);
+		// Looking in from the underside towards the neck, the leaf must not be there.
+		let through = 0;
+		for (const t of under)
+			for (const [a, b] of [
+				[0.33, 0.33],
+				[0.1, 0.1],
+				[0.8, 0.1],
+				[0.1, 0.8],
+				[0.45, 0.45],
+				[0.45, 0.1],
+				[0.1, 0.45],
+			] as const) {
+				const p = new THREE.Vector3();
+				for (const [k, share] of [a, b, 1 - a - b].entries()) p.addScaledVector(t[k] as THREE.Vector3, share);
+				const ray = new THREE.Ray(p, new THREE.Vector3(-p.x, -0.03, 0.022 - p.z).normalize());
+				const met = leaf.some(([x, y, z]) => {
+					const hit = ray.intersectTriangle(
+						x as THREE.Vector3,
+						y as THREE.Vector3,
+						z as THREE.Vector3,
+						false,
+						new THREE.Vector3(),
+					);
+					return hit && hit.distanceTo(p) > 0.0003 && hit.distanceTo(p) < 0.03;
+				});
+				if (met) through++;
+			}
+		expect(through, lod).toBe(0);
+	}
+});
+
 it("swings a fast bowler's front arm round the hip and the back leg through, without a leap", () => {
 	const { frame, point } = recorded("bowl_fast");
 	const pose = (i: number) => {
