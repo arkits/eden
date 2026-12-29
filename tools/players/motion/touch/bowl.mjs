@@ -186,3 +186,78 @@ export function spin(clip) {
 	plant(clip, "L", 2.87, 9, { at: 3 });
 	return clearTurf(clip, 0.5);
 }
+
+/** The front arm hung in front of the hip, then leapt half a metre behind it in two frames, straight through the thigh.
+ * Take it out and round the hip in one swing, as in the other quick actions. The rest of the body is left alone. */
+export function frontArm(clip) {
+	const [FROM, TO] = [45, 57];
+	const base = clip.clone();
+	/** Where the arm is from the hips, which turn quickly here. */
+	const seen = (i) => {
+		const b = base.frames[i];
+		const back = b.R[B.hips].clone().invert();
+		const from = (bone) => b.at(bone).sub(b.at("hips")).applyQuaternion(back);
+		const [shoulder, elbow, hand] = ["upperarm_L", "forearm_L", "hand_L"].map(from);
+		return { hand, bend: elbow.sub(shoulder.add(hand).multiplyScalar(0.5)) };
+	};
+	const kept = (i) => [i, ...seen(i).hand.toArray()];
+	const hand = path([
+		kept(FROM - 2),
+		kept(FROM - 1),
+		kept(FROM),
+		[47, 0.462, -0.01, 0.4],
+		[49, 0.47, -0.075, 0.265],
+		[51, 0.472, -0.105, 0.095],
+		[53, 0.468, -0.112, -0.06],
+		[55, 0.468, -0.112, -0.155],
+		kept(TO),
+		kept(TO + 1),
+	]);
+	const [first, last] = [FROM, TO].map((i) => seen(i).bend);
+	const [open, shut] = [FROM, TO].map((i) => base.frames[i].q[B.hand_L]);
+	for (let i = FROM + 1; i < TO; i++) {
+		const b = clip.frames[i];
+		const k = ease((i - FROM) / (TO - FROM));
+		const turn = b.R[B.hips];
+		b.reach("arm_L", hand(i).applyQuaternion(turn).add(b.at("hips")), {
+			pole: first.clone().lerp(last, k).applyQuaternion(turn),
+		});
+		b.q[B.hand_L].slerpQuaternions(open, shut, k);
+		b.solve();
+	}
+	return clip;
+}
+
+/** The boot swings up behind to hip height, but its heel went right into the hip and the knee flipped through the chest
+ * from one frame to the next. Carry the boot up a little further behind, and let the knee hang under it all the way. */
+export function backLeg(clip) {
+	const [FROM, TO] = [66, 91];
+	const base = clip.clone();
+	const from = (i, bone) => base.frames[i].at(bone).sub(base.frames[i].at("thigh_L"));
+	const boot = (i) => [i, ...from(i, "foot_L").toArray()];
+	const knee = (i) => [i, ...from(i, "shin_L").addScaledVector(from(i, "foot_L"), -0.5).toArray()];
+	const foot = path([
+		...[FROM - 2, FROM - 1, FROM].map(boot),
+		[70, 0.0, -0.4, -0.32],
+		[74, 0.02, -0.17, -0.41],
+		[78, 0.03, -0.03, -0.4],
+		[82, 0.02, -0.08, -0.33],
+		[86, 0.0, -0.29, -0.18],
+		...[TO, TO + 1, TO + 2].map(boot),
+	]);
+	const pole = path([
+		...[FROM - 2, FROM - 1, FROM].map(knee),
+		[72, 0.08, -0.2, 0.2],
+		[78, 0.08, -0.34, 0.14],
+		[84, 0.06, -0.24, 0.22],
+		...[TO, TO + 1, TO + 2].map(knee),
+	]);
+	const [first, last] = [FROM, TO].map((i) => base.frames[i].q[B.foot_L]);
+	for (let i = FROM + 1; i < TO; i++) {
+		const b = clip.frames[i];
+		b.reach("leg_L", foot(i).add(b.at("thigh_L")), { pole: pole(i) });
+		b.q[B.foot_L].slerpQuaternions(first, last, (i - FROM) / (TO - FROM));
+		b.solve();
+	}
+	return clip;
+}

@@ -188,6 +188,9 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    `node tools/players/motion/walkoffs.mjs` draws the walks back after getting out, then
    `clear.mjs bat_dejected bat_dejected_tuck bat_dejected_shoulder bat_dejected_rue bat_dejected_lash`. It uses the finished
    `bat_walk` and grips and replaces the baked `bat_dejected`, so run it after `hold.mjs`. It downloads the CMU files it needs.
+   `node tools/players/motion/mendfast.mjs` mends two leaps in `bowl_fast`, then `clear.mjs bowl_fast`.
+   After any change to the shirt, `clear.mjs` without a name lists the clips with a hand in the cloth. Clear them by name, but
+   leave the batting strokes: it would move the hands, and so the bat, at contact.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
@@ -464,7 +467,8 @@ without the motion model. It takes a few seconds.
   it 0.03 s before release. The hips now carry the speed of the run-up through. The foot swings over the grass, lands heel
   first 0.12 s before release and stays put over a firm knee until the bowler hops off it. The ball leaves from the same point.
   From the release on, the clip goes over to the later bake: the trunk folds to 80 degrees, the back foot steps through and
-  the front boot swings up behind to hip height, as a 129 km/h bowler does on film.
+  the front boot swings up behind to hip height, as a 129 km/h bowler does on film. `mendfast.mjs` then takes out two leaps
+  of a single frame: the front hand went through the thigh, and the back knee flipped up through the chest.
 - `bowl_spin`: the trunk comes up within 0.3 s of release and the eyes stay on the ball.
 - `pull`, `hook`, `cut`, `slog_mid`: the bat was already slowing at contact, so the swing runs on a new clock that peaks at
   0.4 s with the same poses. In the first three the feet met or crossed; the back foot now steps back first and the front

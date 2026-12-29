@@ -2604,6 +2604,22 @@ it("carries the shirt over the lap at every level of detail", async () => {
 	}
 });
 
+it("swings a fast bowler's front arm round the hip and the back leg through, without a leap", () => {
+	const { frame, point } = recorded("bowl_fast");
+	const pose = (i: number) => {
+		frame(i);
+		const hips = point("hips");
+		return { thigh: point("shin_L").sub(point("thigh_L")), hand: point("hand_L").sub(hips) };
+	};
+	let last = pose(40);
+	for (let i = 41; i < 95; i++) {
+		const now = pose(i);
+		expect((now.thigh.angleTo(last.thigh) * 180) / Math.PI, `back leg at ${i}`).toBeLessThan(30);
+		expect(now.hand.distanceTo(last.hand), `front hand at ${i}`).toBeLessThan(0.3);
+		last = now;
+	}
+});
+
 it("keeps soft tissue close to the bone and replays it as it was", () => {
 	const a = actor("fielder", players[2] as Player);
 	a.play("sprint");
