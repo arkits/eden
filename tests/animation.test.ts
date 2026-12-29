@@ -2712,6 +2712,9 @@ it("lays the shirt front over the lap at every bend of the hips, and shares it b
 		for (const side of ["_L", "_R"]) expect(sum(on, side)).toBeCloseTo(1, 1);
 		expect(Object.keys(on).some((n) => /^(step|drive|high)/.test(n))).toBe(false);
 	}
+	// A fielder crouches with one leg a little straighter. It still gets its whole half, or that thigh comes through.
+	const uneven = pose(79, 73);
+	for (const side of ["_L", "_R"]) expect(sum(uneven, side)).toBeGreaterThan(0.97);
 	// One leg raised pulls all of it.
 	const one = pose(90, -10);
 	expect(sum(one, "_L")).toBeCloseTo(1, 1);

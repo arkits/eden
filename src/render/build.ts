@@ -67,6 +67,27 @@ function physique(v: THREE.Vector3, trim: number) {
 	v.x -= x * 0.035 * trim * torso * bump(y, 1.01, 1.13, 1.3);
 }
 
+/** The sleeve was cut wide over the shoulder. Hanging, that reads as slope, but on an arm that reaches forwards it is a
+ * ball as wide as the head. Bring the cloth that stands off the shoulder in towards the arm. */
+function capSleeve(v: THREE.Vector3) {
+	const x = Math.abs(v.x);
+	const along = (x - 0.204) * 0.661 - (v.y - 1.438) * 0.75;
+	const out = (x - 0.204) * 0.75 + (v.y - 1.438) * 0.661;
+	const r = Math.hypot(out, v.z - 0.017);
+	const slack = r - 0.0625;
+	if (slack <= 0 || along < -0.05 || along > 0.2) return v;
+	const on =
+		smoothstep(0.165, 0.235, x) *
+		smoothstep(-0.05, 0.01, along) *
+		smoothstep(0.2, 0.14, along) *
+		smoothstep(-0.9, -0.2, out / r);
+	const pull = (0.72 * on * slack) / r;
+	v.x -= Math.sign(v.x) * 0.75 * out * pull;
+	v.y -= 0.661 * out * pull;
+	v.z -= (v.z - 0.017) * pull;
+	return v;
+}
+
 /** Keep shirt lettering on the fabric and the upper arm inside its sleeve.
  * Fade to the original cut at the collar, belt, wrist and above the pads. */
 export function bodySculpt(build: Player["build"]): Sculpt {
@@ -80,10 +101,11 @@ export function bodySculpt(build: Player["build"]): Sculpt {
 			const amount = thigh * smoothstep(0.62, 0.78, y) * smoothstep(0.97, 0.82, y) * smoothstep(0, 0.07, x);
 			// Thigh centre runs from the hip to the knee on each side.
 			const t = (0.977 - y) / 0.427;
-			v.x += sign * (x - 0.11 - 0.04 * t) * amount;
-			// The front of the hip would come through the shirt in a crouch.
-			const lap = smoothstep(0, 0.08, z) * smoothstep(0.72, 0.84, y);
-			v.z += (z + 0.008 - 0.035 * t) * (amount > 0 ? amount * (1 - lap) : amount);
+			// A thicker front of the hip would come through the shirt in a crouch.
+			const lap = smoothstep(0, 0.08, z) * smoothstep(0.66, 0.8, y);
+			const swell = amount > 0 ? amount * (1 - lap) : amount;
+			v.x += sign * (x - 0.11 - 0.04 * t) * swell;
+			v.z += (z + 0.008 - 0.035 * t) * swell;
 			return v;
 		}
 		const torso = smoothstep(0.27, 0.165, x) * smoothstep(1.04, 1.15, y) * smoothstep(1.505, 1.42, y);
@@ -102,7 +124,7 @@ export function bodySculpt(build: Player["build"]): Sculpt {
 		v.x += sign * (0.75 * radial + forearm * (x - 0.374 - fore * 0.51));
 		v.y += 0.661 * radial + forearm * (y - 1.246 + fore * 0.48);
 		v.z += (z - 0.017) * sleeve + forearm * (z - 0.016 - fore * 0.72);
-		return v;
+		return capSleeve(v);
 	};
 }
 

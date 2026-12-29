@@ -144,3 +144,16 @@ it("varies chest, waist and limb proportions without moving the collar, belt, gl
 		}
 	}
 });
+
+it("keeps the sleeve close to the shoulder on every build, so that it does not balloon as the arm reaches forwards", () => {
+	for (const build of Object.keys(BUILDS) as (keyof typeof BUILDS)[]) {
+		const cut = bodySculpt(build);
+		// Points on the widest part of the sleeve, 8 cm out from the bone as it was cut.
+		for (const along of [0.03, 0.06, 0.09]) {
+			const v = cut(new THREE.Vector3(0.204 + along * 0.661 + 0.06, 1.438 - along * 0.75 + 0.0529, 0.017));
+			const out = (v.x - 0.204) * 0.75 + (v.y - 1.438) * 0.661;
+			expect(out, `${build} ${along}`).toBeLessThan(0.078);
+			expect(out, `${build} ${along}`).toBeGreaterThan(0.058);
+		}
+	}
+});

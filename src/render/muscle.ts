@@ -10,6 +10,8 @@ const pair = (...names: string[]) => names.flatMap((n) => [`${n}_L`, `${n}_R`]);
 const LAP = { both: { lean: 55, lap: 85, sit: 102.5, fold: 120 }, one: { step: 55, drive: 85, high: 115 } };
 /** The bend at which the thighs start to lift the shirt, slowly at first. */
 const LIFT = 5 * (Math.PI / 180);
+/** Lay the front for a slightly deeper bend than there is, clear of thighs that are turned out or thickset. */
+const CLEAR = 1.1;
 /** No run bends a hip much further than the first. From the second on, the shirt lies fully on the lap. */
 const [STRIDE, DEEP] = [50 * (Math.PI / 180), 78 * (Math.PI / 180)];
 const stages = (at: Record<string, number>) =>
@@ -216,15 +218,16 @@ export class Muscles {
 			return hip * (1 - smoothstep(0.2, 0.9, inwards) * smoothstep(3, 2.4, inwards));
 		}) as [number, number];
 		const high = Math.max(l, r);
-		// How far the lower leg shares the lap with the higher one.
-		const shared = high > LIFT ? clamp((Math.min(l, r) - LIFT) / (high - LIFT), 0, 1) : 0;
+		// How far the lower leg shares the lap with the higher one. A few degrees apart, as in any crouch, they
+		// share it fully, or the lower thigh comes through the front.
+		const shared = high > LIFT ? clamp((1.3 * (Math.min(l, r) - LIFT)) / (high - LIFT), 0, 1) : 0;
 		// Laid over a stride, the front would swing out like a bell. It is only for a real crouch or lunge.
 		const on = smoothstep(STRIDE, DEEP, high);
 		for (const [side, hip] of [
 			["_L", l],
 			["_R", r],
 		] as const) {
-			for (const s of BOTH) state[at[s.name + side] as number] = on * shared * reached(s, hip);
+			for (const s of BOTH) state[at[s.name + side] as number] = on * shared * reached(s, hip * CLEAR);
 			for (const s of ONE) state[at[s.name + side] as number] = hip === high ? on * (1 - shared) * reached(s, hip) : 0;
 		}
 	}
