@@ -173,3 +173,34 @@ export function delight(rng: Rng, kind: Joy, last?: Delight, { sendoff = true, h
 		}),
 	);
 }
+
+/** How whoever is out carries themselves off. The bat hangs from one hand in all but `_tuck` and `_shoulder`. */
+export type WalkOff =
+	/** Head down. */
+	| "bat_dejected"
+	/** Bat under the arm, tugging at the strap of a glove. */
+	| "bat_dejected_tuck"
+	/** Bat over the shoulder, up at the big screen and a shake of the head. */
+	| "bat_dejected_shoulder"
+	/** Glove to the peak of the helmet, cannot believe it. */
+	| "bat_dejected_rue"
+	/** Striding off with an angry swish of the bat. */
+	| "bat_dejected_lash";
+/** Repeats are weights. */
+const WALK_OFF: Record<"cheap" | "fair" | "long", WalkOff[]> = {
+	cheap: [
+		"bat_dejected",
+		"bat_dejected_rue",
+		"bat_dejected_rue",
+		"bat_dejected_shoulder",
+		"bat_dejected_lash",
+		"bat_dejected_lash",
+	],
+	fair: ["bat_dejected", "bat_dejected_tuck", "bat_dejected_shoulder", "bat_dejected_rue", "bat_dejected_lash"],
+	long: ["bat_dejected", "bat_dejected_tuck", "bat_dejected_tuck", "bat_dejected_shoulder", "bat_dejected_rue"],
+};
+/** Out cheaply or run out they are cross, after a long innings only tired. `narrow`: no room to swing a bat. */
+export function walkOff(rng: Rng, o: { runs: number; runOut?: boolean; narrow?: boolean; last?: WalkOff }): WalkOff {
+	const mood = o.runOut || o.runs < 10 ? "cheap" : o.runs < 35 ? "fair" : "long";
+	return rng.pick(WALK_OFF[mood].filter((w) => w !== o.last && !(o.narrow && w === "bat_dejected_lash")));
+}

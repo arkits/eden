@@ -1,6 +1,6 @@
 import { clamp, damp, dist2d, type Rng, wrapAngle } from "../core/math.ts";
 import type { Actor, PlayOptions } from "../render/players.ts";
-import type { Delight, Joy } from "./celebration.ts";
+import type { Delight, Joy, WalkOff } from "./celebration.ts";
 import { DOWN } from "./liveplay.ts";
 import { moved, ONE_SIDED, type Spot, standWith, touchOf } from "./pairs.ts";
 
@@ -486,30 +486,36 @@ export class Trudge {
 	private readonly to: number;
 	private readonly wall: number;
 	private readonly top: number;
+	private readonly clip: WalkOff;
 	private walking: boolean;
 	private pace: number;
 	private t = 0;
 
 	/** `on`: they are on their way already. `wall` is how far across they turn to walk along the side of an alley. */
-	constructor(gone: Actor, to: number, { on = false, wall = Infinity }: { on?: boolean; wall?: number } = {}) {
+	constructor(
+		gone: Actor,
+		to: number,
+		{ on = false, wall = Infinity, clip = "bat_dejected" }: { on?: boolean; wall?: number; clip?: WalkOff } = {},
+	) {
 		this.gone = gone;
+		this.clip = clip;
 		this.to = to;
 		this.wall = wall;
-		this.top = gone.infoOf("bat_dejected").speed as number;
+		this.top = gone.infoOf(clip).speed as number;
 		this.walking = on;
 		this.pace = on ? this.top : 0;
-		if (on) gone.play("bat_dejected", { fade: 0 });
+		if (on) gone.play(clip, { fade: 0 });
 	}
 
 	/** True once somebody has given them something else to do. */
 	step(dt: number): boolean {
-		const { gone, to, top } = this;
-		if (this.walking && gone.clip !== "bat_dejected") return true;
+		const { gone, to, top, clip } = this;
+		if (this.walking && gone.clip !== clip) return true;
 		this.t += dt;
 		if (!this.walking && (this.t < 1.1 || (/slide|run_in|turn/.test(gone.clip) && !gone.done))) return false;
 		this.walking = true;
 		this.pace = damp(this.pace, top, 3, dt);
-		gone.play("bat_dejected", { fade: 0.4, speed: this.pace / top });
+		gone.play(clip, { fade: 0.4, speed: this.pace / top });
 		const p = gone.group.position;
 		const way = p.x * Math.sin(to) > this.wall ? (p.z < 0 ? Math.PI : 0) : to;
 		gone.heading += clamp(wrapAngle(way - gone.heading), -2.6 * dt, 2.6 * dt);
@@ -519,7 +525,7 @@ export class Trudge {
 	}
 	/** As far as they are going. They stand there rather than walk on the spot. */
 	halt() {
-		if (this.walking && this.gone.clip === "bat_dejected") this.gone.play("bat_idle", { fade: 0.35 });
+		if (this.walking && this.gone.clip === this.clip) this.gone.play("bat_idle", { fade: 0.35 });
 	}
 }
 

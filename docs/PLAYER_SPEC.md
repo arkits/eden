@@ -176,6 +176,9 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    them (`gather_*`). They start and end in other clips, so this comes last, and again after any change to those.
    `node tools/players/motion/hold.mjs` turns the bat round in the clips under "Holding the bat between balls", then
    `clear.mjs bat_fifty bat_bowled bat_leap`. It touches no fielding clip, so its place in the order only matters after `necks.mjs`.
+   `node tools/players/motion/walkoffs.mjs` draws the walks back after getting out, then
+   `clear.mjs bat_dejected_tuck bat_dejected_shoulder bat_dejected_rue bat_dejected_lash`. It uses the finished `bat_dejected`,
+   `bat_walk` and grips, so run it after `hold.mjs`.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
@@ -471,6 +474,13 @@ without the motion model. It takes a few seconds.
   batter can do. It has a blend-space like the others.
 - `bat_walk`, `bat_dejected`: the handle lies across the palm, with each padded finger curled around it. The broad face
   of the blade points towards the pad. The wrist follows the arm swing and keeps the toe off the turf.
+- The walks back (`touch/walkoffs.mjs`): `bat_dejected_tuck` has the bat under the arm and tugs at the strap of a glove,
+  `bat_dejected_shoulder` has it over the shoulder and looks up at the big screen with a hand on the hip, `bat_dejected_rue` puts a
+  glove to the peak of the helmet and shakes the head, and `bat_dejected_lash` strides off with an angry two-handed swish. Each is five
+  strides long with no two steps alike, and what the batter does falls in the first 3.4 s, which is how long the picture stays.
+  `walkOff` in `src/game/celebration.ts` picks one from the score and how they got out, never the same twice running. The swish is
+  for low scores and run-outs, and not for an alley. The walk behind the celebrations is always `bat_dejected`, since it fades
+  in from `bat_idle` and only a bat in the hand can do that. `node tools/players/studio/walks.mjs <outdir> <port> <clip>` films them.
 - `bat_slide`, `bat_ground` (`touch/run.mjs`): the lunge held the bat 0.3 m off the turf; its toe now slides along it.
   `bat_ground` (new) is the same for a run with time to spare: the legs of `run_stop`, with the toe down from 0.3 to 0.65 s.
 - New clips for the time between balls (`touch/life.mjs`), all on the spot. They start and end in the idle, so they can cut

@@ -71,6 +71,17 @@ The way the bat hangs in `hold.mjs` in `tools/players/motion/touch/` was judged 
 | [Why Does Virat Kohli Tap His Bat? 😱 The Secret Revealed! 🏏 #shorts, CRIQZEN](https://www.youtube.com/watch?v=wm7gkUuO-vI)                                           | waiting between balls in the nets (0:10)            |
 | [How To Bat In Cricket With The CORRECT Grip, Backlift & Set-Up - Technical Foundations Of Batting, CRICKET LIFE STORIES](https://www.youtube.com/watch?v=UxX4IQL03UU) | the grip                                            |
 
+### Walking off (watched, not tracked)
+
+The walks in `walkoffs.mjs` in `tools/players/motion/touch/` were posed by eye from frames of these. The second and third pan over
+still photographs, so they show poses and no timing.
+
+| Title & link                                                                                                                     | Used for                                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| [World Cup Semi Final 2019, cric world](https://www.youtube.com/watch?v=Ie1zCazGD7I)                                             | bat under the arm (0:33), the look aside (0:05), the shake of the head (0:06), swinging the bat (0:03) |
+| [Furious Virat Kohli Hit The Bat On Ground After Getting Out, Cricket Convey](https://www.youtube.com/watch?v=MVTlWlauF4Y)       | `bat_dejected_lash`                                                                                    |
+| [Muhammad Haris Loses Temper After Dismissal – Breaks Bat in Frustration, Geo News](https://www.youtube.com/watch?v=wWWP7Bv3iT0) | `bat_dejected_rue`                                                                                     |
+
 ## Public-domain DVIDS videos (`tools/players/motion/extract.py`, `measure_field.py`, `boundary.py`)
 
 Cached locally in `tools/.cache/cricket/` with SHA-256 verification. Use of these measurements does not imply U.S. Department of Defense endorsement.

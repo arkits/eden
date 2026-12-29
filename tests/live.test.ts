@@ -5,7 +5,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { expect, test } from "vitest";
 import { Rng } from "../src/core/math.ts";
 import { type Player, TEAMS } from "../src/data/teams.ts";
-import type { Delight, Joy } from "../src/game/celebration.ts";
+import type { Delight, Joy, WalkOff } from "../src/game/celebration.ts";
 import { LivePlay } from "../src/game/liveplay.ts";
 import { ONE_SIDED, touchOf } from "../src/game/pairs.ts";
 import { Farewell, huddle, Rejoicing, Triumph, Trudge } from "../src/game/rejoice.ts";
@@ -282,12 +282,22 @@ test.each([
 ] as const)("whoever is out never walks on the spot across %s", (_, x, wall) => {
 	const out = actor("batter", players[1]);
 	const dt = 1 / 60;
-	const top = info.bat_dejected.speed as number;
-	for (const way of [1, -1]) {
+	const walks: WalkOff[] = [
+		"bat_dejected",
+		"bat_dejected_tuck",
+		"bat_dejected_shoulder",
+		"bat_dejected_rue",
+		"bat_dejected_lash",
+	];
+	for (const [clip, way] of walks.flatMap((w) => [[w, 1] as const, [w, -1] as const])) {
+		// `walkOff` keeps this one out of an alley.
+		if (wall && clip === "bat_dejected_lash") continue;
+		const { duration, speed } = info[clip];
+		const top = speed as number;
 		out.place(x * way, 8.5, Math.PI);
 		if (x) out.heading = (Math.PI / 2) * way;
 		else out.play("bat_idle", { fade: 0 });
-		const walk = new Trudge(out, (Math.PI / 2) * way, { on: !!x, wall });
+		const walk = new Trudge(out, (Math.PI / 2) * way, { on: !!x, wall, clip });
 		const was = out.group.position.clone();
 		let walked = 0;
 		// Longer than any celebration holds up the cut to the walk itself.
@@ -297,13 +307,12 @@ test.each([
 			out.update(dt);
 			const moved = was.distanceTo(out.group.position);
 			was.copy(out.group.position);
-			if (out.clip !== "bat_dejected") {
+			if (out.clip !== clip) {
 				expect(moved).toBe(0);
 				continue;
 			}
 			walked += dt;
 			// Metres the feet cover, round the end of the loop too, against metres gone.
-			const { duration } = info.bat_dejected;
 			expect(moved, `${i}`).toBeCloseTo(((out.time - time + duration) % duration) * top, 3);
 			if (wall) expect(Math.abs(was.x)).toBeLessThan(wall + 0.55);
 		}

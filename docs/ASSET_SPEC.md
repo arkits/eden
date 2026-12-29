@@ -71,7 +71,8 @@ Clips (exact names):
   `bat_slide` (reaches bat in), `bat_run_in` (low at full stretch, bat slid over the crease), `bat_turn` (low half turn
   for the next run, `rootRotation`), `bat_backup` (non-striker leans out with the bat grounded, then walks), `bat_idle` (loop, relaxed, both gloves on the handle, back of the bat to the front),
   `bat_century` (runs home and salutes), `bat_frustrated` (bows over the handle), `bat_fifty` (raises bat), `bat_roar`, `bat_leap` (unused), `bat_pump` (fist pump), `bat_walk` (loop),
-  `bat_punch` (glove punch with the other batter, `touch` + `touchPoint`), `bat_dejected` (loop, walks off head down), `bat_bowled` (looks back).
+  `bat_punch` (glove punch with the other batter, `touch` + `touchPoint`), `bat_dejected` (loop, walks off head down), `bat_dejected_tuck`,
+  `bat_dejected_shoulder`, `bat_dejected_rue`, `bat_dejected_lash` (loops of five strides, other ways to walk off), `bat_bowled` (looks back).
   The three clips between the wickets and `bat_century` have a `ground` event and `groundPoint`, the toe of the bat on the grass.
   Every shot has a `contact` event and `contactPoint`, contact 0.30-0.45 s after the clip starts.
 - Bowling: `bowl_run` (loop, run-up, 5.5 m/s, ball in hand), `bowl_fast` (gather, bound, front-foot

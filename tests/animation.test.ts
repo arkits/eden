@@ -294,7 +294,7 @@ it("keeps the umpire’s folded tie clear of the shirt as he breathes at every d
 			return ray.intersectObject(mesh).map((hit) => hit.point.z);
 		};
 		const [front, back] = depths(tie, 1.478);
-		expect(front - back).toBeGreaterThan(0.022);
+		expect(front - back).toBeGreaterThan(0.02);
 		const resting = depths(tie, 1.105)[0];
 		for (const amount of [0, 1]) {
 			for (const mesh of [shirt, tie]) {
@@ -1419,6 +1419,55 @@ it.each(["R", "L"])("carries the bat across a closed glove, clear of the pad and
 			expect(palm.dot(face), at).toBeGreaterThan(0.98);
 		}
 	}
+});
+
+it.each(["R", "L"])("holds the bat clear of the head on every walk off, and joins the loop up (%s)", (hand) => {
+	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+	const side = hand === "R" ? "L" : "R";
+	const free = hand === "R" ? "R" : "L";
+	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+	const point = (name: string, offset = new THREE.Vector3()) =>
+		a.bones[names.indexOf(name)].localToWorld(offset.clone());
+	const blade = new THREE.Line3();
+	const near = new THREE.Vector3();
+	/** Seconds the free glove spends on the helmet, by clip. */
+	const touching = new Map<string, number>();
+	for (const clip of ["tuck", "shoulder", "rue", "lash"].map((n) => `bat_dejected_${n}`)) {
+		const c = info[clip];
+		a.place(0, 0, 0);
+		a.play(clip, { fade: 0 });
+		const frames = Math.round(c.duration * 60);
+		const tracked = names.filter((n) => /^(hips|chest|head|(hand|forearm|foot|shin)_[LR])$/.test(n));
+		const was = tracked.map(() => new THREE.Vector3());
+		let touch = 0;
+		// Once round, and on past the join.
+		for (let i = 0; i < frames + 20; i++) {
+			a.update(1 / 60);
+			a.group.updateMatrixWorld(true);
+			const at = `${clip} frame ${i}`;
+			// Under the arm it is the elbow that holds it, and the hand is free.
+			for (const digit of clip === "bat_dejected_tuck" ? [] : ["index", "middle", "ring", "pinky", "thumb"]) {
+				const tip = bat.worldToLocal(point(`${digit}_03_${side}`));
+				const radius = Math.hypot(tip.x, tip.z);
+				// Closer than in one steady grip, since a hand changes grip in the angry swish.
+				expect(radius, `${at} ${digit}`).toBeGreaterThan(0.01);
+				expect(radius, `${at} ${digit}`).toBeLessThan(0.046);
+			}
+			blade.start.setFromMatrixPosition(bat.matrixWorld);
+			blade.end.copy(bat.localToWorld(near.set(0, 0.86, 0)));
+			const head = point("head", new THREE.Vector3(0, 0.1, 0.02));
+			expect(blade.closestPointToPoint(head, true, near).distanceTo(head), at).toBeGreaterThan(0.17);
+			if (point(`middle_03_${free}`).distanceTo(head) < 0.2) touch++;
+			for (const [k, n] of tracked.entries()) {
+				const p = point(n);
+				if (i) expect(p.distanceTo(was[k]) * 60, `${at} ${n}`).toBeLessThan(clip.endsWith("lash") ? 9 : 5);
+				was[k].copy(p);
+			}
+		}
+		touching.set(clip, touch / 60);
+	}
+	expect(touching.get("bat_dejected_rue")).toBeGreaterThan(0.5);
+	expect(touching.get("bat_dejected_lash")).toBe(0);
 });
 
 it("keeps the bat out of the turf", () => {

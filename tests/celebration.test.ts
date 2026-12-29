@@ -8,6 +8,8 @@ import {
 	type Gesture,
 	joy,
 	occasion,
+	type WalkOff,
+	walkOff,
 	winners,
 	winningHit,
 } from "../src/game/celebration.ts";
@@ -191,6 +193,28 @@ describe("the fielding side after a wicket", () => {
 			const next = delight(rng, rng.pick(["five", "sprint"]), undefined, { sendoff: false, holding: true });
 			expect(["sendoff", "hush", "wave", "palms", "victory", "raise", "double", "cross"]).not.toContain(next);
 		}
+	});
+	it("sends the batter off in a new way each time", () => {
+		const rng = new Rng(8);
+		const clips = JSON.parse(readFileSync("public/models/players/anims.json", "utf8"));
+		const seen = (o: Parameters<typeof walkOff>[1]) => {
+			const n = new Map<WalkOff, number>();
+			let last: WalkOff | undefined;
+			for (let i = 0; i < 400; i++) {
+				const next = walkOff(rng, { ...o, last });
+				expect(next).not.toBe(last);
+				expect(clips[next].loop).toBe(true);
+				n.set(next, (n.get(next) ?? 0) + 1);
+				last = next;
+			}
+			return n;
+		};
+		expect(seen({ runs: 20 }).size).toBe(5);
+		// Nobody lashes out after a long innings, unless they were run out.
+		expect(seen({ runs: 60 }).has("bat_dejected_lash")).toBe(false);
+		expect(seen({ runs: 60, runOut: true }).has("bat_dejected_lash")).toBe(true);
+		// In an alley the bat would hit the wall.
+		expect(seen({ runs: 3, narrow: true }).has("bat_dejected_lash")).toBe(false);
 	});
 	const wicket: BallResult = { runs: 0, wicket: { how: "bowled", who: "striker" } };
 	/** How often each of them comes up. */

@@ -117,6 +117,8 @@ import {
 	joy,
 	occasion,
 	type Solo,
+	type WalkOff,
+	walkOff,
 	winners,
 	winningHit,
 } from "./celebration.ts";
@@ -318,6 +320,7 @@ export class Director {
 	private savoured?: { gestures: Gesture[]; ball: number };
 	/** How the last wicket was celebrated, so that the next one is not the same. */
 	private delighted?: Delight;
+	private walkedOff?: WalkOff;
 	/** Deliveries since the last strip of numbers. */
 	private quiet = 0;
 	private midOver = false;
@@ -3390,8 +3393,11 @@ export class Director {
 			hud.strip(strip);
 			// Still the way they set off.
 			gone.place((this.alley ? 1.65 : 8) * off, 6, (Math.PI / 2) * off);
+			const narrow = !!this.alley;
+			const clip = walkOff(this.dice, { runs: card.runs, runOut: how === "runout", narrow, last: this.walkedOff });
+			this.walkedOff = clip;
 			this.trudge(
-				new Trudge(gone, (Math.PI / 2) * off, { on: true, wall: this.alley ? LANE.x + 0.1 : undefined }),
+				new Trudge(gone, (Math.PI / 2) * off, { on: true, wall: narrow ? LANE.x + 0.1 : undefined, clip }),
 				over,
 			);
 			stage.camera.cut(this.closeUp(gone, { span: 1.9, angle: 0.35 }));
