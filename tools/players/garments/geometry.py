@@ -225,7 +225,17 @@ class Assembly:
             else np.linspace(0.013, 0.001, len(coords))
         )
         tc = np.stack(np.meshgrid(u, v), -1)
-        self.add(coords, tc, np.tile(w[edge], (len(coords), 1, 1)), flip)
+        carry = np.tile(w[edge], (len(coords), 1, 1))
+        if kind == "shirt" and p[edge, 1].mean() < 1.1:
+            # The tail bends with the hips, so the facing moves with the cloth right in front of it.
+            far = np.cumsum(np.linalg.norm(np.diff(p[ids[:5]], axis=0), axis=-1), axis=0)
+            far = np.concatenate([np.zeros_like(far[:1]), far])
+            for row, a in enumerate(reach, 1):
+                for k in range(len(edge)):
+                    i = min(np.searchsorted(far[:, k], max(a, 0), "right") - 1, 3)
+                    t = (max(a, 0) - far[i, k]) / (far[i + 1, k] - far[i, k])
+                    carry[row, k] = mix(w[ids[i, k]], w[ids[i + 1, k]], t)
+        self.add(coords, tc, carry, flip)
 
 
 def collar(out, pat):
@@ -437,12 +447,15 @@ def morph(name, p, n):
 
 def main(res):
     schema = {}
+    made = {name: garment(name.lower(), res) for name in ["Shirt", "Trousers"]}
+    p, _, _, w, _ = made["Trousers"]
+    below = dict(trousers=(p, w), panel=len(pattern("shirt").uv))
     for name in ["Arms", "Shirt", "Trousers"]:
         if name == "Arms":
             p, uv, tri, w = arms()
             n = surface(p, tri)
         else:
-            p, uv, tri, w, n = garment(name.lower(), res)
+            p, uv, tri, w, n = made[name]
         j, t = top4(w)
         tangent = frame(p, uv, tri, n)
         # glTF +Y normal points up the image, opposite to its V-down UV.
@@ -459,7 +472,7 @@ def main(res):
         if name != "Shirt":
             key, delta = morph(name, p, n)
             data[key] = delta
-        for key, (delta, turn) in muscle.shapes(name, p, n, tri, w).items():
+        for key, (delta, turn) in muscle.shapes(name, p, n, tri, w, **(below if name == "Shirt" else {})).items():
             data[key] = delta
             data[key + ".NORMAL"] = turn
         schema[name] = {}

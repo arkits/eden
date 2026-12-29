@@ -3,10 +3,32 @@ import { clamp, smoothstep } from "../core/math.ts";
 import type { Rig } from "./motion.ts";
 
 const pair = (...names: string[]) => names.flatMap((n) => [`${n}_L`, `${n}_R`]);
+/**
+ * Hip angles, in degrees, at which the shirt front is fully in each of its shapes over the lap: with both legs bent,
+ * where each leg has its half of the cloth, and with one leg raised, which pulls all of it. `lap.py` drapes them.
+ */
+const LAP = { both: { lean: 55, lap: 85, sit: 102.5, fold: 120 }, one: { step: 55, drive: 85, high: 115 } };
+/** The bend at which the thighs start to lift the shirt, slowly at first. */
+const LIFT = 5 * (Math.PI / 180);
+const stages = (at: Record<string, number>) =>
+	Object.entries(at).map(([name, angle], i, all) => ({
+		name,
+		from: i ? (all[i - 1] as [string, number])[1] * (Math.PI / 180) : LIFT,
+		full: angle * (Math.PI / 180),
+		to: (all[i + 1]?.[1] ?? Number.POSITIVE_INFINITY) * (Math.PI / 180),
+	}));
+const BOTH = stages(LAP.both);
+const ONE = stages(LAP.one);
+/** How far a stage is on at an angle. */
+function reached(s: (typeof BOTH)[number], angle: number) {
+	if (angle >= s.full) return s.to === Number.POSITIVE_INFINITY ? 1 : Math.max(0, (s.to - angle) / (s.to - s.full));
+	const on = Math.max(0, (angle - s.from) / (s.full - s.from));
+	return s.from === LIFT ? on ** 1.35 : on;
+}
 /** Shapes the flesh takes, by mesh. `tools/players/garments/muscle.py` sculpts them. */
 export const FLESH: Record<string, string[]> = {
 	Arms: [...pair("flex", "straight", "grip"), "soft"],
-	Shirt: [...pair("biceps", "shoulder", "pec"), "belly"],
+	Shirt: [...pair("biceps", "shoulder", "pec"), "belly", ...pair(...Object.keys(LAP.both), ...Object.keys(LAP.one))],
 	Trousers: pair("quad", "ham", "calf"),
 };
 export const SHAPES = [...Object.values(FLESH).flat(), ...pair("sleeve")];
@@ -42,6 +64,8 @@ interface Leg {
 	thigh: number;
 	shin: number;
 	foot: number;
+	/** The knee from the hip, at rest. */
+	along: THREE.Vector3;
 	effort: number;
 	last: THREE.Quaternion;
 }
@@ -104,6 +128,7 @@ export class Muscles {
 			thigh: id(`thigh_${s}`),
 			shin: id(`shin_${s}`),
 			foot: id(`foot_${s}`),
+			along: rest(`shin_${s}`).clone().normalize(),
 			effort: 0,
 			last: new THREE.Quaternion(),
 		}));
@@ -171,8 +196,33 @@ export class Muscles {
 			set("ham", i, Math.min(1, 0.85 * smoothstep(50 * DEG, 125 * DEG, knee) + 0.5 * smoothstep(0, 0.5, swing)) * tone);
 			set("calf", i, Math.min(1, smoothstep(0.05, 0.55, toe) + 0.45 * effort + 0.4 * smoothstep(1, 2, knee)) * tone);
 		});
+		this.drape(q);
 		state[at.soft as number] = this.fat;
 		state[at.belly as number] = clamp(0.5 * this.fat + 0.12 + breath + this.gut.x, -0.4, 1);
+	}
+
+	/** Lay the front of the shirt on the thighs. It goes by their angle, and not by any effort. */
+	private drape(q: Float32Array) {
+		const { state } = this;
+		const [l, r] = this.legs.map((leg, i) => {
+			v1.copy(leg.along).applyQuaternion(q1.fromArray(q, leg.thigh * 4));
+			// Forwards. A leg straight out to the side has no angle to go by.
+			const hip = Math.atan2(v1.z, -v1.y) * smoothstep(0.2, 0.5, Math.hypot(v1.y, v1.z));
+			// A thigh rolled inwards, as when kneeling on its side in a slide, turns its top away from the shirt.
+			const roll = 2 * Math.atan2(q1.x * leg.along.x + q1.y * leg.along.y + q1.z * leg.along.z, q1.w);
+			const inwards = Math.atan2(Math.sin(roll), Math.cos(roll)) * (i ? -1 : 1);
+			return hip * (1 - smoothstep(0.2, 0.9, inwards) * smoothstep(3, 2.4, inwards));
+		}) as [number, number];
+		const high = Math.max(l, r);
+		// How far the lower leg shares the lap with the higher one.
+		const shared = high > LIFT ? clamp((Math.min(l, r) - LIFT) / (high - LIFT), 0, 1) : 0;
+		for (const [side, hip] of [
+			["_L", l],
+			["_R", r],
+		] as const) {
+			for (const s of BOTH) state[at[s.name + side] as number] = shared * reached(s, hip);
+			for (const s of ONE) state[at[s.name + side] as number] = hip === high ? (1 - shared) * reached(s, hip) : 0;
+		}
 	}
 
 	/** Muscles harden at once when a limb whips round, and take a moment to let go. */

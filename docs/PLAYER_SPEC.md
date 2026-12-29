@@ -102,10 +102,13 @@ finished pose. No clip needs extra data. `garments/muscle.py` sculpts them; the 
 - `grip_*`: the forearm's flexors and extensors with a closed fist or a fast arm. `arms_flex.webp` fades in with it, adding
   tendons, veins and the seams between muscles.
 - `biceps_*`, `shoulder_*`, `pec_*`, `quad_*`, `ham_*`, `calf_*`: the same under cloth. Padded legs leave out the calves.
+- `lean_*`, `lap_*`, `sit_*`, `fold_*`: the front of the shirt lying over the lap with both hips bent, instead of sinking into
+  it. Each leg carries half of the cloth. `step_*`, `drive_*`, `high_*`: the same over one raised leg, which pulls all of it.
+  `garments/lap.py` drapes them over the trousers. Its angles must match `LAP` in `muscle.ts`.
 - `soft`, `belly`: body fat, fixed for each player. The belly also breathes and bounces.
 - The thigh and forearm twist bones trail the limb by up to about 10 mm, so flesh shakes on a footfall.
 
-Replays store the state of every shape. The farthest level of detail has none of them.
+Replays store the state of every shape. The farthest level of detail has only the shirt over the lap.
 
 ## Rebuilding the animation
 

@@ -2536,6 +2536,74 @@ it("swells and slackens the arm as the elbow bends and the hand closes", () => {
 	}
 });
 
+it("lays the shirt front over the lap at every bend of the hips, and shares it between the legs", () => {
+	const muscles = new Muscles(rig);
+	const LAP = /^(lean|lap|sit|fold|step|drive|high)_/;
+	const pose = (left: number, right: number, roll = 0) => {
+		const q = new Float32Array(names.length * 4).map((_, i) => (i % 4 === 3 ? 1 : 0));
+		for (const [s, bend] of [
+			["L", left],
+			["R", right],
+		] as const) {
+			const along = rig.rest[names.indexOf(`shin_${s}`)].clone().normalize();
+			const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (-bend * Math.PI) / 180);
+			if (s === "R") turn.multiply(new THREE.Quaternion().setFromAxisAngle(along, (-roll * Math.PI) / 180));
+			turn.toArray(q, names.indexOf(`thigh_${s}`) * 4);
+		}
+		muscles.flex(q, 0);
+		return Object.fromEntries(
+			SHAPES.flatMap((n, i) =>
+				LAP.test(n) && (muscles.state[i] as number) > 1e-4 ? [[n, muscles.state[i] as number]] : [],
+			),
+		);
+	};
+	const sum = (on: Record<string, number>, side: string) =>
+		Object.entries(on).reduce((t, [n, v]) => t + (n.endsWith(side) ? v : 0), 0);
+	expect(pose(0, 0)).toEqual({});
+	// Both legs bent: each has its half, and nothing of the shapes for one leg.
+	for (const bend of [60, 80, 100, 125]) {
+		const on = pose(bend, bend);
+		for (const side of ["_L", "_R"]) expect(sum(on, side)).toBeCloseTo(1, 1);
+		expect(Object.keys(on).some((n) => /^(step|drive|high)/.test(n))).toBe(false);
+	}
+	// One leg raised pulls all of it.
+	const one = pose(90, -10);
+	expect(sum(one, "_L")).toBeCloseTo(1, 1);
+	expect(Object.keys(one).every((n) => /^(step|drive|high)_L$/.test(n))).toBe(true);
+	// It never jumps as the legs move.
+	let last = pose(0, 40);
+	for (let bend = 1; bend <= 130; bend++) {
+		const now = pose(bend, 40);
+		for (const n of new Set([...Object.keys(last), ...Object.keys(now)]))
+			expect(Math.abs((now[n] ?? 0) - (last[n] ?? 0)), `${n} at ${bend}`).toBeLessThan(0.08);
+		last = now;
+	}
+	// A leg rolled under in a slide leaves the cloth to the other.
+	expect(sum(pose(100, 100, 80), "_R")).toBeLessThan(0.1);
+});
+
+it("carries the shirt over the lap at every level of detail", async () => {
+	await MeshoptDecoder.ready;
+	const io = new NodeIO()
+		.registerExtensions(ALL_EXTENSIONS)
+		.registerDependencies({ "meshopt.decoder": MeshoptDecoder });
+	const meshes = (await io.read("public/models/players/body.glb")).getRoot().listMeshes();
+	for (const lod of ["", "_LOD1", "_LOD2"]) {
+		const mesh = meshes.find((m) => m.getName() === `Shirt${lod}`);
+		const wanted = (mesh?.getExtras().targetNames as string[]) ?? [];
+		for (const side of ["L", "R"])
+			for (const stage of ["lean", "lap", "sit", "fold", "step", "drive", "high"]) {
+				const target = mesh?.listPrimitives()[0]?.listTargets()[wanted.indexOf(`${stage}_${side}`)];
+				const moved = target?.getAttribute("POSITION");
+				let most = 0;
+				for (let i = 0; i < (moved?.getCount() ?? 0); i++)
+					most = Math.max(most, Math.hypot(...(moved?.getElement(i, []) ?? [])));
+				expect(most, `${stage}_${side}${lod}`).toBeGreaterThan(0.05);
+				expect(most, `${stage}_${side}${lod}`).toBeLessThan(0.5);
+			}
+	}
+});
+
 it("keeps soft tissue close to the bone and replays it as it was", () => {
 	const a = actor("fielder", players[2] as Player);
 	a.play("sprint");

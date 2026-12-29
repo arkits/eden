@@ -6,6 +6,7 @@ the volume which linear skinning loses at that angle, so they are solved on the 
 
 from skin import *
 from player_base import target
+import lap
 
 # Elbow angle in the rest pose, and the angles at which `flex` and `straight` are fully on. `muscle.ts` uses the same.
 REST, BENT, STRAIGHT = 46.5, 120, 8
@@ -19,7 +20,7 @@ SHAPES = {
 
 def names(part):
     both = [f"{k}_{s}" for k in SHAPES[part] for s in "LR"]
-    return both + {"Arms": ["soft"], "Shirt": ["belly"], "Trousers": []}[part]
+    return both + {"Arms": ["soft"], "Shirt": ["belly", *lap.names()], "Trousers": []}[part]
 
 
 def face_normals(p, tri):
@@ -321,8 +322,8 @@ def cloth_swell(kind, p):
     return h * 1000 * on * 0.5
 
 
-def shapes(part, p, n, tri, w):
-    """Every shape of a mesh as {name: (offset, change of normal)}."""
+def shapes(part, p, n, tri, w, trousers=None, panel=0):
+    """Every shape of a mesh as {name: (offset, change of normal)}. The shirt also needs the trousers it hangs over."""
     out = {}
     base = face_normals(p, tri)
 
@@ -374,6 +375,7 @@ def shapes(part, p, n, tri, w):
             bump(p, (0.150, 1.075, 0.010), (0.045, 0.060, 0.085)) + bump(p, (-0.150, 1.075, 0.010), (0.045, 0.060, 0.085))
         )
         out["belly"] = lit(outward(part, p) * (0.001 * h)[:, None])
+        out.update(lap.shapes(p, n, tri, w, trousers, panel))
     assert list(out) == names(part)
     return out
 

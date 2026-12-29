@@ -84,8 +84,9 @@ function add(name, what, attrs, indices) {
 		.setMaterial(mat[what])
 		.setIndices(acc(new Uint16Array(indices), 1));
 	const mesh = doc.createMesh(name).addPrimitive(prim);
-	// Muscles are too small to see at the farthest level.
-	const shapes = shapesOf(attrs).filter((k) => !name.endsWith("_LOD2") || !attrs[`${k}.NORMAL`]);
+	// Muscles are too small to see at the farthest level. A shirt front over the lap is not.
+	const far = (k) => !attrs[`${k}.NORMAL`] || /^(lean|lap|sit|fold|step|drive|high)_/.test(k);
+	const shapes = shapesOf(attrs).filter((k) => !name.endsWith("_LOD2") || far(k));
 	for (const k of shapes) {
 		const target = doc.createPrimitiveTarget(k).setAttribute("POSITION", acc(tidy(attrs[k], 2 ** 16), 3));
 		const turn = attrs[`${k}.NORMAL`];
