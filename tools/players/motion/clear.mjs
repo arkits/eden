@@ -6,6 +6,7 @@ import { NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { MeshoptDecoder } from "meshoptimizer";
 import * as THREE from "three";
+import { Muscles, SHAPES } from "../../../src/render/muscle.ts";
 import { B, clamp, ease, NAMES, quat, REST, vec } from "./touch/body.mjs";
 import { load, store, write } from "./touch/pack.mjs";
 
@@ -13,6 +14,9 @@ const DIR = "public/models/players/";
 /** Metres of air to leave between skin and cloth, and how near cloth has to be to count. */
 const GAP = 0.004;
 const NEAR = 0.09;
+/** How far to the side of a point of cloth is still behind it. The points are about this far apart. */
+const BESIDE = 0.018;
+const LAP = /^(lean|lap|sit|fold|step|drive|high)_/;
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.decoder": MeshoptDecoder });
 const root = (await io.read(`${DIR}body.glb`)).getRoot();
@@ -30,13 +34,25 @@ function part(name, step, keep) {
 	};
 	const [p, n, j, w] = ["POSITION", "NORMAL", "JOINTS_0", "WEIGHTS_0"].map(get);
 	const count = node.getMesh().listPrimitives()[0].getAttribute("POSITION").getCount();
+	// The front of the shirt lies on the lap, by shapes which the game sets from the bend of the hips.
+	const mesh = node.getMesh();
+	const shapes = (mesh.getExtras().targetNames ?? []).flatMap((shape, i) => {
+		const [offsets, turns] = ["POSITION", "NORMAL"].map((k) =>
+			mesh.listPrimitives()[0].listTargets()[i].getAttribute(k),
+		);
+		return LAP.test(shape) ? [{ slot: SHAPES.indexOf(shape), offsets, turns }] : [];
+	});
 	const points = [];
 	for (let i = 0; i < count; i += step) {
 		const pull = w(i)
 			.map((k, c) => [j(i)[c], k])
 			.filter(([, k]) => k > 0);
 		const names = pull.filter(([, k]) => k > 0.15).map(([b]) => NAMES[bones[b]]);
-		const at = { p: vec(...p(i)), n: vec(...n(i)), pull, names };
+		const moves = shapes.map(({ slot, offsets, turns }) => [
+			slot,
+			...[offsets, turns].map((a) => vec(...a.getElement(i, []))),
+		]);
+		const at = { p: vec(...p(i)), n: vec(...n(i)), pull, names, moves: moves.filter(([, v]) => v.lengthSq() > 1e-8) };
 		if (keep(at)) points.push(at);
 	}
 	return { bones, inverse, points };
@@ -76,18 +92,34 @@ function twisted(b) {
 	return body.solve();
 }
 
+/** Turned the way the skin is. */
+function blend(face, pull, m) {
+	const out = vec();
+	for (const [b, k] of pull) out.addScaledVector(face.clone().transformDirection(m[b]), k);
+	return out.normalize();
+}
+const muscles = new Muscles({ names: NAMES, rest: REST, hips: B.hips });
+/** How far each shape of the shirt is on in a pose. */
+function lap(body) {
+	muscles.flex(Float32Array.from(body.q.flatMap((q) => q.toArray())), 0);
+	return muscles.state;
+}
+
 function posed({ bones, inverse, points }, body) {
 	const one = vec(1, 1, 1);
 	const m = bones.map((b, i) => new THREE.Matrix4().compose(body.P[b], body.R[b], one).multiply(inverse[i]));
 	const t = vec();
-	return points.map(({ p, n, pull }) => {
+	const on = lap(body);
+	return points.map(({ p, n, pull, moves }) => {
 		const at = vec();
+		const rest = moves.reduce((v, [slot, move]) => v.addScaledVector(move, on[slot]), p.clone());
+		const face = moves.reduce((v, [slot, , turn]) => v.addScaledVector(turn, on[slot]), n.clone());
 		let total = 0;
 		for (const [b, k] of pull) {
-			at.addScaledVector(t.copy(p).applyMatrix4(m[b]), k);
+			at.addScaledVector(t.copy(rest).applyMatrix4(m[b]), k);
 			total += k;
 		}
-		return { p: at.divideScalar(total), n: n.clone().transformDirection(m[pull[0][0]]) };
+		return { p: at.divideScalar(total), n: blend(face, pull, m) };
 	});
 }
 /** How deep the worst point of an arm is in the clothes, and the way out. */
@@ -107,29 +139,33 @@ function depth(skin, clothes) {
 			}
 		}
 		if (best.length < 3) continue;
+		// Past the hem there is no cloth to be behind.
+		const { d, c } = best[0];
+		if (d * d - c.p.clone().sub(p).dot(c.n) ** 2 > BESIDE ** 2) continue;
 		const deep = Math.min(...best.map(({ c }) => c.p.clone().sub(p).dot(c.n)));
 		if (deep > worst.deep) worst = { deep, way: best.reduce((v, { c }) => v.add(c.n), vec()).normalize() };
 	}
 	return worst;
 }
-/** Every second frame is enough to see it, and every frame to mend it. */
-const measure = (clip, step = 1) =>
-	clip.frames.flatMap((frame, i) => {
-		if (i % step) return [];
+/** Every frame counts. A quick arm goes through a thigh and out again in two. */
+const measure = (clip) =>
+	clip.frames.map((frame) => {
 		const b = twisted(frame);
 		const clothes = cloth.flatMap((c) => posed(c, b));
 		return { L: depth(posed(arms.L, b), clothes), R: depth(posed(arms.R, b), clothes) };
 	});
 const deepest = (found) => Math.max(...found.flatMap(({ L, R }) => [L.deep, R.deep])) * 1000;
 
-/** Ease in and out of the pushes over the frames around them, keeping their full size where they are needed. */
-function spread(pushes, wide) {
+/** Ease in and out of the pushes over the frames around them, keeping their full size where they are needed. The last
+ * frame of a loop is its first again. */
+function spread(pushes, wide, loop) {
+	const last = pushes.length - 1;
 	return pushes.map((_, i) => {
 		const out = vec();
 		let total = 0;
 		let most = 0;
 		for (let k = -2 * wide; k <= 2 * wide; k++) {
-			const v = pushes[clamp(i + k, 0, pushes.length - 1)];
+			const v = pushes[loop ? (((i + k) % last) + last) % last : clamp(i + k, 0, last)];
 			const w = Math.exp(-0.5 * (k / wide) ** 2);
 			out.addScaledVector(v, w);
 			total += w * (v.lengthSq() > 0 ? 1 : 0);
@@ -151,6 +187,7 @@ function clear(clip) {
 			const pushes = spread(
 				found.map((f) => f[s].way.clone().multiplyScalar(f[s].deep && f[s].deep + GAP)),
 				wide,
+				clip.info.loop,
 			);
 			for (const [i, b] of clip.frames.entries())
 				if (pushes[i].lengthSq() > 1e-10) b.reach(`arm_${s}`, b.at(`hand_${s}`).add(pushes[i]), { keep: true });
