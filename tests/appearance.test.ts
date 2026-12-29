@@ -6,6 +6,7 @@ import { TEAMS } from "../src/data/teams.ts";
 import { BUILDS, bodySculpt, faceSculpt, fullFace, heavyBuild, sculpt } from "../src/render/build.ts";
 import { matchFaces } from "../src/render/faces.ts";
 import { equipment } from "../src/render/players.ts";
+import { lineBed } from "../src/render/shading.ts";
 
 it("keeps the umpire's extra weight clear of his boots and collar without changing the shared mesh", () => {
 	const g = new THREE.BufferGeometry();
@@ -143,6 +144,22 @@ it("varies chest, waist and limb proportions without moving the collar, belt, gl
 			expect(cut(v.clone())).toEqual(v);
 		}
 	}
+});
+
+it("lines the bed of a pad with the team's colour, and moves nothing else on the sheet", () => {
+	const at = (x: number, y: number) => [x / 2048, y / 2048];
+	const uv = new THREE.Float32BufferAttribute([at(598, 1898), at(792, 2040), at(100, 700), at(1700, 100)].flat(), 2);
+	const before = Array.from(uv.array);
+	lineBed(uv);
+	const after = Array.from(uv.array);
+	for (const i of [0, 2]) {
+		const [x, y] = [(after[i] as number) * 2048, (after[i + 1] as number) * 2048];
+		expect(x > 912 && x < 1340 && y > 0 && y < 1350).toBe(true);
+	}
+	expect(after.slice(4)).toEqual(before.slice(4));
+	// The left and right pads share their places on the sheet, so it may run twice.
+	lineBed(uv);
+	expect(Array.from(uv.array)).toEqual(after);
 });
 
 it("keeps the sleeve close to the shoulder on every build, so that it does not balloon as the arm reaches forwards", () => {

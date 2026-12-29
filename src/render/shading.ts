@@ -130,12 +130,56 @@ export function cloth(
 	m.customProgramCacheKey = () => `cloth-${part}`;
 }
 
+/** Places on the sheet the pads and gloves share, in pixels: SHEETS in tools/players/gear/geometry.py. */
+const PAD_SHEET = {
+	size: 2048,
+	/** What shows between the rolls of a pad and on the backs of the gloves. */
+	white: [590, 1890, 210, 158],
+	lining: [912, 0, 428, 1350],
+} as const;
 /**
- * Team colour on the masked parts of the equipment. The mask is in the base colour's alpha. On `pads` the
- * canes, wings, lining, knee rolls and straps take it too, picked by their place on the sheet (SHEETS in
- * tools/players/gear/geometry.py), because the gloves on the same sheet stay white.
- * The piping and strap edges take it as well: thin white parts sparkle from the main camera.
+ * The bed of a pad shares its white with the gloves, and shines through between the rolls as bright specks. Move it to
+ * the lining, which takes the team's colour and stays dark.
  */
+export function lineBed(uv: THREE.BufferAttribute | THREE.InterleavedBufferAttribute) {
+	const { size, white, lining } = PAD_SHEET;
+	for (let i = 0; i < uv.count; i++) {
+		const [u, t] = [(uv.getX(i) * size - white[0]) / white[2], (uv.getY(i) * size - white[1]) / white[3]];
+		if (u < 0 || u > 1 || t < 0 || t > 1) continue;
+		uv.setXY(i, (lining[0] + u * lining[2]) / size, (lining[1] + t * lining[3]) / size);
+	}
+}
+
+/**
+ * Pads have the team's colour on the canes, wings, lining, knee rolls and straps, picked by their place on the sheet,
+ * because the gloves on it stay white. So do the piping and strap edges: thin white parts sparkle from the main camera.
+ *
+ * Leather takes dye duller than cloth does, which keeps pads apart from trousers of the same colour. From the main
+ * camera a roll is a few pixels wide, so the shade in the seams beside it is drawn from how far across it a pixel is.
+ */
+const PADS = /* glsl */ `
+	vec2 eSheet = vMapUv * 2048.0;
+	float ePad = eSheet.y < 1350.0 && (eSheet.x < 1340.0 || eSheet.y < 432.0) ? 1.0 : 0.0;
+	if (eSheet.x < 800.0 && eSheet.y > 1606.0 && eSheet.y < 1890.0) ePad = 0.95;
+	diffuseColor.a = max(diffuseColor.a, ePad);
+	float eLum = dot(uTint, vec3(0.2126, 0.7152, 0.0722));
+	vec3 eDye = mix(uTint, mix(uTint, vec3(mix(eLum, 0.2, 0.5)), 0.12) * 0.95, ePad);
+	// Rolls: canes below the knee, canes above it, then the three across it.
+	float eAcross = eSheet.x < 444.0 ? fract(eSheet.x / 222.0) : (eSheet.x - 444.0) / 218.0;
+	float eRoll = eSheet.x < 662.0 && eSheet.y < (eSheet.x < 444.0 ? 1350.0 : 620.0) ? 1.0 : 0.0;
+	float eWide = fwidth(vMapUv.x) * 2048.0 / 220.0;
+	if (eSheet.x > 1340.0 && eSheet.y < 216.0) {
+		eAcross = eSheet.y / 216.0;
+		eWide = fwidth(vMapUv.y) * 2048.0 / 216.0;
+		eRoll = 1.0;
+	}
+	float eSeam = (1.0 - smoothstep(0.0, 0.17 + 0.5 * min(eWide, 0.5), min(eAcross, 1.0 - eAcross))) * eRoll;
+	float eShade = 1.0 - eSeam * mix(0.45, 0.8, smoothstep(0.04, 0.2, eWide));
+	if (eSheet.x > 912.0 && eSheet.x < 1340.0 && eSheet.y < 1350.0) eShade = 0.4;
+	diffuseColor.rgb *= mix(vec3(1.0), eDye, diffuseColor.a) * eShade;
+	diffuseColor.a = 1.0;`;
+
+/** Team colour on the masked parts of the equipment. The mask is in the base colour's alpha. */
 export function teamTint(m: THREE.MeshStandardMaterial, tint: THREE.Color, pads: boolean) {
 	m.onBeforeCompile = (s) => {
 		s.uniforms.uTint = { value: tint };
@@ -144,13 +188,10 @@ export function teamTint(m: THREE.MeshStandardMaterial, tint: THREE.Color, pads:
 			`#include <map_fragment>
 			${
 				pads
-					? `vec2 eSheet = vMapUv * 2048.0;
-			if (eSheet.y < 1350.0 && (eSheet.x < 1340.0 || eSheet.y < 432.0)) diffuseColor.a = 1.0;
-			if (eSheet.x < 800.0 && eSheet.y > 1606.0 && eSheet.y < 1890.0) diffuseColor.a = 0.95;`
-					: ""
-			}
-			diffuseColor.rgb *= mix(vec3(1.0), uTint, diffuseColor.a);
-			diffuseColor.a = 1.0;`,
+					? PADS
+					: `diffuseColor.rgb *= mix(vec3(1.0), uTint, diffuseColor.a);
+			diffuseColor.a = 1.0;`
+			}`,
 		);
 	};
 	m.customProgramCacheKey = () => (pads ? "team-tint-pads" : "team-tint");

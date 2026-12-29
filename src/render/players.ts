@@ -48,7 +48,7 @@ import { NeuralMotion } from "./neural.ts";
 import { applyPersonality, type PlayerPersonality, personalityOf } from "./personality.ts";
 import type { Quality } from "./quality.ts";
 import { type BatImpactOptions, type DiveImpactOptions, ReactionController } from "./reaction.ts";
-import { cloth, eye, type FoldBones, hair, SHADOW_ONLY, skin, teamTint } from "./shading.ts";
+import { cloth, eye, type FoldBones, hair, lineBed, SHADOW_ONLY, skin, teamTint } from "./shading.ts";
 import { canvas, canvasTexture } from "./textures.ts";
 
 export { type BlendWeights, type ClipInfo, contactAt, rootAt };
@@ -186,6 +186,7 @@ export class PlayerKit {
 				if (!mesh.isSkinnedMesh) return;
 				skeleton ??= mesh.skeleton;
 				const name = partName(mesh);
+				if (/^(Keeper)?Pad_/.test(name)) lineBed(mesh.geometry.getAttribute("uv") as THREE.BufferAttribute);
 				const list = this.parts.get(name) ?? [];
 				list.push({
 					keys: Object.keys(mesh.morphTargetDictionary ?? {}),
