@@ -25,10 +25,13 @@ const sampled = "texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0";
  * sky: the inside of a fold is dark. The third part of the normal follows from the other two.
  */
 const FOLDS = /* glsl */ `
-	vec2 eTilt = eNap.xy * 2.0 - 1.0;
+	// From across the ground a pixel takes in a whole crease, and the light and dark sides of it cancel out. Deepen the
+	// folds as they shrink, by the share of the map a pixel covers, so that a shirt still reads as cloth from there.
+	float eFar = smoothstep(0.0013, 0.0055, length(fwidth(vNormalMapUv)));
+	vec2 eTilt = (eNap.xy * 2.0 - 1.0) * (1.0 + 1.1 * eFar);
 	// Light reaches into a fold by bouncing off its sides, so bright cloth keeps its colour there and dark cloth goes dark.
-	float eOpen = mix(0.42, 1.0, smoothstep(0.15, 1.0, eNap.z));
-	diffuseColor.rgb *= eOpen / (1.0 - 0.85 * diffuseColor.rgb * (1.0 - eOpen));`;
+	float eOpen = mix(0.42, 1.0, smoothstep(0.15 + 0.3 * eFar, 1.0, eNap.z));
+	diffuseColor.rgb *= eOpen / (1.0 - (0.85 - 0.6 * eFar) * diffuseColor.rgb * (1.0 - eOpen));`;
 const FOLD_NORMAL = "vec3(eTilt, sqrt(max(0.05, 1.0 - dot(eTilt, eTilt))))";
 function foldedNormal(expr: string) {
 	const chunk = THREE.ShaderChunk.normal_fragment_maps;
