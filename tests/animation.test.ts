@@ -1505,6 +1505,25 @@ it.each(["bat_dejected", "bat_dejected_tuck", "bat_dejected_shoulder", "bat_deje
 	},
 );
 
+it("lifts the bat for the angry swish by turning the shoulders, not by folding an arm across the chest", () => {
+	const { frame, point } = recorded("bat_dejected_lash");
+	const over = { L: 0, R: 0 };
+	for (let i = 0; i < info.bat_dejected_lash.duration * 30; i++) {
+		frame(i);
+		const left = point("chest", new THREE.Vector3(1, 0, 0)).sub(point("chest"));
+		for (const side of ["L", "R"] as const) {
+			const upper = point(`forearm_${side}`)
+				.sub(point(`upperarm_${side}`))
+				.normalize();
+			const inwards = degrees(Math.asin(upper.dot(left) * (side === "L" ? -1 : 1)));
+			over[side] = Math.max(over[side], inwards);
+		}
+	}
+	// The right was 52, with the elbow out in front of the collarbone.
+	expect(over.L).toBeLessThan(40);
+	expect(over.R).toBeLessThan(40);
+});
+
 it("keeps the bat out of the turf", () => {
 	for (const n of Object.keys(info).filter((k) => k.startsWith("bat_") || info[k].contactPoint)) {
 		const { frame, point } = recorded(n);
