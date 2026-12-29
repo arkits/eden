@@ -3887,3 +3887,215 @@ kbd.face {
 		align-content: start;
 	}
 }
+
+/* Tutorial */
+.syllabus {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 0.4em 0.9em;
+	padding: 0.8em;
+	background: var(--ink-2);
+}
+.syllabus b,
+.tutorial .outcome {
+	color: var(--gold);
+	font-weight: 700;
+}
+.tutorial .outcome {
+	font-size: 1.4em;
+}
+.coach {
+	--accent: var(--gold);
+	position: absolute;
+	left: calc(2.4 * var(--u));
+	bottom: max(calc(2.4 * var(--u)), env(safe-area-inset-bottom));
+	width: min(39vw, calc(var(--u) * 39));
+	padding: 0.85em 1.1em;
+	background: #07130df5;
+	box-shadow: 0 5px 26px #0005;
+}
+.coach.waiting {
+	--accent: #c9f24b;
+}
+.coach .track {
+	display: flex;
+	gap: 3px;
+	position: absolute;
+	inset: 0 0 auto;
+}
+.coach .track i {
+	flex: 1;
+	height: 4px;
+	background: var(--ink-3);
+}
+.coach .track .done,
+.coach kbd {
+	background: var(--accent);
+}
+.coach small {
+	color: var(--accent);
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+}
+.instruction {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.4em;
+	margin-block: 0.25em;
+}
+.instruction b {
+	font-size: 1.55em;
+	line-height: 1.05;
+	font-weight: 800;
+}
+.instruction-key {
+	display: inline-flex;
+}
+.instruction-key .finger,
+[data-device="touch"] .teaching :is(.instruction-key .keys, .menu-balls .keys) {
+	display: none;
+}
+[data-device="touch"] .instruction-key .finger {
+	display: inline-block;
+}
+.teaching .meter {
+	bottom: calc(var(--u) * 17);
+}
+.teaching :is(.menu-balls, .footwork) {
+	top: max(12px, env(safe-area-inset-top));
+	left: calc(var(--u) * 2.4);
+	right: auto;
+	bottom: auto;
+	transform: none;
+}
+.teaching .footwork {
+	display: grid;
+}
+.tutorial .card.narrow {
+	width: min(100%, calc(var(--u) * 55));
+}
+.tutorial .btn {
+	padding-inline: 0.8em;
+}
+.tutorial .aside {
+	display: flex;
+	align-items: center;
+	gap: 0.65em;
+}
+.tutorial .finger,
+[data-device="touch"] .tutorial :is(.keys, .send-back) {
+	display: none;
+}
+[data-device="touch"] .tutorial .finger {
+	display: inline-block;
+	white-space: nowrap;
+}
+.teaching:has(.panel) :is(.topbar, .touch) {
+	visibility: hidden;
+}
+.teaching:has([data-cue="call"]) .run,
+.teaching:has([data-cue="lift"]) .pads button:nth-child(2),
+.teaching:has([data-cue="defend"]) .pads button:first-child,
+.teaching:has([data-cue="back"]) .footwork button:first-child {
+	background: var(--pak-2);
+	color: var(--ink);
+}
+@media (max-height: 430px) {
+	.tutorial .card.narrow {
+		width: min(100%, 560px);
+	}
+	.tutorial .card .body {
+		gap: 8px;
+		padding: 10px 16px;
+	}
+	.tutorial .card > header,
+	.tutorial .syllabus {
+		padding-block: 8px;
+	}
+}
+@media (max-height: 620px), (max-width: 890px), (pointer: coarse) {
+	.teaching .coach {
+		left: 50%;
+		transform: translateX(-50%);
+		width: min(96vw, 460px);
+		bottom: max(8px, env(safe-area-inset-bottom));
+		padding: 8px 12px;
+		font-size: 16px;
+	}
+	.coach .instruction {
+		margin-block: 2px;
+	}
+	.coach .instruction b {
+		font-size: 21px;
+	}
+	.teaching .touch :is(.move, .pads) {
+		bottom: max(124px, calc(env(safe-area-inset-bottom) + 110px));
+	}
+	.teaching .meter {
+		bottom: max(136px, calc(env(safe-area-inset-bottom) + 122px));
+		width: min(45vw, 320px);
+	}
+	.teaching .run-cue {
+		bottom: max(136px, calc(env(safe-area-inset-bottom) + 122px));
+	}
+	.teaching .radar {
+		width: min(19vw, 180px);
+		height: auto;
+	}
+}
+@media (max-height: 620px) {
+	.teaching .menu-balls {
+		grid-template-columns: repeat(2, 1fr);
+		width: min(37vw, 256px);
+		left: 8px;
+		top: 8px;
+	}
+	.teaching .menu-balls button {
+		padding: 4px 6px;
+		min-height: 36px;
+		font-size: 16px;
+		margin: 0;
+	}
+	.teaching .touch :is(.move, .pads) {
+		bottom: 18px;
+	}
+	.teaching .touch .move {
+		left: 12px;
+	}
+	.teaching .touch .pads {
+		right: 12px;
+		grid-template-columns: repeat(2, 68px);
+	}
+	.teaching .pads button {
+		font-size: 17px;
+	}
+	.teaching .coach {
+		width: min(max(230px, calc(100vw - 320px)), 450px);
+	}
+	.teaching .steps {
+		margin-bottom: 6px;
+	}
+	.teaching .steps button {
+		height: 38px;
+	}
+	.teaching .pads button.main {
+		padding-inline: 2px;
+	}
+	.teaching .footwork {
+		top: 8px;
+		left: 8px;
+	}
+}
+@media (max-width: 600px) {
+	.teaching .radar {
+		margin-bottom: 116px;
+	}
+	.teaching .menu-balls {
+		width: 45vw;
+	}
+	.teaching .menu-balls button {
+		min-height: 36px;
+	}
+}

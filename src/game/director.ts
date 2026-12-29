@@ -127,6 +127,7 @@ import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from
 import { Feet } from "./footwork.ts";
 import type { Action, Input } from "./input.ts";
 import { DIVE_LEAD, KeeperTake, passes } from "./keeper.ts";
+import type { Drill } from "./lesson.ts";
 import { BackingUp, bailsOff, CLOSE_IN, DISMAY, DOWN, LivePlay } from "./liveplay.ts";
 import { Opening, type Scene } from "./opening.ts";
 import { standFor } from "./pairs.ts";
@@ -307,7 +308,9 @@ export class Director {
 	/** A field set by hand, which stays until the innings is over: positions for a right-hander. */
 	private ownField?: Position[];
 	private aiPreset: FieldPreset = "balanced";
-	private variation = 0;
+	protected variation = 0;
+	/** Optional guidance follows the actual marker, release meter and swing window. */
+	protected drill?: Drill;
 	private readonly marker = { x: 0.12, z: LENGTHS.good as number };
 	protected batCam: "end" | "batter" = "end";
 	protected skipped = false;
@@ -1364,7 +1367,10 @@ export class Director {
 			s.lift.step(total - t, dt);
 			this.shuffle(s, dt);
 			s.feet.step(total - t, dt);
-			if (this.humanBowls) hud.meter(pressed ?? pin(), IDEAL);
+			if (this.humanBowls) {
+				hud.meter(pressed ?? pin(), IDEAL);
+				if (pressed === undefined) this.drill?.meter(pin(), IDEAL);
+			}
 			if (this.humanBats) this.showAim(s);
 			if (cam !== this.batCam) {
 				cam = this.batCam;
@@ -1531,6 +1537,7 @@ export class Director {
 			this.marker.x = clamp(this.marker.x + aim.x * dt * 1.5, -1.2, 1.2);
 			this.marker.z = clamp(this.marker.z + aim.z * dt * 5, CREASE_Z - 10.5, CREASE_Z + 0.3);
 			const plan = this.humanPlan(menu[this.variation]?.id ?? "stock");
+			if (!go) this.drill?.landing(plan);
 			stage.guides.showCue(this.marker, 0xffb42e, 1.15);
 			const at = expectedLine(s.bowler, plan, pitch, s.from);
 			stage.guides.showLine(this.marker, { x: at.x, z: CREASE_Z - 0.55 });
@@ -1782,6 +1789,7 @@ export class Director {
 			if (this.humanBats) {
 				this.showAim(s);
 				const late = (t - ideal) / scale;
+				if (!contact) this.drill?.swing(late);
 				if (!contact && late > 0.2 && (!cued || late > 0.26 || timingCue(late, spread()) === "late"))
 					decide({ kind: "leave", angle: 0 }, 0, 1);
 			} else if (!contact && t >= aiAt) decide(ai as ShotIntent, aiOff, 1);

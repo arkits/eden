@@ -37,6 +37,7 @@ import { teamPicker } from "./teams.ts";
 
 /** What the player chose to play. */
 export type Start =
+	| { mode: "tutorial" }
 	| { mode: "match"; from?: SavedMatch }
 	| { mode: "scenario"; id: string }
 	| { mode: "tournament" }

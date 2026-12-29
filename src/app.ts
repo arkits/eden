@@ -16,6 +16,7 @@ import { Input } from "./game/input.ts";
 import { Nets } from "./game/nets.ts";
 import { isScene } from "./game/opening.ts";
 import { Stage } from "./game/stage.ts";
+import { Tutorial } from "./game/tutorial.ts";
 import { keepOffline, reachable } from "./offline.ts";
 import { desktop, load, save } from "./platform.ts";
 import { Career } from "./profile.ts";
@@ -39,6 +40,7 @@ import { loadSettings, MAP_SCALE, type Settings, saveSettings, settingsScreen } 
 import { playSideways } from "./ui/sideways.ts";
 import { howTo, titleScreen } from "./ui/title.ts";
 import { touchControls } from "./ui/touch.ts";
+import { TutorialHud } from "./ui/tutorial.ts";
 
 const q = new URLSearchParams(location.search);
 /** Test hooks: ?turbo=20 runs that many steps per frame without drawing most of them. */
@@ -204,6 +206,7 @@ class App {
 			back = undefined;
 			if (start.mode === "scenario") back = await this.playScenario(start.id);
 			else if (start.mode === "tournament") back = await this.playFixture();
+			else if (start.mode === "tutorial") await this.playTutorial();
 			else if (start.mode === "nets") back = await this.playNets(start.enclosed);
 			else await this.playMatch(undefined, start.from);
 		}
@@ -259,6 +262,19 @@ class App {
 			},
 		});
 		return { mode: "tournament" };
+	}
+
+	private async playTutorial() {
+		const { team, opponent, venue, time } = this.settings;
+		const sides: Sides = [team, opponent];
+		await this.prepare(venue, sides, time);
+		const hud = new TutorialHud(this.ui, (a) => this.input.emit(a));
+		void this.audio.preload([]);
+		void this.audio.enterGround();
+		const untouch = this.input.touch ? touchControls(this.ui, this.input) : undefined;
+		const tutorial = new Tutorial(this.stage as Stage, hud, this.audio, this.input, venue, sides);
+		doing("playing");
+		await this.perform(tutorial, hud, untouch);
 	}
 
 	/** Batting practice, until the player has had enough. */

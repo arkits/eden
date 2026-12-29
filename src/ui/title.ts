@@ -92,6 +92,7 @@ export function titleScreen(
 					{ class: "menu", "aria-label": "Main menu" },
 					saved && resume(saved),
 					item("New match", team),
+					item("Tutorial", () => begin({ mode: "tutorial" }), "Batting and bowling"),
 					item("Scenarios", modes.scenarios, modes.medals()),
 					item("Tournament", modes.tournament, modes.cup()),
 					item("Practice nets", modes.nets),

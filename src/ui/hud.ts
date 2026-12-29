@@ -53,7 +53,7 @@ export interface Stat {
 }
 
 /** What is being played. A challenge cannot be saved part of the way through, and practice has no score to simulate. */
-export type HudMode = "match" | "challenge" | "nets";
+export type HudMode = "match" | "challenge" | "nets" | "tutorial";
 export type PauseChoice = "resume" | "replay" | "over" | "innings" | "card" | "settings" | "help" | "quit";
 
 /** On-screen graphics during a match. */
@@ -93,6 +93,7 @@ export class Hud {
 				"div",
 				{ class: "topbar" },
 				mode !== "nets" &&
+					mode !== "tutorial" &&
 					h("button", { onclick: () => emit("sim"), title: "Simulate the rest of the over" }, "Sim over"),
 				h("button", { onclick: () => emit("camera"), title: "Change batting camera" }, "Camera"),
 				h("button", { onclick: () => emit("pause"), title: "Pause" }, "Pause"),
@@ -627,7 +628,7 @@ export class Hud {
 	}
 
 	/** Modal with an awaited answer. */
-	private ask<T>(cls: string, build: (done: (v: T) => void) => HTMLElement): Promise<T> {
+	protected ask<T>(cls: string, build: (done: (v: T) => void) => HTMLElement): Promise<T> {
 		return new Promise((resolve) => {
 			const finish = (v: T) => {
 				this.show("panel", undefined);
@@ -875,7 +876,7 @@ export class Hud {
 
 	/** `replay` is whether there is anything to look back at. */
 	pause(replay = false): Promise<PauseChoice> {
-		const nets = this.mode === "nets";
+		const practice = this.mode === "nets" || this.mode === "tutorial";
 		return this.ask("", (done) =>
 			h(
 				"div",
@@ -889,15 +890,22 @@ export class Hud {
 						{ class: "btns stack" },
 						h("button", { class: "btn", "data-back": "", onclick: () => done("resume") }, "Resume"),
 						replay && h("button", { class: "btn quiet", onclick: () => done("replay") }, "Replays"),
-						!nets && h("button", { class: "btn quiet", onclick: () => done("card") }, "Scorecard"),
+						!practice && h("button", { class: "btn quiet", onclick: () => done("card") }, "Scorecard"),
 						h("button", { class: "btn quiet", onclick: () => done("settings") }, "Settings"),
 						h("button", { class: "btn quiet", onclick: () => done("help") }, "How to play"),
-						!nets && h("button", { class: "btn quiet", onclick: () => done("over") }, "Simulate this over"),
-						!nets && h("button", { class: "btn quiet", onclick: () => done("innings") }, "Simulate to end of innings"),
+						!practice && h("button", { class: "btn quiet", onclick: () => done("over") }, "Simulate this over"),
+						!practice &&
+							h("button", { class: "btn quiet", onclick: () => done("innings") }, "Simulate to end of innings"),
 						h(
 							"button",
 							{ class: "btn quiet", onclick: () => done("quit") },
-							this.mode === "match" ? "Save and leave" : nets ? "Leave the nets" : "Give up and leave",
+							this.mode === "match"
+								? "Save and leave"
+								: this.mode === "tutorial"
+									? "Leave tutorial"
+									: this.mode === "nets"
+										? "Leave the nets"
+										: "Give up and leave",
 						),
 					),
 				),
