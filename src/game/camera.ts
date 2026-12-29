@@ -90,6 +90,11 @@ export interface Moment {
 	toRelease: number;
 	toBat?: number;
 }
+/** How far the end-on replay has got: the share of the ball's flight gone by, and seconds since it was dead or away. */
+export interface EndOnClock {
+	flight: number;
+	past: number;
+}
 /** Metres across the striker, and where the camera looks along the pitch, by seconds from release. From television. */
 const RUN_UP: Table = [
 	[-3.2, 22.4],
@@ -459,17 +464,24 @@ export const shots = {
 		};
 	},
 	/**
-	 * End-on replay on an extreme long lens beside the main camera: rides the ball from hand to bat, then tilts up to
-	 * the batter's face. `since` counts seconds of recorded time from when the ball is dead or away.
+	 * End-on replay on a long lens beside the main camera: the bowler head to toe through the action, across to the
+	 * batter with the ball, all of them through the stroke, then up to their face. `now` counts seconds of recorded time.
 	 */
-	endOn(pos: [number, number, number], ball: At, face: At, since: () => number): Shot {
-		const held = ball().clone();
+	endOn(pos: [number, number, number], who: { bowler: At; batter: At; face: At }, now: () => EndOnClock): Shot {
+		const p = v(...pos);
 		return () => {
-			const t = since();
-			if (t <= 0) held.copy(ball());
-			const k = smoothstep(0.1, 0.42, t);
-			const look = held.clone().lerp(face().setY(face().y - 0.2), k);
-			return { pos: v(...pos), look, fov: lerp(0.9, 1.3, k), stiff: 16, focus: look };
+			const { flight, past } = now();
+			const across = smoothstep(0.08, 0.95, flight);
+			const up = smoothstep(0.12, 0.5, past);
+			// Room above the bowler for the arm coming over, and round the batter for the bat and the stumps.
+			const look = who
+				.bowler()
+				.setY(1.3)
+				.lerp(who.batter().setY(1), across)
+				.lerp(who.face().setY(who.face().y - 0.2), up);
+			// Wider on the way, which keeps the ball in as it pitches short of the batter.
+			const tall = lerp(lerp(3, 2.35, across) + 0.6 * Math.sin(Math.PI * across), 1.45, up);
+			return { pos: p, look, fov: lens((tall * 16) / 9, p.distanceTo(look)), stiff: 16, focus: look };
 		};
 	},
 	/** Along the rows of the crowd, from across the rope. `deg` is the way round the ground. */

@@ -131,6 +131,36 @@ it("follows the ball without a jerk from the hit to the fielder and on to the st
 	expect(across(camera, camera.position.distanceTo(new THREE.Vector3(0, 0, 9)))).toBeLessThan(10);
 });
 
+it("the end-on replay shows the bowler's action, the ball all the way down and the whole stroke", () => {
+	for (const pos of GANTRY)
+		for (const flightTime of [0.45, 1]) {
+			const { rig: r, camera } = rig();
+			const [bowler, batter] = [new THREE.Vector3(-0.8, 0, -8.6), new THREE.Vector3(0.3, 0, 8.9)];
+			let t = -0.85;
+			const now = () => ({ flight: t / flightTime, past: t - flightTime });
+			const who = {
+				bowler: () => bowler.clone(),
+				batter: () => batter.clone(),
+				face: () => new THREE.Vector3(0.3, 1.65, 8.9),
+			};
+			r.cut(shots.endOn(pos, who, now));
+			const shows = (x: number, y: number, z: number, what: string) => {
+				const at = new THREE.Vector3(x, y, z).project(camera);
+				expect(Math.max(Math.abs(at.x), Math.abs(at.y)), `${what} at ${t.toFixed(2)}`).toBeLessThan(1);
+			};
+			for (; t < flightTime + 0.95; t += DT) {
+				r.update(DT);
+				if (t <= 0) for (const y of [0, 2.4]) shows(bowler.x, y, bowler.z, "bowler");
+				const k = t / flightTime;
+				// Out of the hand, down to the pitch and up to the bat.
+				if (k >= 0 && k <= 1)
+					shows(-0.6 * (1 - k), k < 0.75 ? 2.1 * (1 - k / 0.75) : (k - 0.75) * 2.4, -7.6 + 16 * k, "ball");
+				if (Math.abs(t - flightTime) < 0.05) for (const y of [0, 2]) shows(batter.x, y, batter.z, "batter");
+			}
+			shows(0.3, 1.65, 8.9, "face");
+		}
+});
+
 it("keeps the ball and the stands in the picture however high it is hit", () => {
 	const [x, y, z] = GANTRY[0] as [number, number, number];
 	// From the gantry, from behind the batter, and from the rope a little way round from where it lands. Any steeper from

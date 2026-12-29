@@ -3237,24 +3237,26 @@ export class Director {
 		const from = () => this.sightline(at, (Math.PI / 2) * side, width, []);
 		return this.slowly(() => shots.low(from(), () => at, width), mark, 0.8, 0.5);
 	}
-	/** The ball from hand to bat on the longest lens at the bowler's end, then the batter's face. */
+	/** The bowler's action, the ball down to the bat and the whole stroke from the bowler's end, then the batter's face. */
 	private endOn(s: BallScene): Angle {
 		const { stage } = this;
 		const { recorder } = stage;
 		const contact = recorder.at("contact") ?? 0;
-		// Stay on the ball until it reaches the pads or stumps.
+		const release = recorder.at("release") ?? contact - 0.6;
+		// Stay on the stroke until the ball reaches the pads or stumps.
 		const moment = recorder.at("moment") ?? contact;
 		const leave = moment - contact < 0.5 ? moment : contact;
+		const stand = (a: Actor) => () => a.group.position.clone();
+		const who = { bowler: stand(s.bowlerActor), batter: stand(s.batActor), face: this.face(s.batActor) };
 		return {
 			shot: () =>
-				shots.endOn(
-					this.mainAt(s.arm),
-					() => stage.ball.position,
-					this.face(s.batActor),
-					() => (stage.replayAt ?? 0) - leave,
-				),
-			from: (recorder.at("release") ?? contact - 0.6) - 0.18,
-			to: leave + 0.85,
+				shots.endOn(this.mainAt(s.arm), who, () => {
+					const t = stage.replayAt ?? 0;
+					return { flight: (t - release) / Math.max(contact - release, 0.1), past: t - leave };
+				}),
+			// The gather and the delivery stride. The recording always goes back this far.
+			from: release - 0.85,
+			to: leave + 0.95,
 			rate: (t) => rampRate(t, [leave]),
 		};
 	}
