@@ -10,13 +10,14 @@ import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from
 import { Recorder } from "../src/render/replay.ts";
 import type { World } from "../src/render/world.ts";
 import { ropeRatio } from "../src/sim/ballistics.ts";
+import { type Position, placeField } from "../src/sim/field.ts";
 
 const GANTRY = [marine, mcg, gully].map((s) => s.cameras.end_N as [number, number, number]);
 const DT = 1 / 60;
 
 /** Where a point falls in a 16:9 picture: -1 to 1 across and up. */
-function seen(pos: [number, number, number], m: Moment, p: [number, number, number]) {
-	const w = mainView(pos, m, "batting");
+function seen(pos: [number, number, number], m: Moment, p: [number, number, number], field: Position[] = []) {
+	const w = mainView(pos, m, "batting", 0, field);
 	const cam = new THREE.PerspectiveCamera(w.fov, 16 / 9, 0.1, 500);
 	cam.position.copy(w.pos);
 	cam.lookAt(w.look);
@@ -87,6 +88,27 @@ it("fills a good part of the picture with the batter, and keeps the crouching ke
 			expect((at(1.8, 9) - at(0, 9)) / 2).toBeGreaterThan(0.28);
 			expect(at(1.25, 22)).toBeLessThan(0.97);
 		}
+});
+
+it("keeps both slips in the picture until the ball arrives, and the striker near the middle of it", () => {
+	for (const pos of GANTRY.slice(0, 2))
+		for (const side of [1, -1] as const)
+			for (const arm of [1, -1]) {
+				const field = placeField("attack", 2, side);
+				const at = [pos[0] * arm, pos[1], pos[2]] as [number, number, number];
+				for (const toBat of [0.6, 0.3, 0]) {
+					const m = { toRelease: 0, toBat };
+					for (const { name, x, z } of field.filter((f) => f.name.includes("slip")))
+						for (const edge of [-0.7, 0.7]) {
+							const p = seen(at, m, [x + edge, 1.7, z], field);
+							expect(Math.max(Math.abs(p.x), Math.abs(p.y)), `${name} ${toBat}`).toBeLessThan(1);
+						}
+					expect(Math.abs(seen(at, m, [0, 1, 8.8], field).x)).toBeLessThan(0.28);
+				}
+				// Nobody turns the camera for one slip or a wide gully, which it could only half show.
+				const one = placeField("balanced", 2, side);
+				expect(mainView(at, { toRelease: 0, toBat: 0.3 }, "batting", 0, one).look.x).toBe(0);
+			}
 });
 
 it("finds the rope from anywhere on the field", () => {

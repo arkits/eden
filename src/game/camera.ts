@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { clamp, DEG, damp, lerp, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import type { World } from "../render/world.ts";
-import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
+import { ROPE_X, ROPE_Z, STUMPS_Z } from "../sim/ballistics.ts";
 import { LANE } from "../sim/boundary.ts";
 
 export interface View {
@@ -145,36 +145,73 @@ export type Push = keyof typeof PUSH;
 /** The rig trails its target by about this many seconds during a delivery. */
 const LAG = 1 / 18;
 
+type Standing = readonly { x: number; z: number }[];
+
 /** Where a short ball pitches, the top of a raised bat, and a keeper standing back in a crouch: metres up and along. */
 const PITCHED = { y: 0, z: -1.6 };
 const BEYOND = [
 	{ y: 2.3, z: 9 },
 	{ y: 1.4, z: 22 },
 ];
+/** The top of a slip's cap, and how far out the slips stand who are worth keeping in the picture. */
+const SLIP = { y: 1.72, x: 6.5 };
 /** How far a gantry looks down, in metres of height per metre away, before the run-up needs a wider picture. */
 const STEEP = 0.117;
 /**
- * Keep the length in the picture, from just above the score to the raised bat and the keeper, wherever the camera
- * stands. High gantries look down on more of it. `on` is how much this counts.
+ * Keep the length in the picture, from just above the score to the raised bat, the keeper and the slips, wherever the
+ * camera stands. High gantries look down on more of it. `on` is how much this counts.
  */
-function lengthwise(w: View, on: number): View {
+function lengthwise(w: View, field: Standing, on: number): View {
 	const down = (p: { y: number; z: number }) => Math.atan2(w.pos.y - p.y, p.z - w.pos.z) / DEG;
 	const near = down(PITCHED);
-	const fov = Math.max(w.fov, (near - Math.min(...BEYOND.map(down))) / 0.82);
+	const slips = field.filter((f) => f.z > STUMPS_Z && Math.abs(f.x) < SLIP.x).map(({ z }) => ({ y: SLIP.y, z }));
+	const fov = Math.max(w.fov, (near - Math.min(...[...BEYOND, ...slips].map(down))) / 0.82);
 	const y = w.pos.y - Math.tan((near - 0.35 * fov) * DEG) * (w.look.z - w.pos.z);
 	w.fov = lerp(w.fov, fov, on);
 	w.look.y = lerp(w.look.y, y, on);
 	return w;
 }
 
-/** The main camera behind the bowler's arm at one moment of a delivery, `past` seconds after the ball reached the bat. */
-export function mainView(pos: [number, number, number], { toRelease, toBat }: Moment, push: Push, past = 0): View {
+/** The furthest the main camera turns from the striker towards the slips, in metres at the striker. */
+const ASIDE = 1.5;
+/** Metres either side of the middle of a crouching slip, elbows and all. */
+const ELBOWS = 0.75;
+/**
+ * Turn towards the slips by just enough to show the widest one whole. Someone too wide for that would only drag the
+ * striker over, so they don't count. `on` is how much this does.
+ */
+function aside(w: View, field: Standing, on: number): View {
+	const half = Math.atan((Math.tan((w.fov * DEG) / 2) * 16) / 9);
+	const bearing = (x: number, z: number) => Math.atan2(x - w.pos.x, z - w.pos.z);
+	const straight = bearing(w.look.x, w.look.z);
+	let turn = 0;
+	for (const { x, z } of field) {
+		if (z < STUMPS_Z) continue;
+		const side = Math.sign(x);
+		const over = (bearing(x + side * ELBOWS, z) - straight) * side - half;
+		if (over > Math.abs(turn) && over * (8.8 - w.pos.z) < ASIDE) turn = over * side;
+	}
+	w.look.x += Math.tan(turn) * (w.look.z - w.pos.z) * on;
+	return w;
+}
+
+/**
+ * The main camera behind the bowler's arm at one moment of a delivery, `past` seconds after the ball reached the bat.
+ * `field` is where the fielders stand, and any slips among them stay in the picture until then.
+ */
+export function mainView(
+	pos: [number, number, number],
+	{ toRelease, toBat }: Moment,
+	push: Push,
+	past = 0,
+	field: Standing = [],
+): View {
 	const p = v(...pos);
 	const away = p.distanceTo(v(0, 0, 8.8));
 	if (toBat === undefined) {
 		const close = smoothstep(1.3, 0, toRelease);
 		const wider = lerp(Math.max(1, p.y / Math.abs(8.8 - p.z) / STEEP), 1, close);
-		return lengthwise(
+		const w = lengthwise(
 			{
 				pos: p,
 				look: v(0, 0.75, curve(RUN_UP_LOOK, -toRelease)),
@@ -182,8 +219,10 @@ export function mainView(pos: [number, number, number], { toRelease, toBat }: Mo
 				// Ease back as the run-up starts, then keep up with the bowler.
 				stiff: toRelease > 1.3 ? 2.5 : 13,
 			},
+			field,
 			close,
 		);
+		return aside(w, field, close);
 	}
 	const at = past - toBat;
 	const down = smoothstep(-0.6, 0.05, at);
@@ -191,7 +230,8 @@ export function mainView(pos: [number, number, number], { toRelease, toBat }: Mo
 	const z = push === "batting" || push === "aiming" ? 3 + down + 4.5 * smoothstep(0, 0.3, at) : lerp(3, 8.5, down);
 	const w = { pos: p, look: v(0, lerp(0.75, 1.05, down), z), fov: lens(curve(PUSH[push], at), away), stiff: 18 };
 	if (push === "aiming") return w;
-	return lengthwise(w, push === "batting" ? smoothstep(0.3, 0, at) : 1 - down);
+	const before = push === "batting" ? smoothstep(0.3, 0, at) : 1 - down;
+	return aside(lengthwise(w, field, before), field, before);
 }
 
 /** Move long lenses and orbiting replay cameras in front of the shopfronts.
@@ -384,12 +424,18 @@ export const shots = {
 	 * The classic gantry shot from behind the bowler's arm. It tightens as the bowler runs in, then pushes in on the
 	 * striker as the ball arrives. A ball that beats the bat is followed through to the keeper.
 	 */
-	end(pos: [number, number, number], moment: () => Moment, push: Push, ball: At, mark?: () => number): Shot {
+	end(
+		pos: [number, number, number],
+		moment: () => Moment,
+		push: Push,
+		ball: At,
+		{ mark, field }: { mark?: () => number; field?: () => Standing } = {},
+	): Shot {
 		let past = 0;
 		return (_, dt) => {
 			const m = moment();
 			past = m.toBat === 0 ? past + dt : 0;
-			const w = mainView(pos, m, push, past + LAG);
+			const w = mainView(pos, m, push, past + LAG, field?.());
 			// In the alley the bowler starts just a few metres from the camera.
 			// Open up enough to keep both the run-up and the striker in frame.
 			if (mark && m.toBat === undefined) {

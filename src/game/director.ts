@@ -1214,7 +1214,8 @@ export class Director {
 		const [x, y, z] = this.gantry.S;
 		return [x * arm, y, z];
 	}
-	protected playShotCamera({ side, arm, spin, bowlerActor }: BallScene): Shot {
+	protected playShotCamera(s: BallScene): Shot {
+		const { side, arm, spin, bowlerActor } = s;
 		const push: Push = this.humanBats ? "batting" : spin ? "spin" : "pace";
 		return this.humanBats && this.batCam === "batter"
 			? shots.batter(side)
@@ -1223,7 +1224,7 @@ export class Director {
 					() => this.moment,
 					push,
 					() => this.stage.ball.position,
-					this.alley ? () => bowlerActor.position.z : undefined,
+					{ field: () => s.spots, mark: this.alley ? () => bowlerActor.position.z : undefined },
 				);
 	}
 	/** The speed goes up once the stroke is over, so that it gives nothing away to the batter. */
