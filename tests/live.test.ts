@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { expect, test } from "vitest";
-import { Rng } from "../src/core/math.ts";
+import { Rng, wrapAngle } from "../src/core/math.ts";
 import { type Player, TEAMS } from "../src/data/teams.ts";
 import type { Delight, Joy, WalkOff } from "../src/game/celebration.ts";
 import { LivePlay } from "../src/game/liveplay.ts";
@@ -406,6 +406,46 @@ test("a huddle has its arms round each other from the first frame", () => {
 	const side = [...actors.values()];
 	huddle(side, 13, 3);
 	embraced(side);
+});
+
+test.each(["bowled", "caught in the deep"])("everyone near closes a ring round whoever took the wicket: %s", (how) => {
+	const side = [...actors.values()];
+	const field = makeFielders(players, bowler.id, placeField("balanced", 5, 1), keeperSpot(true, 1));
+	for (const f of field) {
+		const a = actors.get(f.player.id) as Actor;
+		a.place(f.x, f.z, f.heading);
+		a.play("ready", { fade: 0 });
+	}
+	const bowled = actors.get(bowler.id) as Actor;
+	bowled.place(0.8, CREASE_Z - 1.4, 0);
+	const out = batters[0] as Actor;
+	out.place(-0.2, CREASE_Z - 0.4, Math.PI);
+	const deep = side.reduce((a, b) => (b.group.position.length() > a.group.position.length() ? b : a));
+	const hero = how === "bowled" ? bowled : deep;
+	const party = new Rejoicing(new Rng(4), side, hero, bowled, "sprint", "fist", [out]);
+	const tick = () => {
+		party.step(1 / 60);
+		for (const a of side) a.update(1 / 60);
+	};
+	for (let i = 0; i < 120; i++) tick();
+	const { circle } = party;
+	expect(circle.length).toBeGreaterThanOrEqual(5);
+	expect(circle[0]).toBe(hero);
+	expect(new Set(circle).size).toBe(circle.length);
+	const { x, z } = party.middle;
+	const lens = 0.7;
+	party.gather({ x, z }, lens);
+	// Whoever took it looks at the camera, and nobody stands in between yet.
+	expect(Math.abs(wrapAngle(hero.heading - lens))).toBeLessThan(0.5);
+	expect(circle.filter((a) => a.clip === "huddle").length).toBe(circle.length - 2);
+	for (let i = 0; i < 240; i++) tick();
+	const bearing = (a: Actor) => Math.atan2(a.group.position.x - x, a.group.position.z - z);
+	const ring = [...circle].sort((a, b) => bearing(a) - bearing(b));
+	for (const a of ring) {
+		expect(a.clip).toBe("huddle");
+		expect(a.group.position.distanceTo(out.group.position)).toBeGreaterThan(0.9);
+	}
+	embraced(ring);
 });
 
 test("both sides shake hands when it is over, and the winners move along the line", () => {

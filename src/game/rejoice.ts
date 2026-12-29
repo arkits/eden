@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { clamp, damp, dist2d, type Rng, wrapAngle } from "../core/math.ts";
 import { rootAt } from "../render/motion.ts";
 import type { Actor, PlayOptions } from "../render/players.ts";
+import { STUMPS_Z } from "../sim/ballistics.ts";
 import type { Delight, Joy, WalkOff } from "./celebration.ts";
 import { DOWN } from "./liveplay.ts";
 import { moved, ONE_SIDED, type Spot, standWith, touchOf } from "./pairs.ts";
@@ -235,6 +236,9 @@ export class Rejoicing {
 	/** Everyone on the move, and those they meet. */
 	private readonly cast: Actor[];
 
+	/** Once they have closed in round the hero: those still running to their place, and everyone's order in the ring. */
+	private closing?: { side: Actor[]; late: { walker: Walker; spot: Spot; after: number }[] };
+
 	/** Batters and umpires, who have no part in it and are to be kept clear of. */
 	private readonly stood: Actor[];
 	private readonly delight: (typeof DELIGHTS)[Delight];
@@ -376,9 +380,77 @@ export class Rejoicing {
 		);
 	}
 
+	/** Everyone who ends up round the hero, the hero first. */
+	get circle(): Actor[] {
+		// With the bowler right across the ground, the two who meet over there stay there.
+		const near = this.pairs.filter(({ host }) => dist2d(host.actor.group.position, this.hero.group.position) < 18);
+		const all = [
+			this.hero,
+			...this.fans.map(({ greeting }) => greeting.guest.actor),
+			...near.flatMap(({ greeting, host }) => [host.actor, greeting.guest.actor]),
+			...this.ring.map(({ walker }) => walker.actor),
+		];
+		return all.length < 4 ? [] : all;
+	}
+	/** Somewhere for the ring: where the hero is, or a few steps off if a batter, an umpire or the stumps are in the way. */
+	get middle() {
+		const { x, z } = this.aside(this.hero.group.position);
+		for (const end of [STUMPS_Z, -STUMPS_Z])
+			if (Math.hypot(x, z - end) < 2.4) return { x: x + (x < 0 ? -1 : 1) * (2.4 - Math.abs(x)), z };
+		return { x, z };
+	}
+	/**
+	 * A cut hides how they got there: arms round each other in a ring, open towards `lens` so that the hero's face shows.
+	 * The last two are still on their way, and close it.
+	 */
+	gather({ x, z }: { x: number; z: number }, lens: number) {
+		const [hero, ...rest] = this.circle;
+		if (!hero) return;
+		const count = rest.length + 1;
+		const far = huddleRadius(count) + 0.04;
+		// The hero is right across from the camera, looking at it over the gap. Nobody has a place in line with the two.
+		const angle = (k: number) => lens + Math.PI + ((k + (count % 2 ? 0 : 0.5)) / count) * Math.PI * 2;
+		const spot = (k: number, out = 0): Spot => ({
+			x: x + Math.sin(angle(k)) * (far + out),
+			z: z + Math.cos(angle(k)) * (far + out),
+			heading: angle(k) + Math.PI,
+		});
+		const gap = [Math.floor(count / 2), Math.floor(count / 2) + 1].map((k) => k % count);
+		const side: Actor[] = [];
+		const nearest = [hero, ...rest];
+		for (let k = 0; k < count; k++) if (!gap.includes(k)) side[k] = nearest.shift() as Actor;
+		for (const k of gap) side[k] = nearest.shift() as Actor;
+		side.forEach((a, k) => {
+			const late = gap.indexOf(k);
+			// From either side, clear of the camera's view of the rest.
+			const from = late < 0 ? spot(k) : spot(k + (late ? 0.9 : -0.9), 2.3 + late * 0.8);
+			a.place(from.x, from.z, from.heading);
+			if (late < 0) link(side, k, { fade: 0, from: (k * 0.31) % 3 });
+			else a.play("jog", { fade: 0, from: k * 0.2 });
+		});
+		for (const a of side) a.update(0);
+		const late = gap.map((k, i) => ({
+			walker: new Walker(side[k] as Actor, 3.2),
+			spot: spot(k),
+			after: this.t + 0.35 + i * 0.3,
+		}));
+		this.closing = { side, late };
+	}
+	private close(dt: number, { side, late }: NonNullable<Rejoicing["closing"]>) {
+		let all = true;
+		for (const { walker, spot, after } of late) {
+			if (walker.actor.clip === "huddle") continue;
+			all = false;
+			if (this.t < after) continue;
+			if (walker.go(spot, dt, [])) link(side, side.indexOf(walker.actor), { fade: 0.3 });
+		}
+		return all;
+	}
+
 	/** True once everybody has arrived and nothing is left to do. */
 	step(dt: number): boolean {
 		this.t += dt;
+		if (this.closing) return this.close(dt, this.closing);
 		this.lead(dt);
 		for (let k = this.far.length - 1; k >= 0; k--) {
 			const { actor, delay, clip } = this.far[k] as (typeof this.far)[number];
@@ -463,19 +535,23 @@ export class Rejoicing {
 		return this.still >= (this.delight.hold ?? 0.9);
 	}
 
-	/** The picture is about to cut to `a`: open on them meeting somebody, if they have not yet. */
-	cut(a: Actor) {
+	/** The picture is about to cut to `a`: open on them meeting somebody, if they have not yet. Returns who. */
+	cut(a: Actor): Actor | undefined {
 		if (!this.readyToMeet) return;
+		const meets = ({ host, guest }: Greeting) => (host === a ? guest.actor : host);
 		const pair = this.pairs.find(({ greeting }) => greeting.has(a));
 		if (pair) {
-			if (!pair.greeting.on && !pair.greeting.done) pair.greeting.cut(pair.spot());
-			return;
+			if (pair.greeting.done) return;
+			if (!pair.greeting.on) pair.greeting.cut(pair.spot());
+			return meets(pair.greeting);
 		}
-		if (this.fans.some(({ greeting }) => greeting.on)) return;
+		const busy = this.fans.find(({ greeting }) => greeting.on)?.greeting;
+		if (busy) return busy.has(a) ? meets(busy) : undefined;
 		const next = this.fans.find(({ greeting }) => !greeting.done && greeting.has(a));
 		if (!next) return;
 		this.pace = 0;
 		next.greeting.cut(this.facing(next.side));
+		return meets(next.greeting);
 	}
 }
 

@@ -518,7 +518,8 @@ export const shots = {
 			// Anything faster is a jump to another place, not a run.
 			if (step.lengthSq() < 144) pace.lerp(step, 1 - Math.exp(-6 * dt));
 			// Pan with them, but do not nod along with every step.
-			y = last ? damp(y, s.y, 2.5, dt) : s.y;
+			// Someone who stands up or goes down is followed sooner, before they leave the picture.
+			y = last ? damp(y, s.y, 2.5 + (14 * Math.abs(s.y - y)) / span, dt) : s.y;
 			last = s;
 			// Lead a moving subject by as much as the operator lags, and drift across slowly.
 			const look = s.clone().addScaledVector(pace, 1 / stiff);

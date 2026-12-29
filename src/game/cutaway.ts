@@ -27,9 +27,11 @@ const BUSY = {
 
 /** Give the warm-ups room above the head or down towards the knees. */
 const FRAMING: Partial<Record<string, { span: number; drop: number }>> = {
-	bat_stretch: { span: 2.5, drop: 0.46 },
-	bat_twist: { span: 2, drop: 0.54 },
-	field_crouch: { span: 2.25, drop: 0.58 },
+	bat_stretch: { span: 2.2, drop: 0.35 },
+	bat_twist: { span: 1.7, drop: 0.46 },
+	bat_rehearse: { span: 1.6, drop: 0.42 },
+	field_shoulder: { span: 1.35, drop: 0.3 },
+	field_crouch: { span: 2, drop: 0.52 },
 };
 
 /** What they are up to between balls, or nothing: most of the time people just stand there. */
