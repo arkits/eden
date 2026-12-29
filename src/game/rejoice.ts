@@ -1,4 +1,6 @@
+import * as THREE from "three";
 import { clamp, damp, dist2d, type Rng, wrapAngle } from "../core/math.ts";
+import { rootAt } from "../render/motion.ts";
 import type { Actor, PlayOptions } from "../render/players.ts";
 import type { Delight, Joy, WalkOff } from "./celebration.ts";
 import { DOWN } from "./liveplay.ts";
@@ -477,6 +479,8 @@ export class Rejoicing {
 	}
 }
 
+const at = new THREE.Vector3();
+
 /**
  * Whoever is out stands there for a moment, then goes. The feet and the ground they cover keep to one pace, and one
  * never goes on without the other.
@@ -516,12 +520,22 @@ export class Trudge {
 		this.walking = true;
 		this.pace = damp(this.pace, top, 3, dt);
 		gone.play(clip, { fade: 0.4, speed: this.pace / top });
+		const far = this.covers((dt * this.pace) / top);
 		const p = gone.group.position;
 		const way = p.x * Math.sin(to) > this.wall ? (p.z < 0 ? Math.PI : 0) : to;
 		gone.heading += clamp(wrapAngle(way - gone.heading), -2.6 * dt, 2.6 * dt);
-		p.x += Math.sin(gone.heading) * this.pace * dt;
-		p.z += Math.cos(gone.heading) * this.pace * dt;
+		p.x += Math.sin(gone.heading) * far;
+		p.z += Math.cos(gone.heading) * far;
 		return false;
+	}
+	/** Metres the walk goes in the next so many seconds of the clip. Some stop on the way. */
+	private covers(seconds: number) {
+		const { gone, clip } = this;
+		const info = gone.infoOf(clip);
+		const lap = rootAt(info, info.duration, at).z;
+		const from = rootAt(info, gone.time, at).z;
+		const to = gone.time + seconds;
+		return Math.floor(to / info.duration) * lap + rootAt(info, to % info.duration, at).z - from;
 	}
 	/** As far as they are going. They stand there rather than walk on the spot. */
 	halt() {

@@ -92,7 +92,8 @@ const SIDES = [
 export const smooth = (values, frames) => {
 	const n = values.length;
 	const share = [];
-	for (let k = -frames * 2; k <= frames * 2; k++) share.push([k, Math.exp(-0.5 * (k / frames) ** 2)]);
+	const wide = Math.ceil(2 * frames);
+	for (let k = -wide; k <= wide; k++) share.push([k, Math.exp(-0.5 * (k / frames) ** 2)]);
 	const sum = share.reduce((s, [, w]) => s + w, 0);
 	return values.map((_, i) => share.reduce((s, [k, w]) => s + (values[(((i + k) % n) + n) % n] * w) / sum, 0));
 };

@@ -41,7 +41,7 @@ The celebration and appeal clips use the same CMU library and BVH conversion. Tr
 
 The batters' celebrations after a four or six use the same library: 79_69 for the roar and fist pump, 142_09 for the leap and 141_23, a handshake, for the glove punch. The arms in the leap follow a batter measured in [Team America Takes on Cricket Tournament](https://www.dvidshub.net/video/342661/team-america-takes-cricket-tournament), a public-domain video by Sgt. Woodbridge Dean Bullock via DVIDS. Use of these measurements does not imply U.S. Department of Defense endorsement.
 
-The walks back after getting out are from the same library: 142_15, 91_14, 142_13, 142_05 and 91_17, sad, relaxed and hurried walks.
+The walks back after getting out are from the same library: 142_15, 91_14, 142_13, 142_05 and 91_17, sad, relaxed and hurried walks. The time it takes to raise the bat and beat the ground with it is from 79_01, somebody chopping wood.
 
 The umpires use [CMU captures](https://mocap.cs.cmu.edu/) of traffic direction (13_27), hand signals (15_11), basketball signals (31_01) and waving (141_16), adapted to the [MCC umpire signals](https://lawsofcricket.lords.org/umpire-signals) and [ICC player review protocol](https://www.icc-cricket.com/news/mens-test-match-appendix-d-decision-review-system-drs-and-third-umpire-protocol-3-player-review).
 

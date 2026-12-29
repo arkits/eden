@@ -556,31 +556,43 @@ export class Director {
 	}
 	private face = (a: Actor) => () => a.headPosition();
 	/** One player on a long lens from the boundary, `span` metres of them from top to bottom of the picture. */
-	private closeUp(a: Actor, o: { span: number; angle: number; drop?: number; heading?: number }): Shot {
-		const { span, angle, drop, heading = a.heading } = o;
-		return this.fromRope(this.face(a), heading + angle, span, [a], drop);
+	private closeUp(
+		a: Actor,
+		o: { span: number; angle: number; drop?: number; heading?: number; ahead?: readonly number[] },
+	): Shot {
+		const { span, angle, drop, heading = a.heading, ahead } = o;
+		return this.fromRope(this.face(a), heading + angle, span, [a], drop, ahead);
 	}
 	/** The same for any point, from as near to the direction asked for as leaves `who` in the clear. */
-	private fromRope(subject: () => THREE.Vector3, wanted: number, span: number, who: readonly Actor[], drop?: number) {
+	private fromRope(
+		subject: () => THREE.Vector3,
+		wanted: number,
+		span: number,
+		who: readonly Actor[],
+		drop?: number,
+		ahead?: readonly number[],
+	) {
 		const at = subject();
 		this.stage.world.setFocus(at.x, at.z, 9);
-		return shots.long(subject, this.sightline(at, wanted, (span * 16) / 9, who), span, drop);
+		return shots.long(subject, this.sightline(at, wanted, (span * 16) / 9, who, ahead), span, drop);
 	}
 	/**
 	 * A camera position beside the rope with a clear view of a spot, as near as possible to the direction asked for.
-	 * `width` is how much of the spot's surroundings is in the picture.
+	 * `width` is how much of the spot's surroundings is in the picture, and `ahead` how many seconds from now to look for
+	 * people running into it.
 	 */
 	private sightline(
 		at: { x: number; z: number },
 		wanted: number,
 		width: number,
 		who: readonly Actor[],
+		ahead: readonly number[] = [0.8],
 	): [number, number, number] {
 		// Somebody on the move is in the way of where they are going too.
 		const others = this.stage.allActors
 			.filter((a) => !a.hidden && !who.includes(a))
 			.flatMap(({ group: { position: p }, velocity: v }) =>
-				v.lengthSq() > 0.25 ? [p, { x: p.x + v.x * 0.8, z: p.z + v.z * 0.8 }] : [p],
+				v.lengthSq() > 0.25 ? [p, ...ahead.map((t) => ({ x: p.x + v.x * t, z: p.z + v.z * t }))] : [p],
 			);
 		let best = wanted;
 		let least = Number.POSITIVE_INFINITY;
@@ -3418,7 +3430,16 @@ export class Director {
 				new Trudge(gone, (Math.PI / 2) * off, { on: true, wall: narrow ? LANE.x + 0.1 : undefined, clip }),
 				over,
 			);
-			stage.camera.cut(this.closeUp(gone, { span: 1.9, angle: 0.35 }));
+			// The bat hangs, or trails, on the side of the top hand. Where it touches the turf the turf has to be in the picture.
+			const top = card.player.hand === "L" ? -1 : 1;
+			const framing =
+				clip === "bat_dejected_drag"
+					? { span: 2.6, angle: 0.75 * top, drop: 0.74 }
+					: clip === "bat_dejected_smash"
+						? { span: 2.85, angle: 0.6 * top, drop: 0.66 }
+						: { span: 1.9, angle: 0.35 };
+			// The fielders are still running to each other.
+			stage.camera.cut(this.closeUp(gone, { ...framing, ahead: [0.5, 1, 1.5, 2, 2.5, 3] }));
 			const lower = hud.lower(
 				s.i.batting,
 				card.player.name,
@@ -3434,6 +3455,8 @@ export class Director {
 			if (duck) lower.append(duck.element);
 			const duration = 3.4;
 			const quackAt = 1.05;
+			const { events, groundPoint } = gone.infoOf(clip);
+			let beaten = false;
 			let elapsed = 0;
 			let stopQuack: (() => void) | undefined;
 			try {
@@ -3441,6 +3464,14 @@ export class Director {
 					if (this.skipped) return true;
 					if (duck && elapsed < quackAt && elapsed + dt >= quackAt) stopQuack = audio.sfx("quack", 0.48);
 					elapsed += dt;
+					if (!beaten && gone.clip === clip && gone.time >= (events.ground ?? Infinity)) {
+						beaten = true;
+						const [x, , z] = groundPoint as [number, number, number];
+						const at = new THREE.Vector3(x * top, 0, z).multiplyScalar(gone.width).applyEuler(gone.group.rotation);
+						stage.fx.turfThump(at.add(gone.group.position), gone.heading, this.o.venue);
+						audio.sfx("bounce", 0.8);
+						audio.sfx("bat_soft", 0.7);
+					}
 					duck?.step(elapsed / duration, elapsed - quackAt);
 					return elapsed >= duration;
 				});

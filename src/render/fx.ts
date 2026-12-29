@@ -322,6 +322,38 @@ export class FieldEffects {
 		}
 	}
 
+	/** Grass, soil and a dent where somebody beats the ground with a bat. */
+	turfThump(pos: { x: number; z: number }, heading: number, venue: VenueId) {
+		const onPitch = venue === "gully" || (Math.abs(pos.x) < 1.65 && Math.abs(pos.z) < 11.4);
+		const [sr, sg, sb] = SOIL[venue].base;
+		this.addSkid(pos.x, pos.z, heading, 0.2, 0.15, onPitch);
+		for (let i = 0; i < 26; i++) {
+			const ang = this.rng.next() * Math.PI * 2;
+			const out = 0.35 + this.rng.next() * 1.15;
+			const dust = i % 3 === 0;
+			const grass = !dust && !onPitch && i % 3 === 1;
+			const shade = 0.6 + this.rng.next() * 0.35;
+			this.spawn({
+				x: pos.x + Math.cos(ang) * 0.05,
+				y: 0.03,
+				z: pos.z + Math.sin(ang) * 0.05,
+				vx: Math.cos(ang) * out,
+				vy: dust ? 0.35 + this.rng.next() * 0.6 : 1.1 + this.rng.next() * 1.7,
+				vz: Math.sin(ang) * out,
+				life: 0.45 + this.rng.next() * 0.4,
+				size0: dust ? 0.09 : 0.028,
+				size1: dust ? 0.4 : 0.034,
+				drag: dust ? 3.4 : 1.2,
+				gravity: dust ? 0.9 : 7.8,
+				r: grass ? 0.24 : (sr / 255) * shade,
+				g: grass ? 0.46 : (sg / 255) * shade,
+				b: grass ? 0.15 : (sb / 255) * shade,
+				alpha: dust ? 0.38 : 0.9,
+				kind: dust ? 0 : 1,
+			});
+		}
+	}
+
 	/** Wood/chalk puff when stumps are broken by a delivery or throw. */
 	stumpImpact(pos: { x: number; y?: number; z: number }) {
 		const y0 = pos.y ?? 0.55;

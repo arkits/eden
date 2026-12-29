@@ -185,7 +185,11 @@ export type WalkOff =
 	/** Glove to the peak of the helmet, cannot believe it. */
 	| "bat_dejected_rue"
 	/** Striding off with an angry swish of the bat. */
-	| "bat_dejected_lash";
+	| "bat_dejected_lash"
+	/** Dragging the bat along behind by the end of the handle. */
+	| "bat_dejected_drag"
+	/** Stops, beats the turf with the bat, stays bent over it a moment and walks on. */
+	| "bat_dejected_smash";
 /** Repeats are weights. */
 const WALK_OFF: Record<"cheap" | "fair" | "long", WalkOff[]> = {
 	cheap: [
@@ -195,12 +199,32 @@ const WALK_OFF: Record<"cheap" | "fair" | "long", WalkOff[]> = {
 		"bat_dejected_shoulder",
 		"bat_dejected_lash",
 		"bat_dejected_lash",
+		"bat_dejected_drag",
+		"bat_dejected_smash",
+		"bat_dejected_smash",
 	],
-	fair: ["bat_dejected", "bat_dejected_tuck", "bat_dejected_shoulder", "bat_dejected_rue", "bat_dejected_lash"],
-	long: ["bat_dejected", "bat_dejected_tuck", "bat_dejected_tuck", "bat_dejected_shoulder", "bat_dejected_rue"],
+	fair: [
+		"bat_dejected",
+		"bat_dejected_tuck",
+		"bat_dejected_shoulder",
+		"bat_dejected_rue",
+		"bat_dejected_lash",
+		"bat_dejected_drag",
+		"bat_dejected_smash",
+	],
+	long: [
+		"bat_dejected",
+		"bat_dejected_tuck",
+		"bat_dejected_tuck",
+		"bat_dejected_shoulder",
+		"bat_dejected_rue",
+		"bat_dejected_drag",
+	],
 };
+/** Not next to a wall. */
+const NEED_ROOM: readonly WalkOff[] = ["bat_dejected_lash", "bat_dejected_smash"];
 /** Out cheaply or run out they are cross, after a long innings only tired. `narrow`: no room to swing a bat. */
 export function walkOff(rng: Rng, o: { runs: number; runOut?: boolean; narrow?: boolean; last?: WalkOff }): WalkOff {
 	const mood = o.runOut || o.runs < 10 ? "cheap" : o.runs < 35 ? "fair" : "long";
-	return rng.pick(WALK_OFF[mood].filter((w) => w !== o.last && !(o.narrow && w === "bat_dejected_lash")));
+	return rng.pick(WALK_OFF[mood].filter((w) => w !== o.last && !(o.narrow && NEED_ROOM.includes(w))));
 }

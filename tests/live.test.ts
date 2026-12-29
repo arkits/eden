@@ -10,7 +10,7 @@ import { LivePlay } from "../src/game/liveplay.ts";
 import { ONE_SIDED, touchOf } from "../src/game/pairs.ts";
 import { Farewell, huddle, Rejoicing, Triumph, Trudge } from "../src/game/rejoice.ts";
 import type { Stage } from "../src/game/stage.ts";
-import { Arms, type ClipInfo, Legs, Motion, rigOf } from "../src/render/motion.ts";
+import { Arms, type ClipInfo, Legs, Motion, rigOf, rootAt } from "../src/render/motion.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
 import { CREASE_Z, ropeGap } from "../src/sim/ballistics.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
@@ -288,12 +288,15 @@ test.each([
 		"bat_dejected_shoulder",
 		"bat_dejected_rue",
 		"bat_dejected_lash",
+		"bat_dejected_drag",
+		"bat_dejected_smash",
 	];
 	for (const [clip, way] of walks.flatMap((w) => [[w, 1] as const, [w, -1] as const])) {
-		// `walkOff` keeps this one out of an alley.
-		if (wall && clip === "bat_dejected_lash") continue;
-		const { duration, speed } = info[clip];
-		const top = speed as number;
+		// `walkOff` keeps these out of an alley.
+		if (wall && /lash|smash/.test(clip)) continue;
+		const { duration } = info[clip];
+		const lap = rootAt(info[clip], duration).z;
+		const covered = (t: number) => rootAt(info[clip], t).z;
 		out.place(x * way, 8.5, Math.PI);
 		if (x) out.heading = (Math.PI / 2) * way;
 		else out.play("bat_idle", { fade: 0 });
@@ -313,7 +316,8 @@ test.each([
 			}
 			walked += dt;
 			// Metres the feet cover, round the end of the loop too, against metres gone.
-			expect(moved, `${i}`).toBeCloseTo(((out.time - time + duration) % duration) * top, 3);
+			const far = covered(out.time) - covered(time);
+			expect(moved, `${i}`).toBeCloseTo(time <= out.time ? far : far + lap, 3);
 			if (wall) expect(Math.abs(was.x)).toBeLessThan(wall + 0.55);
 		}
 		expect(walked).toBeGreaterThan(10);

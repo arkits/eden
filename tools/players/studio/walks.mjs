@@ -41,13 +41,21 @@ const begin = (clip, n) =>
 			const s = window.studio;
 			s.clear();
 			const a = s.put("batter", team, n, clip, 0.7);
-			const { speed, duration } = s.kit.info[clip];
+			const { rootMotion, duration } = s.kit.info[clip];
+			/** How far the walk has gone at a time, laps and all. */
+			const gone = (t) => {
+				const f = ((t % duration) / duration) * (rootMotion.length - 1);
+				const i = Math.min(Math.floor(f), rootMotion.length - 2);
+				const z = rootMotion[i][3] + (rootMotion[i + 1][3] - rootMotion[i][3]) * (f - i);
+				return Math.floor(t / duration) * rootMotion.at(-1)[3] + z;
+			};
+			const start = a.time;
 			window.walk = {
 				duration,
 				to(t, view) {
 					const dt = t - this.t;
 					if (dt > 0) {
-						a.group.position.z += speed * dt;
+						a.group.position.z = gone(start + t) - gone(start);
 						a.update(dt);
 						a.group.updateMatrixWorld(true);
 						this.t = t;

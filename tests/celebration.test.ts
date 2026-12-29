@@ -209,12 +209,14 @@ describe("the fielding side after a wicket", () => {
 			}
 			return n;
 		};
-		expect(seen({ runs: 20 }).size).toBe(5);
+		expect(seen({ runs: 20 }).size).toBe(7);
 		// Nobody lashes out after a long innings, unless they were run out.
-		expect(seen({ runs: 60 }).has("bat_dejected_lash")).toBe(false);
-		expect(seen({ runs: 60, runOut: true }).has("bat_dejected_lash")).toBe(true);
-		// In an alley the bat would hit the wall.
-		expect(seen({ runs: 3, narrow: true }).has("bat_dejected_lash")).toBe(false);
+		for (const angry of ["bat_dejected_lash", "bat_dejected_smash"] as const) {
+			expect(seen({ runs: 60 }).has(angry)).toBe(false);
+			expect(seen({ runs: 60, runOut: true }).has(angry)).toBe(true);
+			// In an alley the bat would hit the wall.
+			expect(seen({ runs: 3, narrow: true }).has(angry)).toBe(false);
+		}
 	});
 	const wicket: BallResult = { runs: 0, wicket: { how: "bowled", who: "striker" } };
 	/** How often each of them comes up. */

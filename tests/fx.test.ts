@@ -6,7 +6,7 @@ import { FieldEffects } from "../src/render/fx.ts";
 import { sky } from "../src/render/sky.ts";
 
 describe("FieldEffects", () => {
-	it("spawns and decays pitch bounce, turf impact, stump burst, and skid marks", () => {
+	it("spawns and decays pitch bounce, turf impact, stump burst, a beaten turf, and skid marks", () => {
 		const fx = new FieldEffects(true);
 		const [skids, particles] = fx.group.children as [THREE.InstancedMesh, THREE.InstancedMesh];
 		expect(particles.count).toBe(0);
@@ -24,6 +24,11 @@ describe("FieldEffects", () => {
 		fx.stumpImpact({ x: 0, y: 0.55, z: 10.06 });
 		fx.update(1 / 60);
 		expect(particles.count).toBeGreaterThan(15);
+
+		fx.turfThump({ x: 7, z: 6 }, 1.2, "marine");
+		fx.update(1 / 60);
+		expect(skids.count).toBe(2);
+		expect(particles.count).toBeGreaterThan(35);
 
 		// All particles expire within 1.5s without NaNs.
 		for (let i = 0; i < 120; i++) fx.update(1 / 60);

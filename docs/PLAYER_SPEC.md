@@ -186,7 +186,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    `node tools/players/motion/hold.mjs` turns the bat round in the clips under "Holding the bat between balls", then
    `clear.mjs bat_fifty bat_bowled bat_leap`. It touches no fielding clip, so its place in the order only matters after `necks.mjs`.
    `node tools/players/motion/walkoffs.mjs` draws the walks back after getting out, then
-   `clear.mjs bat_dejected bat_dejected_tuck bat_dejected_shoulder bat_dejected_rue bat_dejected_lash`. It uses the finished
+   `clear.mjs bat_dejected bat_dejected_tuck bat_dejected_shoulder bat_dejected_rue bat_dejected_lash
+   bat_dejected_drag bat_dejected_smash`. It uses the finished
    `bat_walk` and grips and replaces the baked `bat_dejected`, so run it after `hold.mjs`. It downloads the CMU files it needs.
    `node tools/players/motion/mendfast.mjs` mends two leaps in `bowl_fast`, then `clear.mjs bowl_fast`.
    After any change to the shirt, `clear.mjs` without a name lists the clips with a hand in the cloth. Clear them by name, but
@@ -489,16 +490,21 @@ without the motion model. It takes a few seconds.
   of the blade points towards the pad. The wrist follows the arm swing and keeps the toe off the turf.
 - The walks back (`touch/walkoffs.mjs`): `bat_dejected` hangs the head and trails the bat, `bat_dejected_tuck` has the bat under the arm and tugs at the strap of a glove,
   `bat_dejected_shoulder` has it over the shoulder and looks up at the big screen with a hand on the hip, `bat_dejected_rue` puts a
-  glove to the peak of the helmet and shakes the head, and `bat_dejected_lash` strides off with an angry two-handed swish. What the
+  glove to the peak of the helmet and shakes the head, `bat_dejected_lash` strides off with an angry two-handed swish,
+  `bat_dejected_drag` pulls the bat along the turf behind by the end of the handle, and `bat_dejected_smash` stops, beats the
+  turf with the bat in both hands, stays bent over it and walks on. What the
   batter does falls in the first 3.4 s, which is how long the picture stays.
   The steps, the slump, the sway of the hips and the swing of the arms are motion capture (`touch/captured.mjs`): CMU 142_15
   (sad), 91_14 (depressed), 142_13 (relaxed), 142_05 (depressed) and 91_17 (quick). Each is a loop of several real strides, no two alike,
   between the two moments that match best. The boots are then locked where they land, from the heel over the flat foot to the
-  ball. The acting goes on top without stopping the walk: the head keeps the nod of every step, a hand passes through places
+  ball. People without pads put one foot in front of the other or across it, which looks cross-legged on a batter, so the steps
+  land at least 11 cm to either side of the line walked, the toes turn out a little, and the swinging leg keeps clear of the other.
+  The dragged toe follows the hand as anything towed does. `bat_dejected_smash` covers the ground unevenly, and `Trudge` moves
+  the batter by its `rootMotion`. The acting goes on top without stopping the walk: the head keeps the nod of every step, a hand passes through places
   on its way, the wrist and then the fingers trail the arm, and the bat swings a little after the hand. An earlier version copied one
   stride five times and stopped the hands at every pose, and it looked robotic.
-  `walkOff` in `src/game/celebration.ts` picks one from the score and how they got out, never the same twice running. The swish is
-  for low scores and run-outs, and not for an alley. The walk behind the celebrations is always `bat_dejected`, since it fades
+  `walkOff` in `src/game/celebration.ts` picks one from the score and how they got out, never the same twice running. The swish
+  and the smash are for low scores and run-outs, not for a long innings or an alley. The walk behind the celebrations is always `bat_dejected`, since it fades
   in from `bat_idle` and only a bat in the hand can do that. `node tools/players/studio/walks.mjs <outdir> <port> <clip>` films them.
 - `bat_slide`, `bat_ground` (`touch/run.mjs`): the lunge held the bat 0.3 m off the turf; its toe now slides along it.
   `bat_ground` (new) is the same for a run with time to spare: the legs of `run_stop`, with the toe down from 0.3 to 0.65 s.

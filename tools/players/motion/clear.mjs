@@ -176,7 +176,8 @@ function spread(pushes, wide, loop) {
 }
 
 function clear(clip) {
-	const wide = Math.max(2, Math.round(clip.fps * 0.08));
+	// An arm that swings in a walk has all of the swing to go round something.
+	const wide = Math.max(2, Math.round(clip.fps * (clip.info.loop ? 0.15 : 0.08)));
 	// Both gloves are on the bat, so they and it move as one.
 	const together = Boolean(clip.info.stroke ?? clip.info.events.contact);
 	for (let round = 0; round < 14; round++) {

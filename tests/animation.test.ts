@@ -1432,7 +1432,7 @@ it.each(["R", "L"])("holds the bat clear of the head on every walk off, and join
 	const near = new THREE.Vector3();
 	/** Seconds the free glove spends on the helmet, by clip. */
 	const touching = new Map<string, number>();
-	for (const clip of ["tuck", "shoulder", "rue", "lash"].map((n) => `bat_dejected_${n}`)) {
+	for (const clip of ["tuck", "shoulder", "rue", "lash", "drag", "smash"].map((n) => `bat_dejected_${n}`)) {
 		const c = info[clip];
 		a.place(0, 0, 0);
 		a.play(clip, { fade: 0 });
@@ -1460,7 +1460,10 @@ it.each(["R", "L"])("holds the bat clear of the head on every walk off, and join
 			if (point(`middle_03_${free}`).distanceTo(head) < 0.2) touch++;
 			for (const [k, n] of tracked.entries()) {
 				const p = point(n);
-				if (i) expect(p.distanceTo(was[k]) * 60, `${at} ${n}`).toBeLessThan(clip.endsWith("lash") ? 9 : 5);
+				if (i)
+					expect(p.distanceTo(was[k]) * 60, `${at} ${n}`).toBeLessThan(
+						clip.endsWith("smash") ? 12 : clip.endsWith("lash") ? 9 : 5,
+					);
 				was[k].copy(p);
 			}
 		}
@@ -1470,7 +1473,11 @@ it.each(["R", "L"])("holds the bat clear of the head on every walk off, and join
 	expect(touching.get("bat_dejected_lash")).toBe(0);
 });
 
-it.each(["bat_dejected", "bat_dejected_tuck", "bat_dejected_shoulder", "bat_dejected_rue", "bat_dejected_lash"])(
+const WALK_OFFS = ["", "_tuck", "_shoulder", "_rue", "_lash", "_drag", "_smash"].map((n) => `bat_dejected${n}`);
+/** Metres a walk has gone after so many seconds of its loop. */
+const gone = (clip: string, t: number) => rootAt(info[clip], t).z;
+
+it.each(WALK_OFFS)(
 	"walks %s like a person: the hips turn, the weight shifts, the boots stay where they land and the legs never cross",
 	(clip) => {
 		const { duration, speed = 0 } = info[clip];
@@ -1485,7 +1492,7 @@ it.each(["bat_dejected", "bat_dejected_tuck", "bat_dejected_shoulder", "bat_deje
 		let was: THREE.Vector3[] = [];
 		const frames = Math.round(duration * 60);
 		for (let i = 0; i <= frames; i++) {
-			if (i) a.group.position.z += speed / 60;
+			a.group.position.z = gone(clip, Math.min(i / 60, duration));
 			a.update(i ? 1 / 60 : 0);
 			a.group.updateMatrixWorld(true);
 			const across = at("thigh_L").sub(at("thigh_R"));
@@ -1525,6 +1532,43 @@ it("lifts the bat for the angry swish by turning the shoulders, not by folding a
 	// The right was 52, with the elbow out in front of the collarbone.
 	expect(over.L).toBeLessThan(40);
 	expect(over.R).toBeLessThan(40);
+});
+
+it("drags the toe of the bat along the turf behind", () => {
+	const { frame, point } = recorded("bat_dejected_drag");
+	for (let i = 0; i < Math.floor(info.bat_dejected_drag.duration * 30); i++) {
+		frame(i);
+		const toe = point("socket_bat", new THREE.Vector3(0, 0.86, 0));
+		expect(Math.abs(toe.y), `toe at ${i}`).toBeLessThan(0.035);
+		expect(point("hand_L").z - toe.z, `trails at ${i}`).toBeGreaterThan(0.3);
+		// Out of the way of the heel that swings back.
+		expect(toe.x - point("foot_L").x, `beside the boot at ${i}`).toBeGreaterThan(0.12);
+	}
+});
+
+it("stops to beat the turf with the bat, bent double, and walks on", () => {
+	const name = "bat_dejected_smash";
+	const { duration, events, speed = 0 } = info[name];
+	const { frame, point } = recorded(name);
+	const toe = () => point("socket_bat", new THREE.Vector3(0, 0.86, 0));
+	const at = (t: number) => frame(Math.round(t * 30));
+	at(events.ground - 0.27);
+	expect(toe().y).toBeGreaterThan(2.2);
+	at(events.ground);
+	expect(toe().y).toBeLessThan(0.05);
+	expect(toe().z - point("hips").z).toBeGreaterThan(0.7);
+	// Bent over it for half a second, and not going anywhere.
+	for (let t = events.ground; t < events.ground + 0.5; t += 1 / 30) {
+		at(t);
+		expect(toe().y, `${t}`).toBeLessThan(0.12);
+		expect(point("neck").y - point("hips").y, `${t}`).toBeLessThan(0.35);
+	}
+	expect(gone(name, events.ground + 0.5) - gone(name, events.ground - 0.4)).toBeLessThan(0.02);
+	// All of it is over within the one shot there is of it, and they are on their way again.
+	at(3.3);
+	expect(point("neck").y - point("hips").y).toBeGreaterThan(0.45);
+	expect(gone(name, 3.4) - gone(name, 3.2)).toBeGreaterThan(0.2 * speed);
+	expect(gone(name, duration)).toBeCloseTo(speed * duration, 1);
 });
 
 it("keeps the bat out of the turf", () => {

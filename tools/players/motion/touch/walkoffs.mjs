@@ -497,7 +497,6 @@ function rue(take, { arms, hold, loose }) {
 function lash(take, stroke, { arms, hold }) {
 	const clip = captured("bat_dejected_lash", take, arms);
 	const end = (clip.frames.length - 1) / clip.fps;
-	const both = holdOf(stroke);
 	bend(clip, [
 		[0, 6, 0, 0],
 		[0.78, 2, 18, 4],
@@ -543,8 +542,26 @@ function lash(take, stroke, { arms, hold }) {
 		[2.2, 0.06, 0.93, 0.46, -0.24, -0.72, 0.65],
 		[2.6, 0.33, 0.88, 0.24, 0.2, -0.88, 0.45],
 	];
-	const swing = curve(keys);
-	const placed = (b, v) => vec(v[0] + b.at("hips").x, v[1] + b.at("hips").y - 0.95, v[2]);
+	return wield(clip, holdOf(stroke), keys, {
+		place: (b, v) => vec(v[0] + b.at("hips").x, v[1] + b.at("hips").y - 0.95, v[2]),
+		bat: [0.25, 0.75, 2.15, 2.85],
+		grip: [0.35, 0.85, 1.9, 2.5],
+		left: [0.25, 0.6, 2.3, 2.85],
+		right: [0.3, 0.8, 1.85, 2.5],
+	});
+}
+
+/**
+ * Both hands on the bat, which goes through keys of [t, top of the handle, way the toe points]. `place` says where the handle
+ * is in a pose. The next four are when it leaves the carry of the walk and comes back to it: the bat, the change of grip,
+ * and each of the hands. `slack` is how far the lower hand rolls round the handle to spare its wrist.
+ */
+function wield(
+	clip,
+	both,
+	keys,
+	{ place, swing = curve(keys), bat: whole, grip, left: first, right: second, slack = () => 0 },
+) {
 	const [poleL, poleR] = [vec(0.6, -1, -0.2), vec(-0.6, -1, -0.2)];
 	// Round the handle the bat goes the way that is easiest on both wrists, without spinning between two keys. Nobody in front
 	// sees the face of it while it hangs, any more than in the other clips.
@@ -554,7 +571,7 @@ function lash(take, stroke, { arms, hold }) {
 			["L", poleL],
 			["R", poleR],
 		])
-			grasp(b, s, { p: placed(b, v), r }, both[s], pole);
+			grasp(b, s, { p: place(b, v, t), r }, both[s], pole);
 		const bent = ["L", "R"].reduce((sum, s) => sum + Math.max(0, wristBend(b, s) - 0.35) ** 2, 0);
 		const toe = vec(...v.slice(3)).normalize();
 		const face = Z.clone().applyQuaternion(r).setY(0).normalize();
@@ -604,23 +621,242 @@ function lash(take, stroke, { arms, hold }) {
 		const carry = holdOf(b).L;
 		// The arm of the walk already knows how to carry the bat.
 		const hang = batOf(b);
-		const w = window(t, 0.25, 0.75, 2.15, 2.85);
+		const w = window(t, ...whole);
 		if (w <= 0) return;
 		const v = swing(t);
-		const bat = { p: hang.p.lerp(placed(b, v), w), r: hang.r.slerp(turnAt(t, vec(...v.slice(3))), w) };
-		const k = window(t, 0.35, 0.85, 1.9, 2.5);
+		const bat = { p: hang.p.lerp(place(b, v, t), w), r: hang.r.slerp(turnAt(t, vec(...v.slice(3))), w) };
+		const k = window(t, ...grip);
 		const [from, to] = [round(carry, k * roll), round(both.L, (k - 1) * roll)];
 		const left = {
 			p: from.p.clone().lerp(to.p, k),
 			r: from.r.clone().slerp(to.r, k),
 			fingers: carry.fingers.map((q, i) => q.clone().slerp(both.L.fingers[i], k)),
 		};
-		grasp(b, "L", bat, left, poleL, window(t, 0.25, 0.6, 2.3, 2.85), vec(0.09, 0, 0.05));
+		grasp(b, "L", bat, left, poleL, window(t, ...first), vec(0.09, 0, 0.05));
 		// While that arm is still on its way the bat goes with the hand.
 		Object.assign(bat, held(b, left));
-		grasp(b, "R", bat, both.R, poleR, window(t, 0.3, 0.8, 1.85, 2.5), vec(-0.2, 0, 0.12));
+		grasp(b, "R", bat, round(both.R, slack(t)), poleR, window(t, ...second), vec(-0.2, 0, 0.12));
 		leave(b, bat);
 	});
+	return clip;
+}
+
+/** Bend at the hips as well as in the back, over feet that stay where they are. Keys as for `bend`. */
+function fold(clip, keys, pelvis = 0.35) {
+	const by = curve(keys);
+	clip.each((b, t) => {
+		const feet = ["L", "R"].map((s) => [`leg_${s}`, b.at(`foot_${s}`), b.R[B[`foot_${s}`]].clone()]);
+		const arms = ["upperarm_L", "upperarm_R"].map((n) => [n, b.R[B[n]].clone()]);
+		b.turn(["hips"], about(X, by(t)[0] * pelvis * RAD));
+		for (const [n, was] of arms) b.set(n, b.R[B[n]].clone().slerp(was, 0.7));
+		for (const [limb, at, rotation] of feet) b.reach(limb, at, { keep: true, rotation });
+	});
+	return bend(
+		clip,
+		keys.map(([t, forward, ...rest]) => [t, forward * (1 - pelvis), ...rest]),
+	);
+}
+
+/** The bat is dragged off: it trails behind on its toe, going wherever the hand has been. */
+function drag(take, { arms, hold: carry }) {
+	// By the very end of the handle.
+	const hold = { ...carry, p: carry.p.clone().add(vec(0, -0.03, 0)) };
+	const clip = captured("bat_dejected_drag", take, arms);
+	const { fps } = clip;
+	const n = clip.frames.length - 1;
+	const end = n / fps;
+	const speed = clip.info.speed;
+	// The weight of it pulls that shoulder down and back.
+	fold(
+		clip,
+		[
+			[0, 20, 9, 11],
+			[0.3 * end, 23, 7, 12],
+			[0.62 * end, 19, 11, 10],
+			[end, 20, 9, 11],
+		],
+		0.45,
+	);
+	shiftHips(clip, () => vec(0, -0.045, 0));
+	gaze(
+		clip,
+		[
+			[0, -0.04, -0.8, 0.6],
+			[0.28 * end, -0.12, -0.7, 0.7],
+			[0.55 * end, 0.04, -0.84, 0.55],
+			[0.8 * end, 0.12, -0.74, 0.66],
+			[end, -0.04, -0.8, 0.6],
+		],
+		0.1,
+	);
+	const drift = wander(end, 5);
+	const long = REST[B.forearm_L].length() + REST[B.hand_L].length();
+	const swung = clip.frames.slice(0, n).map((b) => {
+		const h = b.at("hand_L").sub(b.at("upperarm_L"));
+		return Math.atan2(h.z, -h.y);
+	});
+	const mean = swung.reduce((s, a) => s + a, 0) / n;
+	const angle = smooth(swung, 0.1 * fps).map((a) => -0.13 + (a - mean) * 0.22);
+	clip.each((b) => liftShoulder(b, "L", -0.1));
+	const wrists = clip.frames.map((b, i) => {
+		const from = b.at("upperarm_L");
+		const d = drift(i / fps);
+		const x = Math.max(0.1, b.at("hips").x + 0.33 - from.x) + 0.008 * d[0];
+		const down = Math.sqrt((0.97 * long) ** 2 - x * x);
+		return from.add(vec(x, -Math.cos(angle[i % n]) * down, Math.sin(angle[i % n]) * down));
+	});
+	for (const c of ["x", "y", "z"]) {
+		const own = smooth(
+			wrists.slice(0, n).map((p) => p[c]),
+			0.04 * fps,
+		);
+		for (const [i, p] of wrists.entries()) p[c] = own[i % n];
+	}
+	// The toe is only ever pulled towards the hand, along the grass, and skips a little on it.
+	const [LONG, SPIN] = [0.86, take.spin * RAD];
+	const face = (toe) => batTurn(toe, vec(-1, 0, 0)).multiply(about(Y, SPIN));
+	const bats = [];
+	let toe = wrists[0].clone().add(vec(0, 0, -0.4));
+	let r = face(vec(0, -0.85, -0.5));
+	for (let i = 0; i < 3 * n; i++) {
+		const at = i % n;
+		if (i) toe.z -= speed / fps;
+		// Round the loop the hand starts again from where it was.
+		const d = drift(at / fps);
+		const y = 0.016 + 0.004 * Math.max(0, d[1]) + 0.003 * Math.max(0, Math.sin(TAU * 7 * (at / n)) * d[2]);
+		for (let k = 0; k < 4; k++) {
+			const top = wrists[at].clone().sub(hold.p.clone().applyQuaternion(r));
+			const flat = Math.sqrt(Math.max(0.01, LONG ** 2 - (top.y - y) ** 2));
+			const way = toe.clone().sub(top).setY(0).normalize();
+			const to = top.clone().addScaledVector(way, flat).setY(y);
+			r = face(to.clone().sub(top));
+			if (k === 3) toe = to;
+		}
+		bats[at] = { p: wrists[at].clone().sub(hold.p.clone().applyQuaternion(r)), r: r.clone() };
+	}
+	bats.push(bats[0]);
+	clip.each((b, _, i) => {
+		grasp(b, "L", bats[i], hold, vec(0.5, -0.1, -1));
+		leave(b, held(b, hold));
+	});
+	return clip;
+}
+
+/** Stop a walk for a while: it slows down for `slow` seconds to stand at the moment `at` of it, waits, and sets off again over
+ * `off` seconds. `rootMotion` has the ground it covers meanwhile, and `speed` is only the mean of that. */
+function halt(clip, { at: still, slow, wait, off }) {
+	const { fps } = clip;
+	const was = (clip.frames.length - 1) / fps;
+	const [t0, t1] = [still - slow / 2, still + slow / 2];
+	const [t2, t3] = [t1 + wait, t1 + wait + off];
+	const n = Math.round((was + t2 - t1 + (slow + off) / 2) * fps);
+	const pace = Array.from({ length: n }, (_, i) => 1 - window((i + 0.5) / fps, t0, t1, t2, t3));
+	const k = (was * fps) / pace.reduce((s, p) => s + p, 0);
+	const travel = [0];
+	let s = 0;
+	const frames = [clip.frames[0].clone()];
+	for (let i = 1; i <= n; i++) {
+		s += (pace[i - 1] * k) / fps;
+		frames.push(clip.sample(i === n ? was : s));
+		travel.push(clip.info.speed * s);
+	}
+	frames[n] = frames[0].clone();
+	Object.assign(clip, { frames });
+	clip.info.speed = Math.round(((travel[n] * fps) / n) * 1000) / 1000;
+	clip.info.rootMotion = travel.map((z, i) => [i / fps, 0, 0, z].map((v) => Math.round(v * 1e5) / 1e5));
+	return clip;
+}
+
+/** It is too much: up goes the bat in both hands and down on the turf, a moment bent over it, and on. */
+function smash(take, stroke, { arms, hold }) {
+	const clip = halt(captured("bat_dejected_smash", take, arms), take.halt);
+	const end = (clip.frames.length - 1) / clip.fps;
+	const HIT = 1.7;
+	const stood = clip.frames.map((b) => b.at("hips"));
+	fold(
+		clip,
+		[
+			[0, 6, 0, 0],
+			[0.8, 8, 3, 0],
+			[1.2, -4, 2, 0],
+			[1.44, -13, 0, 0],
+			[1.58, 20, 0, 0],
+			[HIT, 80, 0, 0],
+			[HIT + 0.09, 76, 1, 0],
+			[HIT + 0.24, 83, 1, 0],
+			[2.35, 77, 2, 1],
+			[2.95, 18, 2, 0],
+			[3.5, 7, 0, 0],
+			[end, 6, 0, 0],
+		],
+		0.58,
+	);
+	gaze(
+		clip,
+		[
+			[0, 0.02, -0.4, 0.9],
+			[0.8, 0.05, -0.5, 0.85],
+			[1.4, 0, -0.1, 1],
+			[HIT, 0, -0.9, 0.5],
+			[2.05, 0.02, -0.95, 0.35],
+			[2.3, 0.16, -0.95, 0.3],
+			[2.55, -0.16, -0.9, 0.4],
+			[2.85, 0.12, -0.75, 0.65],
+			[3.4, 0, -0.5, 0.86],
+			[end, 0.02, -0.4, 0.9],
+		],
+		0.06,
+	);
+	hang(clip, hold, { swing: 0.45 });
+	const sink = curve([
+		[0, 0, 0],
+		[0.8, 0, 0],
+		[1.42, 0.012, -0.03],
+		[HIT, -0.1, -0.03],
+		[HIT + 0.09, -0.085, -0.03],
+		[HIT + 0.24, -0.1, -0.03],
+		[2.35, -0.085, -0.03],
+		[2.95, 0, 0],
+		[end, 0, 0],
+	]);
+	shiftHips(clip, (t) => vec(0, sink(t)[0], sink(t)[1]));
+	const down = [0, 0.664, 0.52, 0.02, -0.75, 0.66];
+	const keys = [
+		[0.42, 0.3, 0.86, 0.1, 0.1, -0.9, 0.42],
+		[0.84, 0.17, 0.98, 0.36, 0.2, -0.5, 0.82],
+		[1.08, 0.04, 1.2, 0.45, 0.08, 0.35, 0.93],
+		[1.26, 0, 1.52, 0.4, 0.03, 0.92, 0.38],
+		[1.45, 0, 1.7, 0.27, 0.02, 0.86, -0.5],
+		[1.56, 0, 1.57, 0.47, 0.01, 0.95, 0.3],
+		[1.635, 0, 1.08, 0.73, 0.01, 0.38, 0.92],
+		[HIT, ...down],
+		// It jumps in the hands and comes down again.
+		[HIT + 0.07, 0.005, 0.7, 0.5, 0.03, -0.69, 0.72],
+		[HIT + 0.17, ...down],
+		[2.34, 0.01, 0.67, 0.5, 0.03, -0.755, 0.655],
+		[2.62, 0.08, 0.8, 0.42, 0.08, -0.8, 0.6],
+		[2.95, 0.27, 0.88, 0.25, 0.15, -0.88, 0.45],
+		[3.2, 0.33, 0.88, 0.2, 0.15, -0.9, 0.42],
+	];
+	// Nothing slows it down before it hits.
+	const hit = keys.findIndex((k) => k[0] === HIT);
+	const falling = curve([...keys.slice(0, hit + 1), [HIT + 0.065, 0, 0.25, 0.4, 0.01, -0.98, 0.1]]);
+	const after = curve([[HIT - 0.07, 0, 0.6, 0.53, 0.02, -0.81, 0.6], ...keys.slice(hit)]);
+	clip.info.events.ground = HIT;
+	wield(clip, holdOf(stroke), keys, {
+		swing: (t) => (t < HIT ? falling : after)(t),
+		place: (_, v, t) => {
+			const at = stood[Math.round(clamp(t, 0, end) * clip.fps)];
+			return vec(v[0] + at.x, v[1], v[2] + at.z);
+		},
+		bat: [0.4, 0.85, 2.7, 3.25],
+		grip: [0.5, 0.95, 2.5, 3.05],
+		left: [0.4, 0.75, 2.8, 3.25],
+		right: [0.42, 0.88, 2.4, 3],
+		slack: (t) => window(t, 1.4, HIT, 2.35, 2.8) * -45 * RAD,
+	});
+	const landed = clip.event("ground").at("socket_bat", vec(0, 0.86, 0));
+	clip.info.groundPoint = landed.toArray().map((v) => Math.round(v * 1e4) / 1e4);
 	return clip;
 }
 
@@ -631,6 +867,11 @@ const TAKES = {
 	shoulder: { file: "142_13", from: 32.4, to: 38.7, span: [4.4, 5.6], pace: 1.25, stride: 1.07 },
 	rue: { file: "142_05", from: 41.8, to: 50, span: [5, 7.5], pace: 1.44, stride: 1.2 },
 	lash: { file: "91_17", from: 2.7, to: 5.5, span: [1.3, 2.5], pace: 0.88, repeat: 2, fps: 60 },
+	drag: { file: "142_13", from: 32.4, to: 38.7, span: [3.3, 5], pace: 1.25, stride: 1.07, mirror: true, spin: 180 },
+	smash: {
+		...{ file: "91_17", from: 2.7, to: 5.5, span: [1.3, 2.5], pace: 0.88, repeat: 2, fps: 60 },
+		halt: { at: 0.77, slow: 0.5, wait: 1.55, off: 0.55 },
+	},
 };
 
 export function walkoffs(clips) {
@@ -642,5 +883,7 @@ export function walkoffs(clips) {
 		shoulder(TAKES.shoulder, kit),
 		rue(TAKES.rue, kit),
 		lash(TAKES.lash, clips.get("defend_front").event("contact"), kit),
+		drag(TAKES.drag, kit),
+		smash(TAKES.smash, clips.get("defend_front").event("contact"), kit),
 	].map((clip) => clearTurf(clip));
 }
