@@ -157,7 +157,7 @@ for (const city of ["shalimar", "marine", "lords", "mcg", "newlands", "gully", "
 				for (const { pos } of towers) assert(y * k + p[1] < pos[1] - 4.1);
 				continue;
 			} else if (city === "shalimar") assert(radius > 107.1 && radius < 145);
-			else if (city === "colosseum") assert(radius > 125);
+			else if (city === "colosseum") assert(radius > 163);
 			else assert(radius > 111);
 			for (const { pos } of towers) assert((X - pos[0]) ** 2 + (Z - pos[2]) ** 2 > 4.1 ** 2);
 		}

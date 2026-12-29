@@ -57,7 +57,7 @@ export const STRIPS: Record<Exclude<VenueId, "gully">, number[]> = {
 	lords: [0.22, 0.44, 0.16, 0.3, 0.6, 0.3, 0.72],
 	mcg: [0.05, 0.85, 0.12, 0.2, 0.08, 0.56, 0.05],
 	newlands: [0.32, 0.12, 0.62, 0.3, 0.38, 0.74, 0.2],
-	colosseum: [0.08, 0.28, 0.5, 0.3, 0.14, 0.44, 0.11],
+	colosseum: [0.08, 0.28, 0.57, 0.3, 0.14, 0.54, 0.11],
 };
 
 /** Sponsor mark painted on the outfield, stretched along the pitch for the end-on cameras. */

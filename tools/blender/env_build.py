@@ -2073,7 +2073,7 @@ def original_bowl():
 
 def build(city):
     init(city)
-    field_edge((18.4, 102.3) if city == "colosseum" else None)
+    field_edge((38.8, 135.8) if city == "colosseum" else None)
     dressing()
     accent_lights = None
     if city in ("marine", "shalimar"):
@@ -2107,7 +2107,7 @@ def build(city):
         cams["beauty"] = [[68, 29, 17], [-14, 10, 0]]
         sun = [0.771, 0.616, -0.164]
     elif city == "colosseum":
-        cams["beauty"] = [[57, 31, 45], [-25, 12, -12]]
+        cams["beauty"] = [[68, 52, -74], [-21, 14, 23]]
         sun = [0.791, 0.542, -0.283]
     meta = {"lights": lights, "cameras": cams, "sun": sun}
     if "--draft" not in sys.argv:

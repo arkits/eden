@@ -54,8 +54,7 @@ const MAIN: Record<VenueId, [number, number]> = {
  * How much of the floodlight reaches a row `y` metres up at night. The lamps are aimed at the grass, so the
  * front rows catch what spills over the rope and the upper tiers sit in the dark.
  */
-const spill = (y: number) => 1.3 - 1.1 * THREE.MathUtils.smoothstep(y, 2.5, 13);
-const SPILL = "(1.3 - 1.1 * smoothstep(2.5, 13.0, (modelMatrix * vec4(position, 1.0)).y))";
+const lastRow = (venue: VenueId) => (venue === "colosseum" ? 35 : 13);
 
 /**
  * A pixel half on a thin rail is shaded at its middle, off the edge of the shape, where a colour that changes along
@@ -70,7 +69,8 @@ const INSIDE = /* glsl */ `
 /** Cycles bakes white Lambertian radiance, excluding the direct sun.
  * Decode before interpolation. Supply the diffuse irradiance to Three's PBR
  * shader while keeping the live environment for view-dependent reflections. */
-function bakedLight(m: THREE.MeshStandardMaterial, night: boolean, detail: boolean) {
+function bakedLight(m: THREE.MeshStandardMaterial, night: boolean, detail: boolean, venue: VenueId) {
+	const spill = `(1.3 - 1.1 * smoothstep(2.5, ${lastRow(venue)}.0, (modelMatrix * vec4(position, 1.0)).y))`;
 	const previous = m.onBeforeCompile;
 	m.onBeforeCompile = (shader, renderer) => {
 		previous.call(m, shader, renderer);
@@ -95,7 +95,7 @@ function bakedLight(m: THREE.MeshStandardMaterial, night: boolean, detail: boole
 				vec3 lightRGB = vec3(_gi.g);
 				lightRGB.rb += (_gi.rb - 128.0/255.0) * 3.0;
 				lightRGB = clamp(lightRGB, 0.0, 1.0);
-				vBakedLight = ${night ? `3.2 * ${SPILL}` : "4.0"} * lightRGB * lightRGB;`,
+				vBakedLight = ${night ? `3.2 * ${spill}` : "4.0"} * lightRGB * lightRGB;`,
 			);
 		shader.fragmentShader = shader.fragmentShader
 			.replace("#include <common>", `#include <common>\n${BAKED}`)
@@ -133,13 +133,13 @@ function weatherStone(m: THREE.MeshStandardMaterial) {
 			.replace(
 				"#include <map_fragment>",
 				/* glsl */ `#include <map_fragment>
-				vec2 wall = vec2(110.0 * atan(vStone.x / 105.0, vStone.z / 115.0), vStone.y);
+				vec2 wall = vec2(147.0 * atan(vStone.x / 142.0, vStone.z / 153.0), vStone.y);
 				float patina = eFbm(wall * 0.55);
 				float rain = eFbm(wall * vec2(3.5, 0.4));
 				float flecks = texture2D(map, vMapUv * 2.77).r;
 				float soot = smoothstep(0.42, 0.72, 0.55 * rain + 0.45 * patina + 0.38 * (0.52 - flecks));
 				// Pale travertine with darker, cooler weathering beneath the cornices.
-				float ledge = mod(13.1 - wall.y, 9.6);
+				float ledge = mod(35.6 - wall.y, 9.6);
 				float streak = exp(-ledge * 0.61) * smoothstep(0.33, 0.69, rain);
 				diffuseColor.rgb *= vec3(1.04, 1.18, 1.41) * (1.18 - 0.61*soot - 0.36*streak);
 			`,
@@ -317,7 +317,7 @@ export class Stadium {
 				mesh.geometry.deleteAttribute("_gi_day");
 				mesh.geometry.deleteAttribute("_gi_night");
 				// The finish on railings is fine enough already, and a finer one sparkles through a long lens.
-				bakedLight(src, night, quality.name !== "low" && src.name !== "M_Galvanised");
+				bakedLight(src, night, quality.name !== "low" && src.name !== "M_Galvanised", venue);
 			}
 			this.addHaze(mesh.material as THREE.Material, haze);
 		});
@@ -364,7 +364,10 @@ export class Stadium {
 			crowd.shade((x, y, z) => {
 				const back = THREE.MathUtils.smoothstep(y, y < 10 ? 3 : 14, y < 10 ? 7 : 19);
 				const beam = 0.5 + 0.5 * Math.cos(16 * Math.atan2(x, z));
-				return spill(y) * (0.65 + 0.35 * beam - back * (0.53 - 0.13 * beam));
+				const spill = 1.3 - 1.1 * THREE.MathUtils.smoothstep(y, 2.5, lastRow(venue));
+				// The three banks in Rome are open to the light right up to the rear walk.
+				if (venue === "colosseum") return spill * (0.68 + 0.32 * beam);
+				return spill * (0.65 + 0.35 * beam - back * (0.53 - 0.13 * beam));
 			});
 		}
 		const grove = { model: trees.scene, spots };

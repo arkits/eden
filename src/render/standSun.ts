@@ -14,20 +14,21 @@ export class StandSun {
 		sun: THREE.Vector3,
 		quality: Quality,
 		grove?: THREE.Scene,
+		amphitheatre = false,
 	) {
-		const width = Math.min(
-			renderer.capabilities.maxTextureSize,
-			quality.name === "low" ? 2048 : quality.name === "medium" ? 3072 : 4096,
-		);
-		const height = (width * 5) / 8;
+		// Fit the upper gallery and the outer wall without stretching a shadow texel.
+		const resolution = quality.name === "low" ? 2048 : quality.name === "medium" ? 3072 : 4096;
+		const width = Math.min(renderer.capabilities.maxTextureSize, resolution * (amphitheatre ? 1.5 : 1));
+		const aspect = amphitheatre ? 0.75 : 0.625;
+		const height = Math.round(width * aspect);
 		const depth = new THREE.DepthTexture(width, height, THREE.UnsignedShortType);
 		depth.compareFunction = THREE.LessEqualCompare;
 		depth.minFilter = depth.magFilter = THREE.LinearFilter;
 		this.target = new THREE.WebGLRenderTarget(width, height, { format: THREE.RedFormat, depthTexture: depth });
 		// The entire alley fits in a much tighter crop. Resolve individual leaves and railings.
-		const span = grove ? 58 : 116;
-		const camera = new THREE.OrthographicCamera(-span, span, span * 0.625, -span * 0.625, 1, 400);
-		const center = new THREE.Vector3(0, 12, 0);
+		const span = grove ? 58 : amphitheatre ? 168 : 116;
+		const camera = new THREE.OrthographicCamera(-span, span, span * aspect, -span * aspect, 1, 400);
+		const center = new THREE.Vector3(0, amphitheatre ? 36 : 12, 0);
 		camera.position.copy(center).addScaledVector(sun, 200);
 		camera.lookAt(center);
 

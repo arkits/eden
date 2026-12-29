@@ -236,6 +236,7 @@ export class World {
 				s,
 				this.quality,
 				this.venue === "gully" ? stadium.trees.shadowScene() : undefined,
+				this.venue === "colosseum",
 			);
 			const studio = new THREE.Scene();
 			studio.add(

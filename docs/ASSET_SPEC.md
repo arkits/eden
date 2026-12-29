@@ -130,7 +130,8 @@ All seven grounds support day and night matches. Grounds 3–5 adapt real venues
    The shop signs use Pillow with DejaVu Sans Bold and Noto Sans Devanagari Bold.
 
 7. **`colosseum`** - Colosseum, Rome. An open amphitheatre surrounds the regular grass oval.
-   Two banks of stone benches seat 19,232 spectators. The elliptical wall has 80 bays, three orders
+   Three banks of stone benches seat 25,158 spectators across 38 rows. Two rings of vaulted passages
+   open onto broad walks between tiers. The elliptical wall has 80 bays, three orders
    of arches and a partially surviving attic. Warm light on the columns is baked into the night pass.
    Install Noto Serif Bold for the signs and run
    `blender -b --factory-startup --python-exit-code 1 -P tools/blender/env_build.py -- colosseum`.

@@ -220,6 +220,14 @@ for (const city of ["marine", "shalimar", "lords", "mcg", "newlands", "gully", "
 		if (!bins.has(k)) bins.set(k, []);
 		bins.get(k).push(row);
 	}
+	if (city === "colosseum") {
+		// A wide walk and an arched gallery separate each pair of raked banks.
+		const levels = [...new Set(rows.map((r) => r.y))].sort((a, b) => a - b);
+		assert.equal(levels.length, 38);
+		assert.equal(levels.filter((y, i) => i && y - levels[i - 1] > 6).length, 2);
+		const radii = rows.map(({ x, z }) => Math.hypot(x, z));
+		assert(Math.max(...radii) - Math.min(...radii) > 50);
+	}
 	const hit = new Vector3();
 	for (const [name, g] of groups)
 		for (const { points, idx } of g.parts) {

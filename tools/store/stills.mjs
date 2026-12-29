@@ -114,7 +114,7 @@ const SCENES = {
 	"menu/gully": { venue: "gully", who: [], cam: [[1.7, 1.42, -15.9], [-0.26, 1.65, -7.5], 39], size: [1200, 900] },
 	"menu/newlands": { venue: "newlands", who: [], cam: [[30, 9, 16], [-61, 14, 1], 46], size: [1200, 900] },
 	"menu/marine": { venue: "marine", who: [], cam: [[-30, 9, 58], [6, 9, -30], 52], size: [1200, 900] },
-	"menu/colosseum": { venue: "colosseum", who: [], cam: [[27, 14, -41], [-28, 12, 43], 39], size: [1200, 900] },
+	"menu/colosseum": { venue: "colosseum", who: [], cam: [[54, 35, -71], [-31, 18, 40], 42], size: [1200, 900] },
 	"menu/shalimar": { venue: "shalimar", who: [], cam: [[-34, 11, 56], [4, 8, -30], 52], size: [1200, 900] },
 };
 

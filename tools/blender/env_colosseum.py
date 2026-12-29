@@ -1,6 +1,6 @@
 """The Flavian amphitheatre adapted to Eden's full-size oval. Build with env_build.py -- colosseum."""
 
-from math import atan2, cos, hypot, pi, sin, tau
+from math import atan2, cos, hypot, pi, sin, tan, tau
 from random import Random
 
 import bpy
@@ -8,7 +8,8 @@ from env_mesh import V, dim
 
 BAYS = 80
 STEP = tau / BAYS
-GALLERY = 13.1
+GALLERY = 35.6
+RX, RZ = 142, 153
 STOREY = 9.6
 ASHLAR = "M_Sandstone"
 BRICK = "M_LahoriBrick"
@@ -18,7 +19,7 @@ RED = "8e1927"
 
 def vault(s, rng, y, z, r, depth, count):
     """A half barrel with separate wedge stones, a projecting key and a recessed brick lining."""
-    width = r * 0.21
+    width = r * 0.195
     for j in range(count):
         key = j == count // 2
         outer = r + width * (1.32 if key else 1)
@@ -73,8 +74,8 @@ def colonnade(s, rng, x, y, level):
 def arcade(env, rng, i, half, level, top):
     s = env.s
     y = GALLERY + level * STOREY
-    spring = y + 4.62
-    r = 2.85 - 0.12 * level
+    spring = y + 4.05
+    r = 3.48 - 0.14 * level
     tint = rng.uniform(0.71, 1)
     # Radial piers, open to the sky on the upper galleries.
     for side in (-1, 1):
@@ -219,57 +220,213 @@ def attic(s, rng, i, half):
         s.box(ASHLAR, (x, y + 6.07, -0.44), (0.86, 0.16, 1.13))
 
 
-def terrace(env, rng, i, upper):
+# Radius, elevation of the first tread, rows, tread depth and riser.
+# Each bank has its own rake. Flat walks at the head of the steps lead into
+# vaulted corridors below the next bank, the praecinctiones of the cavea.
+BANKS = [
+    (82, 1.92, 12, 0.97, 0.455),
+    (100, 13.6, 12, 1.01, 0.535),
+    (120, 26.8, 14, 1.02, 0.615),
+]
+# Where the marble seating has been lost the exposed radial walls show the
+# full section of a bank, from the walk below to the cornice behind it.
+EXPOSED = [set(), {4, 12, 18, 22, 28}, {2, 3, 7, 8, 12, 13, 17, 21, 22, 26, 27, 28, 30}]
+
+
+def passage(env, rng, z, y, roof, half, depth, level, i):
+    """Openings into the two concentric galleries, with splayed brick reveals."""
     s = env.s
-    start, base, rise = (92.55, 7.78, 0.48) if upper else (82, 1.76, 0.407)
-    step, rows = 0.84, 11
+    r = 2.11 if level == 0 else 2.44
+    spring = y + 2.39
+    stone = ASHLAR if i % 7 in (0, 1, 5) else BRICK
+    tint = rng.uniform(0.75, 1)
+    for sign in (-1, 1):
+        x = sign * (half + r) / 2
+        s.box(stone, (x, (y + roof) / 2, z + depth / 2), (half - r + 0.04, roof - y, depth), tint, "b")
+        s.box(ASHLAR, (x, spring - 0.11, z + 0.5), (half - r + 0.24, 0.22, 1.53), 0.86, "b")
+        s.box(ASHLAR, (x, y + 0.31, z + 0.5), (half - r + 0.28, 0.62, 1.59), 0.75, "bd")
+    for j in range(11):
+
+        def arc(k, radius, d):
+            a = k * pi / 11
+            return (radius * cos(a), spring + radius * sin(a), z + d)
+
+        a, b = arc(j, r, -0.17), arc(j + 1, r, -0.17)
+        c, d = arc(j + 1, r + 0.38, -0.17), arc(j, r + 0.38, -0.17)
+        s.quad(ASHLAR, a, b, c, d, rng.uniform(0.62, 1))
+        s.quad(stone, d, c, (c[0], roof, c[2]), (d[0], roof, d[2]), tint)
+        s.quad(BRICK, b, a, arc(j, r, depth), arc(j + 1, r, depth), sc=(1, 1, 0.25, 0.25))
+    s.panel(BRICK, 0, (roof + y) / 2, z + depth, 2 * r + 0.1, roof - y, 0.38)
+    s.panel(env.paint, 0, y + 1.78, z + depth - 0.07, 2 * r - 0.45, 3.56, "201513")
+    s.box("M_LightStrip", (0, spring + 1.14, z + depth - 0.52), (1.7, 0.09, 0.23), "ffbf72")
+    s.box(ASHLAR, (0, roof - 0.29, z + 0.12), (half * 2 + 0.06, 0.54, 1.13), 0.93, "b")
+    # The buttresses carry the sloped banks out onto the walk.
+    s.box(stone, (-half, y + 1.65, z - 0.33), (1.18, 3.3, 1.26))
+    s.box(ASHLAR, (-half, y + 3.39, z - 0.33), (1.31, 0.24, 1.44))
+    if i % 2 == 0:
+        env.plaque(0, roof - 0.27, z - 0.49, 1.07, 0.49, gate=i // 2)
+
+
+def promenade(env, rng, i, level):
+    start, base, rows, step, rise = BANKS[level]
+    y = base + (rows - 1) * rise
+    end = start + rows * step
+    s = env.s
+    stop = BANKS[level + 1][0] if level < 2 else 140.5
+    env.rail(-end * env.T, end * env.T, y, end, 11, 0.88, m=env.dark)
+    s.quad(
+        env.paving,
+        (-end * env.T, y, end),
+        (-stop * env.T, y, stop),
+        (stop * env.T, y, stop),
+        (end * env.T, y, end),
+    )
+    if level == 2:
+        s.box(ASHLAR, (0, y + 0.27, stop), (2 * stop * env.T, 0.65, 0.41))
+        return
+    # Two vaulted bays per seating wedge share a continuous, walkable cap.
+    z = stop - (3.52 if level == 0 else 4.14)
+    roof = BANKS[level + 1][1] - 0.73
+    for side in (-1, 1):
+        s.at((i + side * 0.25) * env.A)
+        passage(env, rng, z, y, roof, z * tan(env.A / 4), stop - z + 0.64, level, i * 2 + (side + 1) // 2)
+    s.at(i * env.A)
+    s.box(env.paving, (0, roof - 0.12, (stop + z) / 2), (2 * env.T * stop, 0.24, stop - z + 0.34))
+    s.box(ASHLAR, (0, roof + 0.36, z), (2 * env.T * z, 0.74, 0.45))
+    s.box(ASHLAR, (0, roof + 0.78, z), (2 * env.T * z, 0.13, 0.6))
+
+
+def radial_walls(env, rng, level):
+    # Sections of the sloping concrete vault and the masonry ribs between
+    # them survive at different heights, with daylight down in the gaps.
+    s = env.s
+    z, y, rows, step, rise = BANKS[level]
+    end = z + rows * step
+    top = y + (rows - 1) * rise
+    below = y - 4
+    s.quad(
+        env.concrete,
+        (-env.T * z, below, z),
+        (-env.T * end, below, end),
+        (env.T * end, below, end),
+        (env.T * z, below, z),
+        0.58,
+    )
+    s.panel(BRICK, 0, (top + below) / 2, end, 2 * env.T * end, top - below)
+    s.panel(BRICK, 0, y - 1.75, z, 2 * env.T * z, 4.5)
+    for j in range(6):
+        slope = rng.uniform(0.52, 1.02)
+        drift = rng.uniform(-0.78, 0.2)
+
+        def rib(k, d, h, j=j):
+            radius = z + (end - z) * k
+            return ((j / 5 - 0.5) * (env.T * radius * 2 - 1.22) + d, h, radius)
+
+        last = y + drift
+        for k in range(5):
+            a, b = k / 5, (k + 1) / 5
+            high = y + (top - y) * slope * b + rng.uniform(-0.56, 0.32)
+            for d in [-0.58, 0.58]:
+                s.quad(
+                    BRICK,
+                    rib(a, d, below),
+                    rib(a, d, last),
+                    rib(b, d, high),
+                    rib(b, d, below),
+                    sc=(0.36, 1, 1, 0.36),
+                )
+            s.quad(
+                ASHLAR,
+                rib(a, -0.58, last),
+                rib(b, -0.58, high),
+                rib(b, 0.58, high),
+                rib(a, 0.58, last),
+                rng.uniform(0.48, 0.81),
+            )
+            if not k:
+                s.quad(
+                    BRICK, rib(0, -0.58, below), rib(0, -0.58, last), rib(0, 0.58, last), rib(0, 0.58, below)
+                )
+            if j < 5 and slope > 0.8 and k >= 2:
+                s.quad(
+                    env.concrete,
+                    rib(a, 0.58, last - 0.27),
+                    rib(b, 0.58, high - 0.27),
+                    rib(b, 4.36, high - 0.27),
+                    rib(a, 4.36, last - 0.27),
+                )
+            last = high
+
+
+def terrace(env, rng, i, level):
+    s = env.s
+    start, base, rows, step, rise = BANKS[level]
+    if i in EXPOSED[level]:
+        radial_walls(env, rng, level)
+        return
+    tunnel = (i + level) % 2 == 0
     for row in range(rows):
         z = start + row * step
         end = z + step
         y = base + row * rise
         w, v = env.T * z, env.T * end
         s.quad(env.concrete, (-w, y, z), (-v, y, end), (v, y, end), (w, y, z), sc=(1, 0.6, 0.6, 1))
-        bottom = y - rise if row else (5.83 if upper else 0)
+        bottom = y - rise if row else (base - 0.8 if level else 0)
         s.panel(ASHLAR, 0, (y + bottom) / 2, z, w * 2, y - bottom, 0.84)
         for sign in [-1, 1]:
+            if (i + sign) % 32 in EXPOSED[level]:
+                s.quad(
+                    BRICK,
+                    (sign * w, base - 4, z),
+                    (sign * w, y, z),
+                    (sign * v, y, end),
+                    (sign * v, base - 4, end),
+                )
             if row + 1 < rows:
-                s.box(ASHLAR, (sign * (w - 0.34), y + rise / 4, z + 0.64), (0.71, rise / 2, 0.4), 0.88)
-        count = int((2 * w - 1.72) / 0.54)
-        exitway = i % 2 == upper and 3 <= row <= 9
-        for j in range(count):
-            x = (j - (count - 1) / 2) * 0.54
-            if exitway and abs(x) < 2.04:
-                continue
-            # Individual limestone bench blocks, with a worn arris along the lip.
-            low, high = x - 0.27, x + 0.27
-            z0, z1, h = z + 0.22, z + 0.68, y + 0.445
-            tone = dim(rng.choice(["efdcb9", "e2caad", "ecd5bf", "c3a284"]), rng.uniform(0.76, 1))
-            s.quad(
-                env.chair,
-                (low, h, z0),
-                (low, h, z1),
-                (high, h, z1),
-                (high, h, z0),
-                tone,
-                sc=(1, 0.76, 0.76, 1),
-            )
-            s.quad(
-                env.chair,
-                (low, y, z0 + 0.04),
-                (low, h, z0),
-                (high, h, z0),
-                (high, y, z0 + 0.04),
-                tone,
-                sc=(0.52, 1, 1, 0.52),
-            )
-            s.quad(env.chair, (low, h, z1), (low, y, z1), (high, y, z1), (high, h, z1), tone)
-            # Slabs meet flush. Cap the exposed ends at aisles and tunnel mouths.
-            if j == 0 or (exitway and abs(x - 0.54) < 2.04):
-                s.quad(env.chair, (low, y, z0 + 0.04), (low, h, z0), (low, h, z1), (low, y, z1), tone)
-            if j == count - 1 or (exitway and abs(x + 0.54) < 2.04):
-                s.quad(env.chair, (high, y, z1), (high, h, z1), (high, h, z0), (high, y, z0 + 0.04), tone)
-            env.seats.append([*s.pt((x, h, z + 0.44)), atan2(-s.out.x, -s.out.z)])
-    if i % 2 == upper:
+                s.box(
+                    ASHLAR,
+                    (sign * (w - 0.51), y + rise / 4, end - step / 4),
+                    (1.07, rise / 2, step / 2),
+                    0.87,
+                    "bd",
+                )
+        # Build contiguous bench slabs. Their joints fall between spectators.
+        count = int((2 * w - 2.58) / 0.635)
+        exitway = tunnel and 3 <= row <= 9
+        xs = [(j - (count - 1) / 2) * 0.635 for j in range(count)]
+        runs = [[x for x in xs if sign * x > 2.18] for sign in [-1, 1]] if exitway else [xs]
+        for run in runs:
+            z0, z1, h = z + 0.29, z + 0.81, y + 0.445
+            for first in range(0, len(run), 4):
+                group = run[first : first + 4]
+                low, high = group[0] - 0.3175, group[-1] + 0.3175
+                tone = dim(rng.choice(["efdcb9", "e2caad", "ecd5bf", "c3a284"]), rng.uniform(0.76, 1))
+                s.quad(
+                    env.chair,
+                    (low, h, z0),
+                    (low, h, z1),
+                    (high, h, z1),
+                    (high, h, z0),
+                    tone,
+                    sc=(1, 0.76, 0.76, 1),
+                )
+                s.quad(
+                    env.chair,
+                    (low, y, z0 + 0.04),
+                    (low, h, z0),
+                    (high, h, z0),
+                    (high, y, z0 + 0.04),
+                    tone,
+                    sc=(0.52, 1, 1, 0.52),
+                )
+                s.quad(env.chair, (low, h, z1), (low, y, z1), (high, y, z1), (high, h, z1), tone)
+                if first == 0:
+                    s.quad(env.chair, (low, y, z0 + 0.04), (low, h, z0), (low, h, z1), (low, y, z1), tone)
+                if first + 4 >= len(run):
+                    s.quad(env.chair, (high, y, z1), (high, h, z1), (high, h, z0), (high, y, z0 + 0.04), tone)
+            for x in run:
+                env.seats.append([*s.pt((x, h, z + 0.53)), atan2(-s.out.x, -s.out.z)])
+    if tunnel:
         y, z = base + rise * 3, start + step * 3
         vault(s, rng, y + 1.45, z, 1.42, 4.55, 13)
         for side in (-1, 1):
@@ -278,18 +435,13 @@ def terrace(env, rng, i, upper):
         s.panel(env.paint, 0, y + 1.33, z + 1.36, 2.85, 2.66, "1b1210")
         env.plaque(0, y + 2.99, z - 0.21, 1.23, 0.59, gate=i)
         s.box("M_LightStrip", (0, y + 2.5, z + 0.44), (1.25, 0.07, 0.19), "ffce92")
-    if not upper:
-        s.box(env.paving, (0, y - 0.12, end + 0.64), (v * 2 + 0.15, 0.24, 1.33))
-    else:
-        s.box(ASHLAR, (0, 12.76, end + 0.16), (v * 2, 0.95, 0.43))
-        s.box(env.paving, (0, 12.95, end + 2.68), (v * 2 + 0.48, 0.3, 5.14))
     s.box(ASHLAR, (0, base - 0.13, start - 0.09), (2 * env.T * start, 0.27, 0.34))
     s.box(env.trim, (0, base - 0.42, start - 0.06), (2 * env.T * start, 0.29, 0.15), RED)
     env.rail(-env.T * start, env.T * start, base, start - 0.08, 9, 0.81, m=env.dark)
     for j in range(0, rows - 2, 4):
         z = start + j * step
         h = base + j * rise
-        p, q = (-env.T * z, h + 0.93, z), (-env.T * (z + 2.52), h + 0.93 + 3 * rise, z + 2.52)
+        p, q = (-env.T * z, h + 0.93, z), (-env.T * (z + 3 * step), h + 0.93 + 3 * rise, z + 3 * step)
         s.rod(env.dark, p, q, 0.048)
         for x, y, z in (p, q):
             s.rod(env.dark, (x, y - 0.94, z), (x, y, z), 0.046)
@@ -300,17 +452,18 @@ def bowl(env):
     rng = Random(753)
     for i in range(32):
         s.at(i * env.A)
-        terrace(env, rng, i, False)
-        terrace(env, rng, i, True)
+        for level in range(len(BANKS)):
+            terrace(env, rng, i, level)
+            promenade(env, rng, i, level)
     for i in range(BAYS):
         # Chords of an ellipse. Turning each bay to the tangent keeps the capitals
         # lined up while allowing the long ends to run behind the cricket oval.
         a = STEP * i
-        x, z = 105 * sin(a), 115 * cos(a)
-        half = sin(STEP / 2) * hypot(105 * cos(a), 115 * sin(a))
-        s.at(atan2(115 * sin(a), 105 * cos(a)), x=x * cos(STEP / 2), z=z * cos(STEP / 2))
+        x, z = RX * sin(a), RZ * cos(a)
+        half = sin(STEP / 2) * hypot(RX * cos(a), RZ * sin(a))
+        s.at(atan2(RZ * sin(a), RX * cos(a)), x=x * cos(STEP / 2), z=z * cos(STEP / 2))
         s.box(BRICK, (0, GALLERY / 2, 1.65), (half * 2 + 0.22, GALLERY, 3.3))
-        depth = hypot(x, z) - 101
+        depth = hypot(x, z) - 138
         s.box(env.paving, (0, GALLERY - 0.38, -depth / 2), (half * 2, 0.46, depth))
         tall = 35 <= i <= 71
         levels = 3 if 32 <= i <= 74 else 2
@@ -320,11 +473,17 @@ def bowl(env):
             attic(s, rng, i, half)
         if i in (10, 30, 50, 70):
             for sign in (-1, 1):
-                s.box(env.dark, (sign * 2.46, 34.51, -1.36), (0.28, 5.35, 0.32))
-                s.rod(env.dark, (sign * 2.46, 32.41, -0.39), (sign * 2.46, 36.5, -1.45), 0.11)
-            env.bank(0, 36.65, -2.13, 10, 4, 0.67)
-        elif i % 5 == 0:
-            env.bank(0, 22.11, -1.83, 7, 2, 0.49)
+                s.box(env.dark, (sign * 2.46, GALLERY + 21.41, -1.36), (0.28, 5.35, 0.32))
+                s.rod(
+                    env.dark,
+                    (sign * 2.46, GALLERY + 19.31, -0.39),
+                    (sign * 2.46, GALLERY + 23.4, -1.45),
+                    0.11,
+                )
+            env.bank(0, GALLERY + 23.55, -2.13, 10, 4, 0.67)
+    for i in range(16):
+        s.at((2 * i + 0.5) * env.A)
+        env.bank(0, 25.62, 115.09, 7, 2, 0.49)
 
 
 def uplights(scene):
@@ -339,5 +498,5 @@ def uplights(scene):
             light.size = 1.15
             ob = bpy.data.objects.new("Arcade", light)
             scene.collection.objects.link(ob)
-            ob.location = (102.1 * sin(a), GALLERY + level * STOREY + 0.55, 112.1 * cos(a))
+            ob.location = ((RX - 2.9) * sin(a), GALLERY + level * STOREY + 0.55, (RZ - 2.9) * cos(a))
             ob.rotation_euler = V((sin(a), 1.65, cos(a))).to_track_quat("-Z", "Y").to_euler()
