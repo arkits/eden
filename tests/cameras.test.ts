@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { expect, it } from "vitest";
+import gully from "../public/models/stadiums/gully/stadium.json";
 import marine from "../public/models/stadiums/marine/stadium.json";
 import mcg from "../public/models/stadiums/mcg/stadium.json";
 import { Rng } from "../src/core/math.ts";
@@ -10,7 +11,7 @@ import { Recorder } from "../src/render/replay.ts";
 import type { World } from "../src/render/world.ts";
 import { ropeRatio } from "../src/sim/ballistics.ts";
 
-const GANTRY = [marine, mcg].map((s) => s.cameras.end_N as [number, number, number]);
+const GANTRY = [marine, mcg, gully].map((s) => s.cameras.end_N as [number, number, number]);
 const DT = 1 / 60;
 
 /** Where a point falls in a 16:9 picture: -1 to 1 across and up. */
@@ -77,6 +78,15 @@ it("a player batting sees the whole length and the raised bat until the ball arr
 				// Clear of the score at the bottom.
 				expect(y).toBeGreaterThan(-0.72);
 			}
+});
+
+it("fills a good part of the picture with the batter, and keeps the crouching keeper in it", () => {
+	for (const pos of GANTRY)
+		for (const toBat of [0.6, 0.3, 0]) {
+			const at = (y: number, z: number) => seen(pos, { toRelease: 0, toBat }, [0, y, z]).y;
+			expect((at(1.8, 9) - at(0, 9)) / 2).toBeGreaterThan(0.28);
+			expect(at(1.25, 22)).toBeLessThan(0.97);
+		}
 });
 
 it("finds the rope from anywhere on the field", () => {

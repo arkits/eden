@@ -95,68 +95,103 @@ export interface EndOnClock {
 	flight: number;
 	past: number;
 }
-/** Metres across the striker, and where the camera looks along the pitch, by seconds from release. From television. */
+/**
+ * Metres across the striker, and where the camera looks along the pitch, by seconds from release. A third closer than
+ * television, where the picture is seen on a bigger screen.
+ */
 const RUN_UP: Table = [
-	[-3.2, 22.4],
-	[-1.3, 19.6],
-	[-0.35, 15.9],
-	[0, 13.4],
+	[-3.2, 16],
+	[-1.3, 13.8],
+	[-0.35, 11.4],
+	[0, 9.8],
 ];
 const RUN_UP_LOOK: Table = [
-	[-3.2, -6.2],
-	[-1.3, -2.5],
-	[-0.35, 0.8],
+	[-3.2, -5],
+	[-1.3, -1.8],
+	[-0.35, 1.4],
 	[0, 3],
 ];
 /**
- * Metres the main camera shows across the striker, by seconds from the ball reaching the bat. Pace and spin were
- * measured from television. A player with the bat needs to see where the ball pitches, so theirs waits.
+ * Metres the main camera shows across the striker, by seconds from the ball reaching the bat. Pace and spin end where
+ * television does, from a closer start. A player with the bat needs to see where the ball pitches, so theirs waits.
+ * A player aiming the ball needs the most of the pitch.
  */
 export const PUSH = {
 	pace: [
-		[-0.6, 12.4],
-		[-0.4, 12.1],
-		[-0.2, 11.1],
-		[0, 9.4],
-		[0.2, 7.5],
-		[0.3, 6.9],
+		[-0.6, 9.4],
+		[-0.4, 9.2],
+		[-0.2, 8.7],
+		[0, 7.9],
+		[0.2, 6.7],
+		[0.3, 6.2],
 	],
 	spin: [
-		[-1, 11.6],
-		[-0.6, 9.8],
-		[-0.4, 8.7],
+		[-1, 9.4],
+		[-0.6, 8.8],
+		[-0.4, 8.2],
 		[-0.2, 7.2],
 		[0, 5.7],
 		[0.2, 4.3],
 		[0.3, 4.2],
 	],
 	batting: [
-		[-0.6, 12.4],
-		[0, 11.7],
-		[0.3, 8.2],
+		[-0.6, 9.4],
+		[0, 9],
+		[0.3, 6.8],
 	],
+	aiming: [[0, 11.7]],
 } satisfies Record<string, Table>;
 export type Push = keyof typeof PUSH;
 /** The rig trails its target by about this many seconds during a delivery. */
 const LAG = 1 / 18;
 
+/** Where a short ball pitches, the top of a raised bat, and a keeper standing back in a crouch: metres up and along. */
+const PITCHED = { y: 0, z: -1.6 };
+const BEYOND = [
+	{ y: 2.3, z: 9 },
+	{ y: 1.4, z: 22 },
+];
+/** How far a gantry looks down, in metres of height per metre away, before the run-up needs a wider picture. */
+const STEEP = 0.117;
+/**
+ * Keep the length in the picture, from just above the score to the raised bat and the keeper, wherever the camera
+ * stands. High gantries look down on more of it. `on` is how much this counts.
+ */
+function lengthwise(w: View, on: number): View {
+	const down = (p: { y: number; z: number }) => Math.atan2(w.pos.y - p.y, p.z - w.pos.z) / DEG;
+	const near = down(PITCHED);
+	const fov = Math.max(w.fov, (near - Math.min(...BEYOND.map(down))) / 0.82);
+	const y = w.pos.y - Math.tan((near - 0.35 * fov) * DEG) * (w.look.z - w.pos.z);
+	w.fov = lerp(w.fov, fov, on);
+	w.look.y = lerp(w.look.y, y, on);
+	return w;
+}
+
 /** The main camera behind the bowler's arm at one moment of a delivery, `past` seconds after the ball reached the bat. */
 export function mainView(pos: [number, number, number], { toRelease, toBat }: Moment, push: Push, past = 0): View {
 	const p = v(...pos);
 	const away = p.distanceTo(v(0, 0, 8.8));
-	if (toBat === undefined)
-		return {
-			pos: p,
-			look: v(0, 0.75, curve(RUN_UP_LOOK, -toRelease)),
-			fov: lens(curve(RUN_UP, -toRelease), away),
-			// Ease back as the run-up starts, then keep up with the bowler.
-			stiff: toRelease > 1.3 ? 2.5 : 13,
-		};
+	if (toBat === undefined) {
+		const close = smoothstep(1.3, 0, toRelease);
+		const wider = lerp(Math.max(1, p.y / Math.abs(8.8 - p.z) / STEEP), 1, close);
+		return lengthwise(
+			{
+				pos: p,
+				look: v(0, 0.75, curve(RUN_UP_LOOK, -toRelease)),
+				fov: lens(curve(RUN_UP, -toRelease) * wider, away),
+				// Ease back as the run-up starts, then keep up with the bowler.
+				stiff: toRelease > 1.3 ? 2.5 : 13,
+			},
+			close,
+		);
+	}
 	const at = past - toBat;
 	const down = smoothstep(-0.6, 0.05, at);
 	// The whole length for a player batting, until the ball has gone.
-	const z = push === "batting" ? 3 + down + 4.5 * smoothstep(0, 0.3, at) : lerp(3, 8.5, down);
-	return { pos: p, look: v(0, lerp(0.75, 1.05, down), z), fov: lens(curve(PUSH[push], at), away), stiff: 18 };
+	const z = push === "batting" || push === "aiming" ? 3 + down + 4.5 * smoothstep(0, 0.3, at) : lerp(3, 8.5, down);
+	const w = { pos: p, look: v(0, lerp(0.75, 1.05, down), z), fov: lens(curve(PUSH[push], at), away), stiff: 18 };
+	if (push === "aiming") return w;
+	return lengthwise(w, push === "batting" ? smoothstep(0.3, 0, at) : 1 - down);
 }
 
 /** Move long lenses and orbiting replay cameras in front of the shopfronts.
@@ -371,7 +406,7 @@ export const shots = {
 	},
 	/** The same camera held still, with the batter's half of the pitch filling the picture. */
 	still(pos: [number, number, number]): Shot {
-		return () => mainView(pos, { toRelease: 0, toBat: 0 }, "batting");
+		return () => mainView(pos, { toRelease: 0, toBat: 0 }, "aiming");
 	},
 	/** Over the batter's shoulder. */
 	batter(side: number): Shot {
