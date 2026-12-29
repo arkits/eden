@@ -307,7 +307,7 @@ export class Director {
 	private preset: FieldPreset = "balanced";
 	/** A field set by hand, which stays until the innings is over: positions for a right-hander. */
 	private ownField?: Position[];
-	private aiPreset: FieldPreset = "balanced";
+	protected aiPreset: FieldPreset = "balanced";
 	protected variation = 0;
 	/** Optional guidance follows the actual marker, release meter and swing window. */
 	protected drill?: Drill;
@@ -735,9 +735,12 @@ export class Director {
 		this.hud.score(this.match);
 		drawScreens(this.stage, this.match);
 		Object.assign(this.reviews, freshReviews(i));
+		this.resetTarget();
+		this.ownField = undefined;
+	}
+	protected resetTarget() {
 		this.marker.x = 0.12;
 		this.marker.z = LENGTHS.good;
-		this.ownField = undefined;
 	}
 	private syncBatters() {
 		const m = this.match;
@@ -1295,6 +1298,7 @@ export class Director {
 		const total = timeToRelease(s.runUp, release);
 		const meter = s.spin ? METER.spin : METER.pace;
 		const pin = () => clamp(1 - (total - t) / meter, 0, 1);
+		const canRelease = () => t > 0.35 && pin() > 0;
 		const pace = s.spin ? "spin" : "pace";
 		const bowlSpec = s.bowler.bowl;
 		const deliveryOpts = bowlSpec
@@ -1320,7 +1324,10 @@ export class Director {
 		if (this.humanBowls) {
 			this.onAction = (a) => {
 				// The press that started the run-up does not count, nor one before the pin has set off.
-				if (a === "ground" && t > 0.35 && pin() > 0) pressed ??= pin();
+				if (a === "ground" && pressed === undefined && canRelease()) {
+					pressed = pin();
+					this.drill?.released(pressed, IDEAL);
+				}
 			};
 		}
 		for (const f of s.fielders)
@@ -1369,7 +1376,7 @@ export class Director {
 			s.feet.step(total - t, dt);
 			if (this.humanBowls) {
 				hud.meter(pressed ?? pin(), IDEAL);
-				if (pressed === undefined) this.drill?.meter(pin(), IDEAL);
+				if (pressed === undefined && this.drill && canRelease()) this.drill.meter(pin(), IDEAL);
 			}
 			if (this.humanBats) this.showAim(s);
 			if (cam !== this.batCam) {
@@ -2031,6 +2038,7 @@ export class Director {
 			stage.world.setFocus(clamp(p.x, -74, 74), clamp(p.z, -76, 76), 16);
 			this.radar(s, this.o.human !== undefined, undefined, p);
 			const chance = human ? play.opening : undefined;
+			if (chance === "safe") this.drill?.safeRun();
 			hud.runCue(chance && { chance, again: play.running || play.runs > 0 });
 			audio.footsteps(play.running ? 0.8 : play.interceptor && play.interceptor.speed > 4 ? 0.35 : 0);
 			return play.dead;

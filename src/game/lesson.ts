@@ -1,5 +1,6 @@
 import type { Contact } from "../sim/batting.ts";
 import type { DeliveryPlan } from "../sim/delivery.ts";
+import type { BallResult } from "../sim/rules.ts";
 import type { Action } from "./input.ts";
 
 export const LESSONS = ["drive", "loft", "block", "bat", "bowl", "release"] as const;
@@ -9,10 +10,12 @@ export const bowling = (lesson: Lesson) => lesson === "bowl" || lesson === "rele
 export type Cue =
 	| "watch"
 	| "hit"
+	| "watchRun"
 	| "call"
 	| "running"
 	| "aim"
 	| "lift"
+	| "aimFirst"
 	| "back"
 	| "short"
 	| "defend"
@@ -50,7 +53,7 @@ export class Drill {
 	}
 
 	get waiting() {
-		return ["hit", "lift", "defend", "call", "gold"].includes(this.cue);
+		return ["hit", "lift", "aimFirst", "defend", "call", "gold"].includes(this.cue);
 	}
 
 	/** Real seconds from the ideal start of the swing. */
@@ -62,7 +65,11 @@ export class Drill {
 	}
 
 	contact() {
-		this.set(this.lesson === "drive" ? "call" : "played");
+		this.set(this.lesson === "drive" ? "watchRun" : "played");
+	}
+
+	safeRun() {
+		if (this.cue === "watchRun") this.set("call");
 	}
 
 	landing({ target, variation }: DeliveryPlan) {
@@ -74,13 +81,19 @@ export class Drill {
 
 	meter(pin: number, ideal: number) {
 		if (this.cue === "meter" && pin >= ideal) this.set("gold");
-		if (this.cue === "release" && pin > 0) this.offset = pin - ideal;
+	}
+
+	/** Only the press the bowler actually used counts, even if the player double-taps. */
+	released(pin: number, ideal: number) {
+		this.offset = pin - ideal;
+		this.set("played");
 	}
 
 	/** Return true only for actions that should reach the match script. */
 	accept(a: Action, aiming: boolean) {
 		if (a === "pause" || a === "camera") return true;
 		if (a === "sim") return false;
+		if (this.cue === "lift" && a === "loft" && !aiming) this.set("aimFirst");
 		if (this.cue === "back" && a === "back") {
 			this.set("short");
 			return true;
@@ -91,35 +104,34 @@ export class Drill {
 		}
 		if (
 			(this.cue === "hit" && a === "ground") ||
-			(this.cue === "lift" && a === "loft" && aiming) ||
-			(this.cue === "defend" && a === "defend") ||
-			(this.cue === "gold" && a === "ground") ||
-			(this.cue === "release" && a === "ground" && this.offset !== undefined)
+			((this.cue === "lift" || this.cue === "aimFirst") && a === "loft" && aiming) ||
+			(this.cue === "defend" && a === "defend")
 		) {
 			this.set("played");
 			return true;
 		}
+		if (this.cue === "gold" || this.cue === "release") return a === "ground";
 		if (this.cue === "bowl" || this.cue === "start") {
 			if (a === "ground") this.set(this.cue === "start" ? "meter" : "release");
 			return a !== "loft";
 		}
 		if (this.cue === "choose" || this.cue === "move") return a !== "ground" && a !== "loft";
+		if (this.lesson === "drive" && a === "run") return false;
 		return this.cue === "bat" || this.cue === "running" || this.cue === "played";
 	}
 
-	/** Judge the skill being practised independently of where the fielders happen to be. */
-	result(c: Contact, plan: DeliveryPlan): { passed: boolean; tip: string } {
+	/** Check timing and the actual outcome before offering the next lesson. */
+	result(c: Contact, plan: DeliveryPlan, r: BallResult): { passed: boolean; tip: string } {
 		if (bowling(this.lesson)) {
 			if (plan.noball) return { passed: false, tip: "That late release cost a no-ball. Press before the red zone." };
-			if (this.cue !== "played")
+			if (this.offset === undefined)
 				return { passed: false, tip: "Press once to start, then again as the white line reaches gold." };
+			if (r.extra === "wide")
+				return { passed: false, tip: "Too wide. Aim closer to the stumps so the batter can reach the ball." };
 			if (plan.release < 0.6)
 				return {
 					passed: false,
-					tip:
-						this.offset !== undefined && this.offset < 0
-							? "Too early. Let the line travel further."
-							: "Too late. Press as the line enters gold.",
+					tip: this.offset < 0 ? "Too early. Let the line travel further." : "Too late. Press as the line enters gold.",
 				};
 			return {
 				passed: true,
@@ -129,6 +141,23 @@ export class Drill {
 						: "Six legal balls make an over. In a match, pick a new bowler each over and use Field to cover gaps.",
 			};
 		}
+		if (r.wicket) {
+			const tip = {
+				runout: "The throw beat you to the stumps. Call one run when Safe appears.",
+				caught: "Caught before the bounce. Aim for a gap between fielders.",
+				bowled: "The ball hit your stumps. Play straight as the ring turns green.",
+				lbw: "Your leg blocked the ball in front of the stumps. Meet it with the bat on green.",
+				stumped: "The keeper broke the stumps while you were out of your crease. Stay back for this one.",
+			}[r.wicket.how];
+			return { passed: false, tip };
+		}
+		if (this.lesson === "drive" && c.v && !r.runs)
+			return { passed: false, tip: "No safe run there. Try hitting into a gap and wait for the Safe cue." };
+		if (this.lesson === "drive" && r.boundary && c.v)
+			return {
+				passed: true,
+				tip: "That reached the boundary. No need to run! Repeat to practise calling a single when Safe appears.",
+			};
 		if (this.lesson === "bat" && (c.quality === "edge" || c.quality === "mistimed")) {
 			return {
 				passed: false,

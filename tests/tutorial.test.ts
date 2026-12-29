@@ -12,6 +12,7 @@ const plan: DeliveryPlan = {
 	release: 1,
 	effort: 0.3,
 };
+const dot = { runs: 0 };
 const hit: Contact = {
 	shot: "drive_straight",
 	quality: "good",
@@ -38,16 +39,23 @@ describe("guided deliveries", () => {
 		expect(d.accept("ground", false)).toBe(true);
 		expect(d.waiting).toBe(false);
 		d.contact();
+		expect(d.waiting).toBe(false);
+		expect(d.accept("run", false)).toBe(false);
+		d.safeRun();
 		expect(d.waiting).toBe(true);
 		expect(d.accept("pause", false)).toBe(true);
 		expect(d.accept("ground", false)).toBe(false);
 		expect(d.accept("run", false)).toBe(true);
+		d.safeRun();
+		expect(d.cue).toBe("running");
+		expect(d.result(hit, plan, { runs: 1 }).passed).toBe(true);
 		expect(d.waiting).toBe(false);
 	});
 	it("requires aim at the moment of the loft and the back foot before defending", () => {
 		const d = attempt("loft");
 		d.swing(0);
 		expect(d.accept("loft", false)).toBe(false);
+		expect(d.cue).toBe("aimFirst");
 		expect(d.waiting).toBe(true);
 		expect(d.accept("loft", true)).toBe(true);
 		const block = attempt("block");
@@ -57,6 +65,20 @@ describe("guided deliveries", () => {
 		block.swing(0);
 		expect(block.waiting).toBe(true);
 		expect(block.accept("defend", false)).toBe(true);
+	});
+	it("explains a boundary and offers a retry when there was no safe run", () => {
+		const d = attempt("drive");
+		expect(d.result(hit, plan, dot).passed).toBe(false);
+		const four = d.result(hit, plan, { runs: 4, boundary: 4 });
+		expect(four.passed).toBe(true);
+		expect(four.tip).toMatch(/boundary/i);
+	});
+	it("never passes a dismissal, even on good contact", () => {
+		for (const lesson of ["drive", "loft", "block", "bat"] as const) {
+			const d = attempt(lesson);
+			for (const how of ["caught", "runout", "lbw", "stumped", "bowled"] as const)
+				expect(d.result(hit, plan, { runs: 0, wicket: { how, who: "striker" } }).passed).toBe(false);
+		}
 	});
 	it("can set up the seam bowling lesson for every team", () => {
 		for (const t of Object.values(TEAMS))
@@ -80,8 +102,10 @@ describe("guided deliveries", () => {
 		d.meter(0.865, 0.86);
 		expect(d.waiting).toBe(true);
 		expect(d.accept("ground", false)).toBe(true);
+		d.released(0.865, 0.86);
 		expect(d.waiting).toBe(false);
-		expect(d.result(hit, plan).passed).toBe(true);
+		expect(d.result(hit, plan, { runs: 0, extra: "wide" }).passed).toBe(false);
+		expect(d.result(hit, plan, dot).passed).toBe(true);
 	});
 });
 
@@ -90,21 +114,24 @@ describe("unassisted attempts", () => {
 		const d = attempt("bat");
 		d.swing(0);
 		expect(d.waiting).toBe(false);
-		expect(d.result({ ...hit, quality: "leave", v: undefined }, plan).passed).toBe(false);
-		expect(d.result({ ...hit, quality: "miss", timing: -0.4, v: undefined }, plan).tip).toMatch(/early/);
-		expect(d.result({ ...hit, quality: "edge", timing: 0.14 }, plan).tip).toMatch(/late/);
-		expect(d.result(hit, plan).passed).toBe(true);
+		expect(d.result({ ...hit, quality: "leave", v: undefined }, plan, dot).passed).toBe(false);
+		expect(d.result({ ...hit, quality: "miss", timing: -0.4, v: undefined }, plan, dot).tip).toMatch(/early/);
+		expect(d.result({ ...hit, quality: "edge", timing: 0.14 }, plan, dot).tip).toMatch(/late/);
+		expect(d.result(hit, plan, dot).passed).toBe(true);
 	});
 	it("does not count the start press, a missing release, a mistimed release or a no-ball", () => {
 		const d = attempt("release");
 		d.accept("ground", false);
-		expect(d.accept("ground", false)).toBe(false);
+		// An immediate second press reaches the bowler, who ignores it during the first 0.35s.
+		d.accept("ground", false);
+		expect(d.cue).toBe("release");
 		d.meter(0.86, 0.86);
 		expect(d.waiting).toBe(false);
-		expect(d.result(hit, plan).passed).toBe(false);
+		expect(d.result(hit, plan, dot).passed).toBe(false);
 		expect(d.accept("ground", false)).toBe(true);
-		expect(d.result(hit, { ...plan, noball: true }).passed).toBe(false);
-		expect(d.result(hit, { ...plan, release: 0.1 }).passed).toBe(false);
-		expect(d.result(hit, plan).passed).toBe(true);
+		d.released(0.86, 0.86);
+		expect(d.result(hit, { ...plan, noball: true }, dot).passed).toBe(false);
+		expect(d.result(hit, { ...plan, release: 0.1 }, dot).passed).toBe(false);
+		expect(d.result(hit, plan, dot).passed).toBe(true);
 	});
 });

@@ -36,9 +36,14 @@ export class Tutorial extends Director {
 					const seamer = bowlers.find((p) => p.bowl && !isSpin(p.bowl)) ?? (bowlers[0] as Player);
 					m.setBowler(seamer.id);
 					m.striker.balls = 24;
+					// Outside the powerplay the straight fielders are deep enough to leave a single.
+					if (!bowling(lesson)) m.current.balls = 72;
 					this.newInnings();
 				}
+				// In the alley a slip leaves a gap for a drive past the bowler.
+				this.aiPreset = lesson === "drive" && this.o.venue === "gully" ? "attack" : "balanced";
 				this.variation = 0;
+				this.resetTarget();
 				this.panel.clear();
 				this.panel.lesson = lesson;
 				this.drill = new Drill(lesson, (cue, waiting) => this.panel.coach(lesson, cue, waiting));
@@ -132,7 +137,7 @@ export class Tutorial extends Director {
 		this.panel.clear();
 		await this.clock.wait(0.65);
 		const drill = this.drill as Drill;
-		const { passed, tip } = drill.result(contact, this.plan);
+		const { passed, tip } = drill.result(contact, this.plan, r);
 		this.choice = await this.panel.recap(drill.lesson, ballText(r), passed, tip);
 		return { overComplete: false, inningsComplete: false, matchComplete: false, hatTrick: false };
 	}

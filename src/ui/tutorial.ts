@@ -16,10 +16,12 @@ const TITLE: Record<Lesson, string> = {
 const INSTRUCTION: Record<Cue, [string, string, ...Prompt[]]> = {
 	watch: ["Watch the landing ring", "On Easy it grows and turns green when it’s time to swing.", "ground"],
 	hit: ["Hit now", "Keep the ball low so it’s harder to catch.", "ground"],
-	call: ["Call a run", "Get both batters to the other end before the fielders break the stumps.", "run"],
+	watchRun: ["Watch the fielders", "Wait for Safe before calling a run. A boundary scores without running."],
+	call: ["Safe · Call a run", "Get both batters to the other end before the fielders break the stumps.", "run"],
 	running: ["Watch the throw", "If the throw beats a batter to the stumps, they can be run out."],
 	aim: ["Pick a gap", "Aim towards open grass. The arrow under the batter shows your direction.", "aim"],
 	lift: ["Aim and loft now", "Hold a direction and loft the ball over the fielders.", "aim", "loft"],
+	aimFirst: ["Choose a direction first", "Keep aiming while you press Loft.", "aim", "loft"],
 	back: ["Go onto the back foot", "This ball will bounce well short of you. Step back for more time.", "deep"],
 	short: ["Watch for green", "A defensive stroke takes the pace off the ball.", "defend"],
 	defend: ["Defend now", "Block the ball before it hits your stumps.", "defend"],
@@ -69,6 +71,11 @@ export class TutorialHud extends Hud {
 	override score() {}
 	override hints() {}
 
+	/** The guided single only accepts one safe call. */
+	override runCue(cue: Parameters<Hud["runCue"]>[0]) {
+		super.runCue(this.lesson === "drive" && (cue?.again || cue?.chance === "risky") ? undefined : cue);
+	}
+
 	/** Only the footwork lesson needs these buttons during the guided deliveries. */
 	override footwork(on: Parameters<Hud["footwork"]>[0]) {
 		if (this.lesson === "block" || this.lesson === "bat") super.footwork(on);
@@ -112,13 +119,14 @@ export class TutorialHud extends Hud {
 	coach(lesson: Lesson, cue: Cue, waiting: boolean) {
 		const [title, detail, ...actions] = INSTRUCTION[cue];
 		const n = LESSONS.indexOf(lesson) + 1;
+		this.announce(`${title}. ${detail}`);
 		const prompt = (a: Prompt) =>
 			h("span", { class: "instruction-key" }, key(a), TOUCH[a] && h("kbd", { class: "finger" }, TOUCH[a]));
 		this.show(
 			"coach",
 			h(
 				"section",
-				{ class: `coach ${waiting ? "waiting" : ""}`, "data-cue": cue, role: "status" },
+				{ class: `coach ${waiting ? "waiting" : ""}`, "data-cue": cue },
 				h(
 					"div",
 					{ class: "track", "aria-hidden": "true" },

@@ -3996,7 +3996,7 @@ kbd.face {
 	visibility: hidden;
 }
 .teaching:has([data-cue="call"]) .run,
-.teaching:has([data-cue="lift"]) .pads button:nth-child(2),
+.teaching:has([data-cue="lift"], [data-cue="aimFirst"]) .pads button:nth-child(2),
 .teaching:has([data-cue="defend"]) .pads button:first-child,
 .teaching:has([data-cue="back"]) .footwork button:first-child {
 	background: var(--pak-2);
