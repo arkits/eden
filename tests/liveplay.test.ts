@@ -179,7 +179,7 @@ test("in a tight race the bat is over the crease when the bails come off only if
 	}
 	expect(inside).toBeGreaterThan(4);
 	expect(short).toBeGreaterThan(4);
-}, 120_000);
+});
 
 test("with time to spare the bat is run in over the crease, and they turn on it for another", () => {
 	const rng = new Rng(3);
@@ -208,7 +208,7 @@ test("with time to spare the bat is run in over the crease, and they turn on it 
 	}
 	expect(home).toBeGreaterThan(30);
 	expect(turns).toBeGreaterThan(5);
-}, 60_000);
+});
 
 test("batters who turn for another run get to the other end, rather than running on the spot", () => {
 	const rng = new Rng(3);
@@ -233,7 +233,7 @@ test("batters who turn for another run get to the other end, rather than running
 		});
 	}
 	expect(twos).toBeGreaterThan(20);
-}, 30_000);
+});
 
 test("the non-striker sets off from behind the crease and wanders back to it when there is no run", () => {
 	const { all, play } = watch({ x: 1, y: 0, z: -12 }, 3, () => {});
@@ -257,7 +257,7 @@ test("catches use the leap, the scoop and the long hold on the ground, and end i
 			if (/^catch_/.test(c)) seen.add(c);
 	}
 	for (const c of ["catch_leap", "catch_scoop", "catch_prone_hold"]) expect(seen).toContain(c);
-}, 120_000);
+});
 
 /** Metres between a ball and somebody standing in its way, at its nearest. */
 const nearest = (v: { x: number; y: number; z: number }, umpire: Puppet, dodge: boolean) => {

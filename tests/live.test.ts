@@ -120,7 +120,7 @@ test("everything that can happen at the rope plays out on screen, and the ball a
 		expect(seen[e] ?? 0, e).toBeGreaterThan(0);
 	// Fielders know where the rope is. Treading on it is a rarity.
 	expect(seen.carried ?? 0).toBeLessThan(BALLS * 0.1);
-}, 120_000);
+});
 
 test("a leap at the rope gets a hand to the ball, and whoever holds on comes down inside", () => {
 	const rng = new Rng(5);
@@ -148,7 +148,7 @@ test("a leap at the rope gets a hand to the ball, and whoever holds on comes dow
 		if (last.caught) held++;
 	}
 	expect(held).toBeGreaterThan(2);
-}, 120_000);
+});
 
 test("nobody is left standing in the rope", () => {
 	const rng = new Rng(11);
@@ -175,7 +175,7 @@ test("nobody is left standing in the rope", () => {
 		// Pulling up on it, and finishing the movement that took them there, is over in a moment.
 		for (const t of stood.values()) expect(t, `ball ${k}`).toBeLessThan(1);
 	}
-}, 120_000);
+});
 
 /** What two people do when they meet, and how far apart they are to be as they touch. */
 const MEET = /^(high_five|handshake|hug_front|hug_side|back_pat)$/;
@@ -363,7 +363,7 @@ test("team-mates run to whoever took the wicket, and their hands meet", () => {
 				if (a !== b) expect(a.group.position.distanceTo(b.group.position), `wicket ${k}`).toBeGreaterThan(0.5);
 	}
 	expect(met).toEqual(new Set(["high_five", "back_pat", "hug_side", "hug_front"]));
-}, 120_000);
+});
 
 test("the winners close their huddle once the last of them have met", () => {
 	const side = [...actors.values()];

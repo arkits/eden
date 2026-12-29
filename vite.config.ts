@@ -105,5 +105,11 @@ export default defineConfig(({ command }) => ({
 				})
 			: undefined,
 	],
-	test: { include: ["tests/**/*.test.ts"], setupFiles: ["tests/setup.ts"] },
+	test: {
+		include: ["tests/**/*.test.ts"],
+		setupFiles: ["tests/setup.ts"],
+		// One limit for every test, only there to end one that hangs. Many tests are seconds or minutes of solid work, and
+		// take several times as long when the machine is busy, so tighter limits failed a different test each time.
+		testTimeout: 600_000,
+	},
 }));

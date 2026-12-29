@@ -131,7 +131,7 @@ test("reviews left are saved, and saves from when there was one each still load"
 	delete old.reviewsEach;
 	expect(restoreMatch(old)?.reviews).toEqual({ ind: 1, aus: 2 });
 	expect(restoreMatch({ ...saved, reviews: undefined })?.reviews).toEqual({ ind: 2, aus: 2 });
-}, 60_000);
+});
 
 test("computer sides mostly put mistakes right, and sometimes ask in hope", () => {
 	const m = new Match(20, "ind", "pak");

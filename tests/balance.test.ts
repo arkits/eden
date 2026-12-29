@@ -97,7 +97,7 @@ test("AI versus AI matches look like T20 cricket", () => {
 	between("overthrows", 0, 1);
 	expect(stats.death, "scoring faster at the end than in the middle").toBeGreaterThan(stats.middle);
 	for (const h of ["bowled", "caught", "lbw", "runout", "stumped"]) expect(count[h] ?? 0, h).toBeGreaterThan(0);
-}, 300_000);
+});
 
 test("AI versus AI matches over fifty overs look like one-day cricket", () => {
 	// With fewer than this, luck alone takes the wickets past the limits now and then.
@@ -122,4 +122,4 @@ test("AI versus AI matches over fifty overs look like one-day cricket", () => {
 	expect(balls / N).toBeGreaterThan(280);
 	expect(chases).toBeGreaterThan(0);
 	expect(chases).toBeLessThan(N);
-}, 240_000);
+});

@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { type ClipInfo, Pose, rigOf } from "../src/render/motion.ts";
 import { PoseNetwork, rot6dToQuat } from "../tools/players/motion/mann.ts";
+import { quickest } from "./timing.ts";
 
 const rigBones = (
 	JSON.parse(readFileSync("tools/players/rig.json", "utf8")) as {
@@ -193,9 +194,8 @@ describe("MANN pose network", () => {
 		expect(speeds.sprint as number).toBeGreaterThan((speeds.walk as number) + 2);
 		expect(speeds.walk as number).toBeGreaterThan((speeds.idle as number) + 0.5);
 
-		// Latency benchmark: 200 sequential inferences must average well under 1.5 ms/step even in cold Node.
-		const t0 = performance.now();
-		for (let i = 0; i < 200; i++) {
+		// Latency benchmark: an inference must take well under 1.5 ms.
+		const msPerStep = quickest(1.5, 10, (i) => {
 			net.predictFielding(
 				{
 					clip: "pickup_run",
@@ -212,8 +212,7 @@ describe("MANN pose network", () => {
 				},
 				out,
 			);
-		}
-		const msPerStep = (performance.now() - t0) / 200;
+		});
 		expect(msPerStep).toBeLessThan(1.5);
 	});
 });

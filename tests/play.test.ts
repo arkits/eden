@@ -131,7 +131,7 @@ test("the ball always comes back, however badly it is fielded or wherever it sto
 		const { play } = playOut(v, k, k % 2 ? 6 : 0);
 		expect(play.t, JSON.stringify(v)).toBeLessThan(20);
 	}
-}, 60_000);
+});
 
 /** High hits that come down on the boundary, where a rider has to run out to them. */
 function* toTheRope(tries: number) {
@@ -183,7 +183,7 @@ test("a catch on the rope is lobbed up before the feet go over, and only counts 
 	expect(seen.relays).toBeGreaterThan(0);
 	expect(seen.dropped).toBeGreaterThan(0);
 	expect(seen.lobs).toBeLessThan(seen.catches / 2);
-}, 120_000);
+});
 
 test("a catch on the rope ends the same way however often it is drawn", () => {
 	let lobs = 0;
@@ -197,7 +197,7 @@ test("a catch on the rope ends the same way however often it is drawn", () => {
 		expect(jerky.play.lob?.to.player.id).toBe(smooth.play.lob.to.player.id);
 	}
 	expect(lobs).toBe(6);
-}, 120_000);
+});
 
 const BALLS = 2400;
 const played: { play: Play; events: PlayEvent[] }[] = [];
@@ -269,7 +269,7 @@ test("at the rope a fielder leaps, parries, relays or is beaten, and the boundar
 		expect(seen[e] ?? 0, e).toBeGreaterThan(0);
 	// They know where the rope is, so treading on it with the ball is a rarity.
 	expect(carried).toBeLessThan(BALLS * 0.01);
-}, 60_000);
+});
 
 test("a run out says who was short, at which end and by how long", () => {
 	let outs = 0;
@@ -298,7 +298,7 @@ test("a run out says who was short, at which end and by how long", () => {
 	});
 	expect(outs).toBeGreaterThan(5);
 	for (const [what, n] of Object.entries(seen)) expect(n, what).toBeGreaterThan(0);
-}, 60_000);
+});
 
 test("a run called when the player is told it is safe is made, and a risky one sometimes is not", () => {
 	const [ours, rng] = [TEAMS.ind.players, new Rng(5)];
@@ -338,4 +338,4 @@ test("a run called when the player is told it is safe is made, and a risky one s
 	expect(tally.risky.calls).toBeGreaterThan(100);
 	expect(tally.risky.out / tally.risky.calls).toBeGreaterThan(0.02);
 	expect(tally.risky.out / tally.risky.calls).toBeLessThan(0.5);
-}, 60_000);
+});

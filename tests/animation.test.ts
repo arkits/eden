@@ -3314,7 +3314,7 @@ it("keeps the arms out of the clothes for balls off the middle", async () => {
 			expect(deep, `${shot} ${ball}`).toBeLessThan(most);
 		}
 	}
-}, 60_000);
+});
 
 it.each([
 	["batter", "bat_ground"],
@@ -3384,7 +3384,7 @@ it("runs from the approach into every bowler's own action without a jolt", () =>
 		a.play(clip, { fade: 0.12, delivery });
 		expect(turn() - before, p.id).toBeLessThan(0.03);
 	}
-}, 60_000);
+});
 
 it("lets the ball go from where the hand is, whatever the bowler's action", () => {
 	for (const { p, delivery, clip } of bowlers) {
@@ -3402,7 +3402,7 @@ it("lets the ball go from where the hand is, whatever the bowler's action", () =
 		const { x, y } = a.drift(clip, delivery);
 		expect(Math.hypot(moved.x - x, moved.y - y), p.id).toBeLessThan(0.03);
 	}
-}, 60_000);
+});
 
 it("keeps every batter's feet on the ground in their own stance", () => {
 	const heights = Object.values(TEAMS).flatMap((t) =>
@@ -3418,7 +3418,7 @@ it("keeps every batter's feet on the ground in their own stance", () => {
 		}),
 	);
 	expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(0.004);
-}, 60_000);
+});
 
 it("accumulates kit dirt on dives, responds to sweat, and ducks smoothly under a bouncer", () => {
 	const a = actor("batter", players[0]);
@@ -3589,7 +3589,7 @@ it("runs into an action of its own without a jolt, with either arm", () => {
 			last = next;
 		}
 	}
-}, 60_000);
+});
 
 it("lets go from where the hand is in an action of its own, with either arm", () => {
 	for (const { p, delivery, own } of archetypes) {
@@ -3612,7 +3612,7 @@ it("lets go from where the hand is in an action of its own, with either arm", ()
 		expect(Math.hypot(moved.x - x, moved.y - y), label).toBeLessThan(0.03);
 		expect(Math.abs(x), label).toBeLessThan(0.3);
 	}
-}, 60_000);
+});
 
 it("winds the shoulders past the hips and brings the arm over at its own height", () => {
 	const measure = (name: string) => {

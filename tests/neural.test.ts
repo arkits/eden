@@ -8,6 +8,7 @@ import { type ClipInfo, Pose, rigOf } from "../src/render/motion.ts";
 import { NeuralMotion } from "../src/render/neural.ts";
 import { applyPersonality, personalityOf } from "../src/render/personality.ts";
 import { ReactionController } from "../src/render/reaction.ts";
+import { quickest } from "./timing.ts";
 
 const rigBones = (
 	JSON.parse(readFileSync("tools/players/rig.json", "utf8")) as {
@@ -163,15 +164,14 @@ describe("Phase 3 AMP physics reaction controller", () => {
 		expect(fastR.active).toBe(false);
 		expect(fastL.active).toBe(false);
 
-		// Sub-0.1 ms/step runtime budget for AMP PD stepping.
+		// Runtime budget for AMP PD stepping, in ms a step.
 		const rc = new ReactionController();
 		rc.triggerBatImpact(
 			{ quality: "edge", exitVelocity: { x: -12, y: 1, z: -20 }, incomingKmh: 140, height: 0.6 },
 			Math.PI,
 			false,
 		);
-		const t0 = performance.now();
-		for (let i = 0; i < 200; i++) {
+		const ms = quickest(0.3, 50, () => {
 			if (!rc.active) {
 				rc.triggerBatImpact(
 					{ quality: "edge", exitVelocity: { x: -12, y: 1, z: -20 }, incomingKmh: 140, height: 0.6 },
@@ -180,8 +180,8 @@ describe("Phase 3 AMP physics reaction controller", () => {
 				);
 			}
 			rc.step(1 / 60, neural);
-		}
-		expect((performance.now() - t0) / 200).toBeLessThan(0.3);
+		});
+		expect(ms).toBeLessThan(0.3);
 	});
 });
 
@@ -229,14 +229,8 @@ describe("Phase 4 Motion VQ-VAE + Causal Micro-Transformer on-field life", () =>
 		// Role and mood conditioning materially shift the token distribution.
 		expect(diff / life.vocab).toBeGreaterThan(0.15);
 
-		// The fastest of a few rounds, so that a cold start or a busy machine does not count against it.
-		let best = Number.POSITIVE_INFINITY;
-		for (let round = 0; round < 8; round++) {
-			const t0 = performance.now();
-			for (let i = 0; i < 50; i++) neural.predictLifeLogits(hist, 4, i % 4, 0.5, logitsA);
-			best = Math.min(best, (performance.now() - t0) / 50);
-		}
-		expect(best).toBeLessThan(0.8);
+		const ms = quickest(0.8, 10, (i) => neural.predictLifeLogits(hist, 4, i % 4, 0.5, logitsA));
+		expect(ms).toBeLessThan(0.8);
 	});
 
 	it("moves as evenly where tokens meet as anywhere else, and no more jerkily than the clips", () => {

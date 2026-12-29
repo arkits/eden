@@ -144,7 +144,7 @@ describe("scenarios", () => {
 			expect(wins, s.id).toBeGreaterThan(0);
 			expect(wins, s.id).toBeLessThan(N);
 		}
-	}, 60_000);
+	});
 
 	it("awards silver for a wicketless Gully chase and gold for finishing it early", () => {
 		const s = scenario("gully-last-bus");

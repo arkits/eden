@@ -52,7 +52,7 @@ test("a simulated innings knows the speed of every ball and how far each six wen
 	}
 	expect(m.current.log.some((l) => l.result.metres)).toBe(true);
 	expect(wicketBall(m.current)?.kmh).toBeGreaterThan(60);
-}, 60_000);
+});
 
 test("the harder and higher of two hits carries farther", () => {
 	const from = { x: 0, y: 0.6, z: 8.3 };

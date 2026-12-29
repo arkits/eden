@@ -52,7 +52,7 @@ describe("sound files", () => {
 		expect(league).toEqual(expect.arrayContaining(["first_csk", "chase_mi", "blow_csk", "runs_mi", "victory"]));
 		expect(league).not.toContain("first_sl");
 	});
-	it.runIf(ffmpeg)("has something to hear in every file", { timeout: 60_000 }, async () => {
+	it.runIf(ffmpeg)("has something to hear in every file", async () => {
 		const run = promisify(execFile);
 		const waiting = [...files];
 		const quiet: string[] = [];

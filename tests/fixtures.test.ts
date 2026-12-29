@@ -105,7 +105,7 @@ describe("fixtures", () => {
 				}
 			}
 		}
-	}, 240_000);
+	});
 	it("can resume an original save with only the first side recorded", () => {
 		const match = new Match(2, "pak");
 		simulateBall(new Rng(41), match, VENUES.shalimar);

@@ -92,7 +92,7 @@ describe("recording", () => {
 				}
 			}
 		}
-	}, 60_000);
+	});
 
 	it("follows every ball from the pitch to where it was stopped", () => {
 		const { a } = played(5);
@@ -111,7 +111,7 @@ describe("recording", () => {
 				expect(ropeRatio(b.stroke.landing)).toBeGreaterThan(1);
 			} else if (!b.boundary) expect(ropeRatio(b.stroke.end)).toBeLessThanOrEqual(1.01);
 		}
-	}, 60_000);
+	});
 
 	it("does not change how a seeded match plays out", () => {
 		const m = new Match(5, "ind");
@@ -121,7 +121,7 @@ describe("recording", () => {
 			simulateBall(rng, m, VENUES.marine);
 		}
 		expect(played(9).m.innings.map((i) => i.log)).toEqual(m.innings.map((i) => i.log));
-	}, 60_000);
+	});
 
 	it("numbers the balls of an over, and says who paid for each run", () => {
 		const { a } = scored(
@@ -302,7 +302,7 @@ describe("drawing", () => {
 			whole(chart(a.of(0)));
 			whole(chart([]));
 		}
-	}, 60_000);
+	});
 	it("marks an axis in round numbers that reach the top", () => {
 		expect(ticks(6)).toEqual([0, 2, 4, 6]);
 		for (const n of [1, 7, 23, 99, 187, 340, 900]) {
