@@ -2604,6 +2604,42 @@ it("carries the shirt over the lap at every level of detail", async () => {
 	}
 });
 
+it.each(["Shirt", "Trousers", "Arms"])(
+	"never stretches a triangle of the distant %s across a cut in the texture",
+	async (part) => {
+		await MeshoptDecoder.ready;
+		const io = new NodeIO()
+			.registerExtensions(ALL_EXTENSIONS)
+			.registerDependencies({ "meshopt.decoder": MeshoptDecoder });
+		const meshes = (await io.read("public/models/players/body.glb")).getRoot().listMeshes();
+		const read = (lod: string) => {
+			const prim = meshes.find((m) => m.getName() === part + lod)?.listPrimitives()[0];
+			const uv = prim?.getAttribute("TEXCOORD_0");
+			const at = Array.from({ length: uv?.getCount() ?? 0 }, (_, i) => (uv?.getElement(i, []) ?? []).join());
+			return Array.from(prim?.getIndices()?.getArray() ?? [], (i) => at[i] as string);
+		};
+		// The pieces the texture is cut into, by the places in it that belong together close up.
+		const near = read("");
+		const root = new Map(near.map((k) => [k, k]));
+		const piece = (k: string): string => {
+			let r = k;
+			while (root.get(r) !== r) r = root.get(r) as string;
+			root.set(k, r);
+			return r;
+		};
+		for (let i = 0; i < near.length; i++) root.set(piece(near[i] as string), piece(near[i - (i % 3)] as string));
+		expect(new Set([...root.keys()].map(piece)).size).toBeGreaterThan(2);
+		for (const lod of ["_LOD1", "_LOD2"]) {
+			const far = read(lod);
+			expect(far.length).toBeGreaterThan(1500);
+			let smeared = 0;
+			for (let i = 0; i < far.length; i += 3)
+				if (new Set(far.slice(i, i + 3).map((k) => (root.has(k) ? piece(k) : k))).size > 1) smeared++;
+			expect(smeared, lod).toBe(0);
+		}
+	},
+);
+
 it("swings a fast bowler's front arm round the hip and the back leg through, without a leap", () => {
 	const { frame, point } = recorded("bowl_fast");
 	const pose = (i: number) => {

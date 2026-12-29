@@ -213,6 +213,19 @@ function easeReducedShirt(p, level) {
 		}
 	}
 }
+/** Where the texture is cut, points lie on top of each other with different places in it. Marked 2, the simplifier never
+ * joins two sides of a cut: such a triangle smears whatever lies between them in the texture across the cloth. */
+function cuts({ POSITION: p, TEXCOORD_0: uv }) {
+	const lock = new Uint8Array(p.length / 3);
+	const first = new Map();
+	for (let i = 0; i < lock.length; i++) {
+		const key = p.subarray(3 * i, 3 * i + 3).join();
+		const j = first.get(key) ?? i;
+		if (j === i) first.set(key, i);
+		else if (Math.hypot(uv[2 * i] - uv[2 * j], uv[2 * i + 1] - uv[2 * j + 1]) > 1e-4) lock[i] = lock[j] = 2;
+	}
+	return lock;
+}
 /** Share of the triangles kept at each distance. The forearms are far denser than the cloth close up. */
 const KEEP = { Arms: [0.16, 0.0225], cloth: [0.3, 0.07] };
 for (const [part, desc] of Object.entries(schema)) {
@@ -240,7 +253,7 @@ for (const [part, desc] of Object.entries(schema)) {
 				attr,
 				5,
 				[0.003, 0.003, 0.003, 0.057, 0.057],
-				null,
+				cuts(data),
 				target,
 				1,
 				["RegularizeLight", "Permissive"],
