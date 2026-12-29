@@ -12,7 +12,7 @@ const TAU = 2 * Math.PI;
 const RAD = Math.PI / 180;
 
 /** Turn the trunk on top of the walk. Keys are [t, forwards, left, tilt to the left] in degrees. The arms hang on as they were. */
-function bend(clip, keys) {
+export function bend(clip, keys) {
 	const by = curve(keys);
 	return clip.each((b, t) => {
 		const [forward, left, tilt] = by(t).map((d) => d * RAD);
@@ -23,7 +23,7 @@ function bend(clip, keys) {
 }
 
 /** A slow wander round a loop, never still and never the same on two axes: about -1 to 1. */
-const wander = (seconds, seed) => (t) =>
+export const wander = (seconds, seed) => (t) =>
 	[0, 1, 2].map((axis) =>
 		[2, 3, 5, 7].reduce(
 			(sum, k, j) => sum + Math.sin((TAU * k * t) / seconds + seed * 1.7 + axis * 2.4 + j * 4.1) / (1.6 + 0.6 * k),
@@ -33,7 +33,7 @@ const wander = (seconds, seed) => (t) =>
 
 /** Point the face along keys of [t, x, y, z]. The head keeps the nods and sways that every step gives it, and the shoulders
  * follow it round a moment later. */
-function gaze(clip, keys, follow = 0.22) {
+export function gaze(clip, keys, follow = 0.22) {
 	const to = path(keys);
 	const n = clip.frames.length - 1;
 	const seconds = n / clip.fps;
@@ -68,7 +68,7 @@ function gaze(clip, keys, follow = 0.22) {
 }
 
 /** How far a joint is from where it would be if it moved smoothly: what an arm that is not braced does not follow. */
-function lagOf(clip, joint, seconds = 0.12) {
+export function lagOf(clip, joint, seconds = 0.12) {
 	const n = clip.frames.length - 1;
 	const at = clip.frames.slice(0, n).map((b) => b.at(joint));
 	const axes = ["x", "y", "z"].map((c) =>
@@ -85,7 +85,7 @@ function lagOf(clip, joint, seconds = 0.12) {
  * way at a place it only passes, the wrist and then the fingers trail behind the arm, and a hand that has arrived keeps moving
  * a little. `loose` is how far it hangs back from the bounce of the body. A place it touches should have `touch`.
  */
-function act(clip, side, keys, { loose = 0.6, seed = 1 } = {}) {
+export function act(clip, side, keys, { loose = 0.6, seed = 1 } = {}) {
 	const [arm, upper, lower, hand] = ["arm", "upperarm", "forearm", "hand"].map((n) => `${n}_${side}`);
 	const fingers = fingersOf(side);
 	const n = clip.frames.length - 1;
@@ -197,7 +197,7 @@ function hang(clip, hold, { swing = 0.6, ahead = 19 } = {}) {
 }
 
 /** The turn of a bat with its toe and its face pointing given ways. */
-function batTurn(toe, face) {
+export function batTurn(toe, face) {
 	const y = toe.clone().normalize();
 	const z = face.clone().addScaledVector(y, -face.dot(y)).normalize();
 	return quat().setFromRotationMatrix(new THREE.Matrix4().makeBasis(vec().crossVectors(y, z), y, z));
@@ -205,14 +205,14 @@ function batTurn(toe, face) {
 /** Where the bat is in the world, from the hand it hangs on. */
 const batOf = (b) => ({ p: b.at("socket_bat"), r: b.R[B.socket_bat].clone() });
 /** Put it somewhere without moving the hand. */
-function leave(b, { p, r }) {
+export function leave(b, { p, r }) {
 	const inv = b.R[B.hand_L].clone().invert();
 	b.o[B.socket_bat].copy(p.clone().sub(b.at("hand_L")).applyQuaternion(inv));
 	b.q[B.socket_bat].copy(inv.multiply(r));
 	return b.solve();
 }
 /** How hands hold the bat in a pose: where each is from the bat, and its fingers. */
-const holdOf = (b) => {
+export const holdOf = (b) => {
 	const { p, r } = batOf(b);
 	const inv = r.clone().invert();
 	return Object.fromEntries(
@@ -243,7 +243,7 @@ function within(b, side, to) {
 	return from.addScaledVector(way, (full - (full - near) * Math.exp((near - d) / (full - near))) / d);
 }
 
-function grasp(b, side, bat, hold, pole, w = 1, bow = vec()) {
+export function grasp(b, side, bat, hold, pole, w = 1, bow = vec()) {
 	if (w <= 0) return;
 	const [limb, hand] = [`arm_${side}`, `hand_${side}`];
 	const to = within(b, side, hold.p.clone().applyQuaternion(bat.r).add(bat.p));

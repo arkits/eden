@@ -196,6 +196,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    `node tools/players/motion/mendfast.mjs` mends two leaps in `bowl_fast`, then `clear.mjs bowl_fast`.
    After any change to the shirt, `clear.mjs` without a name lists the clips with a hand in the cloth. Clear them by name, but
    leave the batting strokes: it would move the hands, and so the bat, at contact.
+   `node tools/players/motion/entrances.mjs` draws the opening pair walking out, then `clear.mjs bat_enter_whirl bat_enter_glove`. It
+   uses the grips of `bat_walk` and `defend_front` in the same way.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
@@ -510,6 +512,10 @@ without the motion model. It takes a few seconds.
   `walkOff` in `src/game/celebration.ts` picks one from the score and how they got out, never the same twice running. The swish
   and the smash are for low scores and run-outs, not for a long innings or an alley. The walk behind the celebrations is always `bat_dejected`, since it fades
   in from `bat_idle` and only a bat in the hand can do that. `node tools/players/studio/walks.mjs <outdir> <port> <clip>` films them.
+- The openers walking out (`touch/entrances.mjs`), for the opening shot `abreast`. In `bat_enter_whirl` the bat goes round twice in the
+  top hand, changes hands upright in front, and goes round twice in the other. In `bat_enter_glove` the bat is under the arm: a
+  wipe of the face, tugs at the strap of a glove, and a look up. The first covers more ground and passes the second after 2 s.
+  The strides are captures, as in the walks back. Both are timed from the film for 5.7 s, and what follows only closes the loop. See the shot with `?auto=watch&opening=abreast`.
 - `bat_slide`, `bat_ground` (`touch/run.mjs`): the lunge held the bat 0.3 m off the turf; its toe now slides along it.
   `bat_ground` (new) is the same for a run with time to spare: the legs of `run_stop`, with the toe down from 0.3 to 0.65 s.
 - New clips for the time between balls (`touch/life.mjs`), all on the spot. They start and end in the idle, so they can cut

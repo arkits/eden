@@ -1477,7 +1477,7 @@ const WALK_OFFS = ["", "_tuck", "_shoulder", "_rue", "_lash", "_drag", "_smash"]
 /** Metres a walk has gone after so many seconds of its loop. */
 const gone = (clip: string, t: number) => rootAt(info[clip], t).z;
 
-it.each(WALK_OFFS)(
+it.each([...WALK_OFFS, "bat_enter_whirl", "bat_enter_glove"])(
 	"walks %s like a person: the hips turn, the weight shifts, the boots stay where they land and the legs never cross",
 	(clip) => {
 		const { duration, speed = 0 } = info[clip];
@@ -1569,6 +1569,63 @@ it("stops to beat the turf with the bat, bent double, and walks on", () => {
 	expect(point("neck").y - point("hips").y).toBeGreaterThan(0.45);
 	expect(gone(name, 3.4) - gone(name, 3.2)).toBeGreaterThan(0.2 * speed);
 	expect(gone(name, duration)).toBeCloseTo(speed * duration, 1);
+});
+
+it.each(["R", "L"])("walks the openers out with the bat going round, or under the arm (%s)", (hand) => {
+	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+	const [top, bottom] = hand === "R" ? ["L", "R"] : ["R", "L"];
+	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+	const point = (name: string, offset = new THREE.Vector3()) =>
+		a.bones[names.indexOf(name)].localToWorld(offset.clone());
+	const blade = new THREE.Line3();
+	const near = new THREE.Vector3();
+	/** Whether every finger of a hand is round the handle. */
+	const holds = (side: string) =>
+		["index", "middle", "ring", "pinky", "thumb"].every((digit) => {
+			const tip = bat.worldToLocal(point(`${digit}_03_${side}`));
+			return Math.hypot(tip.x, tip.z) < 0.046 && tip.y > -0.03 && tip.y < 0.32;
+		});
+	const tracked = names.filter((n) => /^(hips|chest|head|(hand|forearm|foot|shin)_[LR])$/.test(n));
+	for (const clip of ["bat_enter_whirl", "bat_enter_glove"]) {
+		const whirl = clip === "bat_enter_whirl";
+		const was = tracked.map(() => new THREE.Vector3());
+		const toe = new THREE.Vector3();
+		/** Times the bat went by overhead, by the hand that had it. */
+		const over = { [top]: 0, [bottom]: 0 };
+		let up = false;
+		let both = 0;
+		a.place(0, 0, 0);
+		a.play(clip, { fade: 0 });
+		// Once round, and on past the join.
+		for (let i = 0; i < Math.round(info[clip].duration * 60) + 20; i++) {
+			a.update(1 / 60);
+			a.group.updateMatrixWorld(true);
+			const at = `${clip} frame ${i}`;
+			blade.start.setFromMatrixPosition(bat.matrixWorld);
+			blade.end.copy(bat.localToWorld(near.set(0, 0.86, 0)));
+			const head = point("head", new THREE.Vector3(0, 0.1, 0.02));
+			expect(blade.closestPointToPoint(head, true, near).distanceTo(head), at).toBeGreaterThan(0.17);
+			for (const [k, n] of tracked.entries()) {
+				const p = point(n);
+				if (i) expect(p.distanceTo(was[k]) * 60, `${at} ${n}`).toBeLessThan(whirl ? 11 : 5);
+				was[k].copy(p);
+			}
+			if (i) expect(toe.distanceTo(blade.end) * 60, `${at} toe`).toBeLessThan(whirl ? 32 : 3);
+			toe.copy(blade.end);
+			if (!whirl || i >= info[clip].duration * 60) continue;
+			const [t, b] = [holds(top), holds(bottom)];
+			expect(t || b, `${at} is held`).toBe(true);
+			if (t && b) both++;
+			const high = blade.start.y > head.y + 0.15;
+			if (high && !up) over[t ? top : bottom]++;
+			up = high;
+		}
+		if (!whirl) continue;
+		expect(over).toEqual({ [top]: 2, [bottom]: 2 });
+		expect(both / 60).toBeGreaterThan(0.4);
+	}
+	// One of them has to get past the other.
+	expect(info.bat_enter_whirl.speed as number).toBeGreaterThan((info.bat_enter_glove.speed as number) + 0.35);
 });
 
 it("keeps the bat out of the turf", () => {

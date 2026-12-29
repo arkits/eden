@@ -84,6 +84,14 @@ still photographs, so they show poses and no timing.
 | [Zampa gets run-out, breaks bat, cricket.com.au](https://www.youtube.com/watch?v=dFnxU-KF1Gw) (still only)                       | `bat_dejected_smash`                                                                                   |
 | [Smith beats the turf after getting out, PSL 2026](https://twitter.com/CallMeSheri1_/status/2049498655498096677)                 | `bat_dejected_smash`: hands over the head, the trunk folding flat, how long it stays down              |
 
+### Walking out (watched, not tracked)
+
+The walks in `entrances.mjs` in `tools/players/motion/touch/` were posed and timed by eye from frames of this.
+
+| Title & link                                                                                 | Used for                                                                        |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| [Sehwag's Boxing Day onslaught, From the Vault](https://www.youtube.com/watch?v=U56VKM64KUo) | `bat_enter_whirl`, `bat_enter_glove` and the opening shot `abreast` (0:00-0:06) |
+
 ## Public-domain DVIDS videos (`tools/players/motion/extract.py`, `measure_field.py`, `boundary.py`)
 
 Cached locally in `tools/.cache/cricket/` with SHA-256 verification. Use of these measurements does not imply U.S. Department of Defense endorsement.
