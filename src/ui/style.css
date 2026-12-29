@@ -4045,7 +4045,7 @@ kbd.face {
 		height: auto;
 	}
 }
-@media (max-height: 620px) {
+@media (max-height: 620px) and (orientation: landscape) {
 	.teaching .menu-balls {
 		grid-template-columns: repeat(2, 1fr);
 		width: min(37vw, 256px);
@@ -4097,5 +4097,22 @@ kbd.face {
 	}
 	.teaching .menu-balls button {
 		min-height: 36px;
+	}
+}
+
+/* Above the pitch on upright phones, clear of both thumbs. */
+@media (pointer: coarse) and (orientation: portrait) {
+	.teaching :is(.meter, .run-cue) {
+		top: 22%;
+		bottom: auto;
+	}
+	.teaching .meter {
+		width: min(78vw, 340px);
+	}
+	.teaching .touch .move {
+		left: 8px;
+	}
+	.teaching .touch .pads {
+		right: 8px;
 	}
 }
