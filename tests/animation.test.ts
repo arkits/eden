@@ -12,7 +12,7 @@ import { ASIDE, BackingUp, LivePlay } from "../src/game/liveplay.ts";
 import { moved } from "../src/game/pairs.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { type BowlingDeliveryOptions, bowlingClip } from "../src/render/bowling.ts";
-import { fitShirt, liftSleeves } from "../src/render/build.ts";
+import { BUILDS, bodySculpt, fitShirt, liftSleeves, sculpt } from "../src/render/build.ts";
 import { longSleeves, necktie } from "../src/render/dress.ts";
 import { Arms, type ClipInfo, Legs, Motion, rigOf, rootAt } from "../src/render/motion.ts";
 import { FLESH, Muscles, SHAPES } from "../src/render/muscle.ts";
@@ -2757,17 +2757,24 @@ it("hangs the shirt straight from the chest, with the towel tucked in under it",
 		return Array.from({ length: at.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(at, i));
 	};
 	const shirt = mesh(body, "Shirt")[0] as THREE.Mesh;
-	const legs = mesh(body, "Trousers")[0] as THREE.Mesh;
 	// Half the width between two heights. The sleeves hang below neither the chest nor its sides.
 	const wide = (from: number, to: number) =>
 		Math.max(...points(shirt).map((p) => (p.y > from && p.y < to && Math.abs(p.x) < 0.24 ? Math.abs(p.x) : 0)));
 	expect(wide(0.9, 0.97) - wide(1.07, 1.11)).toBeLessThan(0.025);
-	for (const part of mesh(gear, "Towel"))
-		for (const p of points(part)) {
-			const behind = new THREE.Raycaster(p, new THREE.Vector3(0, 0, -1), 0, 0.2);
-			if (p.y > 0.945) expect(behind.intersectObject(shirt).length, `under the shirt at ${p.y}`).toBeGreaterThan(0);
-			else if (p.y < 0.9) expect(behind.intersectObject(legs).length, `over the trousers at ${p.y}`).toBe(0);
+	for (const build of Object.keys(BUILDS) as Player["build"][]) {
+		const [top, trousers] = [mesh(body, "Shirt")[0] as THREE.Mesh, mesh(body, "Trousers")[0] as THREE.Mesh];
+		const towel = mesh(gear, "Towel");
+		for (const { geometry } of [top, trousers, ...towel]) {
+			geometry.computeVertexNormals();
+			sculpt(geometry, bodySculpt(build));
 		}
+		for (const p of towel.flatMap(points)) {
+			const behind = new THREE.Raycaster(p, new THREE.Vector3(0, 0, -1), 0, 0.2);
+			const at = `on ${build} at ${p.y}`;
+			if (p.y > 0.945) expect(behind.intersectObject(top).length, `under the shirt ${at}`).toBeGreaterThan(0);
+			else if (p.y < 0.9) expect(behind.intersectObject(trousers).length, `over the trousers ${at}`).toBe(0);
+		}
+	}
 });
 
 it("carries the shirt over the lap at every level of detail", async () => {

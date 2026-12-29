@@ -520,13 +520,16 @@ export class PlayerKit {
 	}
 
 	/** Pads, gloves and the like share one texture, so they are drawn as one mesh. */
-	private outfit(names: string[], lod: string): Part[] {
-		const key = `${names}|${lod}`;
+	private outfit(names: string[], lod: string, build?: Player["build"]): Part[] {
+		// The towel hangs against the seat, so it takes the same shape as the trousers.
+		const shaped = names.includes("Towel") ? build : undefined;
+		const key = `${names}|${lod}|${shaped}`;
 		const done = this.baked.get(key);
 		if (done) return done;
 		const by = new Map<THREE.MeshStandardMaterial, THREE.BufferGeometry[]>();
 		for (const n of names)
-			for (const p of this.part(n + lod)) by.set(p.source, [...(by.get(p.source) ?? []), p.geometry]);
+			for (const p of this.part(n + lod, [], [], n === "Towel" ? shaped : undefined))
+				by.set(p.source, [...(by.get(p.source) ?? []), p.geometry]);
 		const out = [...by].map(([source, list]) => ({
 			source,
 			keys: [],
@@ -688,7 +691,7 @@ export class PlayerKit {
 						heavy ? "classic" : player?.build,
 					),
 				),
-				...this.outfit(clothes, lod),
+				...this.outfit(clothes, lod, player?.build),
 			];
 			if (heavy) {
 				const key = `classic${lod}`;
