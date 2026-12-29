@@ -1021,7 +1021,9 @@ export class Actor {
 		this.bones = bones;
 		const seed = [...(parts.player?.id ?? parts.costume)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
 		this.seed = seed;
-		this.stature = parts.player ? 0.972 + ((seed % 101) / 101) * 0.056 : 0.98;
+		// Each build has its own half of the height range. Partners in a high five or a hug
+		// still have to reach each other, so the range itself stays narrow.
+		this.stature = parts.player ? 0.972 + (((seed % 101) / 101) * 0.5 + BUILDS[parts.player.build].tall) * 0.056 : 0.98;
 		const build = 0.975 + (((seed >>> 7) % 101) / 101) * 0.055;
 		this.width = this.stature * build;
 		model.scale.set(this.width, this.stature, this.width);

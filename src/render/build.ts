@@ -42,19 +42,37 @@ export function sculpt(g: THREE.BufferGeometry, shape: Sculpt) {
 // Change cross sections around the existing skeleton so that bat contact,
 // release points and foot planting stay the same. All sizes are fractional.
 export const BUILDS = {
-	wiry: { fat: -0.75, chest: -0.07, waist: -0.11, arm: -0.1, thigh: -0.11 },
-	lanky: { fat: -0.42, chest: 0.025, waist: -0.07, arm: -0.055, thigh: -0.07 },
-	compact: { fat: 0.12, chest: 0.025, waist: 0.035, arm: 0.035, thigh: 0.095 },
-	powerful: { fat: -0.26, chest: 0.125, waist: -0.065, arm: 0.16, thigh: 0.13 },
-	stocky: { fat: 0.88, chest: 0.085, waist: 0.16, arm: 0.095, thigh: 0.1 },
-	athletic: { fat: -0.15, chest: 0.055, waist: -0.035, arm: 0.05, thigh: 0.01 },
+	wiry: { fat: -0.75, chest: -0.085, waist: -0.12, arm: -0.12, thigh: -0.12, trim: 1, tall: 0.2 },
+	lanky: { fat: -0.42, chest: 0, waist: -0.09, arm: -0.075, thigh: -0.08, trim: 1, tall: 0.5 },
+	compact: { fat: 0.12, chest: 0.05, waist: 0.03, arm: 0.06, thigh: 0.115, trim: 0.85, tall: 0 },
+	powerful: { fat: -0.26, chest: 0.145, waist: -0.02, arm: 0.17, thigh: 0.145, trim: 1.1, tall: 0.12 },
+	stocky: { fat: 0.88, chest: 0.1, waist: 0.17, arm: 0.11, thigh: 0.12, trim: 0.25, tall: 0.12 },
+	athletic: { fat: -0.15, chest: 0.07, waist: -0.055, arm: 0.06, thigh: 0.04, trim: 1.1, tall: 0.28 },
 } satisfies Record<Player["build"], Record<string, number>>;
+
+const bump = (v: number, from: number, peak: number, to: number) => smoothstep(from, peak, v) * smoothstep(to, peak, v);
+
+/** The cut hangs from a soft stomach and a flat seat. Give it an athlete's profile: the shirt falls from the chest.
+ * Everything at one spot moves by the same amount, so the shirt stays outside the trousers. */
+function physique(v: THREE.Vector3, trim: number) {
+	const { x, y, z } = v;
+	const side = Math.abs(x);
+	const torso = smoothstep(0.24, 0.13, side);
+	const front = smoothstep(0.02, 0.13, z) * torso;
+	const back = smoothstep(-0.005, -0.09, z);
+	const pecs = 0.7 + 0.3 * bump(side, 0, 0.085, 0.19);
+	v.z += front * trim * (0.014 * pecs * bump(y, 1.17, 1.36, 1.49) - 0.022 * bump(y, 0.68, 1.06, 1.27));
+	v.z -= back * (0.01 * trim * torso * bump(y, 1.16, 1.36, 1.49) + 0.02 * bump(y, 0.7, 0.9, 1.06));
+	// The waist draws in between the ribs and the hips.
+	v.x -= x * 0.035 * trim * torso * bump(y, 1.01, 1.13, 1.3);
+}
 
 /** Keep shirt lettering on the fabric and the upper arm inside its sleeve.
  * Fade to the original cut at the collar, belt, wrist and above the pads. */
 export function bodySculpt(build: Player["build"]): Sculpt {
-	const { chest, waist, arm, thigh } = BUILDS[build];
+	const { chest, waist, arm, thigh, trim } = BUILDS[build];
 	return (v) => {
+		physique(v, trim);
 		const x = Math.abs(v.x),
 			sign = Math.sign(v.x);
 		const { y, z } = v;
@@ -63,7 +81,9 @@ export function bodySculpt(build: Player["build"]): Sculpt {
 			// Thigh centre runs from the hip to the knee on each side.
 			const t = (0.977 - y) / 0.427;
 			v.x += sign * (x - 0.11 - 0.04 * t) * amount;
-			v.z += (z + 0.008 - 0.035 * t) * amount;
+			// The front of the hip would come through the shirt in a crouch.
+			const lap = smoothstep(0, 0.08, z) * smoothstep(0.72, 0.84, y);
+			v.z += (z + 0.008 - 0.035 * t) * (amount > 0 ? amount * (1 - lap) : amount);
 			return v;
 		}
 		const torso = smoothstep(0.27, 0.165, x) * smoothstep(1.04, 1.15, y) * smoothstep(1.505, 1.42, y);
