@@ -1,6 +1,6 @@
 // Draws the walks back after getting out and adds them to the installed clips:
 // node tools/players/motion/walkoffs.mjs [out/]
-// It uses the grips of `bat_walk`, `idle` and `drive_straight` that are installed, so run it again after a change to those.
+// It uses the grips of `bat_walk`, `idle` and `defend_front` that are installed, so run it again after a change to those.
 import { readFileSync } from "node:fs";
 import { fetchCaptures } from "./touch/captured.mjs";
 import { load, store, write } from "./touch/pack.mjs";

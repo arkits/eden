@@ -1471,7 +1471,7 @@ it.each(["R", "L"])("holds the bat clear of the head on every walk off, and join
 });
 
 it.each(["bat_dejected", "bat_dejected_tuck", "bat_dejected_shoulder", "bat_dejected_rue", "bat_dejected_lash"])(
-	"walks %s like a person: the hips turn, the weight shifts and the boots stay where they land",
+	"walks %s like a person: the hips turn, the weight shifts, the boots stay where they land and the legs never cross",
 	(clip) => {
 		const { duration, speed = 0 } = info[clip];
 		const a = actor("batter", players[0]);
@@ -1491,6 +1491,9 @@ it.each(["bat_dejected", "bat_dejected_tuck", "bat_dejected_shoulder", "bat_deje
 			const across = at("thigh_L").sub(at("thigh_R"));
 			yaw.push(Math.atan2(-across.z, across.x) * THREE.MathUtils.RAD2DEG);
 			chest.push(at("chest").x);
+			// There is a pad on each of them.
+			for (const n of ["shin", "foot"])
+				expect(at(`${n}_L`).x - at(`${n}_R`).x, `${n} at ${(i / 60).toFixed(2)}`).toBeGreaterThan(0.12);
 			const toes = [at("toe_L"), at("toe_R")];
 			const low = Math.min(toes[0].y, toes[1].y);
 			// Whichever ball of a foot is down.

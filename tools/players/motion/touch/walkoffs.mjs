@@ -162,10 +162,14 @@ function hang(clip, hold, { swing = 0.6, ahead = 19 } = {}) {
 	});
 	const mean = angle.reduce((s, a) => s + a, 0) / n;
 	const arm = smooth(angle, 1).map((a) => 0.05 + (a - mean) * swing);
+	const knee = smooth(
+		clip.frames.slice(0, n).map((b) => b.at("shin_L").x),
+		0.1 * clip.fps,
+	);
 	const wrists = clip.frames.map((b, i) => {
 		const [a, d] = [arm[i % n], drift(i / clip.fps)];
 		const hips = b.at("hips");
-		const out = Math.max(shoulders[i].x + 0.08, hips.x + 0.312) + 0.008 * d[0];
+		const out = Math.max(shoulders[i].x + 0.08, hips.x + 0.312, knee[i % n] + 0.19) + 0.008 * d[0];
 		const x = out - shoulders[i].x;
 		const down = Math.sqrt((0.965 * long) ** 2 - x * x);
 		return vec(out, shoulders[i].y - Math.cos(a) * down, shoulders[i].z + Math.sin(a) * down);
@@ -637,6 +641,6 @@ export function walkoffs(clips) {
 		tuck(TAKES.tuck, kit),
 		shoulder(TAKES.shoulder, kit),
 		rue(TAKES.rue, kit),
-		lash(TAKES.lash, clips.get("drive_straight").event("contact"), kit),
+		lash(TAKES.lash, clips.get("defend_front").event("contact"), kit),
 	].map((clip) => clearTurf(clip));
 }
