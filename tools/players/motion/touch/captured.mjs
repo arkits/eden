@@ -3,23 +3,31 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import * as THREE from "three";
 import { about, B, Body, Clip, clamp, ease, lerp, NAMES, quat, REST, vec } from "./body.mjs";
 import { ankleOver, BALL, HEEL, sole } from "./moves.mjs";
 
 const Y = vec(0, 1, 0);
 /** Between the ankles of two legs side by side, for a pad on each. */
-const ROOM = 0.18;
+const ROOM = 0.165;
+/** How far to either side of the line walked the ball of a foot lands, at least. */
+const WIDE = 0.088;
+/** How far the middle of the body goes to either side with the steps, as in the game's own `walk`. */
+const SWAY = 0.022;
 const RAD = Math.PI / 180;
 
 const CACHE = `${homedir()}/.cache/eden-motion/cmu`;
 const MIRROR =
 	"https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data";
 const FILES = {
+	"16_15": "7459cd4be169477b4e2c629075a9cde9436e37a87cdf4e774574400f4ec942d8",
+	"35_33": "b9d2eee77c1d9393c5ae6e599e4efdad459a5d42c0833cd186e3170e9a14497a",
+	"35_28": "eb115abf5eb09033e59d0ffc112b036c2d9a2169a1edbb3bcbeff8003c1a5b73",
+	"35_02": "4176075057ea0ac8bcf5f45765746041852609964aa7766483f24a88a9e42355",
+	"91_17": "12ac9a8f25c99c8d38b97523770428fdf22d3e365d95e739e2f29f07b94910b1",
 	"142_15": "45f9f7f9acd613e6bf525c0fd8aca13e0c48e197748fd572580ec4e9b685bcac",
-	"91_14": "148c8a85d9cb3a2b3a9218a035ca498094944ddc7b4a4472be1c3162dba65d7b",
 	"142_13": "151f0bc7c95bea2c0d613f4213b194ac5b8aef8a3ee7a34a64fded28a6a0831c",
 	"142_05": "d956c0bc116ceb7091602550c9fa8d4061cccab66527c675c32e33be5d1dce2b",
-	"91_17": "12ac9a8f25c99c8d38b97523770428fdf22d3e365d95e739e2f29f07b94910b1",
 };
 
 /** Download the captures that are not there yet, and check that they are the ones the clips were made with. */
@@ -121,6 +129,49 @@ function settle(frames, bones, width) {
 			}
 			b.q[bone].fromArray(mean).normalize();
 		}
+	}
+}
+
+/** What a loop does slowly, and what each step does on top of that. */
+function split(values, fps) {
+	const slow = smooth(values, 0.4 * fps);
+	return { slow, step: values.map((v, i) => v - slow[i]) };
+}
+/** Make the steps' own part no more than `most` either way. */
+const within = (step, most) => {
+	const by = Math.min(1, most / Math.max(1e-6, (Math.max(...step) - Math.min(...step)) / 2));
+	return step.map((v) => v * by);
+};
+
+/** How much the trunk may do with each step, in degrees: turn and tilt sideways. */
+const CALM = { hips: [5, 3.5], spine: [4, 2.5], spine2: [4, 2], chest: [5, 1.5] };
+/**
+ * People who play somebody sad roll their hips and hang to one side. Without the acting they go straight ahead with level
+ * shoulders. How far they stoop is left alone, and so are the arms.
+ */
+function calm(clip) {
+	const { frames, fps } = clip;
+	const arms = ["L", "R"].flatMap((s) => [`clavicle_${s}`, `upperarm_${s}`, `forearm_${s}`, `hand_${s}`]);
+	const legs = ["L", "R"].flatMap((s) => [`thigh_${s}`, `shin_${s}`, `foot_${s}`]);
+	const kept = frames.map((b) => [...arms, ...legs, "neck", "head"].map((n) => [n, b.R[B[n]].clone()]));
+	const turns = Object.entries(CALM).map(([bone, [yaw, tilt]]) => {
+		const all = frames.map((b) => new THREE.Euler().setFromQuaternion(b.R[B[bone]], "YXZ"));
+		const axis = (c, most) => {
+			const { slow, step } = split(
+				all.map((e) => e[c]),
+				fps,
+			);
+			const mean = slow.reduce((p, q) => p + q, 0) / slow.length;
+			const own = within(step, most * RAD);
+			return own.map((v, i) => v + 0.3 * (slow[i] - mean));
+		};
+		const [y, z] = [axis("y", yaw), axis("z", tilt)];
+		return [bone, all.map((e, i) => quat().setFromEuler(new THREE.Euler(e.x, y[i], z[i], "YXZ")))];
+	});
+	for (const [i, b] of frames.entries()) {
+		for (const [bone, r] of turns) b.set(bone, r[i]);
+		for (const [bone, r] of kept[i]) b.set(bone, r);
+		b.solve();
 	}
 }
 
@@ -261,6 +312,7 @@ export function captured(
 	}
 	for (const b of frames) b.solve();
 	const clip = new Clip(name, { loop: true, events: {}, speed }, fps, frames);
+	calm(clip);
 	tread(clip, speed);
 	const once = [...frames];
 	for (let i = 1; i < repeat; i++) frames.push(...once.map((b) => b.clone()));
@@ -277,8 +329,8 @@ const atLeast = (x, least, soft) => 0.5 * (x + least + Math.hypot(x - least, sof
 
 /**
  * How far each step has to go sideways for the feet to land on either side of the line walked. People without pads put one
- * foot in front of the other, or even across it, which looks cross-legged on a batter. Also what the hips do about it: they
- * follow the line, and lean part of the way over the foot they stand on.
+ * foot in front of the other, or even across it, which looks cross-legged on a batter. `line` is where the middle of the body
+ * goes: straight on, or nearly. It does not go out over a foot that has been moved out, which makes a waddle.
  */
 function astride(feet, n) {
 	const wrap = (i) => ((i % n) + n) % n;
@@ -294,15 +346,15 @@ function astride(feet, n) {
 	const out = { L: [], R: [] };
 	for (const s of all) {
 		const own = s.sign * (s.x - s.line);
-		const wide = s.sign * (atLeast(own, 0.112, 0.03) - own);
-		const straight = 0.5 * (mean - s.line);
-		out[s.side][s.k] = straight + wide;
-		s.hips = straight + 0.4 * wide;
+		const wide = s.sign * (atLeast(own, WIDE, 0.02) - own);
+		const straight = 0.8 * (mean - s.line);
+		out[s.side][s.k] = straight + wide - mean;
+		s.line += straight - mean;
 	}
-	out.hips = Array.from({ length: n }, (_, i) => {
+	out.line = Array.from({ length: n }, (_, i) => {
 		const q = all.find((s) => s.t > i) ?? all[0];
 		const p = all.at(all.indexOf(q) - 1);
-		return lerp(p.hips, q.hips, ease(wrap(i - p.t) / wrap(q.t - p.t)));
+		return lerp(p.line, q.line, ease(wrap(i - p.t) / wrap(q.t - p.t)));
 	});
 	return out;
 }
@@ -352,7 +404,27 @@ function tread(clip, speed) {
 		feet[side] = { foot, steps, ball };
 	}
 	const apart = astride(feet, n);
-	const out = {};
+	const sway = within(
+		split(
+			frames.map((b) => b.o[B.hips].x),
+			fps,
+		).step,
+		SWAY,
+	);
+	/** Where a leg starts from once the hips are where they should be. */
+	const hipOf = (side, i) => {
+		const b = frames[wrap(i)];
+		return b.at(`thigh_${side}`).add(vec(apart.line[wrap(i)] + sway[wrap(i)] - b.o[B.hips].x, 0, 0));
+	};
+	const reachOf = REST[B.shin_L].length() + REST[B.foot_L].length();
+	/** How far a hip has to come down for its leg to be all but straight. Less than nothing is room to go up. */
+	const short = (side, i, ankle) => {
+		const from = hipOf(side, i);
+		const to = ankle.clone().sub(vec(0, 0, turn(i) * length + (speed * wrap(i)) / fps));
+		const flat = Math.hypot(to.x - from.x, to.z - from.z);
+		return from.y - to.y - Math.sqrt(Math.max(0, (0.985 * reachOf) ** 2 - flat ** 2));
+	};
+	const plans = {};
 	for (const [side, , sign] of SIDES) {
 		const { foot, steps, ball } = feet[side];
 		const rotation = (i) => frames[wrap(i)].R[foot];
@@ -361,7 +433,7 @@ function tread(clip, speed) {
 			const v = vec(0, 0, 1).applyQuaternion(r);
 			return Math.atan2(v.x, v.z);
 		};
-		const planned = steps.map(([a, z], k) => {
+		plans[side] = steps.map(([a, z], k) => {
 			// Flat a little before half way.
 			const mid = Math.round(lerp(a, z, 0.4));
 			const level = pitch(rotation(mid));
@@ -370,18 +442,51 @@ function tread(clip, speed) {
 			const spot = ball(mid).setY(0);
 			spot.x += apart[side][k];
 			const ground = about(Y, way);
-			const at = (i) => {
+			/** How much further the heel comes up than in the capture, from the middle of the step on. */
+			const more = Array.from({ length: z - mid + 1 }, () => 0);
+			const at = (i, extra = more[i - mid] ?? 0) => {
 				const p = pitch(rotation(i)) - level;
 				// Nothing but a real lift of the toe or the heel.
-				const lift = Math.sign(p) * Math.max(0, Math.abs(p) - 0.05);
+				const lift = Math.sign(p) * Math.max(0, Math.abs(p) - 0.05) + extra;
 				const r = ground.clone().multiply(about(vec(1, 0, 0), lift));
 				const back = ankleOver(side, HEEL, vec(), ground).sub(ankleOver(side, BALL, vec(), ground));
 				// The heel's own mark, behind that of the ball.
 				const behind = spot.clone().sub(back);
 				return { r, p: lift >= 0 ? ankleOver(side, BALL, spot, r) : ankleOver(side, HEEL, behind, r), lift };
 			};
-			return { a, z, at };
+			return { a, z, mid, at, more };
 		});
+	}
+	// The hips stand as high as lets the leg in front land all but straight. Lower than that it is a walk with bent knees.
+	const landings = SIDES.flatMap(([side]) =>
+		plans[side].map(({ a, at }) => Math.max(...[0, 1, 2, 3].map((d) => short(side, a + d, at(a + d).p)))),
+	).sort((p, q) => p - q);
+	const level = landings[landings.length >> 1];
+	// The leg behind makes up for that by lifting its heel.
+	for (const [side] of SIDES)
+		for (const { mid, at, more } of plans[side]) {
+			const need = more.map((_, k) => {
+				let e = 0;
+				while (e < 0.6 && short(side, mid + k, at(mid + k, e).p) > level) e += 0.01;
+				return e;
+			});
+			const wide = Math.max(1, Math.round(0.05 * fps));
+			for (let k = 0; k < more.length; k++) {
+				let [sum, all] = [0, 0];
+				for (let d = -2 * wide; d <= 2 * wide; d++) {
+					const w = Math.exp(-0.5 * (d / wide) ** 2);
+					// It goes up and not down again until the foot has left the grass.
+					sum += w * Math.max(...need.slice(0, clamp(k + d + wide, 0, need.length - 1) + 1));
+					all += w;
+				}
+				more[k] = (sum / all) * ease(k / (3 * wide));
+			}
+		}
+	const out = {};
+	for (const [side] of SIDES) {
+		const { foot } = feet[side];
+		const planned = plans[side];
+		const rotation = (i) => frames[wrap(i)].R[foot];
 		out[side] = Array.from({ length: n }, (_, i) => {
 			const own = { p: frames[i].at(`foot_${side}`).add(vec(0, 0, (speed * i) / fps)), r: rotation(i).clone() };
 			for (const by of [-1, 0, 1]) {
@@ -425,11 +530,10 @@ function tread(clip, speed) {
 		for (const [i, o] of out[side].entries()) if (o.air) o.p.x += eased[i] * o.air;
 	}
 	for (const [i, b] of frames.entries()) {
-		b.o[B.hips].x += apart.hips[i];
+		b.o[B.hips].x = apart.line[i] + sway[i];
 		b.solve();
 	}
-	// The hips come down until neither leg is over-stretched.
-	const reachOf = REST[B.shin_L].length() + REST[B.foot_L].length();
+	// They still come down where a leg would be over-stretched.
 	const sink = frames.map((b, i) =>
 		Math.max(
 			0,
@@ -437,14 +541,14 @@ function tread(clip, speed) {
 				const to = out[side][i].p.clone().sub(vec(0, 0, (speed * i) / fps));
 				const from = b.at(`thigh_${side}`);
 				const flat = Math.hypot(to.x - from.x, to.z - from.z);
-				return from.y - to.y - Math.sqrt(Math.max(0, (0.985 * reachOf) ** 2 - flat ** 2));
+				return from.y - to.y - Math.sqrt(Math.max(0, (0.99 * reachOf) ** 2 - flat ** 2)) - level;
 			}),
 		),
 	);
 	const peak = sink.map((_, i) => Math.max(...[-3, -2, -1, 0, 1, 2, 3].map((d) => sink[wrap(i + d)])));
 	const eased = smooth(peak, Math.max(1, Math.round(fps / 15)));
 	clip.each((b, _, i) => {
-		b.o[B.hips].y -= eased[i];
+		b.o[B.hips].y -= level + eased[i];
 		b.solve();
 		for (const [side] of SIDES) {
 			const { p, r, lift } = out[side][i];

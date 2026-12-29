@@ -80,9 +80,17 @@ still photographs, so they show poses and no timing.
 | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | [World Cup Semi Final 2019, cric world](https://www.youtube.com/watch?v=Ie1zCazGD7I)                                             | bat under the arm (0:33), the look aside (0:05), the shake of the head (0:06), swinging the bat (0:03) |
 | [Furious Virat Kohli Hit The Bat On Ground After Getting Out, Cricket Convey](https://www.youtube.com/watch?v=MVTlWlauF4Y)       | `bat_dejected_lash`, `bat_dejected_smash`                                                              |
-| [Muhammad Haris Loses Temper After Dismissal – Breaks Bat in Frustration, Geo News](https://www.youtube.com/watch?v=wWWP7Bv3iT0) | `bat_dejected_rue`, `bat_dejected_smash` (bent over the planted bat)                                   |
+| [Muhammad Haris Loses Temper After Dismissal – Breaks Bat in Frustration, Geo News](https://www.youtube.com/watch?v=wWWP7Bv3iT0) | `bat_dejected_rue`                                                                                     |
 | [Zampa gets run-out, breaks bat, cricket.com.au](https://www.youtube.com/watch?v=dFnxU-KF1Gw) (still only)                       | `bat_dejected_smash`                                                                                   |
-| [Smith beats the turf after getting out, PSL 2026](https://twitter.com/CallMeSheri1_/status/2049498655498096677)                 | `bat_dejected_smash`: hands over the head, the trunk folding flat, how long it stays down              |
+| [Smith beats the turf after getting out, PSL 2026](https://twitter.com/CallMeSheri1_/status/2049498655498096677)                 | `bat_dejected_smash`, toned down: one hand, and without stopping                                       |
+
+### Walking out (watched, not tracked)
+
+The walks in `entrances.mjs` in `tools/players/motion/touch/` were posed and timed by eye from frames of this.
+
+| Title & link                                                                                 | Used for                                                                        |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| [Sehwag's Boxing Day onslaught, From the Vault](https://www.youtube.com/watch?v=U56VKM64KUo) | `bat_enter_whirl`, `bat_enter_glove` and the opening shot `abreast` (0:00-0:06) |
 
 ## Public-domain DVIDS videos (`tools/players/motion/extract.py`, `measure_field.py`, `boundary.py`)
 

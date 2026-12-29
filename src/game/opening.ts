@@ -6,7 +6,7 @@ import type { Actor, Handshake } from "../render/players.ts";
 import { ROPE_X, ROPE_Z } from "../sim/ballistics.ts";
 import type { Match } from "../sim/rules.ts";
 import type { Hud } from "../ui/hud.ts";
-import { type Shot, shots } from "./camera.ts";
+import { lens, type Shot, shots } from "./camera.ts";
 import type { Clock } from "./clock.ts";
 import { huddle } from "./rejoice.ts";
 import { STANCE_Z, type Stage } from "./stage.ts";
@@ -16,7 +16,7 @@ const GROUND = ["sweep", "square", "gantry", "crowd", "screen", "rope", "stumps"
 /** The umpires and the fielding side. */
 const FIELD = ["umpires", "huddle", "captain", "fieldWarmup"] as const;
 /** The opening pair. */
-const BATTERS = ["walk", "behind", "practice", "guard", "batWarmup"] as const;
+const BATTERS = ["walk", "behind", "abreast", "practice", "guard", "batWarmup"] as const;
 export type Scene = (typeof GROUND)[number] | (typeof FIELD)[number] | (typeof BATTERS)[number];
 export const SCENES: readonly Scene[] = [...GROUND, ...FIELD, ...BATTERS];
 export const isScene = (s: string): s is Scene => (SCENES as readonly string[]).includes(s);
@@ -112,7 +112,7 @@ export class Opening {
 		try {
 			for (const [k, scene] of this.plan.entries()) {
 				if (this.d.skipped()) break;
-				let seconds = 4.4;
+				let seconds = scene === "abreast" ? 5.7 : 4.4;
 				if (k === 0) {
 					seconds = 5;
 					hud.lower(batting, venue.name, `${venue.city}. ${maxOvers} overs a side`, [], seconds);
@@ -160,14 +160,16 @@ export class Opening {
 		if (!this.d.skipped()) stage.world.dissolve(DISSOLVE);
 	}
 
-	/** Where people come on to the field: beside one of the big screens, `inside` metres in from the rope. */
-	private gate(inside: number) {
+	/** Where people come on to the field: beside one of the big screens, `inside` metres in from the rope. They head for the
+	 * middle, or `turn` radians to the left of it. */
+	private gate(inside: number, turn = 0) {
 		const a = this.rng.pick([45, 225]) * DEG;
 		const alley = this.d.venue === "gully";
 		const at = alley
 			? { x: 0, z: Math.sin(a) > 0 ? 17 : -17 }
 			: { x: Math.cos(a) * (ROPE_X - inside), z: Math.sin(a) * (ROPE_Z - inside) };
-		const heading = alley ? (at.z > 0 ? Math.PI : 0) : Math.atan2(-Math.cos(a) * ROPE_Z, -Math.sin(a) * ROPE_X);
+		const heading =
+			turn + (alley ? (at.z > 0 ? Math.PI : 0) : Math.atan2(-Math.cos(a) * ROPE_Z, -Math.sin(a) * ROPE_X));
 		const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
 		/** Stand someone `right` of the middle of a picture taken from in front, and `back` towards the boards. */
 		const place = (who: Actor, right: number, back: number) =>
@@ -438,6 +440,61 @@ export class Opening {
 				return { pos, look, fov: 44, stiff: 1e5, handheld: 0.7 };
 			};
 			return this.film(shot, seconds, [near, far]);
+		});
+	}
+	/** Side on, from the field. One swings the bat round at arm's length and strides past the other, who has it under the
+	 * arm and is still busy with a glove. */
+	private abreast(seconds: number) {
+		const { stage } = this.d;
+		const alley = this.d.venue === "gully";
+		return this.batters(async (near, far) => {
+			// The side of them that the camera is on: 1 is their left.
+			const s = this.rng.pick([1, -1]);
+			const { at, heading, place } = this.gate(alley ? 0 : 7, alley ? 0 : -0.95 * s);
+			if (alley) at.x = -1.6 * s * Math.cos(heading);
+			place(near, 0.62 * s, 1.1);
+			place(far, -0.82 * s, 0);
+			near.play("bat_enter_whirl", { fade: 0 });
+			far.play("bat_enter_glove", { fade: 0 });
+			const starts = [near, far].map((a) => [a, a.group.position.x, a.group.position.z] as const);
+			const ahead = v(Math.sin(heading), 0, Math.cos(heading));
+			const pos = v(at.x, 1.7, at.z)
+				.addScaledVector(ahead, alley ? 4.5 : 7)
+				.addScaledVector(v(ahead.z, 0, -ahead.x), (alley ? 6 : 13) * s);
+			stage.world.setFocus(at.x + ahead.x * 4.5, at.z + ahead.z * 4.5, 10);
+			const middle = v();
+			const shot: Shot = (t) => {
+				middle.addVectors(near.group.position, far.group.position).multiplyScalar(0.5);
+				// Close on the two of them, then out to the whole of both.
+				const k = smoothstep(1.2, seconds, t);
+				const look = middle.clone().addScaledVector(ahead, 0.15);
+				look.y = 1.42 - 0.42 * k;
+				return { pos, look, fov: lens(2.7 + 2.1 * k, look.distanceTo(pos)), stiff: 1e5, focus: middle, handheld: 0.5 };
+			};
+			// There is no way round the others in a lane, so there the pair come out before them.
+			const { ballHolder } = stage;
+			const others = alley ? [...stage.fieldingSide, stage.umpires.main, stage.umpires.leg] : [];
+			const were = others.map((a) => a.hidden);
+			for (const a of others) a.hidden = true;
+			if (alley) {
+				stage.ballHolder = undefined;
+				stage.ball.object.visible = false;
+			}
+			const step = (t: number) => {
+				for (const [who, x, z] of starts) {
+					const gone = t * (who.infoOf(who.clip).speed as number);
+					who.group.position.set(x + ahead.x * gone, 0, z + ahead.z * gone);
+				}
+			};
+			try {
+				await this.film(shot, seconds, [], step);
+			} finally {
+				others.forEach((a, k) => {
+					a.hidden = were[k] as boolean;
+				});
+				stage.ballHolder = ballHolder;
+				stage.ball.object.visible = true;
+			}
 		});
 	}
 	/** One plays a shot at nothing from the stance as the other strolls past. */
