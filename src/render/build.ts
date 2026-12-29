@@ -175,8 +175,8 @@ export function heavyBuild(v: THREE.Vector3) {
 	const waist = smoothstep(0.965, 1.16, y) * smoothstep(1.385, 1.168, y);
 	const front = smoothstep(0.93, 1.12, y) * smoothstep(1.41, 1.2, y);
 	const back = smoothstep(1, 1.11, y) * smoothstep(1.32, 1.12, y);
-	v.x += x * body * (0.12 + 0.1 * smoothstep(0.81, 0.99, y) + 0.244 * waist);
-	v.z += body * (z * 0.195 + 0.065 * front * smoothstep(0, 0.13, z) - 0.022 * back * smoothstep(0, -0.085, z));
+	v.x += x * body * (0.1 + 0.08 * smoothstep(0.81, 0.99, y) + 0.09 * waist);
+	v.z += body * (z * 0.195 + 0.05 * front * smoothstep(0, 0.13, z) - 0.022 * back * smoothstep(0, -0.085, z));
 	return v;
 }
 
@@ -191,16 +191,16 @@ function shirt(v: THREE.Vector3) {
 	v.z += z * hem * 0.17;
 	// Bridge the hollow above the waist instead of tracing the waistband
 	// through the stomach. The front falls smoothly into the lower folds.
-	v.z += 0.012 * Math.exp(-(((y - 1.16) / 0.056) ** 2)) * smoothstep(0.08, 0.17, z);
+	v.z += 0.005 * Math.exp(-(((y - 1.16) / 0.056) ** 2)) * smoothstep(0.08, 0.17, z);
 	if (v.y < 1.2) {
 		// Ease the surplus cloth back into the belt. The back has more
 		// to take in, with loose, slightly skewed gathers at the sides.
 		const a = Math.atan2(x, z);
 		const tuck = smoothstep(1.068, 1.003, v.y);
 		const folds = smoothstep(1.19, 1.07, v.y) * smoothstep(1.004, 1.055, v.y) * smoothstep(0.03, 0.13, Math.abs(x));
-		const gather = folds * (0.016 * Math.sin(14 * a + 12 * y) + 0.009 * Math.sin(23 * a - 17 * y));
-		v.x *= 1 + gather - 0.064 * tuck;
-		v.z *= 1 + gather - (0.054 + 0.107 * smoothstep(0, -0.09, z)) * tuck;
+		const gather = folds * (0.004 * Math.sin(9 * a + 12 * y));
+		v.x *= 1 + gather - 0.012 * tuck;
+		v.z *= 1 + gather - (0.02 + 0.05 * smoothstep(0, -0.09, z)) * tuck;
 	}
 	return v;
 }

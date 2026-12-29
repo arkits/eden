@@ -369,7 +369,7 @@ export class PlayerKit {
 				m.color.set(0xc4d7e8);
 				m.vertexColors = true;
 			}
-			m.normalScale.setScalar(shirt ? (classic ? 0.7 : 1.15) : 1.1);
+			m.normalScale.setScalar(1);
 			cloth(m, shirt ? "shirt" : "trousers", this.foldBones, this.folds, wear?.dirt);
 		} else if (n === "M_Headwear" || n === "M_Pads") teamTint(m, new THREE.Color(clothOf(side)), n === "M_Pads");
 		else if (isSkin) {

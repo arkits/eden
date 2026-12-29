@@ -16,7 +16,7 @@ export interface FoldBones {
 /** Cloth lit at a grazing angle picks up a soft edge from the nap of the knit. */
 const NAP = /* glsl */ `
 	float eEdge = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
-	outgoingLight += (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * eEdge * 0.75;
+	outgoingLight += (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * eEdge * 0.3;
 	#include <opaque_fragment>`;
 
 const sampled = "texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0";
@@ -25,12 +25,12 @@ const sampled = "texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0";
  * sky: the inside of a fold is dark. The third part of the normal follows from the other two.
  */
 const FOLDS = /* glsl */ `
-	// From across the ground a pixel takes in a whole crease, and the light and dark sides of it cancel out. Deepen the
-	// folds as they shrink, by the share of the map a pixel covers, so that a shirt still reads as cloth from there.
+	// From across the ground a pixel takes in much of a fold, and the light and dark sides of it cancel out. Deepen the
+	// folds a little as they shrink, by the share of the map a pixel covers.
 	float eFar = smoothstep(0.0013, 0.0055, length(fwidth(vNormalMapUv)));
-	vec2 eTilt = (eNap.xy * 2.0 - 1.0) * (1.0 + 1.1 * eFar);
+	vec2 eTilt = (eNap.xy * 2.0 - 1.0) * (1.0 + 0.4 * eFar);
 	// Light reaches into a fold by bouncing off its sides, so bright cloth keeps its colour there and dark cloth goes dark.
-	float eOpen = mix(0.42, 1.0, smoothstep(0.15 + 0.3 * eFar, 1.0, eNap.z));
+	float eOpen = mix(0.42, 1.0, smoothstep(0.15, 1.0, eNap.z));
 	diffuseColor.rgb *= eOpen / (1.0 - (0.85 - 0.6 * eFar) * diffuseColor.rgb * (1.0 - eOpen));`;
 const FOLD_NORMAL = "vec3(eTilt, sqrt(max(0.05, 1.0 - dot(eTilt, eTilt))))";
 function foldedNormal(expr: string) {
@@ -110,7 +110,8 @@ export function cloth(
 			.replace(
 				"#include <roughnessmap_fragment>",
 				`#include <roughnessmap_fragment>
-				roughnessFactor = clamp(roughnessFactor + eStain * 0.18, 0.0, 1.0);`,
+				// Knitted cotton and polyester are matt. The map only varies it a little from thread to thread.
+				roughnessFactor = clamp(0.94 + (roughnessFactor - 0.73) * 0.4 + eStain * 0.18, 0.0, 1.0);`,
 			)
 			.replace(
 				"#include <normal_fragment_maps>",

@@ -21,6 +21,10 @@ python "$part/measure.py" | tee "$out/measurements.log"
 python "$part/kit.py"
 python "$part/bake.py" 4 arms shirt-rest trousers-rest
 python "$part/bake.py" 3 shirt-raise shirt-twist trousers-bend
+# Keep the maps as baked, so that ironing can be tuned again without another bake.
+mkdir -p "$out/baked"
+cp public/models/players/{kit_shirt_normal,shirt_fold_raise,shirt_fold_twist,kit_trousers_normal,trousers_fold_bend}.webp "$out/baked/"
+python "$part/iron.py"
 node "$part/pack.mjs" | tee "$out/triangles.log"
 node tools/players/install.mjs body
 npx gltf-transform inspect public/models/players/body.glb >"$out/inspect.log"
