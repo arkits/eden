@@ -77,7 +77,7 @@ def envelope(part, y, angle, ease):
 
 
 # Metres the shirt falls below the hip bone.
-LONGER = 0.062
+LONGER = 0.046
 
 
 def shirt(pat):
@@ -95,17 +95,17 @@ def shirt(pat):
         # The body hangs straight from the chest and the shoulder blades, clear
         # of the waist and of the trousers.
         heights = [0.92, 0.97, 1.02, 1.13, 1.21, 1.265, 1.319]
-        ease = np.interp(y, heights, [0.031, 0.030, 0.0245, 0.0225, 0.0185, 0.015, 0.0112])
+        ease = np.interp(y, heights, [0.0165, 0.0170, 0.0220, 0.0290, 0.0225, 0.015, 0.0112])
         if s < 0:
-            loose = np.interp(y, heights, [0.033, 0.033, 0.034, 0.034, 0.0245, 0.0165, 0.0112])
+            loose = np.interp(y, heights, [0.0170, 0.0185, 0.0265, 0.0370, 0.0265, 0.0165, 0.0112])
             ease = mix(ease, loose, fade((1 - abs(r)) / 0.45))
             ease += 0.004 * np.cos(a) * np.exp(-((y - 1.12) / 0.075) ** 2)
         else:
             # Closer in front, where the hands rest and the gloves come past.
-            front = np.interp(y, heights, [0.0205, 0.0185, 0.0138, 0.0135, 0.0142, 0.0145, 0.0112])
+            front = np.interp(y, heights, [0.0150, 0.0150, 0.0135, 0.0135, 0.0142, 0.0145, 0.0112])
             ease = mix(front, ease, fade((abs(r) - 0.72) / 0.28))
         # Less at the side seams, where the arms hang.
-        ease *= 1 - 0.22 * r**4 * fade((y - 0.98) / 0.08)
+        ease *= 1 - 0.12 * r**4 * fade((y - 0.98) / 0.08)
         p = envelope("body", y, s * (np.pi / 2 - a), ease)
         vent = fade((3 - t) / 3) * r**12
         p[..., 2] += s * 0.002 * vent

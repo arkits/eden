@@ -82,7 +82,7 @@ def crease(kind, p):
         # The tail hangs in flutes, deepest at the hem, and the spare length settles in soft folds round the waist.
         a = np.arctan2(x * 0.73, z - 0.015)
         flute = np.sin(5 * a + 0.8 + 7 * (y - 0.95)) + 0.6 * np.sin(9 * a - 1.1 - 11 * (y - 0.95))
-        h = 0.0036 * (flute + 1.1) * fade((1.05 - y) / 0.10) * (1 - 0.45 * fade(np.cos(a) * 1.6))
+        h = 0.0020 * (flute + 1.1) * fade((1.05 - y) / 0.10) * (1 - 0.45 * fade(np.cos(a) * 1.6))
         h += press(np.degrees(a), WAIST, 1, fade((y - 1.01) / 0.03))
     else:
         a = np.degrees(np.arctan2(abs(x) - (0.216 - 0.123 * y), z - 0.014))

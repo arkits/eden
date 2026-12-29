@@ -62,10 +62,11 @@ units, axes, right-handedness and reproducibility. Where the two differ on playe
 T20 kit is a polo shirt that hangs from the shoulders over straight-legged trousers. Measured against the body
 underneath, at rest:
 
-- Shirt: chest ease 6-8 cm round the body, waist 13-15 cm, hem 17-19 cm. It falls from the shoulder blades and does not
-  follow the small of the back. The front stays within 15 mm of the body down to the waistband, as hands and gloves rest
+- Shirt: chest ease 6-8 cm round the body, waist 15-16 cm, hem 10-11 cm. It falls straight from the shoulder blades, does
+  not follow the small of the back and is no wider at the hem than round the chest: with more room there it flares like a
+  frock as soon as the player runs. The front stays within 15 mm of the body down to the waistband, as hands and gloves rest
   there in the clips. Shoulder seam on the shoulder point.
-- The tail is worn out: it ends at about y = 0.92, over the hips, and hangs clear of the trousers all round so that it
+- The tail is worn out: it ends at about y = 0.93, over the hips, and hangs just clear of the trousers all round so that it
   throws a shadow on them. It takes its skin weights from the trousers under it, so it rides up with the thighs.
 - Sleeves: end 5 cm above the elbow, 5-6 cm ease round the biceps. No bell shape.
 - Trousers: straight cut. Thigh ease 12-14 cm, knee and calf 13-14 cm, hem opening 40 cm round, breaking once on the shoe.
@@ -105,6 +106,7 @@ finished pose. No clip needs extra data. `garments/muscle.py` sculpts them; the 
 - `lean_*`, `lap_*`, `sit_*`, `fold_*`: the front of the shirt lying over the lap with both hips bent, instead of sinking into
   it. Each leg carries half of the cloth. `step_*`, `drive_*`, `high_*`: the same over one raised leg, which pulls all of it.
   `garments/lap.py` drapes them over the trousers. Its angles must match `LAP` in `muscle.ts`.
+  They come on between 50 and 78 degrees of hip bend, so that the front hangs in a run.
 - `soft`, `belly`: body fat, fixed for each player. The belly also breathes and bounces.
 - The thigh and forearm twist bones trail the limb by up to about 10 mm, so flesh shakes on a footfall.
 

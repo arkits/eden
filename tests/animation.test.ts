@@ -2607,8 +2607,15 @@ it("lays the shirt front over the lap at every bend of the hips, and shares it b
 	const sum = (on: Record<string, number>, side: string) =>
 		Object.entries(on).reduce((t, [n, v]) => t + (n.endsWith(side) ? v : 0), 0);
 	expect(pose(0, 0)).toEqual({});
+	// In a run the front hangs. Laid over a stride it swings out like a frock.
+	for (const [left, right] of [
+		[45, -10],
+		[42, 25],
+		[-20, 45],
+	] as const)
+		expect(pose(left, right)).toEqual({});
 	// Both legs bent: each has its half, and nothing of the shapes for one leg.
-	for (const bend of [60, 80, 100, 125]) {
+	for (const bend of [80, 100, 125]) {
 		const on = pose(bend, bend);
 		for (const side of ["_L", "_R"]) expect(sum(on, side)).toBeCloseTo(1, 1);
 		expect(Object.keys(on).some((n) => /^(step|drive|high)/.test(n))).toBe(false);
