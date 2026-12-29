@@ -14,8 +14,15 @@ const PATCH = 64;
 const AT = new THREE.Vector2();
 /** Adverts on the rope, by place in boards.webp. */
 const ROPE_ADS = [0, 5, 8, 3, 2, 9, 4, 1];
-/** The sun is far stronger than the lamps. This keeps pale soil from burning out by day. */
-const SUNLIT = 0.84;
+/** The sun is far stronger than the lamps. This keeps pale soil from burning out by day, most of all where it is palest. */
+const SUNLIT: Record<VenueId, number> = {
+	marine: 0.74,
+	shalimar: 0.84,
+	lords: 0.84,
+	mcg: 0.6,
+	gully: 0.84,
+	newlands: 0.84,
+};
 /** Colour of the grass at each ground against the shared mix. */
 const SWARD: Record<Exclude<VenueId, "gully">, [number, number, number]> = {
 	marine: [0.95, 1, 1.02],
@@ -113,7 +120,7 @@ export class Field {
 		this.uniforms.uFloodlit.value = night;
 		this.uniforms.uSward.value.set(...SWARD[venue]);
 		this.uniforms.uStrips.value = STRIPS[venue];
-		this.uniforms.uClay.value.set(`rgb(${SOIL[venue].base.join(",")})`).multiplyScalar(night ? 1 : SUNLIT);
+		this.uniforms.uClay.value.set(`rgb(${SOIL[venue].base.join(",")})`).multiplyScalar(night ? 1 : SUNLIT[venue]);
 		this.uniforms.uWorn.value = wornTexture(quality.anisotropy);
 		this.uniforms.uTread.value = TREAD[venue];
 		this.uniforms.uGrass.value = turf.grass;
@@ -208,7 +215,7 @@ export class Field {
 			polygonOffsetUnits: -2,
 		});
 		mat.normalScale.set(0.8, 0.8);
-		if (!night) mat.color.setScalar(SUNLIT);
+		if (!night) mat.color.setScalar(SUNLIT[venue]);
 		mat.onBeforeCompile = (s) => {
 			s.uniforms.uGrass = { value: turf.grass };
 			s.uniforms.uClay = { value: turf.clay };

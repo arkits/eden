@@ -83,6 +83,8 @@ export function sky(venue: VenueId, night: boolean, sun: THREE.Vector3) {
 					clouds += vec3(1.4,1.08,0.68) * pow(s,12.0) * (1.0-cloud);
 					c = mix(c, clouds, cloud * 0.96);
 					c += vec3(1.0,0.85,0.63) * (pow(s,54.0)*0.68 + pow(s,920.0)*9.0) * (1.0-0.9*cloud);
+					// The day camera is stopped down for the sunlit pitch. The sky, and the shade it lights, keep their brightness.
+					c *= 1.35;
 				#endif
 				gl_FragColor = vec4(c, 1.0);
 			}`,

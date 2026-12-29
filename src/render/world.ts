@@ -38,6 +38,9 @@ const NIGHT_SHADOW: Record<VenueId, { dark: number; blur: number }> = {
 	newlands: { dark: 1, blur: 3.2 },
 };
 
+/** How far a day camera is stopped down: a sunlit pitch is then two thirds of the way to white, and colours stay deep. */
+const DAY_EXPOSURE = 0.56;
+
 /** Broadcast grade. Match cameras are set up neutral, so this only balances the tone curve before it. */
 class BroadcastEffect extends Effect {
 	constructor(night: boolean) {
@@ -137,6 +140,8 @@ export class World {
 		shadowProxies(renderer);
 		softShadowEdges();
 		renderer.toneMapping = THREE.NoToneMapping;
+		// The street lies half in the shade of its houses, so it needs far less.
+		renderer.toneMappingExposure = this.night ? 1 : venue === "gully" ? 0.86 : DAY_EXPOSURE;
 		renderer.info.autoReset = false;
 		this.resolution = new Resolution(Math.min(devicePixelRatio, quality.maxDpr));
 
@@ -243,9 +248,9 @@ export class World {
 			// The sky goes on to the match.
 			studio.remove(dome);
 			discard(studio);
-			// Turf in the shade is about a third as bright as turf in the sun. More light from the sky than this, and
+			// Turf in the shade is less than half as bright as turf in the sun. More light from the sky than this, and
 			// players look flat and seem to float.
-			this.scene.environmentIntensity = 1.08;
+			this.scene.environmentIntensity = 1.2;
 			// Fielders away from the action need shadows too. The larger map keeps them as sharp.
 			const wide = this.quality.name === "high" || this.quality.name === "ultra";
 			if (wide) this.reach = 1.5;
