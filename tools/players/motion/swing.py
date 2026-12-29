@@ -15,7 +15,6 @@ import numpy as np
 import torch
 from scipy.interpolate import BSpline, PchipInterpolator
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
-from scipy.spatial.transform import RotationSpline
 
 import grip
 import shoulder
@@ -26,24 +25,21 @@ from rigmath import BI, BP, HAND, REST, Q, T, ease, mv, slerp, unit
 FILM = json.loads(Path(__file__).with_name("swing.json").read_text())
 BAT = BI["socket_bat"]
 SIDES = dict(L=1, R=-1)
-# Which film a stroke follows, and until when. Cross-bat strokes share the backlift and then reach for the ball in their
+# Which film a stroke follows, and until when. No film shows a scoop or a ramp, which stay as strokes.mjs draws them but
+# for the creases of their sleeves. Cross-bat strokes share the backlift and then reach for the ball in their
 # own way.
 PLAN = {
     "drive_straight": ("front", .12), "drive_cover": ("front", .12), "drive_on": ("front", .12),
-    "loft_straight": ("front", .2), "loft_cover": ("front", .2), "flick": ("front", 0), "slog_mid": ("front", -.06),
+    "loft_straight": ("front", .06), "loft_cover": ("front", .06), "flick": ("front", 0), "slog_mid": ("front", -.06),
     "slog_sweep": ("front", -.06), "sweep": ("front", -.10), "defend_front": ("front", 0), "defend_back": ("block", 1), "cut": ("back", -.08),
     "late_cut": ("back", -.10), "pull": ("back", -.12), "hook": ("back", -.14), "leave": ("back", -.24),
-    "bat_bowled": ("front", .04), "scoop": ("front", -.22), "ramp": ("back", -.30), "reverse_sweep": ("front", -.30),
+    "bat_bowled": ("front", .04), "scoop": None, "ramp": None, "reverse_sweep": ("front", -.30),
     "switch_hit": ("front", -.30),
 }
-# The capture for this one stops the bat upright in front of the face, which no wrist can do. It finishes over the
-# shoulder like the other loft.
-FINISH = {"loft_cover": "loft_straight"}
+# Strokes which finish as another one does.
+FINISH = {}
 # drawn.py asks for more than a wrist can do in these, so the bat need not meet the ball at the angle it had.
-DRAWN = "scoop", "ramp", "reverse_sweep", "switch_hit"
-# How the ramp gets its bat under the ball: seconds before it, where the toe points and which way the blade faces. Out to
-# the off side first and then level in front, so the wrists never have to turn over.
-UNDER = (-.2, ((-.70, .60, .25), (-.40, -.10, -.90))), (-.1, ((-.72, .10, .65), (-.40, .40, -.80)))
+DRAWN = "reverse_sweep", "switch_hit"
 READY = "bat_stance", "bat_trigger"
 MISS = .3  # seconds into bat_bowled when the ball goes past the bat
 # In a straight-bat stroke the blade lags behind the hands, with its face open to the off side: seconds before the ball,
@@ -215,7 +211,7 @@ def swing(r, p, fps, clothes, arms, hands, want, turn, left, meet=None, hit=None
         # Off the ball the bat may take another way, but it has no reason to hurry.
         c["rush"] = k * over(going(P + R[..., 1] * .86), rush).sum() * 3
         if pace is not None:
-            c["pace"] = k * (tt(pace[1:] > 0) * (going(P + R[..., 1] * .86) - tt(pace[1:])) ** 2).sum() * (.7 if loft else .4 if say.startswith("drive_") else 2.5)
+            c["pace"] = k * (tt(pace[1:] > 0) * (going(P + R[..., 1] * .86) - tt(pace[1:])) ** 2).sum() * (.7 if loft else 1 if say.startswith("drive_") else 2.5)
         for i, s in enumerate("LR"):
             H, w, el, e, b, L, h = A[s]
             # An elbow has no reason to go much faster than its hand.
@@ -242,7 +238,7 @@ def swing(r, p, fps, clothes, arms, hands, want, turn, left, meet=None, hit=None
             # Peploe et al. (2014): the front elbow opens 29.7 degrees in the last fifth of a second, and the back one is at 126.3.
             front, back = (torch.arccos((-_un(A[s][2] - sh[s]) * A[s][3]).sum(-1).clamp(-.9999, .9999)) for s in "LR")
             opened = front[hit] - front[hit - round(.2 * fps)]
-            c["loft"] = 60 * (over((opened - np.radians(29.7)).abs(), .1) + over((back[hit] - np.radians(126.3)).abs(), .1))
+            c["loft"] = 300 * (over((opened - np.radians(29.7)).abs(), .1) + over((back[hit] - np.radians(126.3)).abs(), .1))
         q, rad = flesh(R, P, A)
         at, way, on = near
         c["cloth"] = k * (on * torch.relu(rad + .004 - ((q - at) * way).sum(-1)) ** 2).sum() * 900
@@ -321,6 +317,8 @@ def swing(r, p, fps, clothes, arms, hands, want, turn, left, meet=None, hit=None
     plans = [((5, 120, 1), (3, 160, 1), (2, 220, 1)), ((8, 120, .1), (5, 120, .3), (3, 160, 1), (2, 220, 1))]
     if not lead:
         plans += [((5, 120, .1), (3, 160, .3), (2, 260, 1)), ((5, 160, .02), (4, 160, .1), (3, 160, .4), (2, 260, 1))]
+        plans += [((10, 160, .1), (6, 160, .3), (4, 160, .6), (2, 260, 1)), ((6, 200, .3), (3, 200, .6), (2, 260, 1)),
+                  ((8, 160, 1), (4, 200, 1), (2, 260, 1)), ((4, 200, .05), (3, 200, .2), (2, 260, 1))]
     _, c, cur, best = min((solve(x) for x in plans), key=lambda x: x[0])
     side.update(best)
     with torch.no_grad():
@@ -427,12 +425,6 @@ def stroke(name, r, p, info, clothes, lead=None, finish=None, meet=None):
         opened = np.stack([np.cross(lag, z), lag, z], -1)
         want = slerp(want, opened, ease((time + .36) / .1) * (1 - ease((time + .1) / .1)))
         firm = 3 * ease((time + .36) / .1)
-    elif name == "ramp":
-        turns = [want[0], *(np.stack([np.cross(toe, z), toe, z], -1) for toe, z in (unit(np.array(x)) for _, x in UNDER)), want[hit]]
-        way = RotationSpline([time[0], *(x for x, _ in UNDER), 0], Q.from_matrix(np.stack(turns)))
-        want = np.where((time < 0)[:, None, None], way(np.minimum(time, 0)).as_matrix(), want)
-        firm = 5 * ease((time - until) / .1) + 8 * (1 - ease((time - time[0]) / .15))
-        pull = np.maximum(pull, 6 * ease((time - until) / .1))
     turn = .8 + firm * (1 if lead else 1 - ease((time - .03) / .12)) + 4 * late
     if lead:
         # The game mixes these clips, so their bats must agree as they meet the ball.
@@ -488,7 +480,10 @@ def _one(job):
             local[:, b] = (Q.from_matrix(local[0, b]) * Q.from_rotvec(gaussian_filter1d(q, .03 * info["fps"], axis=0))).as_matrix()
     r, p = shoulder.world(local, off)
     clothes = shoulder.cloth(r, p)
-    r, p = ready(name, r, p, info, clothes) if name in READY else stroke(name, r, p, info, clothes, lead, finish, meet)
+    if name in READY:
+        r, p = ready(name, r, p, info, clothes)
+    elif PLAN[name.split("__")[0]]:
+        r, p = stroke(name, r, p, info, clothes, lead, finish, meet)
     shoulder.fold(local, r, p, info["fps"], info["loop"])
     for _ in range(2):
         shoulder.align_creases(local, off, info["fps"])

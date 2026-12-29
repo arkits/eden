@@ -146,9 +146,11 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    positions in [Arms and hands from film](#arms-and-hands-from-film). The body, the feet and the timing stay as they were,
    and the bat still meets the ball at the same point. The eight clips around each stroke follow the middle one, so they
    blend. It takes about ten minutes. Run it once only on the same clips.
-   The scoop, ramp, reverse sweep and switch hit only follow the film out of the backlift. After that the bat goes the way
-   `drawn.py` gave it, as far as the wrists can follow. It meets the ball at the same point, but may lean a little
-   differently. The ramp has its own keys (`UNDER`) for getting the bat under the ball.
+   The reverse sweep and switch hit only follow the film out of the backlift. After that the bat goes the way it was
+   drawn, as far as the wrists can follow. It meets the ball at the same point, but may lean a little differently. The
+   scoop and ramp keep the arms they were drawn with.
+   The drives, lofts, sweeps, scoop, ramp and switch hit are drawn first. See
+   [Attacking strokes from keys](#attacking-strokes-from-keys).
    `python refit.py bowl_spin` then takes the bowler's hand out of the shirt. It works on any finished clip, moves only
    the arms and the bat, and holds them still at every event. Repeat it for a clip that passes through its clothes,
    after `skin.mjs` if the clothes have changed.
@@ -387,7 +389,7 @@ Clearing the clothes says nothing about the head, so check it apart, close up an
   the ball and fingers to the ground. `keep_leg_L/R` come from it.
 - `keep_crouch`: the neck comes forward out of the shoulders and the chin tucks in, with the eyes where they were.
 - `loft_straight` in all its versions, and `scoop`: the left elbow folds under the hands after the ball. It used to go over
-  the head, through the helmet.
+  the head, through the helmet. `strokes.mjs` has since drawn both again, so run it after `necks.mjs`.
 
 A stroke in the game is a blend of versions, with the head turned after the ball, so clean clips are not enough.
 `Arms.clearHelmet` runs on the finished pose of every stroke and of `bat_bowled`, `bat_rehearse` and `bat_stretch`. It
@@ -554,8 +556,28 @@ numbers are rounded.
 - The bat stays up behind the hands, its face open to the off side, until the last tenth of a second.
 - `swing.py` keeps each wrist within about 60 degrees of straight. The capture bent some past 90. The lofts and the
   sweep go further for a few frames after the ball, and the back-foot defence holds the bottom wrist at about 65.
-- After the ball the hands rise along the captured path and the bat may turn to suit the wrists. The capture of the
-  lofted cover drive stopped the bat upright in front of the face, so it finishes over the shoulder like the straight loft.
+- After the ball the hands rise along the path of the clip and the bat may turn to suit the wrists.
+
+### Attacking strokes from keys
+
+`touch/strokes.mjs` draws `drive_cover`, `drive_straight`, `drive_on`, `loft_straight`, `loft_cover`, `sweep`,
+`reverse_sweep`, `switch_hit`, `scoop` and `ramp`. In the bake the front foot landed where it had stood, the arms folded
+across the face within a tenth of a second of the ball, and the finish stood still.
+
+1. `node tools/players/motion/strokes.mjs [clip ...]` draws them and the eight clips round each. It starts from the
+   clips at `BASE`, so it can run again at any time. `QUICK=1` leaves out the eight clips, for a first look.
+2. `node tools/players/install.mjs unpack`, `python swing.py <clip> ...` and `node tools/players/install.mjs anims <clip> ...`
+   settle the elbows and wrists. All ten take about six minutes. Always do this after step 1, never without it.
+3. `node tools/players/motion/clear.mjs <clip> ...` on the drives, with their variants, takes the arms out of the clothes.
+
+- Each plan in `PLANS` holds keys for the feet, hips, trunk, hands, elbows and bat, in seconds. The ball is hit at 0.4 s.
+- The bat goes along a curve through where its toe points. The face turns no more than that needs. A third number in a key
+  rolls it about the handle, in degrees. Without it the blade can come back half a turn from the stance, and the solver
+  then spins it round to get there.
+- `down` is when a sweep turns the bat back to the stance. Too early and the wrists have to flip.
+- The contact points of the variants must stay in order across the lines and heights of the grid, or the blend jumps.
+- `swing.py` can settle on a poor answer after a small change to the keys. Look at the clip in slow motion from the off
+  side and the front each time.
 
 ### Bowling and fielding capture
 

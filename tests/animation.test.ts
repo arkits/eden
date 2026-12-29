@@ -359,7 +359,7 @@ it.each([
 	["fielder", "bowl_fast", 29, "R"],
 	["fielder", "bowl_spin", 36, "R"],
 	["keeper", "keep_rise", 35, "R"],
-	["batter", "drive_straight", 18, "L"],
+	["batter", "drive_straight", 15, "L"],
 	["batter", "bat_spread", 27, "both"],
 	["umpire", "ump_six", 35, "both"],
 	["umpire", "ump_out", 36, "R"],

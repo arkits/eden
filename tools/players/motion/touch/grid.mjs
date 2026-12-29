@@ -15,11 +15,14 @@ const sides = ["L", "R"];
 const FRONT = { foot: "L", other: 0, body: 0.56, sink: [-0.13, 0.07], tilt: 0 };
 const BACK = { foot: "R", other: 0.15, body: 0.4, sink: [-0.11, 0.05], tilt: 0.45 };
 const REACH = {
-	drive_straight: { ...FRONT, go: [0, 0.24], home: [1.35, 1.62] },
-	drive_cover: { ...FRONT, go: [0.1, 0.3], home: [1.25, 1.5] },
+	drive_straight: { ...FRONT, go: [0.05, 0.28], home: [1.5, 1.8] },
+	drive_cover: { ...FRONT, go: [0.05, 0.28], home: [1.5, 1.8] },
+	drive_on: { ...FRONT, go: [0.05, 0.28], home: [1.5, 1.8] },
+	loft_straight: { ...FRONT, go: [0.04, 0.27], home: [1.5, 1.8] },
+	loft_cover: { ...FRONT, go: [0.04, 0.27], home: [1.5, 1.8] },
 	defend_front: { ...FRONT, body: 0.72, go: [0.06, 0.27], home: [1.66, 1.9] },
 	flick: { ...FRONT, go: [0.1, 0.31], home: [1.54, 1.84], tilt: 0.55, ahead: 0.7, sink: [-0.13, 0.12] },
-	sweep: { ...FRONT, go: [0.02, 0.2], home: [1.28, 1.52], sink: [0, 0] },
+	sweep: { ...FRONT, go: [0.03, 0.22], home: [1.4, 1.75], sink: [0, 0] },
 	slog_sweep: { ...FRONT, go: [0.02, 0.2], home: [1.28, 1.52], sink: [0, 0] },
 	slog_mid: { ...FRONT, go: [0.18, 0.36], home: [1.4, 1.64], tilt: 0.3 },
 	pull: { ...BACK, go: [0.03, 0.18], home: [1.5, 1.74], trail: [0.14, 0.31], back: [1.24, 1.5] },
