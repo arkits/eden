@@ -17,7 +17,7 @@ A cricket game for the browser and desktop, presented like a TV broadcast. Pick 
 - Batting on timing and direction, with 19 strokes that depend on the ball you get. On easy, the landing marker turns green when it is time to hit
 - Bowling with a choice of ball, a landing marker and a release meter
 - Powerplays, free hits, bowling limits, reviews with ball tracking and a sound trace, and super overs
-- 172 player animation clips, including 16 ways to celebrate a wicket, reactions to missed chances and a dejected walk back
+- 179 player animation clips, including 16 ways to celebrate a wicket, reactions to missed chances and a dejected walk back
 - TV cameras, slow-motion replays, two commentators and a reacting crowd
 - Every ball you have watched can be replayed from the pause menu or the scorecard, at any speed and from any angle, one at a time or as highlights
 - A career record, 25 achievements, and matches you can leave and pick up later

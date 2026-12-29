@@ -132,11 +132,13 @@ export class Greeting {
 	private t?: number;
 	private from: [Spot, Spot] = [NOWHERE, NOWHERE];
 	private readonly clip: string;
+	private readonly hostClip: string;
 
 	constructor(host: Actor, guest: Walker, clip: string) {
 		this.host = host;
 		this.guest = guest;
 		this.clip = clip;
+		this.hostClip = clip === "hug_lift" ? "celebrate_lift" : clip;
 	}
 
 	get on() {
@@ -172,7 +174,8 @@ export class Greeting {
 		this.stand(left > 0 ? Math.min(1, dt / left) : 1);
 		if (this.t > host.infoOf(clip).duration - 0.3) {
 			this.done = true;
-			for (const a of [host, guest.actor]) if (a.clip === clip) a.carryOn();
+			if (host.clip === this.hostClip) host.carryOn();
+			if (guest.actor.clip === clip) guest.actor.carryOn();
 		}
 	}
 	/** Straight to it, when a cut hides how they got there. */
@@ -187,7 +190,7 @@ export class Greeting {
 		this.t = from;
 		this.from = [{ ...at }, standWith(host, guest.actor, clip, at)];
 		guest.actor.play(clip, { from, fade, travel: false, next: "clap" });
-		if (!this.beside) host.play(clip, { from, fade, travel: false, next: "idle" });
+		if (!this.beside) host.play(this.hostClip, { from, fade, travel: false, next: "idle" });
 		else host.play("clap", { fade: fade && 0.3 });
 	}
 	/** Bring each of them `k` of the way to where the clip has them by now. */
@@ -196,7 +199,7 @@ export class Greeting {
 		[host, guest.actor].forEach((a, i) => {
 			const { x, z, heading } = this.from[i] as Spot;
 			const still = i === 0 && this.beside;
-			const by = still ? NOWHERE : moved(a, clip, heading, this.t as number);
+			const by = still ? NOWHERE : moved(a, i === 0 ? this.hostClip : clip, heading, this.t as number);
 			const p = a.group.position;
 			a.heading += wrapAngle(heading - a.heading) * k;
 			p.x += (x + by.x - p.x) * k;
@@ -235,7 +238,16 @@ export class Rejoicing {
 	private readonly delight: (typeof DELIGHTS)[Delight];
 
 	/** `stood` is everyone else in the middle, first of all whoever they got out. */
-	constructor(rng: Rng, side: Actor[], hero: Actor, bowler: Actor, kind: Joy, delight: Delight, stood: Actor[] = []) {
+	constructor(
+		rng: Rng,
+		side: Actor[],
+		hero: Actor,
+		bowler: Actor,
+		kind: Joy,
+		delight: Delight,
+		stood: Actor[] = [],
+		lift = false,
+	) {
 		this.hero = hero;
 		this.stood = stood;
 		const crowded = delight !== "sendoff" && stood.some((a) => dist2d(a.group.position, hero.group.position) < 3.5);
@@ -276,7 +288,8 @@ export class Rejoicing {
 		mates.slice(0, 2).forEach((a, k) => {
 			// The first is the one the camera cuts to, so both of them have something to do.
 			const ways = GREETINGS[kind].filter((clip) => k || !ONE_SIDED.test(clip));
-			const greeting = new Greeting(hero, walker(a, k), rng.pick(ways));
+			const behind = lift && k === 0;
+			const greeting = new Greeting(hero, walker(a, k), behind ? "hug_lift" : rng.pick(ways));
 			this.fans.push({ greeting, side: right === (k === 0) ? 1 : -1 });
 		});
 		const rest = mates.slice(2);

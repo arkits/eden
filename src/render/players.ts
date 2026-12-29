@@ -1175,7 +1175,7 @@ export class Actor {
 		rootAt(info, from, this.lastRoot, this.blend);
 		// Diving and sliding accumulate grass & clay stains on the kit.
 		if (/^(dive_|rope_dive|catch_prone_hold)$/.test(name)) this.soil(0.36);
-		else if (/^catch_slip_[LR]$/.test(name)) this.soil(0.3);
+		else if (/^(catch_slip_[LR]|catch_roll)$/.test(name)) this.soil(0.3);
 		else if (/^(slide_stop|bat_slide|keep_take_[LR])$/.test(name)) this.soil(0.28);
 		return this;
 	}
@@ -1803,7 +1803,7 @@ export class Actor {
 		if (
 			watch &&
 			(this.costume !== "umpire" || this.clip === "ump_idle" || this.options.focus) &&
-			!/hands_on_head|disappoint|bat_dejected|huddle|slide|dive|keep_take_|celebrate_|bat_(roar|leap|pump|spread|drop|sword|listen|gloves|helmet|look|rehearse|run_in|turn)|high_five|handshake|hug|back_pat|kneel|point_send|fist_small|keep_rise|lie_|clap|catch_(leap|scoop|prone|slip)|bowl_wipe|bat_(stretch|twist)|field_(shoulder|crouch)|talk/.test(
+			!/hands_on_head|disappoint|bat_dejected|bat_frustrated|bat_century|huddle|slide|dive|keep_take_|celebrate_|bat_(roar|leap|pump|spread|drop|sword|listen|gloves|helmet|look|rehearse|run_in|turn)|high_five|handshake|hug|back_pat|kneel|point_send|fist_small|keep_rise|lie_|clap|catch_(leap|scoop|prone|slip|roll)|bowl_wipe|bat_(stretch|twist)|field_(shoulder|crouch)|talk/.test(
 				this.clip,
 			)
 		) {
@@ -1905,12 +1905,13 @@ export class Actor {
 		const fatigue = this.sweat;
 		this.flinchLevel = Math.max(0, this.flinchLevel - dt * 1.8);
 		const strain =
-			/^(appeal|bowl_(fast|sling|medium|spin|offspin|legspin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_(take|leg)_|catch_(leap|scoop|prone|slip)|rope_|throw|gather|slide|sprint|scoop|ramp|reverse|switch|bat_(run|slide|turn))/;
-		const focused = BOWLS.test(clip) || /^(bat_stance|bat_trigger|bowl_run|keep_crouch)$/.test(clip);
+			/^(appeal|bowl_(fast|sling|medium|spin|offspin|legspin)|drive|cut|pull|hook|loft|slog|sweep|dive|keep_(take|leg)_|catch_(leap|scoop|prone|slip|roll)|rope_|throw|gather|slide|sprint|scoop|ramp|reverse|switch|bat_(run|slide|turn))/;
+		const focused =
+			clip === "bowl_stare" || BOWLS.test(clip) || /^(bat_stance|bat_trigger|bowl_run|keep_crouch)$/.test(clip);
 		const breathMouth = fatigue > 0.3 ? (0.04 + 0.08 * Math.max(0, Math.sin(this.life * 3.0))) * fatigue : 0;
 		const want = {
 			smile:
-				/celebrate_(run|fist|jump|wave|v)|high_five|handshake|hug|back_pat|fist_small|keep_rise|lie_|bat_(fifty|leap|punch|sword)|clap|idle_3|huddle/.test(
+				/celebrate_(run|fist|jump|wave|v|lift)|high_five|handshake|hug|back_pat|fist_small|keep_rise|lie_|bat_(fifty|leap|punch|sword|century)|clap|idle_3|huddle/.test(
 					clip,
 				)
 					? 0.85
@@ -1925,7 +1926,7 @@ export class Actor {
 			effort: clamp(
 				(strain.test(clip) || /celebrate_(roar|palms|double)|kneel_roar|bat_(roar|pump|spread)/.test(clip)
 					? 0.7
-					: /disappoint|bat_bowled|hands_on_head|^drop/.test(clip)
+					: /disappoint|bat_bowled|bat_frustrated|hands_on_head|^drop/.test(clip)
 						? 0.55
 						: focused
 							? 0.22

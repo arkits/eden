@@ -86,7 +86,7 @@ function mindRope(ropeGap: Play["rope"]["gap"], v: THREE.Vector3, at: THREE.Vect
 }
 
 /** Clips that end up on the grass, so getting out of them takes a while. */
-export const DOWN = /dive|keep_take_|slide|catch_(leap|scoop|prone|slip)|lie_/;
+export const DOWN = /dive|keep_take_|slide|catch_(leap|scoop|prone|slip|roll)|lie_/;
 /** How far round from the way they face a dive goes, in radians: ASIDE in tools/players/motion/touch/dives.mjs. */
 export const ASIDE = 1.12;
 /** What they do once a catch is safe, from `at` seconds into the clip that took it. */
@@ -321,10 +321,14 @@ export class LivePlay {
 			const s = this.state(e.fielder);
 			this.inHand = s;
 			// Down with a catch: stay there and show everyone the ball. It is the same dive as far as this.
-			if (e.type === "catch" && s.act?.clip === "dive_R" && s.actor.clip === "dive_R") {
-				s.act.clip = "catch_prone_hold";
-				const { point, grab } = s.act;
-				s.actor.play("catch_prone_hold", { from: s.actor.time, fade: 0.1, travel: false, receive: { point, grab } });
+			if (e.type === "catch" && s.act && s.actor.clip === s.act.clip) {
+				const { clip, point, grab } = s.act;
+				// Only roll once the catch sticks. A spill needs the normal recovery.
+				const roll = clip === "catch_chest" && /slip|gully/i.test(s.f.home.name) && this.play.rope !== ALLEY;
+				if (roll || clip === "dive_R") {
+					s.act.clip = roll ? "catch_roll" : "catch_prone_hold";
+					s.actor.play(s.act.clip, { from: s.actor.time, fade: 0.1, travel: false, receive: { point, grab } });
+				}
 			}
 		} else if (e.type === "lob") {
 			// Up it goes with both hands after it, while the feet run on over the rope.

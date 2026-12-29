@@ -620,6 +620,18 @@ The game loads only the packed clips and their motion tables.
   The questioning spread (2:25–2:27) and the slip fielder looking up before lifting both arms (6:11–6:13)
   give the bowler and close fielders different reactions when the ball beats the bat or a catch goes down.
   A new fielding assignment takes priority. The step, timing and return to idle are keyed for the game.
+- Run `node tools/players/motion/match.mjs` after the catches, running grips and celebrations, then
+  `node tools/players/motion/clear.mjs bowl_stare`. Six actions take seven clips because the lift needs two people.
+  The [day two highlights](https://www.youtube.com/watch?v=4nWUH2qji74) show the embrace from behind at 0:51
+  and the keeper springing up with both gloves at 7:17. In Eden the first teammate lifts the catcher on a big wicket.
+  The keeper jumps on a caught-behind appeal if still on their feet. Other appeals keep the standing action.
+  On [day three](https://www.youtube.com/watch?v=Ig0sZHlx0Uc), watch the catch at 5:43 and its replay at 5:55.
+  A slip or gully fielder with room behind them rolls only once a chest catch sticks. The one-knee display borrows
+  the shoulder roll from `catch_leap` and the rise from `kneel_roar`.
+  At 6:53 the batter carries the blade up while running through for a hundred. The milestone shot repeats the
+  last strides from `bat_run_in` at the correct end, keeping the original grounding event. Boundaries still use
+  the standing salutes. The bowler's stare on a play and miss and the batter bending over the bat after a costly
+  dismissal are original gestures. The latter plays for a score of at least 40 or in the last 12 balls of a chase.
 - `src/game/rejoice.ts` moves the fielding side after a wicket and at the end of a match. Two team-mates meet the hero one
   after the other, a pair meets behind, and the rest gather or clap from where they are.
   How much the wicket matters picks both what the hero does and how people greet: a pat on the back for a tail-ender, a hug

@@ -2220,7 +2220,7 @@ it.each(["catch_low", "catch_waist", "catch_chest", "catch_high", "catch_run", "
 	},
 );
 
-it.each(["catch_leap", "catch_scoop", "catch_prone_hold"])("keeps %s above the turf", (name) => {
+it.each(["catch_leap", "catch_scoop", "catch_prone_hold", "catch_roll"])("keeps %s above the turf", (name) => {
 	const { frame, point } = recorded(name);
 	const parts = { head: 0.08, neck: 0.05, hips: 0.09, forearm_L: 0.025, forearm_R: 0.025, hand_L: 0.02, hand_R: 0.02 };
 	for (let i = 0; i < info[name].rootMotion.length; i++) {
@@ -3709,7 +3709,7 @@ it.each(["R", "L"])("keeps the arms out of the batter's helmet and neck in every
 	expect(bad).toEqual([]);
 });
 
-it.each(["bat_rehearse", "bat_stretch", "bat_bowled"])(
+it.each(["bat_rehearse", "bat_stretch", "bat_bowled", "bat_century", "bat_frustrated"])(
 	"keeps the arms out of the batter's helmet between balls in %s",
 	(name) => {
 		const a = actor("batter", players[0]);
@@ -3724,7 +3724,7 @@ it.each(["bat_rehearse", "bat_stretch", "bat_bowled"])(
 	},
 );
 
-it.each(["keep_crouch", "keep_take", "keep_leg_L", "keep_leg_R"])(
+it.each(["keep_crouch", "keep_take", "keep_leg_L", "keep_leg_R", "appeal_jump"])(
 	"carries the keeper's head on a natural neck in %s",
 	(name) => {
 		const a = actor("keeper", players[1]);
@@ -3774,7 +3774,11 @@ it("keeps the arms off the head and the neck in pick-ups, throws and field react
 	const pose = (a as unknown as { pose: Parameters<Arms["inHelmet"]>[0] }).pose;
 	const bad: string[] = [];
 	for (const name of Object.keys(info)) {
-		if (!/^(pickup|slide_stop|throw|toss|gather)_?/.test(name) && !fieldReactions.includes(name)) continue;
+		if (
+			!/^(pickup|slide_stop|throw|toss|gather)_?/.test(name) &&
+			![...fieldReactions, "appeal_jump", "bowl_stare", "celebrate_lift", "hug_lift", "catch_roll"].includes(name)
+		)
+			continue;
 		a.play(name, { fade: 0, travel: false });
 		let deep = 0;
 		for (let t = 0; t < info[name].duration; t += 1 / 60) {
@@ -3785,4 +3789,81 @@ it("keeps the arms off the head and the neck in pick-ups, throws and field react
 		if (deep > GRAZE) bad.push(`${name}: ${(deep * 1000).toFixed(0)} mm`);
 	}
 	expect(bad).toEqual([]);
+});
+
+it("takes off with both gloves up and lands back at the stumps", () => {
+	const { frame, point } = recorded("appeal_jump");
+	frame(0);
+	expect(point("hips").y).toBeLessThan(0.65);
+	for (const side of ["L", "R"]) {
+		frame(15);
+		expect(point(`foot_${side}`).y).toBeGreaterThan(0.4);
+		expect(point(`hand_${side}`).y).toBeGreaterThan(point("head").y + 0.12);
+		frame(32);
+		expect(point(`foot_${side}`).y).toBeLessThan(0.13);
+	}
+});
+
+it("keeps the take, rolls over the shoulder and shows the ball from one knee", () => {
+	const roll = recorded("catch_roll");
+	const take = recorded("catch_chest");
+	for (let i = 0; i <= 18; i++) {
+		roll.frame(i);
+		take.frame(i);
+		for (const side of ["L", "R"])
+			expect(roll.point(`hand_${side}`).distanceTo(take.point(`hand_${side}`))).toBeLessThan(0.001);
+	}
+	roll.frame(50);
+	expect(roll.point("hips").y).toBeGreaterThan(roll.point("head").y);
+	roll.frame(90);
+	expect(roll.point("shin_R").y).toBeLessThan(0.1);
+	expect(roll.point("shin_L").y).toBeGreaterThan(0.35);
+	expect(roll.point("socket_ball").y).toBeGreaterThan(roll.point("head").y + 0.25);
+	roll.frame(122);
+	expect(roll.point("hips").y).toBeGreaterThan(0.9);
+});
+
+it("grounds the century run before lifting the bat on the last strides", () => {
+	const { frame, point } = recorded("bat_century");
+	const toe = () => point("socket_bat", new THREE.Vector3(0, 0.86, 0));
+	frame(Math.round(info.bat_century.events.ground * 30));
+	expect(toe().y).toBeLessThan(0.09);
+	const crease = toe().z;
+	frame(42);
+	expect(toe().y).toBeGreaterThan(point("head").y);
+	const moving = point("hips").z;
+	frame(60);
+	expect(point("hips").z).toBeGreaterThan(moving + 0.23);
+	expect(point("hips").z).toBeGreaterThan(crease);
+	expect(toe().y).toBeGreaterThan(2.1);
+});
+
+it("bows over a planted bat and straightens up again", () => {
+	const { frame, point } = recorded("bat_frustrated");
+	const toe = () => point("socket_bat", new THREE.Vector3(0, 0.86, 0));
+	frame(18);
+	const mark = toe();
+	expect(mark.y).toBeLessThan(0.04);
+	const grip = () => point("hand_R").distanceTo(point("hand_L"));
+	const gap = grip();
+	for (let i = 0; i < info.bat_frustrated.rootMotion.length; i++) {
+		frame(i);
+		expect(Math.abs(grip() - gap)).toBeLessThan(0.004);
+		if (i >= 17 && i <= 40) expect(toe().distanceTo(mark)).toBeLessThan(0.006);
+	}
+	frame(28);
+	const low = point("head").y;
+	frame(57);
+	expect(point("head").y - low).toBeGreaterThan(0.36);
+});
+
+it("leans into a stare without turning away from the striker", () => {
+	const { frame, point } = recorded("bowl_stare");
+	frame(0);
+	const start = point("head");
+	for (let i = 16; i <= 46; i++) {
+		frame(i);
+		expect(point("head").z - start.z).toBeGreaterThan(0.1);
+		expect(point("head", new THREE.Vector3(0, 0, 1)).z - point("head").z).toBeGreaterThan(0.98);
+	}
 });

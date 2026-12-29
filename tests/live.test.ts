@@ -414,3 +414,44 @@ test("both sides shake hands when it is over, and the winners move along the lin
 	expect(gaps.length).toBe(22);
 	for (const gap of gaps) expect(gap).toBeLessThan(0.16);
 });
+
+test("the first team-mate lifts the catcher from behind and lowers them before letting go", () => {
+	const hero = actor("fielder", players[0]);
+	const mate = actor("fielder", bowler);
+	hero.place(1, 2, 0);
+	mate.place(1, -8, 0);
+	const party = new Rejoicing(new Rng(12), [hero, mate], hero, mate, "sprint", "fist", [], true);
+	const tick = () => {
+		party.step(1 / 60);
+		for (const a of [hero, mate]) {
+			a.update(1 / 60);
+			a.group.updateMatrixWorld(true);
+		}
+	};
+	for (let i = 0; i < 120 && !party.readyToMeet; i++) tick();
+	party.cut(hero);
+	expect(hero.clip).toBe("celebrate_lift");
+	expect(mate.clip).toBe("hug_lift");
+	const point = (a: Actor, name: string) =>
+		(a.group.getObjectByName(name) as THREE.Object3D).getWorldPosition(new THREE.Vector3());
+	let high = 0;
+	for (let i = 0; i < 100; i++) {
+		tick();
+		expect(hero.time).toBeCloseTo(mate.time);
+		if (hero.time < 0.73 || hero.time > 1.85) continue;
+		const behind = mate.group.position
+			.clone()
+			.sub(hero.group.position)
+			.applyAxisAngle(new THREE.Vector3(0, 1, 0), -hero.heading);
+		expect(behind.z).toBeLessThan(-0.25);
+		expect(Math.abs(behind.x)).toBeLessThan(0.01);
+		for (const side of ["L", "R"]) {
+			const hand = point(mate, `middle_01_${side}`);
+			expect(hand.distanceTo(point(hero, "hips"))).toBeLessThan(0.25);
+			expect(point(mate, `foot_${side}`).y).toBeLessThan(0.14);
+		}
+		high = Math.max(high, Math.min(point(hero, "foot_L").y, point(hero, "foot_R").y));
+	}
+	expect(high).toBeGreaterThan(0.29);
+	expect(point(hero, "foot_R").y).toBeLessThan(0.14);
+});

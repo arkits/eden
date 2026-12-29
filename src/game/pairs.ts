@@ -35,7 +35,7 @@ export function standFor(a: Actor, clip: string, heading: number, { x, z }: { x:
 export function standWith(host: Actor, guest: Actor, clip: string, { x, z, heading }: Spot): Spot {
 	const [left, ahead] = host.infoOf(clip).pair as [number, number, number];
 	const touch = touchOf(host, clip);
-	if (ONE_SIDED.test(clip)) {
+	if (ONE_SIDED.test(clip) || clip === "hug_lift") {
 		const to = moved(guest, clip, heading, touch).add(local(guest, clip, heading, left, ahead));
 		return { x: x - to.x, z: z - to.z, heading };
 	}

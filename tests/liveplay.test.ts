@@ -405,3 +405,17 @@ test("those right by the bat turn away from a ball hit hard past them, unless th
 	expect(seen(30, -9).ducked).toEqual(["Silly point"]);
 	expect(seen(0, 26).ducked).toEqual([]);
 });
+
+test("a clean chest-high chance in the cordon carries on into a roll", () => {
+	const { play, all }: { play: Play; all: Record<string, Puppet> } = watch(
+		{ x: 13.983, y: 5.216, z: 12.213 },
+		1,
+		() => {},
+		undefined,
+		"slipCordon",
+	);
+	expect(play.caught?.home.name).toBe("Gully");
+	const catcher = all[play.caught?.player.id ?? ""];
+	expect(catcher.played.has("catch_chest")).toBe(true);
+	expect(catcher.clip).toBe("catch_roll");
+});

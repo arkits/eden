@@ -70,34 +70,36 @@ Clips (exact names):
   `switch_hit` (jumps round first), `defend_front`, `defend_back`, `late_cut`, `leave`, `bat_run` (loop, sprint carrying bat),
   `bat_slide` (reaches bat in), `bat_run_in` (low at full stretch, bat slid over the crease), `bat_turn` (low half turn
   for the next run, `rootRotation`), `bat_backup` (non-striker leans out with the bat grounded, then walks), `bat_idle` (loop, relaxed, both gloves on the handle, back of the bat to the front),
-  `bat_fifty` (raises bat), `bat_roar`, `bat_leap` (unused), `bat_pump` (fist pump), `bat_walk` (loop),
+  `bat_century` (runs home and salutes), `bat_frustrated` (bows over the handle), `bat_fifty` (raises bat), `bat_roar`, `bat_leap` (unused), `bat_pump` (fist pump), `bat_walk` (loop),
   `bat_punch` (glove punch with the other batter, `touch` + `touchPoint`), `bat_dejected` (loop, walks off head down), `bat_bowled` (looks back).
-  The three clips between the wickets have a `ground` event and `groundPoint`, the toe of the bat on the grass.
+  The three clips between the wickets and `bat_century` have a `ground` event and `groundPoint`, the toe of the bat on the grass.
   Every shot has a `contact` event and `contactPoint`, contact 0.30-0.45 s after the clip starts.
 - Bowling: `bowl_run` (loop, run-up, 5.5 m/s, ball in hand), `bowl_fast` (gather, bound, front-foot
   landing, release, follow-through; `release` event + `releasePoint`), `bowl_spin` (short approach
-  included; same events), `bowl_follow_idle`. `bowl_medium`, `bowl_sling`, `bowl_offspin` and `bowl_legspin` have the same events.
+  included; same events), `bowl_follow_idle`, `bowl_stare` (after a play and miss). `bowl_medium`, `bowl_sling`, `bowl_offspin` and `bowl_legspin` have the same events.
 - Fielding: `idle` (loop), `ready` (loop, walks in and crouches, hands on or near knees), `walk`, `jog`,
   `sprint` (loops; add `"speed"` m/s to JSON), `pickup_run` (`grab`), `pickup_still` (`grab`), `throw_over`
   (`release` + `releasePoint`), `throw_under` and `throw_turn` (same), `toss_under` (same, a lob back to the bowler), `dive_L`, `dive_R` (`grab`, rootMotion),
   `slide_stop` (`grab`), `catch_high` (`grab`, overhead reverse cup), `catch_chest`, `catch_waist` and `catch_low` (`grab`), `catch_run`
-  (`grab`), `drop_catch` (goes down after a ball that popped out), `drop` (fumble). At the rope: `catch_leap_back` (`grab` in the air, lands on the back), `rope_parry` (`touch`,
+  (`grab`), `catch_roll` (chest catch into a shoulder roll, `grab`), `drop_catch` (goes down after a ball that popped out), `drop` (fumble). At the rope: `catch_leap_back` (`grab` in the air, lands on the back), `rope_parry` (`touch`,
   one hand taps the ball back in), `rope_dive` (full length and beaten). `gather_*` joins a pick-up to a throw (`grab`, `into`). `lie_ball_up` shows the ball from the ground after a dive.
 - Keeper: `keep_crouch` (loop), `keep_take` (`grab`), `keep_take_L`, `keep_take_R` (diving, `grab`),
-  `keep_stump` (`break`), `keep_rise` (out of the crouch with the ball held up).
+  `appeal_jump` (caught behind), `keep_stump` (`break`), `keep_rise` (out of the crouch with the ball held up).
 - Reactions: `appeal`, `celebrate_fist`, `celebrate_jump`, `celebrate_run` (loop, arms wide),
   `celebrate_double` (both fists in), `celebrate_raise` (one fist up), `celebrate_cross` (across the chest),
   `clap` (loop), `disappoint`, `disappoint_spread`, `disappoint_reach`, `hands_on_head`, `huddle` (loop), `kneel_roar`, `point_send_off`, `fist_small` (for a routine wicket).
-- Two people: `high_five`, `handshake`, `hug_front`, `hug_side`, `back_pat`. See below.
+- Two people: `high_five`, `handshake`, `hug_front`, `hug_side`, `back_pat`, `hug_lift` with `celebrate_lift`. See below.
 - Umpire: `ump_idle` (loop), `ump_notout`, `ump_out`, `ump_four`, `ump_six`, `ump_wide`, `ump_noball`, `ump_bye`,
   `ump_tv` (draws the box).
 
 Each `grab` clip also has `grabPoint` in root space.
 
-Clips for two people have a `touch` event, `touchPoint` (the right palm) and `pair`: where the other person's root is at
+Palm-to-palm clips have a `touch` event, `touchPoint` (the right palm) and `pair`: where the other person's root is at
 `touch`, seen from this one's root and heading, as `[metres to the left, metres in front, degrees turned to the left]`.
 For `high_five`, `handshake` and `hug_front` both play the same clip and start it together. They step in first, so
 start each one back by its own `rootMotion` at `touch`. For `hug_side` and `back_pat` the other one stands still, to the right.
+For `hug_lift` the guest stands behind the catcher, facing the same way. The guest supplies `pair` and `touch`,
+and the catcher plays `celebrate_lift` on the same clock. The arms wrap around the waist.
 
 ## Stadiums: `public/models/stadiums/<id>/`
 

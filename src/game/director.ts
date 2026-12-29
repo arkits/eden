@@ -654,6 +654,14 @@ export class Director {
 			captain: this.captain(s),
 			crowd: undefined,
 		}[who];
+		// Hold the striker in the bowler's gaze for the length of this cut.
+		if (after === "beaten" && who === "bowler") {
+			const b = s.bowlerActor;
+			const focus = s.batActor.headPosition();
+			// An unsuccessful appeal may have left them facing the umpire.
+			b.heading = Math.atan2(focus.x - b.position.x, focus.z - b.position.z);
+			b.play("bowl_stare", { fade: 0.2, travel: false, focus, next: "bowl_follow_idle" });
+		}
 		// After a ball that beat the bat they are still taking it in.
 		const busy = after === "beaten" || actor === s.keeper ? undefined : pickBusy(this.dice, who);
 		if (busy && actor) {
@@ -2265,7 +2273,7 @@ export class Director {
 		drawScreens(this.stage, this.match, { text: text.toUpperCase(), color, ink: "#ffffff" });
 	}
 	/** The keeper goes up, and those around the bat with them. */
-	private async appeal(s: BallScene) {
+	private async appeal(s: BallScene, edge = false) {
 		const { stage, clock } = this;
 		const focus = stage.umpires.main.headPosition();
 		this.audio.sfx("appeal", 1);
@@ -2283,7 +2291,8 @@ export class Director {
 			for (let i = calls.length - 1; i >= 0; i--) {
 				const { actor, delay, speed } = calls[i];
 				if (elapsed < delay) continue;
-				actor.play("appeal", { fade: 0.22, speed, focus });
+				const jump = edge && actor === s.keeper;
+				actor.play(jump ? "appeal_jump" : "appeal", { fade: jump ? 0.13 : 0.22, speed, focus });
 				calls.splice(i, 1);
 			}
 			return elapsed >= 0.5;
@@ -2635,7 +2644,7 @@ export class Director {
 		const { stage, clock, rng, audio } = this;
 		const ump = stage.umpires.main;
 		s.bowlerActor.play("appeal_turn", { fade: 0.16, focus: ump.headPosition() });
-		await this.appeal(s);
+		await this.appeal(s, a.kind === "behind");
 		stage.camera.cut(this.closeUp(s.bowlerActor, { span: 2.7, angle: 0.3, drop: 0.6, heading: Math.PI }));
 		await clock.wait(1.3);
 		const given = rng.chance(a.given);
@@ -3015,7 +3024,7 @@ export class Director {
 			if (when === "won" && (r.extra || !r.boundary)) await this.victory(s);
 		}
 		// Run out going for another, the batter has already walked off.
-		if (out.milestone && !strikerCard.out) await this.milestone(s, strikerCard, out.milestone);
+		if (out.milestone && !strikerCard.out) await this.milestone(s, strikerCard, out.milestone, r);
 		if (out.hatTrick) {
 			hud.event("Hat-trick", s.bowler.name, "out");
 			audio.sfx("roar", 1);
@@ -3323,7 +3332,8 @@ export class Director {
 		// A send-off is given from the other end, not into somebody's face.
 		const apart = hero === s.bowlerActor && hero.group.position.distanceTo(gone.group.position) > 5;
 		this.delighted = delight(this.dice, kind, this.delighted, { sendoff: apart, holding: stage.ballHolder === hero });
-		const party = new Rejoicing(this.dice, stage.fieldingSide, hero, s.bowlerActor, kind, this.delighted, stood);
+		const lift = how === "caught" && hero !== s.bowlerActor && kind === "sprint" && stage.ballHolder === hero;
+		const party = new Rejoicing(this.dice, stage.fieldingSide, hero, s.bowlerActor, kind, this.delighted, stood, lift);
 		const { away } = party;
 		// If the scene is skipped before this has taken a step, the next ball must not find it still going.
 		let settled = false;
@@ -3344,13 +3354,18 @@ export class Director {
 		);
 		await this.beat(2.1);
 		if (!party.readyToMeet) await this.until(() => over() || party.readyToMeet);
-		party.cut(s.bowlerActor);
-		stage.camera.cut(this.closeUp(s.bowlerActor, { span: 1.8, angle: 0.3 }));
-		await this.beat(1.3);
+		const meeting = lift ? hero : s.bowlerActor;
+		party.cut(meeting);
+		stage.camera.cut(this.closeUp(meeting, lift ? { span: 3, angle: 0.94, drop: 0.53 } : { span: 1.8, angle: 0.3 }));
+		await this.beat(lift ? 1.7 : 1.3);
 		stage.camera.cut(this.crowdShot());
 		await this.beat(1.4);
-		// The focus runs on to the crowd as the wipe comes in.
-		stage.camera.cut(shots.pullFocus(this.closeUp(gone, { span: 1.5, angle: 0.35 }), 1.25));
+		// A set batter or a late chase wicket. Pause the walk for a moment
+		// as the focus shifts to the crowd, then pick it up after the replay.
+		const costly = card.runs >= 40 || (s.i.target !== undefined && m.ballsLeft <= 12);
+		if (costly && !this.skipped) gone.play("bat_frustrated", { fade: 0, travel: false });
+		const framing = costly ? { span: 2.35, angle: 0.65, drop: 0.42 } : { span: 1.5, angle: 0.35 };
+		stage.camera.cut(shots.pullFocus(this.closeUp(gone, framing), 1.25));
 		this.lastCut = "striker";
 		await this.beat(1.5);
 
@@ -3481,17 +3496,30 @@ export class Director {
 			.catch(() => {});
 	}
 
-	private async milestone(s: BallScene, card: BatterCard, n: 50 | 100) {
+	private async milestone(s: BallScene, card: BatterCard, n: 50 | 100, result: BallResult) {
 		const { stage, hud, audio } = this;
 		hud.skippable(true);
 		const a = s.batActor;
-		a.place(0.6, 6, Math.PI);
-		const salute = this.dice.chance(n === 100 ? 0.6 : 0.3) ? "bat_sword" : "bat_fifty";
+		const running = n === 100 && !result.boundary && !result.overthrow && !result.wicket && result.runs > 0;
+		const salute = running ? "bat_century" : this.dice.chance(n === 100 ? 0.6 : 0.3) ? "bat_sword" : "bat_fifty";
+		if (running) {
+			// Re-stage the final few metres at the end the striker ran to.
+			const end = result.runs % 2 ? -1 : 1;
+			const info = a.infoOf(salute);
+			const reach = rootAt(info, info.events.ground).z + (info.groundPoint as [number, number, number])[2];
+			a.place(0.95 * s.side, end * (CREASE_Z - reach * a.width), end > 0 ? 0 : Math.PI);
+		} else a.place(0.6, 6, Math.PI);
 		a.play(salute, { fade: 0, next: "bat_idle" });
 		audio.say(n === 50 ? "fifty" : "hundred", 3);
 		audio.sfx("applause", 1);
 		this.cheer(s.i.batting, 6);
-		stage.camera.cut(this.closeUp(a, { span: 2.6, angle: salute === "bat_sword" ? 0.32 * s.side : 0.3, drop: 0.2 }));
+		stage.camera.cut(
+			this.closeUp(a, {
+				span: running ? 3.1 : 2.6,
+				angle: running ? 0.78 * s.side : salute === "bat_sword" ? 0.32 * s.side : 0.3,
+				drop: running ? 0.38 : 0.2,
+			}),
+		);
 		hud.batterCard(s.i.batting, card, 4.4);
 		hud.wagon(s.i.batting, card, 4.4);
 		await this.beat(4.2);
