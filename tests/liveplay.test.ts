@@ -138,6 +138,20 @@ const spray = (rng: Rng, fast: [number, number], up: [number, number]) => {
 	return { x: Math.sin(a) * v, y: rng.range(...up), z: Math.cos(a) * v };
 };
 
+test("fielders react in succession to a drop and still play the ball out", () => {
+	const first = new Map<string, number>();
+	const { play } = watch({ x: 10.389, y: 5.734, z: 17.881 }, 32, (p, cast) => {
+		if (!p.dropped) return;
+		for (const a of Object.values(cast)) {
+			if (["disappoint_reach", "disappoint_spread", "hands_on_head"].includes(a.clip) && !first.has(a.clip))
+				first.set(a.clip, p.t);
+		}
+	});
+	expect(play.dead).toBe(true);
+	expect(first.size).toBe(3);
+	expect(new Set(first.values()).size).toBe(3);
+});
+
 test("in a tight race the bat is over the crease when the bails come off only if the batter is in", () => {
 	const rng = new Rng(8);
 	let [inside, short] = [0, 0];

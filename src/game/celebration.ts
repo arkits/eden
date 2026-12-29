@@ -116,11 +116,29 @@ export type Delight =
 	| "hush"
 	| "wave"
 	| "palms"
-	| "victory";
+	| "victory"
+	| "double"
+	| "raise"
+	| "cross";
 /** Repeats are weights. */
 const DELIGHT: Record<Joy, Delight[]> = {
-	clap: ["stroll", "small", "small", "fist"],
-	five: ["stroll", "stroll", "small", "fist", "roar", "roar", "jump", "wings", "wave", "victory", "hush"],
+	clap: ["stroll", "small", "small", "fist", "raise"],
+	five: [
+		"stroll",
+		"stroll",
+		"small",
+		"fist",
+		"roar",
+		"roar",
+		"jump",
+		"wings",
+		"wave",
+		"victory",
+		"hush",
+		"double",
+		"raise",
+		"cross",
+	],
 	sprint: [
 		"dash",
 		"dash",
@@ -139,15 +157,19 @@ const DELIGHT: Record<Joy, Delight[]> = {
 		"victory",
 		"hush",
 		"wave",
+		"double",
+		"cross",
 	],
 };
+const NEED_EMPTY_HANDS = new Set<Delight>(["hush", "wave", "palms", "victory", "double", "raise", "cross"]);
+
 /** A send-off needs the bowler at the far end. A catcher still holding the ball cannot
- * open both hands or bring the ball hand across their face. */
+ * open both hands, clench both fists or punch with the ball hand. */
 export function delight(rng: Rng, kind: Joy, last?: Delight, { sendoff = true, holding = false } = {}): Delight {
 	return rng.pick(
 		DELIGHT[kind].filter((d) => {
 			if (d === last || (d === "sendoff" && !sendoff)) return false;
-			return !holding || !(d === "hush" || d === "wave" || d === "palms" || d === "victory");
+			return !holding || !NEED_EMPTY_HANDS.has(d);
 		}),
 	);
 }

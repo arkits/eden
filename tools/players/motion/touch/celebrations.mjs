@@ -13,7 +13,7 @@ const sides = [
 
 /** Load the right leg, step out and take the weight on the left. Keep the hips' movement inside
  * the pose so the greeting can take over the root without sliding the boots. */
-function stand(idle, name, seconds, across, ahead, hips, body, eyes) {
+export function stand(idle, name, seconds, across, ahead, hips, body, eyes) {
 	const clip = during(name, idle, seconds);
 	shiftHips(clip, path(hips));
 	step(clip, "L", { from: 0.13, to: 0.47, lift: 0.065, shift: vec(across, 0, ahead), still: true, level: true });
@@ -34,7 +34,7 @@ function stand(idle, name, seconds, across, ahead, hips, body, eyes) {
 
 /** Follow a wrist arc relative to the shoulder. The elbow trails and the hand follows the forearm
  * unless the glove is steering a bat. */
-function sweep(clip, side, wrist, { start, end, grip, palm, pole, steer }) {
+export function sweep(clip, side, wrist, { start, end, grip, palm, pole, steer }) {
 	const digits = fingersOf(side);
 	const hand = `hand_${side}`;
 	return clip.each((b, t) => {

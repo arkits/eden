@@ -9,6 +9,9 @@ import { BRAKE, FEET, type Fielder, type Play, type PlayEvent, type Race, SPRAWL
 import { Dodge, Official, passing } from "./official.ts";
 import { Follower, type Stage } from "./stage.ts";
 
+/** Take turns reacting to a near miss, starting with whoever is closest. */
+export const DISMAY: readonly string[] = ["hands_on_head", "disappoint_reach", "disappoint_spread"];
+
 interface Act {
 	clip: string;
 	/** Clip time of the grab. */
@@ -69,8 +72,8 @@ interface State {
 	gone?: THREE.Vector3;
 	/** Backing away under a high ball, with their eyes on it. */
 	backing?: boolean;
-	/** Seconds until they react to a dropped catch. */
-	shock?: number;
+	/** How they react to a dropped catch once they pull up, with a delay in seconds. */
+	shock?: { delay: number; clip: string };
 	/** Finish the clip that was running when play began: a bowler's follow-through, or a dive for a wide. */
 	busy: boolean;
 }
@@ -413,8 +416,8 @@ export class LivePlay {
 		const near = this.states
 			.filter((s) => s !== by && s.f.role === "field" && !s.f.plan && !s.actor.hidden)
 			.sort((a, b) => a.actor.group.position.distanceTo(at) - b.actor.group.position.distanceTo(at));
-		near.slice(0, 3).forEach((s, i) => {
-			s.shock = 0.28 + i * 0.17;
+		near.slice(0, DISMAY.length).forEach((s, i) => {
+			s.shock = { delay: 0.28 + i * 0.17, clip: DISMAY[i] };
 		});
 	}
 
@@ -687,7 +690,8 @@ export class LivePlay {
 				this.release(s, dt, was);
 			if (s.act) return;
 			// Somebody else has gone for it, so there is only the embarrassment.
-			if ((act.spilled === "drop" || act.spilled === "juggle") && !f.plan) s.shock = 0;
+			if ((act.spilled === "drop" || act.spilled === "juggle") && !f.plan)
+				s.shock = { delay: 0, clip: "hands_on_head" };
 		}
 		if (s.wind) {
 			if (this.throwIn(s, s.wind, dt)) return;
@@ -763,18 +767,19 @@ export class LivePlay {
 		if (f.speed < 0.6) actor.pivot(wrapAngle(f.heading - actor.heading));
 		this.turn(actor, f.heading, dt, actor.clip.startsWith("turn_") ? 4.2 : 9);
 		if (s.shock !== undefined) {
-			s.shock -= dt;
+			s.shock.delay -= dt;
 			if (f.plan) s.shock = undefined;
-			else if (s.shock <= 0) {
-				// Pull up first, then the hands go to the head.
+			else if (s.shock.delay <= 0) {
+				// Pull up before starting a planted gesture.
 				f.goal = undefined;
 				if (f.speed < 1.2) {
+					actor.play(s.shock.clip, { fade: 0.3, travel: false, next: "ready" });
 					s.shock = undefined;
-					actor.play("hands_on_head", { fade: 0.3, travel: false, next: "ready" });
+					return;
 				}
 			}
 		}
-		if (actor.clip === "hands_on_head" && !f.plan && f.speed < 1) return;
+		if (DISMAY.includes(actor.clip) && !f.plan && f.speed < 1) return;
 		const chasing = !!f.plan && dist2d(f, f.plan) > 3 && f.plan.at - play.t > 0.65;
 		actor.locomote(f.speed, this.inHand === s ? "idle" : "ready", chasing);
 	}

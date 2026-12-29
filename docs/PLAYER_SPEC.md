@@ -162,6 +162,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    `clear.mjs bowl_medium bowl_offspin bowl_legspin bowl_sling catch_slip_L catch_slip_R throw_turn` takes the arms out of their clothes.
    Run `node tools/players/motion/celebrations.mjs` to add the seven solo celebrations. It uses the installed
    idle, hand poses and walking grip. Only the seven new clips are written.
+   Run `node tools/players/motion/reactions.mjs` for the five MCG reactions, followed by
+   `node tools/players/motion/clear.mjs celebrate_cross` to clear the sleeve on the way down.
    `node tools/players/motion/catches.mjs` draws the clips under "Catches from film", then
    `clear.mjs catch_high catch_chest catch_waist catch_low drop_catch catch_run`.
    `node tools/players/motion/dives.mjs` draws the clips under "Dives and leaps from film", then
@@ -610,6 +612,14 @@ The game loads only the packed clips and their motion tables.
   The batter opens both arms (1:55 and 4:33), holds the blade skyward towards the stands or drops it (2:59).
   The bat falls under gravity after the glove opens. Its flight and bounce are stored relative to the moving wrist so
   they mirror with the batter. No footage ships with the clips.
+- `reactions.mjs` uses cricket.com.au’s Australia–New Zealand third Test highlights from the MCG as visual references.
+  On [day two, 27 December 2026](https://www.youtube.com/watch?v=4nWUH2qji74), a player dips his chin as one fist
+  rises (1:34–1:35), and a bowler pulls both fists in at the ribs (7:18–7:20). On
+  [day three, 28 December](https://www.youtube.com/watch?v=Ig0sZHlx0Uc), a catcher flicks the ball up and brings
+  the elbow across the chest (6:01–6:03). The game uses the arm action alone. All three need empty hands.
+  The questioning spread (2:25–2:27) and the slip fielder looking up before lifting both arms (6:11–6:13)
+  give the bowler and close fielders different reactions when the ball beats the bat or a catch goes down.
+  A new fielding assignment takes priority. The step, timing and return to idle are keyed for the game.
 - `src/game/rejoice.ts` moves the fielding side after a wicket and at the end of a match. Two team-mates meet the hero one
   after the other, a pair meets behind, and the rest gather or clap from where they are.
   How much the wicket matters picks both what the hero does and how people greet: a pat on the back for a tail-ender, a hug

@@ -179,6 +179,9 @@ describe("the fielding side after a wicket", () => {
 				"victory",
 				"hush",
 				"wave",
+				"double",
+				"raise",
+				"cross",
 			]),
 		);
 	});
@@ -186,7 +189,7 @@ describe("the fielding side after a wicket", () => {
 		const rng = new Rng(21);
 		for (let i = 0; i < 200; i++) {
 			const next = delight(rng, rng.pick(["five", "sprint"]), undefined, { sendoff: false, holding: true });
-			expect(["sendoff", "hush", "wave", "palms", "victory"]).not.toContain(next);
+			expect(["sendoff", "hush", "wave", "palms", "victory", "raise", "double", "cross"]).not.toContain(next);
 		}
 	});
 	const wicket: BallResult = { runs: 0, wicket: { how: "bowled", who: "striker" } };

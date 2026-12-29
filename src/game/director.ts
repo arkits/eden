@@ -125,7 +125,7 @@ import { type Cutaway, type OverShot, pickBusy, pickCutaway, pickOverShot } from
 import { Feet } from "./footwork.ts";
 import type { Action, Input } from "./input.ts";
 import { DIVE_LEAD, KeeperTake, passes } from "./keeper.ts";
-import { BackingUp, bailsOff, CLOSE_IN, DOWN, LivePlay } from "./liveplay.ts";
+import { BackingUp, bailsOff, CLOSE_IN, DISMAY, DOWN, LivePlay } from "./liveplay.ts";
 import { Opening, type Scene } from "./opening.ts";
 import { standFor } from "./pairs.ts";
 import { Farewell, Rejoicing, Triumph, Trudge } from "./rejoice.ts";
@@ -2530,15 +2530,16 @@ export class Director {
 			const b = s.bowlerActor;
 			// The bowler has to pull up first.
 			const upright = (b.infoOf(s.clip).events.release as number) + 1.6;
+			const reaction = (i: number) => DISMAY[(s.i.log.length + i) % DISMAY.length];
 			this.ripple(s, [
 				{ actor: s.batActor, clip: "bat_look", delay: 0.32, next: "bat_idle" },
 				{
 					actor: b,
-					clip: "hands_on_head",
+					clip: reaction(0),
 					delay: b.clip === s.clip ? clamp(upright - b.time, 0.1, 0.8) : 0.1,
 					next: "bowl_follow_idle",
 				},
-				...this.close(s, 6).map((actor, i) => ({ actor, clip: "hands_on_head", delay: 0.2 + i * 0.15, next: "idle" })),
+				...this.close(s, 6).map((actor, i) => ({ actor, clip: reaction(i + 1), delay: 0.2 + i * 0.15, next: "idle" })),
 				...(take.dive ? [] : [{ actor: keeper, clip: "disappoint", delay: 0.4, next: "idle" }]),
 			]);
 		} else if (!take.dive) this.returnBall(s).catch(() => {});

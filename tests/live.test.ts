@@ -248,6 +248,9 @@ test.each([
 	["hush", "celebrate_hush", 1.8],
 	["wave", "celebrate_wave", 1.9],
 	["dash", "celebrate_jump", 1.45],
+	["raise", "celebrate_raise", 1.7],
+	["double", "celebrate_double", 1.75],
+	["cross", "celebrate_cross", 1.55],
 ] as const)("lets the hero finish %s before cutting to the greeting", (move, clip, hold) => {
 	const hero = actor("fielder", bowler);
 	const mate = actor("fielder", players[0]);

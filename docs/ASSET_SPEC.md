@@ -86,7 +86,8 @@ Clips (exact names):
 - Keeper: `keep_crouch` (loop), `keep_take` (`grab`), `keep_take_L`, `keep_take_R` (diving, `grab`),
   `keep_stump` (`break`), `keep_rise` (out of the crouch with the ball held up).
 - Reactions: `appeal`, `celebrate_fist`, `celebrate_jump`, `celebrate_run` (loop, arms wide),
-  `clap` (loop), `disappoint`, `hands_on_head`, `huddle` (loop), `kneel_roar`, `point_send_off`, `fist_small` (for a routine wicket).
+  `celebrate_double` (both fists in), `celebrate_raise` (one fist up), `celebrate_cross` (across the chest),
+  `clap` (loop), `disappoint`, `disappoint_spread`, `disappoint_reach`, `hands_on_head`, `huddle` (loop), `kneel_roar`, `point_send_off`, `fist_small` (for a routine wicket).
 - Two people: `high_five`, `handshake`, `hug_front`, `hug_side`, `back_pat`. See below.
 - Umpire: `ump_idle` (loop), `ump_notout`, `ump_out`, `ump_four`, `ump_six`, `ump_wide`, `ump_noball`, `ump_bye`,
   `ump_tv` (draws the box).

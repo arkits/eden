@@ -825,30 +825,74 @@ it("never lets an elbow leap while the hand is still", () => {
 	}
 });
 
-it.each(["celebrate_hush", "celebrate_wave", "celebrate_v", "celebrate_palms", "bat_spread", "bat_sword", "bat_drop"])(
-	"plants the support foot and steps into %s without a wrist flip",
-	(name) => {
-		const { frame, point } = recorded(name);
-		frame(0);
-		const right = point("foot_R");
-		frame(16);
-		const left = point("foot_L");
-		frame(9);
-		expect(point("foot_L").y - left.y).toBeGreaterThan(0.05);
-		const previous = new Map<string, THREE.Vector3>();
-		for (let i = 0; i < info[name].rootMotion.length; i++) {
-			frame(i);
-			expect(point("foot_R").distanceTo(right)).toBeLessThan(0.004);
-			if (i >= 16) expect(point("foot_L").distanceTo(left)).toBeLessThan(0.004);
-			for (const side of ["L", "R"]) {
-				const across = point(`index_01_${side}`).sub(point(`pinky_01_${side}`));
-				const last = previous.get(side);
-				if (last) expect(across.angleTo(last)).toBeLessThan(Math.PI / 4);
-				previous.set(side, across);
-			}
+const fieldReactions = [
+	"celebrate_double",
+	"celebrate_raise",
+	"celebrate_cross",
+	"disappoint_spread",
+	"disappoint_reach",
+];
+it.each([
+	...fieldReactions,
+	"celebrate_hush",
+	"celebrate_wave",
+	"celebrate_v",
+	"celebrate_palms",
+	"bat_spread",
+	"bat_sword",
+	"bat_drop",
+])("plants the support foot and steps into %s without a wrist flip", (name) => {
+	const { frame, point } = recorded(name);
+	frame(0);
+	const right = point("foot_R");
+	frame(16);
+	const left = point("foot_L");
+	frame(9);
+	expect(point("foot_L").y - left.y).toBeGreaterThan(0.05);
+	const previous = new Map<string, THREE.Vector3>();
+	for (let i = 0; i < info[name].rootMotion.length; i++) {
+		frame(i);
+		expect(point("foot_R").distanceTo(right)).toBeLessThan(0.004);
+		if (i >= 16) expect(point("foot_L").distanceTo(left)).toBeLessThan(0.004);
+		for (const side of ["L", "R"]) {
+			const across = point(`index_01_${side}`).sub(point(`pinky_01_${side}`));
+			const last = previous.get(side);
+			if (last) expect(across.angleTo(last)).toBeLessThan(Math.PI / 4);
+			previous.set(side, across);
 		}
-	},
-);
+	}
+});
+
+it("pulls both fists back, raises one above a bowed head or pumps across the chest", () => {
+	const pull = recorded("celebrate_double");
+	for (const side of ["L", "R"]) {
+		const reach = () => pull.point(`hand_${side}`).z - pull.point(`upperarm_${side}`).z;
+		pull.frame(11);
+		const out = reach();
+		pull.frame(20);
+		expect(out - reach()).toBeGreaterThan(0.15);
+	}
+	const raised = recorded("celebrate_raise");
+	raised.frame(21);
+	expect(raised.point("hand_R").y - raised.point("head").y).toBeGreaterThan(0.1);
+	expect(raised.point("head", new THREE.Vector3(0, 0, 1)).y - raised.point("head").y).toBeLessThan(-0.4);
+	const cross = recorded("celebrate_cross");
+	cross.frame(19);
+	expect(cross.point("hand_L").x).toBeLessThan(cross.point("head").x - 0.08);
+	expect(cross.point("hand_L").y).toBeGreaterThan(cross.point("chest").y);
+});
+
+it("spreads both arms immediately or looks up before reaching for a missed chance", () => {
+	const spread = recorded("disappoint_spread");
+	spread.frame(20);
+	expect(spread.point("hand_L").x - spread.point("hand_R").x).toBeGreaterThan(1.25);
+	const reach = recorded("disappoint_reach");
+	reach.frame(17);
+	expect(reach.point("head", new THREE.Vector3(0, 0, 1)).y - reach.point("head").y).toBeGreaterThan(0.7);
+	for (const side of ["L", "R"]) expect(reach.point(`hand_${side}`).y).toBeLessThan(1);
+	reach.frame(39);
+	for (const side of ["L", "R"]) expect(reach.point(`hand_${side}`).y).toBeGreaterThan(reach.point("head").y);
+});
 
 it("keeps the shushing finger against the lips and waves a hand clear of the face", () => {
 	const hush = recorded("celebrate_hush");
@@ -3725,12 +3769,12 @@ it.each(["keep_take", "keep_leg_L", "keep_leg_R"])("has the keeper's palms round
 	}
 });
 
-it("keeps the arms off the head and the neck in every pick-up and throw", () => {
+it("keeps the arms off the head and the neck in pick-ups, throws and field reactions", () => {
 	const a = actor("fielder", players[2]);
 	const pose = (a as unknown as { pose: Parameters<Arms["inHelmet"]>[0] }).pose;
 	const bad: string[] = [];
 	for (const name of Object.keys(info)) {
-		if (!/^(pickup|slide_stop|throw|toss|gather)_?/.test(name)) continue;
+		if (!/^(pickup|slide_stop|throw|toss|gather)_?/.test(name) && !fieldReactions.includes(name)) continue;
 		a.play(name, { fade: 0, travel: false });
 		let deep = 0;
 		for (let t = 0; t < info[name].duration; t += 1 / 60) {
