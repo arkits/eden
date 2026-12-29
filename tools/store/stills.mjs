@@ -100,7 +100,7 @@ const SCENES = {
 	},
 	ground: { venue: "marine", who: [], cam: [[-30, 9, 58], [6, 9, -30], 52] },
 	groundDay: { venue: "shalimar", who: [], cam: [[-34, 11, 56], [4, 8, -30], 52] },
-	// The cards on the team and stadium menus. Saved as WebP in public/menu.
+	// Each side lined up. The team menu showed these until it changed to the crests.
 	"menu/ind": squad("ind", 2),
 	"menu/pak": squad("pak", 1),
 	"menu/aus": squad("aus", 3),
@@ -108,6 +108,7 @@ const SCENES = {
 	"menu/sa": squad("sa", 1),
 	"menu/nz": squad("nz", 1),
 	...Object.fromEntries(Object.entries(CAPTAINS).map(([id, captain]) => [`menu/${id}`, squad(id, captain)])),
+	// The cards on the stadium menu. Saved as WebP in public/menu.
 	"menu/lords": { venue: "lords", who: [], cam: [[-11, 8, 19], [0, 10, -63], 37], size: [1200, 900] },
 	"menu/mcg": { venue: "mcg", who: [], cam: [[-36, 12, 48], [-9, 22, -25], 57], size: [1200, 900] },
 	"menu/gully": { venue: "gully", who: [], cam: [[1.7, 1.42, -15.9], [-0.26, 1.65, -7.5], 39], size: [1200, 900] },

@@ -1,7 +1,7 @@
 import { type Group, groupOf, LEAGUES, TEAMS, type TeamId } from "../data/teams.ts";
 import { crest } from "./crest.ts";
 import { h } from "./dom.ts";
-import { picture, point } from "./modes.ts";
+import { point } from "./modes.ts";
 
 /** The class that sets how many teams go in a row, so that a whole group shows at once where there is room. */
 const size = (n: number) => (n > 10 ? "many" : n > 6 ? "some" : n > 2 ? "few" : "pair");
@@ -47,7 +47,6 @@ export function teamPicker(start: TeamId, pick: (id: TeamId) => void, exclude?: 
 						onclick: () => pick(t.id),
 						onpointerenter: point,
 					},
-					h("img", { src: picture(t.id), alt: "" }),
 					crest(t.id),
 					h("span", null, h("b", null, t.name)),
 				),

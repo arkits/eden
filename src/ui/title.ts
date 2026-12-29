@@ -6,7 +6,7 @@ import { desktop, load } from "../platform.ts";
 import { ACHIEVEMENTS, type Career } from "../profile.ts";
 import type { SavedMatch } from "../sim/savegame.ts";
 import { carousel } from "./carousel.ts";
-import { fixture } from "./crest.ts";
+import { crest, fixture } from "./crest.ts";
 import { h } from "./dom.ts";
 import { type Child, type Destination, face, groundPicture, modeScreens, picture, point, type Start } from "./modes.ts";
 import { key, padBar } from "./prompts.ts";
@@ -292,7 +292,8 @@ export function titleScreen(
 		if (open) modes.open(open);
 		else main();
 		// So the pictures are there when the menus that use them open.
-		for (const id of [...Object.keys(TEAMS), ...Object.keys(VENUES)]) new Image().src = picture(id);
+		for (const id of Object.keys(VENUES)) new Image().src = picture(id);
+		for (const id of Object.keys(TEAMS)) crest(id as TeamId);
 	});
 }
 

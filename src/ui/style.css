@@ -2091,24 +2091,36 @@ kbd {
 .choices .tile b {
 	font-size: calc(var(--u) * 3.5);
 }
-/* Every name plate is as tall as the tallest in the group, so that the pictures match too. Measured in teams.ts. */
+/* Every name plate is as tall as the tallest in the group, so that the crests line up too. Measured in teams.ts. */
 .choices .tile span {
 	min-height: var(--plate, auto);
 }
-.choices .tile img {
-	height: 80%;
-	object-position: 50% 22%;
-}
-.choices.pair .tile img {
-	height: 90%;
+/* The team's own colours, cut on the slant, with its crest as large as fits above the name. */
+.choices .tile {
+	--shade: color-mix(in srgb, var(--t), var(--ink) 38%);
+	background: linear-gradient(115deg, var(--t) 50%, var(--shade) 50.2%);
 }
 .choices .tile .crest {
-	inset: auto auto calc(var(--plate) + 3%) 5%;
-	width: 32%;
-	height: min(36%, calc(100% - var(--plate) - 6%));
+	--clear: calc(var(--u) * 1.2);
+	inset: var(--clear) 0 auto;
+	height: calc(100% - var(--plate, 0px) - var(--clear) * 2);
+	/* So that a wide one stays inside the card as it grows. */
+	padding: 0 7%;
 	object-fit: contain;
-	object-position: left bottom;
-	filter: drop-shadow(0 2px 4px #000b);
+	object-position: center;
+	filter: drop-shadow(0 calc(var(--u) * 0.3) calc(var(--u) * 0.6) #0007);
+	transition: scale 0.2s var(--ease);
+}
+.choices:is(.some, .many) .tile .crest {
+	--clear: calc(var(--u) * 0.7);
+}
+.choices .tile:focus .crest {
+	scale: 1.07;
+}
+/* The chosen one shows its name on the second colour. */
+.choices .tile:focus span {
+	background: var(--t2);
+	color: var(--ink);
 }
 .club-name {
 	display: inline-block;
