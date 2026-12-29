@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { lerp, smoothstep } from "../core/math.ts";
+import { clamp, lerp, smoothstep } from "../core/math.ts";
 import type { FaceShape, Player } from "../data/teams.ts";
 
 type Sculpt = (v: THREE.Vector3) => THREE.Vector3;
@@ -128,24 +128,65 @@ export function bodySculpt(build: Player["build"]): Sculpt {
 	};
 }
 
+/** A smooth curve through values set every 24 mm of height, from 1.46 m up. */
+function profile(y: number, at: readonly number[]) {
+	const t = clamp((y - 1.46) / 0.024, 0, at.length - 1);
+	const i = Math.min(Math.floor(t), at.length - 2);
+	const f = t - i;
+	const [a, b, c, d] = [i - 1, i, i + 1, i + 2].map((k) => at[clamp(k, 0, at.length - 1)] as number) as [
+		number,
+		number,
+		number,
+		number,
+	];
+	return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
+}
+// The neck was fitted to lean players: it narrows in the collar, flares above it and narrows again under the skull.
+// These take it to one thick column. Share of the width added at the back and at the front, then metres added behind.
+const NAPE = [0, 0.05, 0.12, 0.15, 0.09, 0.08, 0.17, 0.17, 0.1, 0.01, 0];
+const THROAT = [0, 0.04, 0.12, 0.23, 0.2, 0.13, 0.07, 0.02, 0, 0, 0];
+const BEHIND = [0, 0, 0.003, 0.004, 0.001, 0.005, 0.011, 0.0115, 0.008, 0.001, 0];
+
 /** The official's cheeks and jaw carry weight down to the neck.
  * Keep the eyelids, lips, ears, hat line and base of the collar fitted. */
 export function fullFace(v: THREE.Vector3) {
 	const { x, y, z } = v;
 	const side = Math.abs(x);
-	const neck = smoothstep(1.49, 1.55, y) * smoothstep(1.62, 1.56, y);
 	const jaw = smoothstep(1.545, 1.6, y) * smoothstep(1.693, 1.61, y);
 	const cheek = smoothstep(1.565, 1.623, y) * smoothstep(1.685, 1.638, y);
 	const front = smoothstep(0.035, 0.115, z);
 	const jowl = smoothstep(0.015, 0.052, side);
+	const nape = smoothstep(0.035, -0.015, z);
+	// The ears start where the neck ends, and stay put.
+	const ear = smoothstep(0.071, 0.077, side) * smoothstep(1.61, 1.63, y);
 	// Spread the fullness below the jaw down the throat. Taper it before
 	// the point of the chin so the skin keeps its slope in profile.
 	const chin = smoothstep(1.487, 1.573, y) * smoothstep(1.61, 1.57, y);
 	const throat = smoothstep(0.035, 0.085, z) * (1 - 1.35 * smoothstep(0.089, 0.142, z));
-	v.x += x * (0.14 * neck + 0.143 * jaw * (0.6 + 0.4 * front) + 0.022 * cheek);
+	const neck = lerp(profile(y, THROAT), profile(y, NAPE), nape) * (1 - ear);
+	v.x += x * (neck + 0.115 * jaw * (0.6 + 0.4 * front) * (1 - nape) + 0.022 * cheek);
 	v.y -= front * (0.006 * jaw * jowl + 0.006 * chin);
-	v.z += 0.083 * neck * (z - 0.031) + 0.018 * chin * throat + front * jowl * 0.004 * cheek;
+	v.z += 0.022 * chin * throat + front * jowl * 0.004 * cheek - profile(y, BEHIND) * nape;
 	return v;
+}
+
+/** The official's hair is clipped short above the neck. His own head of hair hangs to the collar, so take off what is
+ * below the clippers' line. `official.webp` has bare skin there. */
+export function napeCut(g: THREE.BufferGeometry) {
+	const p = g.getAttribute("position");
+	const ix = g.index as THREE.BufferAttribute;
+	const keep: number[] = [];
+	const low = (i: number) => {
+		const x = p.getX(i);
+		// Uneven by a few millimetres, so that the ends do not line up.
+		const line = 1.622 - 0.005 * Math.cos(x * 45) + 0.004 * Math.sin(x * 1900);
+		return p.getZ(i) < 0.045 && p.getY(i) < line;
+	};
+	for (let t = 0; t < ix.count; t += 3) {
+		const tri = [ix.getX(t), ix.getX(t + 1), ix.getX(t + 2)];
+		if (!tri.some(low)) keep.push(...tri);
+	}
+	g.setIndex(keep);
 }
 
 /** Follow the upper arm and forearm axes in the bind pose. Give the

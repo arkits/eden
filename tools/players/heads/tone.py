@@ -267,6 +267,10 @@ def skin(m, g, sheet):
         clean = mix(color, bald * 0.95, (jaw * 0.84)[:, :, None])
         blush = ramp(y, -67, -43) * ramp(y, -11, -29) * ramp(z, 90, 118) * ramp(X, 16, 36)
         clean += blush[:, :, None] * np.array([7, -4, -3], "f")
+        # D wears his hair down to the collar. The official's is clipped short above a bare, full neck. See `napeCut` in
+        # src/render/build.ts, which takes the strands off at the same line.
+        nape = ramp(z, 62, 40) * ramp(X, 84, 78) * ramp(y + noise * 4 + 5 * np.cos(x * 0.045), -58, -82)
+        clean = mix(clean, bald * 0.97, nape[:, :, None])
         Image.fromarray(pad(byte(finish(clean)), ok)).save(PUBLIC / "official.webp", quality=92)
     if m.letter in "AEG":
         # A shaved variant keeps the beard, brows and ears, with a little shadow of the roots.

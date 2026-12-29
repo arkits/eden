@@ -16,6 +16,7 @@ import {
 	fullFace,
 	heavyBuild,
 	liftSleeves,
+	napeCut,
 	sculpt,
 } from "./build.ts";
 import { discard } from "./discard.ts";
@@ -527,6 +528,7 @@ export class PlayerKit {
 			.map((p) => ({ ...p, geometry: shallow(p.geometry) }));
 		const shape = classic ? fullFace : faceSculpt(player?.shape ?? "oval");
 		if (shape) for (const p of fresh) if (/Skin|Mouth|Beard/.test(p.source.name)) sculpt(p.geometry, shape);
+		if (classic) for (const p of fresh) if (/Hair|Crop/.test(p.source.name)) napeCut(p.geometry);
 		const out = hat ? this.tuck(fresh, hat + lod) : fresh;
 		this.baked.set(key, out);
 		return out;

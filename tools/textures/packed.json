@@ -1296,12 +1296,12 @@
 		"lost": 2.1
 	},
 	"public/models/players/official.ktx2": {
-		"from": "0729216419",
+		"from": "262b14796f",
 		"block": 4,
 		"quality": 85,
-		"decibels": 42.9,
-		"worst": 35.7,
-		"lost": 7.1
+		"decibels": 43.1,
+		"worst": 35.3,
+		"lost": 7
 	},
 	"public/models/players/shaved_A.ktx2": {
 		"from": "469e54750e",
