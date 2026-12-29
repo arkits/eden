@@ -75,6 +75,8 @@ underneath, at rest:
   Seen from the side, the leg falls from the knee and the calf without following either. The inside of the thighs keeps a
   closer fit, so the legs do not rub through each other, and so does the front, for the hands.
   Under pads the leg is gathered in by the `padded` target.
+- The bowlers' towel comes out from under the hem. `node tools/players/gear/tuck.mjs` lays it on the installed shirt and
+  trousers. Run it after any change to either, or to the gear.
 - Cloth never touches skin exactly: at least 5 mm clear everywhere, and no poke-through in the extreme test poses.
 
 ### Kit colour

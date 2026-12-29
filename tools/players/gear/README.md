@@ -32,6 +32,7 @@ After visual review, copy the verified outputs into the game with
 
 ```sh
 cp tools/out/gear/{gear,bat,ball}.glb public/models/players/
+node tools/players/gear/tuck.mjs # tucks the towel under the installed shirt
 ```
 
 The geometry is drafted in millimetres, then exported as Y-up metres.

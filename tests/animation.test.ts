@@ -2636,6 +2636,48 @@ it("lays the shirt front over the lap at every bend of the hips, and shares it b
 	expect(sum(pose(100, 100, 80), "_R")).toBeLessThan(0.1);
 });
 
+it("hangs the shirt straight from the chest, with the towel tucked in under it", async () => {
+	await MeshoptDecoder.ready;
+	const io = new NodeIO()
+		.registerExtensions(ALL_EXTENSIONS)
+		.registerDependencies({ "meshopt.decoder": MeshoptDecoder });
+	const [body, gear] = await Promise.all(
+		["body", "gear"].map(async (f) => (await io.read(`public/models/players/${f}.glb`)).getRoot().listNodes()),
+	);
+	const mesh = (nodes: typeof body, name: string) => {
+		const prims =
+			nodes
+				?.find((n) => n.getName() === name)
+				?.getMesh()
+				?.listPrimitives() ?? [];
+		return prims.map((p) => {
+			const g = new THREE.BufferGeometry();
+			g.setAttribute(
+				"position",
+				new THREE.BufferAttribute(new Float32Array(p.getAttribute("POSITION")?.getArray() ?? []), 3),
+			);
+			g.setIndex([...(p.getIndices()?.getArray() ?? [])]);
+			return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+		});
+	};
+	const points = (m: THREE.Mesh) => {
+		const at = m.geometry.getAttribute("position");
+		return Array.from({ length: at.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(at, i));
+	};
+	const shirt = mesh(body, "Shirt")[0] as THREE.Mesh;
+	const legs = mesh(body, "Trousers")[0] as THREE.Mesh;
+	// Half the width between two heights. The sleeves hang below neither the chest nor its sides.
+	const wide = (from: number, to: number) =>
+		Math.max(...points(shirt).map((p) => (p.y > from && p.y < to && Math.abs(p.x) < 0.24 ? Math.abs(p.x) : 0)));
+	expect(wide(0.9, 0.97) - wide(1.07, 1.11)).toBeLessThan(0.025);
+	for (const part of mesh(gear, "Towel"))
+		for (const p of points(part)) {
+			const behind = new THREE.Raycaster(p, new THREE.Vector3(0, 0, -1), 0, 0.2);
+			if (p.y > 0.945) expect(behind.intersectObject(shirt).length, `under the shirt at ${p.y}`).toBeGreaterThan(0);
+			else if (p.y < 0.9) expect(behind.intersectObject(legs).length, `over the trousers at ${p.y}`).toBe(0);
+		}
+});
+
 it("carries the shirt over the lap at every level of detail", async () => {
 	await MeshoptDecoder.ready;
 	const io = new NodeIO()
