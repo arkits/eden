@@ -209,12 +209,19 @@ export function skin(
 /** Hair: a stretched highlight along the strand, and a little light through the edges. */
 export function hair(m: THREE.MeshStandardMaterial) {
 	m.onBeforeCompile = (s) => {
-		s.fragmentShader = s.fragmentShader.replace(
-			"#include <opaque_fragment>",
-			`float eEdge = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5);
+		s.fragmentShader = s.fragmentShader
+			// Deepened as the skin is, so that hair in the photograph and hair on top of it match.
+			.replace(
+				"#include <map_fragment>",
+				"#include <map_fragment>\ndiffuseColor.rgb = pow(diffuseColor.rgb, vec3(1.02, 1.1, 1.2));",
+			)
+			.replace(
+				"#include <opaque_fragment>",
+				`float eEdge = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5);
+			outgoingLight -= reflectedLight.indirectSpecular * vec3(0.35, 0.45, 0.6);
 			outgoingLight += (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * eEdge * 0.9;
 			#include <opaque_fragment>`,
-		);
+			);
 	};
 	m.customProgramCacheKey = () => "hair";
 }
@@ -227,7 +234,9 @@ export function eye(m: THREE.MeshStandardMaterial) {
 			`#include <map_fragment>
 			float eWhite = smoothstep(0.205, 0.235, distance(vMapUv, vec2(0.5, 0.48)));
 			float eGrey = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-			diffuseColor.rgb = mix(mix(vec3(eGrey), diffuseColor.rgb, 0.5) * 0.72, mix(vec3(eGrey), diffuseColor.rgb, 0.45) * vec3(1.75, 1.72, 1.72), eWhite);`,
+			diffuseColor.rgb = mix(mix(vec3(eGrey), diffuseColor.rgb, 0.5) * 0.72, mix(vec3(eGrey), diffuseColor.rgb, 0.45) * vec3(1.5, 1.45, 1.42), eWhite);
+			// The upper lid and its lashes shade the top of the eye.
+			diffuseColor.rgb *= mix(1.0, 0.42, smoothstep(0.43, 0.29, vMapUv.y));`,
 		);
 	};
 	m.customProgramCacheKey = () => "eye";

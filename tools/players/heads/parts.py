@@ -95,6 +95,7 @@ def output(m, g, parts, tone):
                     "targets": targets,
                     "levels": item.levels,
                     "reduce": item.reduce,
+                    "budget": getattr(item, "budget", None),
                     "protected": g.protected.tolist() if item.name == "Skin" else [],
                 }
             )

@@ -3,7 +3,6 @@
 import cv2
 import numpy as np
 from common import EYE, RADIUS, mix, ramp, rgb, trigrid
-from fit import mirror, water_low, water_up
 from paint import blur, save
 from parts import join, part
 from scipy.interpolate import CubicSpline
@@ -56,6 +55,20 @@ def iris_texture(m):
     save("eyes" + m.letter, color, 94)
 
 
+def globe(polar):
+    """Distance of the scanned eyeball's surface from its middle, by angle from the pupil."""
+    from scan import EYEBALLS, model
+
+    a, b = EYEBALLS[1]
+    p = model().rest[a:b]
+    q = p - [(p[:, 0].min() + p[:, 0].max()) / 2, (p[:, 1].min() + p[:, 1].max()) / 2, EYE[2]]
+    r = np.linalg.norm(q, axis=1)
+    angle = np.arccos(np.clip(q[:, 2] / r, -1, 1))
+    order = np.argsort(angle)
+    steps = np.linspace(0, np.pi, 90)
+    return np.interp(polar, steps, np.interp(steps, angle[order], r[order]))
+
+
 def eyes(lod):
     items = []
     around = [28, 18, 11][lod]
@@ -71,8 +84,7 @@ def eyes(lod):
     r = r.ravel()
     n = np.stack([np.sin(r) * np.cos(a), np.sin(r) * np.sin(a), np.cos(r)], 1)
     # Rounded corneal dome. The scleral sphere rotates on the rig's eye bone.
-    pos = n * RADIUS
-    pos[:, 2] += ramp(r, 0.53, 0.04) * 0.49
+    pos = n * globe(r)[:, None]
     uv = 0.5 + n[:, :2] * [0.499, -0.499]
     tri = trigrid(len(polar), around + 1)
     for s, bone in [(-1, "eye_R"), (1, "eye_L")]:
@@ -84,9 +96,9 @@ def wet(g, lod):
     lacrimal = []
     lashes = []
     for s in [-1, 1]:
-        for upper, row in [(True, water_up), (False, water_low)]:
-            ids = row if s == 1 else mirror[row]
-            path = g.raw[:, ids]
+        for upper in [True, False]:
+            path = g.raw[:, g.rims[s, upper]]
+            ids = path[0]
             u = np.linspace(0, 1, 25 if not lod else 13)
             knots = np.linspace(0, 1, len(ids))
             c = CubicSpline(knots, path, axis=1)(u)
@@ -122,60 +134,24 @@ def wet(g, lod):
 
 
 def mouth(g):
-    # A short dental arch. Rounded enamel crowns sit behind both lip rims.
+    """Gums, tongue and the teeth that show, from the scan model."""
+    from scan import GUMS, SOCKET, TEETH, model, triangles
+
+    k = model()
+    teeth = k.quads[GUMS:TEETH]
+    # Molars never show.
+    front = k.rest[teeth].mean(1)[:, 2] > 112
     items = []
-    _x0, y0, z0 = g.raw[0, 474]
-    for top in [True, False]:
-        for tooth in range(-5, 5):
-            if top:
-                width = 7.1
-            else:
-                width = 6.4
-            ang = (tooth + 0.5) * width / 27.0
-            z = z0 - 7.0 - (1 - np.cos(ang)) * 27
-            x = np.sin(ang) * 27
-            y = y0 + (1.25 if top else -8.2)
-            rot = np.array([[np.cos(ang), 0, -np.sin(ang)], [0, 1, 0], [np.sin(ang), 0, np.cos(ang)]])
-            t = np.linspace(0, 2 * np.pi, 7)
-            ring = np.stack([np.sin(t) * width * 0.54, 0 * t, np.cos(t) * 2.7], 1)
-            crown = np.vstack(
-                [ring * size + [0, h, 0] for size, h in [(0.73, -4.6), (1, -3.6), (1, 3.6), (0.73, 4.6)]]
-            ) @ rot + [x, y, z]
-            shape = np.tile(crown[None], (6, 1, 1))
-            if not top:
-                shape[2] += [0, -11, -7]
-            tint = np.repeat(
-                [[0.35, 0.26, 0.21], [0.59, 0.52, 0.43], [0.54, 0.46, 0.41], [0.31, 0.24, 0.21]], 7, axis=0
-            )
-            tri = trigrid(4, 7)
-            tri = np.vstack(
-                [
-                    tri[:, ::-1],
-                    [
-                        [0, 2, 1],
-                        [0, 3, 2],
-                        [0, 4, 3],
-                        [0, 5, 4],
-                        [21, 22, 23],
-                        [21, 23, 24],
-                        [21, 24, 25],
-                        [21, 25, 26],
-                    ],
-                ]
-            )
-            items.append(part("Mouth", shape, np.zeros((len(crown), 2)), tri, tint=tint))
-    a, b = np.meshgrid(np.linspace(0, 2 * np.pi, 13), np.linspace(-1.56, 1.56, 7))
-    tongue = np.stack([np.sin(a) * np.cos(b), np.sin(b), np.cos(a) * np.cos(b)], -1).reshape(-1, 3)
-    tongue = tongue * [21, 8, 19] + [0, y0 - 12, z0 - 28]
-    shape = np.tile(tongue[None], (6, 1, 1))
-    shape[2] += [0, -5, 1]
-    items.append(
-        part(
-            "Mouth",
-            shape,
-            np.zeros((len(tongue), 2)),
-            trigrid(7, 13)[:, ::-1],
-            tint=np.tile([0.3, 0.063, 0.065], (len(tongue), 1)),
-        )
-    )
-    return join("Mouth", items, levels=[0, 1], reduce=True)
+    for quads, enamel in [(k.quads[SOCKET:GUMS], False), (teeth[front], True)]:
+        ids, index = np.unique(quads, return_inverse=True)
+        shape = g.raw[:, ids]
+        depth = ramp(shape[0, :, 2], 104, 138)[:, None]
+        if enamel:
+            tint = mix(np.array([0.2, 0.15, 0.11]), np.array([0.66, 0.58, 0.47]), depth)
+        else:
+            tint = mix(np.array([0.1, 0.02, 0.02]), np.array([0.34, 0.085, 0.08]), depth)
+        tri = triangles(index.reshape(-1, 4))
+        items.append(part("Mouth", shape, np.zeros((len(ids), 2)), tri, tint=np.tile(tint, 1)))
+    out = join("Mouth", items, levels=[0, 1], reduce=True)
+    out.budget = [2600, 500]
+    return out

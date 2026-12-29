@@ -3,7 +3,9 @@
 import cv2
 import numpy as np
 from common import OUT, hat_height, mix, normals, ramp, rgb, sat, trigrid, unit
-from paint import blur, front, sample, save, side, swatch
+from paint import blur, sample, save
+from scan import project
+from tone import swatch
 from parts import part
 from scipy.interpolate import LinearNDInterpolator
 from scipy.ndimage import map_coordinates
@@ -97,13 +99,20 @@ def strands():
     save("fibres", unit(np.stack([-dx, dy, np.ones_like(dx)], 2)) * 127.5 + 127.5, 87)
 
 
+def n_up(p):
+    return unit(p - CENTRE)[..., 1]
+
+
 class Scalp:
-    def __init__(self, g, m):
+    def __init__(self, g, m, sheet):
+        self.sheet = sheet
+        self.soft = blur(sheet.astype("f"), 5)
         self.m = m
+        self.g = g
         p = g.shape[0]
         x, y, z = p.T
         th, ph = sphere(p)
-        valid = (g.kind == 0) & (ph > hairline(th, m.style) - 0.57) & (y > -105)
+        valid = (g.kind != 1) & (ph > hairline(th, m.style) - 0.57) & (y > -105)
         # The shell runs under the ears, never over the helix.
         valid &= ~((abs(x) > 68) & (y < 15) & (z > 13) & (z < 78))
         valid &= ~((z > 128) & (y < 23))
@@ -152,12 +161,45 @@ class Scalp:
             length *= 1 - 0.44 * fore
         wave = np.sin(x * 13 + z * 9) * np.cos(y * 15 + z * 11) + 0.58 * np.sin(z * 26 - x * 4 + y * 8)
         length *= 1 + wave * [0.11, 0.21, 0.061, 0.15, 0.072, 0.087, 0.13, 0.1][i]
-        return length * ramp(edge, -2, 18) + 0.5
+        length = length * ramp(edge, -2, 18) + 0.5
+        if i == 4:
+            length *= 0.5
+        return mix(length, -1.6 - 7 * ramp(y, 0.3, 0.05), self.photographed(th, ph))
+
+    def photographed(self, th, ph):
+        """Where the hair in the skin is enough by itself, and the layer above it stays under the skin."""
+        i, t, up = self.m.style, abs(th), np.sin(ph)
+        if i in (1, 3):  # Curls and long waves stand off the head.
+            return np.zeros_like(t)
+        if i == 4:
+            return ramp(t, 2.2, 1.75) * ramp(up, 0.93, 0.74)
+        return ramp(t, 2.05, 1.6) * ramp(t, 0.5, 0.75) * ramp(up, 0.74, 0.36)
 
     def shell(self, th, ph):
         p, n = self.base(th, ph)
         h = self.length(th, ph)
         return p + n * h[..., None], n, p
+
+    def grows(self, th, ph):
+        """Where the photographs show hair: 1 on hair, 0 on skin. They do not show the crown or the back."""
+        p, _n = self.base(th, ph)
+        flat = p.reshape(-1, 3)
+        cams = self.g.fit.cams
+        beside = np.abs(flat * [1, 0, 0]) * [-1, 0, 0] + flat * [0, 1, 1]
+
+        def look_up(points, cam, yaw):
+            at = project(self.g.to_plate(points), cam, yaw) / 2
+            return np.concatenate([sample(self.soft, a[None])[0] for a in np.array_split(at, 1 + len(at) // 30000)])
+
+        front, side = look_up(flat, cams[0], 0), look_up(beside, cams[2], 90)
+        look = mix(front, side, ramp(abs(th).ravel(), 0.55, 0.95)[:, None])
+        skin = swatch(self.sheet, self.g)
+        dark = ramp(look.mean(1) / skin.mean(), 0.74, 0.5)
+        if self.m.style == 7:
+            dark = np.maximum(dark, ramp((look[:, 0] - look[:, 2]) / (skin[0] - skin[2]), 0.72, 0.42))
+        dark = dark.reshape(th.shape)
+        shown = ramp(abs(th), 2.45, 2.05) * ramp(n_up(p), 0.86, 0.6)
+        return mix(1, dark, shown)
 
     def mesh(self, lod):
         w, h = [(69, 18), (41, 12), (22, 8)][lod]
@@ -189,14 +231,24 @@ class Scalp:
         ph = mix(hairline(t, m.style), np.pi * 0.5, k)
         p, _n, _ = self.shell(t, ph)
         pt = p.reshape(-1, 3)
-        f = sample(sheet, front(pt, m.f).reshape(h, w, 2))
-        s = sample(sheet, side(pt, m.r).reshape(h, w, 2))
+        cams = self.g.fit.cams
+        there = self.g.to_plate(pt)
+        beside = self.g.to_plate(np.abs(pt * [1, 0, 0]) * [-1, 0, 0] + pt * [0, 1, 1])
+        f = sample(sheet, project(there, cams[0], 0).reshape(h, w, 2) / 2)
+        s = sample(sheet, project(beside, cams[2], 90).reshape(h, w, 2) / 2)
         im = mix(f, s, ramp(abs(t), 0.52, 1.09)[:, :, None])
         shade = im.mean(2)
         # Keep photographed strands, reject background and lit skin patches.
         coat = rgb(m.hair) * [0.96, 0.98, 1.01]
         if m.style == 7:
             coat = coat * 0.91 + 44 * np.exp(-(((abs(t) - 1.46) / 0.59) ** 2))[:, :, None]
+        # The colour of the hair in the photograph above the ears.
+        near = (abs(t) > 1.2) & (abs(t) < 1.8) & (k > 0.3) & (k < 0.65)
+        seen = np.median(im[near], 0)
+        coat = seen * 0.92 if m.style == 4 else mix(coat, seen if m.style == 7 else np.minimum(seen, coat.mean() * 1.7), 0.7)
+        if m.style == 7:
+            coat = coat * [1.1, 1.13, 1.2]  # The shader warms it again.
+        m.coat = np.asarray(coat).reshape(-1, 3).mean(0)
         blend = ramp(shade, 79, 33) if m.style != 7 else ramp(shade, 142, 60)
         blend *= ramp(abs(t), 3.05, 2.34) * ramp(k, 0.94, 0.65)
         blend *= ramp(im[:, :, 0] - im[:, :, 2], 37, 12)
@@ -217,7 +269,7 @@ class Scalp:
         fade = [41, 8, 20, 8, 30, 10, 39, 13][m.style]
         short = ramp(abs(t), 0.68, 1.43)
         fade_length = mix(8, fade, short)
-        shade = swatch(sheet, m) * 0.93
+        shade = swatch(sheet, self.g) * 0.93
         grain = rng.standard_normal((h, w)) * 0.1
         a = ramp(edge + flow * 1.4 + grain * 21, -3, fade_length)
         stubble = shade + flow[:, :, None] * 13 + grain[:, :, None] * 105
@@ -237,7 +289,11 @@ class Scalp:
             # stubble RGB below the cut instead of encoding transparent black.
             alpha = np.maximum(alpha, 0.065)
         alpha[k > 0.34] = 1.0
-        save("crop" + m.letter, np.dstack([tone, alpha * 255]), 88)
+        # The photographed hair in the skin leads at its edge, and the layer thickens behind it.
+        inside = blur(self.grows(t, ph).astype("f"), 9)
+        inside = ramp(inside + flow * 0.05 + grain * 0.8, 0.55, 0.98)
+        alpha = np.minimum(alpha, np.maximum(inside, 0.02))
+        save("crop" + m.letter, np.dstack([tone, np.round(alpha * 15) * 17]), 88)
         height = blur((tone.mean(2) - blur(tone.mean(2), 4)).astype("f"), 0.6) * 0.042
         dy, dx = np.gradient(height)
         save("comb" + m.letter, unit(np.stack([-dx, dy, np.ones_like(dx)], 2)) * 127.5 + 127.5, 83)
@@ -255,6 +311,9 @@ class Scalp:
         t[count // 2 : count * 3 // 5] *= 0.07
         root = hairline(th, i)
         ph = mix(root, np.pi / 2, t)
+        bald = (self.grows(th, ph) < 0.55) | ((abs(th) > 2) & (t < 0.09)) | (self.photographed(th, ph) > 0.4)
+        if i != 3:  # Short hair lies flat behind.
+            bald |= (abs(th) > 1.7) & (np.sin(ph) < 0.72)
         _p, n, base = self.shell(th, ph)
 
         # Locks follow the direction of the comb, not the radial UV seams.
@@ -264,6 +323,7 @@ class Scalp:
         length = [35, 24, 41, 43, 8.5, 28, 31, 23][i]
         if lod:
             width *= 1.27
+        width = width * ~bald
         length = length * rng.uniform(0.73, 1.45, count) * (0.62 + 0.38 * top)
         length *= 1 - 0.42 * ramp(-n[:, 1], 0.28, 0.54) * ramp(-n[:, 2], 0.21, 0.53)
         if i in [0, 6]:
@@ -369,6 +429,7 @@ class Scalp:
         sideburn = ramp(abs(th), 0.8, 1.38) * ramp(abs(th), 2.5, 1.8) * ramp(t, 0.18, 0.01)
         tiles = np.where(sideburn > 0.24, rng.integers(5, 7, count), tiles)
         tint = colours(m, rng, th, False)
+        tint *= mix(0.5, 1, ramp(n[:, 1] + 0.4 * n[:, 2], -0.1, 0.6))[:, None]
         tint = mix(tint, np.array([0.058, 0.035, 0.023]), sideburn[:, None] * 0.46)
         nn = unit(norm + np.repeat(rng.normal(0, 0.064, (count, 3)), 2 * (seg + 1), axis=0))
         return cards("Hair", sh, nn, seg, tiles, tint, lod)
@@ -376,7 +437,7 @@ class Scalp:
 
 def colours(m, rng, theta, beard):
     count = len(theta)
-    code = rgb(m.hair)
+    code = getattr(m, "coat", rgb(m.hair))
     if beard and m.style == 7:
         code = np.array([40, 31, 25])
     c = np.tile((code + 6) * 1.73, (count, 1))
@@ -387,7 +448,7 @@ def colours(m, rng, theta, beard):
         c[~white] *= 0.73
     if m.i in (5, 13) and not beard:
         white = rng.random(count) < 0.07
-        c[white] = rng.uniform(113, 189, (white.sum(), 1))
+        c[white] = mix(c[white], rng.uniform(113, 189, (white.sum(), 1)), 0.4)
     return sat((c / 255) ** 2.15)
 
 
@@ -405,6 +466,7 @@ def facial(g, m, lod):
     i = m.i
     rng = np.random.default_rng(634 + lod * 911 + i)
     skin = cv2.imread(str(OUT / f"skin{m.letter}.png"))
+    dark = min(88, 0.62 * np.median(skin[700:800, 560:700].mean(2)))
     n = m.beard_count
     if lod:
         n = n // 4
@@ -421,9 +483,9 @@ def facial(g, m, lod):
     u, v = np.int32(np.einsum("ijk,ij->ki", g.uv[cut], bary) * 2048)
     lum = skin[v, u].mean(1)
     brow = (y > 7) & (y < 26) & (X > 11) & (X < 56) & (z > 102) & (lum < 71)
-    mouth_y = g.raw[0, 474, 1]
+    mouth_y = g.mouth[1]
     upper = (y > mouth_y - 1) & (y < mouth_y + 19) & (X < 36) & (z > 119)
-    beard = (y < -18) & (z > 63) & ((X > 34) | (y < mouth_y - 10) | upper) & (lum < 88)
+    beard = (y < -18) & (z > 63) & ((X > 34) | (y < mouth_y - 10) | upper) & (lum < dark)
     beard &= ~((y > mouth_y - 12) & (X < 21) & (y < mouth_y + 7))
     beard &= ~((y > mouth_y + 14) & (X < 27))
 
@@ -442,7 +504,7 @@ def facial(g, m, lod):
         possibles = np.flatnonzero(mask)
         if not len(possibles):
             return np.empty(0, int)
-        return rng.choice(possibles, k, replace=len(possibles) < k)
+        return rng.choice(possibles, min(k, len(possibles) // 6), replace=False)
 
     buf = np.r_[choice(brow, 28 if lod else 94), choice(beard, n)]
     brow, upper = brow[buf], upper[buf]
@@ -470,7 +532,7 @@ def facial(g, m, lod):
     path = (step * length[:, None])[:, :, None] * d[:, None, :] + (
         np.sin(step * 2.0) * lift[:, None] - 0.3 * (1 - step)
     )[:, :, None] * n[:, None, :]
-    wide = width[:, None, :] * rng.uniform(1.26, 2.98, (k, 1, 1)) * (1 - step * 0.34)[:, :, None]
+    wide = width[:, None, :] * rng.uniform(1.26, 2.98, (k, 1, 1)) * np.where(brow, 0.4, 1)[:, None, None] * (1 - step * 0.34)[:, :, None]
     xyz = np.stack([path - wide, path + wide], 2)
     shape = (pos[:, :, None, None, :] + xyz[None]).reshape(6, -1, 3)
     nn = np.repeat(n, (seg + 1) * 2, axis=0)

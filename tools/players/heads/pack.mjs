@@ -41,8 +41,8 @@ const textures = new Map(),
 sharp.concurrency(1);
 for (const l of letters) {
 	for (const [id, size, quality] of [
-		["skin" + l, 2048, 89],
-		["normal" + l, 1536, 81],
+		["skin" + l, 2048, 82],
+		["normal" + l, 1536, 76],
 	]) {
 		const bytes = await sharp(out + id + ".png")
 			.resize(size)
@@ -112,10 +112,12 @@ function material(id, l) {
 function simplify(p, data, lod) {
 	const raw = ([start, n]) => data.subarray(start, start + n);
 	let idx = Uint32Array.from(raw(p.indices));
-	if (lod && p.reduce) {
+	if ((lod || p.budget) && p.reduce) {
 		const pos = raw(p.attrs.POSITION),
 			uv = raw(p.attrs.TEXCOORD_0);
-		const count = 3 * Math.round((idx.length / 3) * (p.material === "Mouth" ? 0.32 : lod === 1 ? 0.293 : 0.103));
+		const count = p.budget?.[lod]
+			? 3 * p.budget[lod]
+			: 3 * Math.round((idx.length / 3) * (p.material === "Mouth" ? 0.32 : lod === 1 ? 0.293 : 0.103));
 		const attrs = new Float32Array(p.count * 5);
 		const locked = new Uint8Array(p.count);
 		for (const vertex of p.protected) locked[vertex] = 1;
