@@ -169,3 +169,13 @@ for city, seed, count in [("lords", 998, 82), ("newlands", 843, 108), ("mcg", 32
         d = u(155, 163) if city == "mcg" else u(130, 134)
         put(rng.choice(["neem", "raintree", "banyan"]), d * sin(a), d * cos(a), u(0.79, 1.17), "outer")
     save(city)
+
+# The tips of the cypresses show through the upper arches above the ambulatory.
+rows = []
+rng.seed(753)
+for i in range(24):
+    for j in range(rng.randrange(2, 5)):
+        a = i * tau / 24 + j * 0.044 + u(-0.006, 0.006)
+        d = u(131, 137)
+        put("cypress", d * sin(a), d * cos(a), u(1.35, 2.13), "outer")
+save("colosseum")

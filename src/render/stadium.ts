@@ -47,6 +47,7 @@ const MAIN: Record<VenueId, [number, number]> = {
 	mcg: [AD.flarejet, WHITE.flarejet],
 	gully: [AD.limora, AD.flarejet],
 	newlands: [AD.sunveld, AD.peak],
+	colosseum: [AD.ridgeline, AD.sunveld],
 };
 
 /**
@@ -109,8 +110,46 @@ function bakedLight(m: THREE.MeshStandardMaterial, night: boolean, detail: boole
 	};
 }
 
+/** Rain tracks across many courses. Project onto the ellipse so stains keep
+ * running down the piers where the carved mouldings change UV direction. */
+function weatherStone(m: THREE.MeshStandardMaterial) {
+	m.onBeforeCompile = (shader) => {
+		shader.vertexShader = shader.vertexShader
+			.replace("#include <common>", "#include <common>\nvarying vec3 vStone;")
+			.replace(
+				"#include <begin_vertex>",
+				`#include <begin_vertex>
+				vStone = (modelMatrix * vec4(position, 1.0)).xyz;
+				// Undo the half turn at the change of ends.
+				vStone.xz *= sign(modelMatrix[0].x);`,
+			);
+		shader.fragmentShader = shader.fragmentShader
+			.replace(
+				"#include <common>",
+				`#include <common>
+				${NOISE}
+				varying vec3 vStone;`,
+			)
+			.replace(
+				"#include <map_fragment>",
+				/* glsl */ `#include <map_fragment>
+				vec2 wall = vec2(110.0 * atan(vStone.x / 105.0, vStone.z / 115.0), vStone.y);
+				float patina = eFbm(wall * 0.55);
+				float rain = eFbm(wall * vec2(3.5, 0.4));
+				float flecks = texture2D(map, vMapUv * 2.77).r;
+				float soot = smoothstep(0.42, 0.72, 0.55 * rain + 0.45 * patina + 0.38 * (0.52 - flecks));
+				// Pale travertine with darker, cooler weathering beneath the cornices.
+				float ledge = mod(13.1 - wall.y, 9.6);
+				float streak = exp(-ledge * 0.61) * smoothstep(0.33, 0.69, rain);
+				diffuseColor.rgb *= vec3(1.04, 1.18, 1.41) * (1.18 - 0.61*soot - 0.36*streak);
+			`,
+			);
+	};
+}
+
 export class Stadium {
 	readonly group = new THREE.Group();
+	private readonly venue: VenueId;
 	readonly reflection = new BowlReflection();
 	readonly architecture: THREE.Object3D;
 	readonly info: StadiumInfo;
@@ -147,6 +186,7 @@ export class Stadium {
 		edge: Sidelines,
 	) {
 		this.info = info;
+		this.venue = venue;
 		this.sidelines = edge;
 		this.architecture = scene;
 		this.crowd = crowd;
@@ -270,6 +310,7 @@ export class Stadium {
 				if (src.name === "M_LahoriBrick") this.streetBrick = src;
 				if (src.name === "M_Precast") weatherPlaster(src);
 			}
+			if (venue === "colosseum" && src.name === "M_Sandstone") weatherStone(src);
 			const gi = mesh.geometry.getAttribute(night ? "_gi_night" : "_gi_day");
 			if (gi) {
 				mesh.geometry.setAttribute("_gi", gi);
@@ -529,7 +570,9 @@ uniform float uTime; varying vec3 vWater;`,
 	solids(): THREE.Mesh[] {
 		const out: THREE.Mesh[] = [];
 		this.group.traverse((o) => {
-			if (/^(Precast|LahoriBrick|Bank|Canopy)$/.test(o.name) && (o as THREE.Mesh).isMesh) out.push(o as THREE.Mesh);
+			const wall = this.venue === "colosseum" && o.name === "Sandstone";
+			if ((wall || /^(Precast|LahoriBrick|Bank|Canopy)$/.test(o.name)) && (o as THREE.Mesh).isMesh)
+				out.push(o as THREE.Mesh);
 		});
 		return out;
 	}

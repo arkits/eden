@@ -36,6 +36,7 @@ const NIGHT_SHADOW: Record<VenueId, { dark: number; blur: number }> = {
 	lords: { dark: 0.8, blur: 4 },
 	gully: { dark: 0.86, blur: 3.8 },
 	newlands: { dark: 1, blur: 3.2 },
+	colosseum: { dark: 0.72, blur: 4.4 },
 };
 
 /** How far a day camera is stopped down: a sunlit pitch is then two thirds of the way to white, and colours stay deep. */

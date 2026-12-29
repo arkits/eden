@@ -119,7 +119,7 @@ for (const shape of variants) {
 	positions.set(shape, xyz);
 	console.log(shape, counts.join("/"));
 }
-for (const city of ["shalimar", "marine", "lords", "mcg", "newlands", "gully"]) {
+for (const city of ["shalimar", "marine", "lords", "mcg", "newlands", "gully", "colosseum"]) {
 	// Gully places its trees with the pavement in env_gully.py, outside the tree staging directory.
 	const folder = city === "gully" ? "public/models/stadiums/gully/" : `${path + city}/`;
 	const rows = JSON.parse(readFileSync(`${folder}trees.json`));
@@ -157,6 +157,7 @@ for (const city of ["shalimar", "marine", "lords", "mcg", "newlands", "gully"]) 
 				for (const { pos } of towers) assert(y * k + p[1] < pos[1] - 4.1);
 				continue;
 			} else if (city === "shalimar") assert(radius > 107.1 && radius < 145);
+			else if (city === "colosseum") assert(radius > 125);
 			else assert(radius > 111);
 			for (const { pos } of towers) assert((X - pos[0]) ** 2 + (Z - pos[2]) ** 2 > 4.1 ** 2);
 		}

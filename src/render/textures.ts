@@ -71,6 +71,7 @@ export const SOIL: Record<VenueId, { seed: number; base: [number, number, number
 	mcg: { seed: 71, base: [202, 187, 150], grass: 16000, cracks: 85 },
 	gully: { seed: 163, base: [123, 121, 117], grass: 0, cracks: 96 },
 	newlands: { seed: 127, base: [185, 170, 131], grass: 21000, cracks: 148 },
+	colosseum: { seed: 103, base: [191, 174, 134], grass: 23000, cracks: 80 },
 };
 
 /** Rolled clay: colour and height for the 22-yard strip. Canvas covers 3.66 m by 24 m. */

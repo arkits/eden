@@ -28,7 +28,7 @@ TV cameras, slow-motion replays, a scorebug, a speed gun and commentary. Lbw rev
 [*]2, 5, 10, 20 or 50 overs a side
 [*]Powerplays, free hits, wides, bowling limits and super overs
 [*]Three fields to choose from, and three levels of difficulty
-[*]Six grounds in Mumbai, Lahore, London, Melbourne and Cape Town, each with its own pitch conditions
+[*]Seven grounds in Mumbai, Lahore, London, Melbourne, Cape Town and Rome, each with its own pitch conditions
 [*]A career record, 25 achievements and a match you can leave and pick up later
 [/list]
 

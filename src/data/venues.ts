@@ -1,6 +1,6 @@
 import type { Sides, TeamId } from "./teams.ts";
 
-export type VenueId = "marine" | "shalimar" | "lords" | "mcg" | "newlands" | "gully";
+export type VenueId = "marine" | "shalimar" | "lords" | "mcg" | "newlands" | "gully" | "colosseum";
 export type TimeOfDay = "day" | "night";
 export interface Venue {
 	id: VenueId;
@@ -82,6 +82,17 @@ export const VENUES: Record<VenueId, Venue> = {
 		bounce: 1.09,
 		pace: 1.04,
 		turn: 0.72,
+	},
+	colosseum: {
+		id: "colosseum",
+		home: [],
+		name: "Colosseum",
+		city: "Rome",
+		time: "day",
+		blurb: "An even bounce and a lush green outfield inside Rome’s ancient amphitheatre.",
+		bounce: 1,
+		pace: 1,
+		turn: 1,
 	},
 };
 

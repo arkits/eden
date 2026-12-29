@@ -129,10 +129,14 @@ def signage(city):
         "lords": ("#352238", "#fcc873", "#fffae7"),
         "mcg": ("#052743", "#30c1cf", "#ffffff"),
         "newlands": ("#0c3c65", "#fbcc4d", "#ffffff"),
+        "colosseum": ("#76182a", "#dca454", "#ffe6ac"),
     }.get(city, (base, accent, ink))
     im = Image.new("RGB", (2048, 1024), base)
     draw = ImageDraw.Draw(im)
     font = "node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-800-normal.woff"
+
+    if city == "colosseum":
+        font = "NotoSerif-Bold.ttf"
 
     def label(text, x, y, size, tracking, col):
         face = ImageFont.truetype(font, size)
@@ -144,17 +148,25 @@ def signage(city):
 
     name = "MARINE BAY STADIUM" if night else "SHALIMAR GARDENS"
     names = {"lords": "ST JOHN’S WOOD", "mcg": "YARRA PARK STADIUM", "newlands": "TABLE MOUNTAIN OVAL"}
+    names["colosseum"] = "COLOSSEVM"
     label(names.get(city, name), 1024, 113, 173, 21, ink)
     for y in (16, 216):
         draw.line((12, y, 2036, y), accent, 7)
-    for i, title in enumerate(["NORTH", "EAST", "SOUTH", "WEST", "CLUB", "MEDIA", "HOME", "VISITORS"]):
+    titles = ["NORTH", "EAST", "SOUTH", "WEST", "CLUB", "MEDIA", "HOME", "VISITORS"]
+    if city == "colosseum":
+        titles = ["NORD", "EST", "SVD", "OVEST", "ROMA", "SPQR", "HOME", "GUESTS"]
+    for i, title in enumerate(titles):
         x, y = (i % 4) * 512, 256 + (i // 4) * 128
         label(title, x + 256, y + 61, 91, 7, ink)
         for side in (26, 478):
             draw.rectangle((x + side, y + 30, x + side + 7, y + 98), accent)
     for i in range(32):
         x, y = (i % 8) * 256, 512 + (i // 8) * 128
-        label(("A" if i < 16 else "B") + f"{i % 16 + 1:02}", x + 128, y + 60, 114, 4, ink)
+        if city == "colosseum":
+            units = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"]
+            label("X" * ((i + 1) // 10) + units[(i + 1) % 10], x + 128, y + 60, 40, 1, ink)
+        else:
+            label(("A" if i < 16 else "B") + f"{i % 16 + 1:02}", x + 128, y + 60, 114, 4, ink)
         for a, d in [(16, 16), (240, -16)]:
             draw.line([(x + a + d, y + 40), (x + a, y + 64), (x + a + d, y + 88)], accent, 7)
     im.save(cache / f"{city}_signs.jpg", quality=96, subsampling=0)
@@ -206,5 +218,5 @@ if __name__ == "__main__":
     finishes()
     signage("marine")
     signage("shalimar")
-    for city in ("lords", "mcg", "newlands"):
+    for city in ("lords", "mcg", "newlands", "colosseum"):
         signage(city)

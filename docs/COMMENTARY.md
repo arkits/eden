@@ -1,6 +1,6 @@
 # Commentary recordings
 
-470 recordings across 174 cues. Each link opens the MP3 shipped with the game.
+474 recordings across 176 cues. Each link opens the MP3 shipped with the game.
 
 Run `npm run commentary` after updating [the captions](../src/audio/lines.ts) and [audio files](../public/audio/vo/). The voice keys match the game. A number at the end of a filename identifies the take, with an `f` prefix for `hers`.
 
@@ -222,6 +222,10 @@ See [scripts awaiting recording](COMMENTARY_SCRIPTS.md) for the next session.
 
 ## Grounds
 
+- [intro_colosseum_day_1.mp3](../public/audio/vo/intro_colosseum_day_1.mp3) (his) — A lovely day for cricket!
+- [intro_colosseum_day_f1.mp3](../public/audio/vo/intro_colosseum_day_f1.mp3) (hers) — There's no better place to spend a day!
+- [intro_colosseum_night_1.mp3](../public/audio/vo/intro_colosseum_night_1.mp3) (his) — The lights are on, and the noise is incredible!
+- [intro_colosseum_night_f1.mp3](../public/audio/vo/intro_colosseum_night_f1.mp3) (hers) — This is going to be special!
 - [intro_gully_day_1.mp3](../public/audio/vo/intro_gully_day_1.mp3) (his) — Good afternoon from Mumbai!
 - [intro_gully_day_f1.mp3](../public/audio/vo/intro_gully_day_f1.mp3) (hers) — Hello from Mumbai!
 - [intro_gully_night_1.mp3](../public/audio/vo/intro_gully_night_1.mp3) (his) — Good evening from Mumbai!

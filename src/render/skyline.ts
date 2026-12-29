@@ -13,6 +13,7 @@ const DISTRICTS = {
 	shalimar: { seed: 83, peaks: [1.4, 2.43, 4.0, 5.2], height: 72, tint: "#efbb90" },
 	gully: { seed: 273, peaks: [0.16, 2.0, 3.27, 5.1], height: 149, tint: "#e8cebb" },
 	newlands: { seed: 19, peaks: [0.35, 1.8, 3.28], height: 69, tint: "#c3cdda" },
+	colosseum: { seed: 753, peaks: [0.6, 1.98, 4.76], height: 34, tint: "#e2be99" },
 };
 
 /** Glazing with mullions, partly lowered blinds and floors of lit offices.

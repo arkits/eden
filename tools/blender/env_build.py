@@ -100,6 +100,7 @@ def init(city):
         "lords": ("53243b", "efb860"),
         "mcg": ("123e56", "45cac2"),
         "newlands": ("234b80", "f9bf36"),
+        "colosseum": ("762129", "e0ae54"),
     }.get(city, (deep, accent))
 
 
@@ -115,7 +116,7 @@ def plaque(x, y, z, w, h, title=None, gate=None):
     panel("M_Signs", x, y, z, w, h, uv=uv)
 
 
-def field_edge():
+def field_edge(scoreboard=None):
     u = 0.0
     for i in range(256):
         a = A * i / 8
@@ -184,6 +185,8 @@ def field_edge():
         s.at(i * A)
         h = 19.5 if M else 17.25
         z = 95.6 if M else 104.6
+        if scoreboard:
+            h, z = scoreboard
         for x in [-5.45, 5.45]:
             box(dark, (x, h - 3, z + 1), (0.77, 15, 1.2))
             rod(steel, (x, h - 6, z + 1), (x, h + 4, z + 3), 0.13)
@@ -2070,10 +2073,16 @@ def original_bowl():
 
 def build(city):
     init(city)
-    field_edge()
+    field_edge((18.4, 102.3) if city == "colosseum" else None)
     dressing()
+    accent_lights = None
     if city in ("marine", "shalimar"):
         original_bowl()
+    elif city == "colosseum":
+        import env_colosseum
+
+        env_colosseum.bowl(sys.modules[__name__])
+        accent_lights = env_colosseum.uplights
     else:
         international_bowl(city)
     print("SPECTATORS", len(seats), flush=True)
@@ -2097,10 +2106,13 @@ def build(city):
     elif city == "newlands":
         cams["beauty"] = [[68, 29, 17], [-14, 10, 0]]
         sun = [0.771, 0.616, -0.164]
+    elif city == "colosseum":
+        cams["beauty"] = [[57, 31, 45], [-25, 12, -12]]
+        sun = [0.791, 0.542, -0.283]
     meta = {"lights": lights, "cameras": cams, "sun": sun}
     if "--draft" not in sys.argv:
         for night in (False, True):
-            env_gi.bake(s, meta, night)
+            env_gi.bake(s, meta, night, accent_lights=accent_lights)
         s.bake(
             {
                 chair,
@@ -2131,7 +2143,7 @@ def build(city):
 
 if __name__ == "__main__":
     subprocess.run(["python3", str(ROOT / "tools/blender/env_sources.py")], check=True, cwd=ROOT)
-    cities = ["marine", "shalimar", "lords", "mcg", "newlands"]
+    cities = ["marine", "shalimar", "lords", "mcg", "newlands", "colosseum"]
     for city in cities:
         if city in sys.argv or not set(cities).intersection(sys.argv):
             build(city)

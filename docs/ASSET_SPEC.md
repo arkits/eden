@@ -106,7 +106,7 @@ and the catcher plays `celebrate_lift` on the same clock. The arms wrap around t
 
 ## Stadiums: `public/models/stadiums/<id>/`
 
-All six grounds support day and night matches. Grounds 3–5 adapt real venues to Eden’s field dimensions and use fictional names in the game.
+All seven grounds support day and night matches. Grounds 3–5 adapt real venues to Eden’s field dimensions and use fictional names in the game.
 
 1. **`marine`** - "Marine Bay Stadium, Mumbai". Night by default. Modern two-tier concrete-and-steel bowl,
    white tensile cantilever roof with visible trusses, LED ribbon boards, glass media centre at one
@@ -129,6 +129,13 @@ All six grounds support day and night matches. Grounds 3–5 adapt real venues t
    `blender -b --factory-startup --python-exit-code 1 -P tools/blender/env_gully.py` from the project root.
    The shop signs use Pillow with DejaVu Sans Bold and Noto Sans Devanagari Bold.
 
+7. **`colosseum`** - Colosseum, Rome. An open amphitheatre surrounds the regular grass oval.
+   Two banks of stone benches seat 19,232 spectators. The elliptical wall has 80 bays, three orders
+   of arches and a partially surviving attic. Warm light on the columns is baked into the night pass.
+   Install Noto Serif Bold for the signs and run
+   `blender -b --factory-startup --python-exit-code 1 -P tools/blender/env_build.py -- colosseum`.
+   Run `node tools/textures/pack.mjs colosseum` with Basis Universal 2.50 after rebuilding the model.
+
 Shared stadium format, with the street layout exceptions above:
 
 - `stadium.glb`: architecture only, **no playing surface** (the game draws the playing surface, rope and sky).
@@ -148,7 +155,7 @@ Shared stadium format, with the street layout exceptions above:
 - Named meshes: `Screen_1`, `Screen_2` (big replay screens, UV 0-1, material `M_Screen`), `Boards_Inner`
   (LED perimeter boards just outside the rope at the 72/76 ellipse, 0.9 m high, U running along the
   circumference in metres / 8, V 0-1, material `M_Boards`), `Ribbon` (tier-front LED ribbon, same UV
-  rule, `M_Ribbon`, except at Shalimar), `SightScreen_N`, `SightScreen_S` (`M_Sight`: black, and the game
+  rule, `M_Ribbon`, except at Shalimar and the Colosseum), `SightScreen_N`, `SightScreen_S` (`M_Sight`: black, and the game
   prints the home sponsor on whichever one is behind the batter), `Lamps` (luminaire faces, `M_Lamps`),
   `Glass` (`M_Glass`).
 - Dressing: dugouts with benches, broadcast camera platforms, stairs, vomitories, railings, flag poles

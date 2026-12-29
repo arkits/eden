@@ -1383,6 +1383,78 @@
 		"worst": 31,
 		"lost": 20
 	},
+	"public/models/stadiums/colosseum/stadium/colosseum_signs.ktx2": {
+		"from": "f2432d51fe",
+		"block": 4,
+		"quality": 60,
+		"decibels": 42.5,
+		"worst": 37.9,
+		"lost": 2.7
+	},
+	"public/models/stadiums/colosseum/stadium/concrete_layers_02.ktx2": {
+		"from": "22047cc65c",
+		"block": 4,
+		"quality": 60,
+		"decibels": 41.7,
+		"worst": 38.6,
+		"lost": 16.1
+	},
+	"public/models/stadiums/colosseum/stadium/concrete_layers_02_n.ktx2": {
+		"from": "33981e6787",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41.2,
+		"worst": 34.2,
+		"lost": 21.4
+	},
+	"public/models/stadiums/colosseum/stadium/concrete_pavers_03.ktx2": {
+		"from": "5dbbfb6cf3",
+		"block": 4,
+		"quality": 85,
+		"decibels": 40.2,
+		"worst": 39.1,
+		"lost": 9.8
+	},
+	"public/models/stadiums/colosseum/stadium/concrete_pavers_03_n.ktx2": {
+		"from": "eefa1621f3",
+		"block": 4,
+		"quality": 85,
+		"decibels": 44.2,
+		"worst": 41.3,
+		"lost": 15.8
+	},
+	"public/models/stadiums/colosseum/stadium/red_bricks_04.ktx2": {
+		"from": "e396a07c16",
+		"block": 4,
+		"quality": 95,
+		"decibels": 43.2,
+		"worst": 41.2,
+		"lost": 2.5
+	},
+	"public/models/stadiums/colosseum/stadium/red_bricks_04_n.ktx2": {
+		"from": "beea7d1287",
+		"block": 4,
+		"quality": 95,
+		"decibels": 39.6,
+		"worst": 37.3,
+		"lost": 4.4
+	},
+	"public/models/stadiums/colosseum/stadium/sandstone_blocks_04.ktx2": {
+		"from": "fa253cd211",
+		"block": 4,
+		"quality": 85,
+		"decibels": 40,
+		"worst": 36.5,
+		"lost": 15.3
+	},
+	"public/models/stadiums/colosseum/stadium/sandstone_blocks_04_n.ktx2": {
+		"from": "0e30848f04",
+		"block": 4,
+		"quality": 85,
+		"decibels": 41.8,
+		"worst": 36.4,
+		"lost": 16.3
+	},
 	"public/models/stadiums/gully/stadium/concrete_pavers_03.ktx2": {
 		"from": "5dbbfb6cf3",
 		"block": 4,

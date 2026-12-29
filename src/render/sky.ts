@@ -10,6 +10,7 @@ const WEATHER = {
 	mcg: { cloud: 0.51, wind: 4.2, day: "#d1ecff", night: "#252d53", amount: 0.0012 },
 	gully: { cloud: 0.54, wind: 1.7, day: "#ffe4c0", night: "#472e48", amount: 0.00115 },
 	newlands: { cloud: 0.54, wind: 2.6, day: "#bcd9ea", night: "#1a3149", amount: 0.00095 },
+	colosseum: { cloud: 0.57, wind: 3.3, day: "#edd9c2", night: "#342845", amount: 0.00072 },
 };
 
 export function hazeAt(venue: VenueId, night: boolean) {

@@ -22,6 +22,7 @@ const SUNLIT: Record<VenueId, number> = {
 	mcg: 0.6,
 	gully: 0.84,
 	newlands: 0.84,
+	colosseum: 0.78,
 };
 /** Colour of the grass at each ground against the shared mix. */
 const SWARD: Record<Exclude<VenueId, "gully">, [number, number, number]> = {
@@ -30,6 +31,7 @@ const SWARD: Record<Exclude<VenueId, "gully">, [number, number, number]> = {
 	lords: [1.1, 0.98, 0.98],
 	mcg: [0.94, 0.95, 0.9],
 	newlands: [1.06, 1.05, 0.9],
+	colosseum: [0.93, 1.07, 0.99],
 };
 /** How much the trodden parts of the outfield show. Lush, rested grounds hide it and dry ones do not. */
 const TREAD: Record<Exclude<VenueId, "gully">, number> = {
@@ -38,6 +40,7 @@ const TREAD: Record<Exclude<VenueId, "gully">, number> = {
 	lords: 0.75,
 	mcg: 0.8,
 	newlands: 1,
+	colosseum: 0.7,
 };
 
 function ellipseDisc(rx: number, rz: number, seg: number) {
@@ -54,6 +57,7 @@ export const STRIPS: Record<Exclude<VenueId, "gully">, number[]> = {
 	lords: [0.22, 0.44, 0.16, 0.3, 0.6, 0.3, 0.72],
 	mcg: [0.05, 0.85, 0.12, 0.2, 0.08, 0.56, 0.05],
 	newlands: [0.32, 0.12, 0.62, 0.3, 0.38, 0.74, 0.2],
+	colosseum: [0.08, 0.28, 0.5, 0.3, 0.14, 0.44, 0.11],
 };
 
 /** Sponsor mark painted on the outfield, stretched along the pitch for the end-on cameras. */

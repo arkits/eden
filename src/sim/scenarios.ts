@@ -201,6 +201,22 @@ export const SCENARIOS: readonly Scenario[] = [
 		gold: { ballsLeft: 2, wicketsLost: 0 },
 		seed: 47,
 	},
+	{
+		id: "rome-twelve-balls",
+		name: "Twelve balls in Rome",
+		brief: "The crowd is on its feet at the Colosseum. England need 23 from two overs with three wickets left.",
+		venue: "colosseum",
+		time: "day",
+		overs: 20,
+		human: "eng",
+		opponent: "aus",
+		task: "chase",
+		first: { runs: 171, wickets: 6 },
+		now: { runs: 149, wickets: 7, balls: 108 },
+		silver: { wicketsLost: 1 },
+		gold: { ballsLeft: 2, wicketsLost: 0 },
+		seed: 53,
+	},
 ];
 export const scenarioById = (id: string) => SCENARIOS.find((s) => s.id === id);
 

@@ -141,7 +141,7 @@ function checkUV(part, mode) {
 		}
 	}
 }
-for (const city of ["marine", "shalimar", "lords", "mcg", "newlands", "gully"]) {
+for (const city of ["marine", "shalimar", "lords", "mcg", "newlands", "gully", "colosseum"]) {
 	const street = city === "gully";
 	const path = base + "stadiums/" + city + "/";
 	const { groups, materials, calls, tris, size } = await load(path + "stadium.glb");
@@ -155,7 +155,7 @@ for (const city of ["marine", "shalimar", "lords", "mcg", "newlands", "gully"]) 
 		Glass: "Glass",
 		Flags: "Flags",
 		Signs: "Signs",
-		Canopy: "Canopy",
+		...(city === "colosseum" ? { Sandstone: "Sandstone", Gilt: "Gilt" } : { Canopy: "Canopy" }),
 		LightStrip: "LightStrip",
 	};
 	// Foliage comes from the instanced trees, never from legacy crossed cards.
@@ -163,7 +163,7 @@ for (const city of ["marine", "shalimar", "lords", "mcg", "newlands", "gully"]) 
 	if (city === "marine") {
 		required.Ribbon = "Ribbon";
 		required.Bay = "Bay";
-	} else if (city === "shalimar" || street) assert(!groups.has("Ribbon"));
+	} else if (city === "shalimar" || city === "colosseum" || street) assert(!groups.has("Ribbon"));
 	else required.Ribbon = "Ribbon";
 	for (const [name, m] of Object.entries(required)) {
 		const g = groups.get(name);
@@ -188,6 +188,7 @@ for (const city of ["marine", "shalimar", "lords", "mcg", "newlands", "gully"]) 
 	}
 	const { sun, cameras, lights } = await json(path + "stadium.json");
 	assert(finite(sun) && sun[1] > 0 && lights.length >= 4 && lights.every((l) => finite(l.pos)));
+	if (city === "colosseum") assert.equal(lights.filter(l => l.pos[1] >= 35).length, 4);
 	const rays = [];
 	for (const k of ["end_N", "end_S", "side_E", "side_W", "beauty"]) {
 		const o = k === "beauty" ? cameras[k][0] : cameras[k];

@@ -198,7 +198,7 @@ def encode(mat, group, rgb):
     return np.rint(np.sqrt(np.clip(rgb, 0, 4)) * 127.5).astype("uint8")
 
 
-def bake(builder, meta, night, samples=64):
+def bake(builder, meta, night, samples=64, accent_lights=None):
     # This pipeline runs in a fresh background Blender process.
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
@@ -209,6 +209,8 @@ def bake(builder, meta, night, samples=64):
     scene.cycles.sample_clamp_indirect = 5
     scene.cycles.use_denoising = False
     lighting(scene, meta, night)
+    if night and accent_lights:
+        accent_lights(scene)
     parts = [(m, g) for (_, m), g in builder.groups.items() if m != "M_Flags"]
     surface(builder, [(m, g) for m, g in parts if m not in RECEIVERS], backdrop=True, night=night)
     receivers = [(m, g) for m, g in parts if m in RECEIVERS]
