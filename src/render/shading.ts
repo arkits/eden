@@ -220,11 +220,21 @@ export function skin(
 
 /**
  * Hair: a stretched highlight along the strand, and a little light through the edges. `soft` lets each strand cover
- * a part of the pixel, for pictures with several samples a pixel. Without it a lock seen from afar is a solid chip.
+ * a part of the pixel, for pictures with several samples a pixel. Without it a lock seen from afar is a solid chip, so
+ * other pictures draw it twice from close up: `solid`, the heart of each strand, then `fringe`, the rest blended over it.
+ * `hard` draws all of it at once, for lashes and heads far away.
  */
-export function hair(m: THREE.MeshStandardMaterial, soft: boolean) {
-	m.alphaToCoverage = soft;
-	if (soft) {
+export function hair(m: THREE.MeshStandardMaterial, pass: "soft" | "hard" | "solid" | "fringe") {
+	const cut = pass === "solid" || pass === "fringe" ? Math.min(0.8, m.alphaTest * 1.5) : m.alphaTest;
+	m.alphaToCoverage = pass === "soft";
+	if (pass === "fringe") {
+		// The backs of locks on the far side are lit from the wrong way, and blended they fleck the rest.
+		m.side = THREE.FrontSide;
+		m.alphaTest = 0;
+		m.transparent = true;
+		m.depthWrite = false;
+	} else if (pass === "solid") m.alphaTest = cut;
+	else if (pass === "soft") {
 		// How much of the pixel is covered goes out as alpha. Keep it from staying in the picture, which is solid.
 		m.blending = THREE.CustomBlending;
 		m.blendSrc = THREE.OneFactor;
@@ -247,7 +257,12 @@ export function hair(m: THREE.MeshStandardMaterial, soft: boolean) {
 				diffuseColor.a = saturate((diffuseColor.a - alphaTest) * (alphaTest > 0.45 ? 2.2 : 1.25) + 0.46 + (eGrain - 0.5) * 0.24);
 				if (diffuseColor.a < 0.1) discard;
 			#else
-				#include <alphatest_fragment>
+				${
+					pass === "fringe"
+						? `if (diffuseColor.a >= ${cut.toFixed(3)}) discard;
+				diffuseColor.a = 0.7 * smoothstep(${(cut * 0.2).toFixed(3)}, ${cut.toFixed(3)}, diffuseColor.a);`
+						: "#include <alphatest_fragment>"
+				}
 			#endif`,
 			)
 			// Deepened as the skin is, so that hair in the photograph and hair on top of it match.
@@ -263,7 +278,7 @@ export function hair(m: THREE.MeshStandardMaterial, soft: boolean) {
 			#include <opaque_fragment>`,
 			);
 	};
-	m.customProgramCacheKey = () => (soft ? "hair-soft" : "hair");
+	m.customProgramCacheKey = () => `hair-${pass}-${pass === "fringe" ? cut : ""}`;
 }
 
 /** Eyes: clear the whites and calm the brown, which the grade would otherwise push to red. */

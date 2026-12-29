@@ -384,13 +384,25 @@ export class PlayerKit {
 			m.color.setRGB(target.r / source.r, target.g / source.g, target.b / source.b);
 			if (n !== "M_Skin" && wear?.player?.details.includes("bald")) m.map = this.shaved.get(head) ?? m.map;
 			skin(m, n === "M_Skin" ? { map: this.folds.tense, shapes: FLESH.Arms as string[] } : undefined, wear?.sweat);
-		} else if (/Hair|Beard|Crop|Lash/.test(n)) hair(m, this.fine);
+		} else if (/Hair|Beard|Crop|Lash/.test(n)) hair(m, this.fine ? "soft" : "hard");
 		else if (n.startsWith("M_Eyes")) {
 			m.envMapIntensity = 1.4;
 			eye(m);
 		}
 		if (perActor && wear) wear.own.push(m);
 		else this.materials.set(key, m);
+		return m;
+	}
+
+	/** One of the two passes that draw hair close up in pictures with one sample a pixel. */
+	private strands(src: THREE.MeshStandardMaterial, pass: "solid" | "fringe") {
+		const key = `${src.name}:${pass}`;
+		const found = this.materials.get(key);
+		if (found) return found;
+		const m = src.clone();
+		m.envMapIntensity = this.skylight;
+		hair(m, pass);
+		this.materials.set(key, m);
 		return m;
 	}
 
@@ -724,7 +736,16 @@ export class PlayerKit {
 						heavy,
 					).filter((p) => level === 0 || !/Water|Lash/.test(p.source.name)),
 				];
-				for (const m of wearing(hat ? d.hat : d.bare, top)) if (level === 0 && m.morphTargetInfluences) d.face.push(m);
+				const list = hat ? d.hat : d.bare;
+				const twice = (p: Part) => !this.fine && level < 2 && /Hair|Beard|Crop/.test(p.source.name);
+				const worn = wearing(
+					list,
+					top.filter((p) => !twice(p)),
+				);
+				for (const p of top.filter(twice))
+					for (const pass of ["solid", "fringe"] as const)
+						worn.push(add(list, p.geometry, this.strands(p.source, pass)));
+				for (const m of worn) if (level === 0 && m.morphTargetInfluences) d.face.push(m);
 				if (level === 0) continue;
 				const caster = add(
 					[],
