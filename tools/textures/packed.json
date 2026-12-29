@@ -64,28 +64,28 @@
 		"lost": 8
 	},
 	"public/models/players/body/arms_orm.ktx2": {
-		"from": "b228951662",
+		"from": "947aa174d3",
 		"block": 8,
 		"quality": 50,
-		"decibels": 44.8,
-		"worst": 37.2,
-		"lost": 8.1
+		"decibels": 45.4,
+		"worst": 37.3,
+		"lost": 9.6
 	},
 	"public/models/players/body/kit_shirt_orm.ktx2": {
-		"from": "e6e03568c5",
+		"from": "820173b39b",
 		"block": 8,
-		"quality": 80,
-		"decibels": 43.9,
-		"worst": 41.3,
-		"lost": 7.6
+		"quality": 50,
+		"decibels": 47.4,
+		"worst": 42.8,
+		"lost": 3.8
 	},
 	"public/models/players/body/kit_trousers_orm.ktx2": {
-		"from": "ed6904d528",
+		"from": "45622aed1d",
 		"block": 8,
-		"quality": 80,
-		"decibels": 43.9,
-		"worst": 39.9,
-		"lost": 7.6
+		"quality": 50,
+		"decibels": 46.3,
+		"worst": 41.3,
+		"lost": 5.7
 	},
 	"public/models/players/body_masks.ktx2": {
 		"from": "27292c579d",
@@ -1184,12 +1184,12 @@
 		"lost": 1.7
 	},
 	"public/models/players/kit_shirt_normal.ktx2": {
-		"from": "d1a4436044",
+		"from": "6b28502b85",
 		"block": 8,
-		"quality": 80,
-		"decibels": 45.9,
-		"worst": 37.6,
-		"lost": 10.4
+		"quality": 50,
+		"decibels": 44.1,
+		"worst": 34.1,
+		"lost": 9.9
 	},
 	"public/models/players/kit_sl_shirt.ktx2": {
 		"from": "0d8e0f6b31",
@@ -1224,12 +1224,12 @@
 		"lost": 1.8
 	},
 	"public/models/players/kit_trousers_normal.ktx2": {
-		"from": "b6c0e92a6f",
-		"block": 8,
-		"quality": 50,
-		"decibels": 43.7,
-		"worst": 38.7,
-		"lost": 11.8
+		"from": "c3bd20801d",
+		"block": 4,
+		"quality": 60,
+		"decibels": 45,
+		"worst": 39.1,
+		"lost": 3.3
 	},
 	"public/models/players/kit_ump_shirt.ktx2": {
 		"from": "28329c9b7d",
@@ -1328,28 +1328,28 @@
 		"lost": 8.6
 	},
 	"public/models/players/shirt_fold_raise.ktx2": {
-		"from": "6de8b07249",
+		"from": "20cc4a1645",
 		"block": 8,
 		"quality": 80,
-		"decibels": 47.2,
-		"worst": 38.3,
-		"lost": 9.9
+		"decibels": 44.8,
+		"worst": 33.9,
+		"lost": 8.3
 	},
 	"public/models/players/shirt_fold_twist.ktx2": {
-		"from": "40d4dda414",
-		"block": 8,
-		"quality": 80,
-		"decibels": 47.2,
-		"worst": 38.2,
-		"lost": 9.9
-	},
-	"public/models/players/trousers_fold_bend.ktx2": {
-		"from": "54c452b969",
+		"from": "9a897daeff",
 		"block": 8,
 		"quality": 50,
-		"decibels": 45.1,
-		"worst": 39.3,
+		"decibels": 43.7,
+		"worst": 33.5,
 		"lost": 10.6
+	},
+	"public/models/players/trousers_fold_bend.ktx2": {
+		"from": "709087746a",
+		"block": 4,
+		"quality": 60,
+		"decibels": 44,
+		"worst": 38.4,
+		"lost": 4.1
 	},
 	"public/models/props/trees/bark.ktx2": {
 		"from": "a3d93e4e03",

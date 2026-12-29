@@ -244,8 +244,11 @@ class Scalp:
             coat = coat * 0.91 + 44 * np.exp(-(((abs(t) - 1.46) / 0.59) ** 2))[:, :, None]
         # The colour of the hair in the photograph above the ears.
         near = (abs(t) > 1.2) & (abs(t) < 1.8) & (k > 0.3) & (k < 0.65)
-        seen = np.median(im[near], 0)
-        coat = seen * 0.92 if m.style == 4 else mix(coat, seen if m.style == 7 else np.minimum(seen, coat.mean() * 1.7), 0.7)
+        seen = np.percentile(im[near], 68 if m.style == 7 else 50, axis=0)
+        if m.style == 7:
+            coat = mix(coat, seen, 0.85)
+        else:
+            coat = seen * 0.92 if m.style == 4 else mix(coat, np.minimum(seen, coat.mean() * 1.7), 0.7)
         if m.style == 7:
             coat = coat * [1.1, 1.13, 1.2]  # The shader warms it again.
         m.coat = np.asarray(coat).reshape(-1, 3).mean(0)
@@ -293,6 +296,11 @@ class Scalp:
         inside = blur(self.grows(t, ph).astype("f"), 9)
         inside = ramp(inside + flow * 0.05 + grain * 0.8, 0.55, 0.98)
         alpha = np.minimum(alpha, np.maximum(inside, 0.02))
+        # Where the layer goes under the skin, it thins out strand by strand in the colour of the hair it meets.
+        meet = self.photographed(t, ph).astype("f")
+        met = np.stack([blur(im[:, :, c].astype("f"), 14) for c in range(3)], 2) + flow[:, :, None] * power
+        tone = mix(tone, met, (0.85 * ramp(meet, 0.0, 0.22) * ramp(abs(t), 2.5, 2.0))[:, :, None])
+        alpha = np.minimum(alpha, np.maximum(ramp(meet + flow * 0.07 + grain * 0.5, 0.36, 0.1), 0.02))
         save("crop" + m.letter, np.dstack([tone, np.round(alpha * 15) * 17]), 88)
         height = blur((tone.mean(2) - blur(tone.mean(2), 4)).astype("f"), 0.6) * 0.042
         dy, dx = np.gradient(height)
@@ -311,7 +319,7 @@ class Scalp:
         t[count // 2 : count * 3 // 5] *= 0.07
         root = hairline(th, i)
         ph = mix(root, np.pi / 2, t)
-        bald = (self.grows(th, ph) < 0.55) | ((abs(th) > 2) & (t < 0.09)) | (self.photographed(th, ph) > 0.4)
+        bald = (self.grows(th, ph) < 0.55) | ((abs(th) > 2) & (t < 0.09)) | (self.photographed(th, ph) > 0.75)
         if i != 3:  # Short hair lies flat behind.
             bald |= (abs(th) > 1.7) & (np.sin(ph) < 0.72)
         _p, n, base = self.shell(th, ph)

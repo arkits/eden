@@ -20,6 +20,16 @@ const NAP = /* glsl */ `
 	#include <opaque_fragment>`;
 
 const sampled = "texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0";
+/**
+ * The cloth maps keep the tilt of the surface in red and green, and in blue how open each point is to the
+ * sky: the inside of a fold is dark. The third part of the normal follows from the other two.
+ */
+const FOLDS = /* glsl */ `
+	vec2 eTilt = eNap.xy * 2.0 - 1.0;
+	// Light reaches into a fold by bouncing off its sides, so bright cloth keeps its colour there and dark cloth goes dark.
+	float eOpen = mix(0.42, 1.0, smoothstep(0.15, 1.0, eNap.z));
+	diffuseColor.rgb *= eOpen / (1.0 - 0.85 * diffuseColor.rgb * (1.0 - eOpen));`;
+const FOLD_NORMAL = "vec3(eTilt, sqrt(max(0.05, 1.0 - dot(eTilt, eTilt))))";
 function foldedNormal(expr: string) {
 	const chunk = THREE.ShaderChunk.normal_fragment_maps;
 	if (!chunk.includes(`vec3 mapN = ${sampled};`)) throw new Error("three's normal map chunk has changed");
@@ -105,10 +115,12 @@ export function cloth(
 					? `vec3 eMask = texture2D(tMasks, vNormalMapUv).rgb;
 				vec3 eNap = mix(${base}, texture2D(tFoldA, vNormalMapUv).xyz, clamp(eMask.r * vFold.x + eMask.g * vFold.y, 0.0, 1.0));
 				eNap = mix(eNap, texture2D(tFoldB, vNormalMapUv).xyz, vFold.z * 0.85);
-				${foldedNormal("eNap * 2.0 - 1.0")}`
+				${FOLDS}
+				${foldedNormal(FOLD_NORMAL)}`
 					: `float eBend = vNormalMapUv.x < 0.5 ? vFold.x : vFold.y;
 				vec3 eNap = mix(${base}, texture2D(tFoldA, vNormalMapUv).xyz, eBend);
-				${foldedNormal("eNap * 2.0 - 1.0")}`,
+				${FOLDS}
+				${foldedNormal(FOLD_NORMAL)}`,
 			)
 			.replace("#include <opaque_fragment>", NAP);
 	};

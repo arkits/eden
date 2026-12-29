@@ -32,7 +32,8 @@ Each of the 78 named head nodes binds to the full 68-bone skin. The target order
 
 ## Sources and licences
 
-- The project supplies the invented-person sheets under `tools/players/ref/` (GPT Image via ElevenLabs for A–H and built-in GPT Image for I–Z). Hair strands, eye maps, teeth, tongue and fine surface detail are authored here. No real-person scans or third-party face detector are used.
+- The project supplies the invented-person sheets under `tools/players/ref/` (GPT Image via ElevenLabs for A–H and built-in GPT Image for I–Z). Hair strands, eye maps, teeth, tongue and fine surface detail are authored here.
+- Heads A–H take their shape from [ICT-FaceKit](https://github.com/ICT-VGL/ICT-FaceKit) (MIT, commit `da5f95a`), a statistical model of many scanned faces, fitted by `scan.py` to the invented people on the sheets. The landmarks in `points.npz` were found with the MediaPipe face landmarker (Apache-2.0). No scan of one real person is used. Heads I–Z are still fitted with MakeHuman targets.
 - The MakeHuman hm08 base and morph data are CC0, read through the existing `tools/players/common/player_base.py` adapter from MPFB 2.0.18. It caches the upstream archive under `tools/.cache/players/` and verifies its pinned SHA-256 before first extraction.
 - Build tools include CPython (PSF), NumPy and SciPy (BSD-3-Clause), Pillow (HPND), OpenCV (Apache-2.0, Python packaging MIT), GCC (GPL-3.0-or-later with runtime exception), Node.js, glTF Transform, mikktspace and meshoptimizer (MIT), sharp (Apache-2.0), libvips (LGPL-2.1-or-later) and libwebp (BSD-3-Clause).
 - Review tools include Blender 5.3.1 (GPL-3.0-or-later) and the Khronos glTF Validator (Apache-2.0). The game loads the four head models, colour metadata and packed textures for the selected players and officials.

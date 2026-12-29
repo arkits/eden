@@ -243,7 +243,7 @@ export function necktie(shirt: THREE.BufferGeometry, level = 0) {
 	const start = panel.position.length / 3;
 	// Profile in the fitted shirt's bind pose, at 4 cm intervals.
 	const curve = new THREE.CatmullRomCurve3(
-		[0.131, 0.154, 0.175, 0.197, 0.22, 0.243, 0.259, 0.262, 0.261, 0.26, 0.258].map(
+		[0.131, 0.154, 0.177, 0.201, 0.226, 0.25, 0.267, 0.27, 0.268, 0.266, 0.263].map(
 			(z, i) => new THREE.Vector3(0, 1.458 - i * 0.04, z),
 		),
 		false,
