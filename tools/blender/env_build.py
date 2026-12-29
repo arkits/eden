@@ -2087,15 +2087,16 @@ def build(city):
         "side_W": [-70.2, 9.1, -2.3],
         "beauty": [[55, 42, -66] if M else [-43, 36, 63], [0, 5, 4 if M else -9]],
     }
-    sun = [0.52, 0.77, -0.37] if M else [0.78, 0.438, 0.447]
+    # The pitch runs along z. A sun near the side lights the players from the left or right at both ends.
+    sun = [0.63, 0.766, -0.134] if M else [0.88, 0.438, 0.187]
     if city == "lords":
         cams["beauty"] = [[-24, 32, 69], [0, 6, -19]]
-        sun = [0.48, 0.58, 0.66]
+        sun = [0.78, 0.574, 0.253]
     elif city == "mcg":
         cams["beauty"] = [[-51, 45, 51], [0, 12, 0]]
     elif city == "newlands":
         cams["beauty"] = [[68, 29, 17], [-14, 10, 0]]
-        sun = [0.7, 0.61, -0.37]
+        sun = [0.771, 0.616, -0.164]
     meta = {"lights": lights, "cameras": cams, "sun": sun}
     if "--draft" not in sys.argv:
         for night in (False, True):

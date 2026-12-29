@@ -108,6 +108,8 @@ export class World {
 	private skyTime = 0;
 	private readonly focus = new THREE.Vector3();
 	private focusRadius = 15;
+	/** How many times wider the shadow maps are than what they were asked to cover. */
+	private reach = 1;
 	/** The patch of ground the shadow maps cover now, on its way to the focus. */
 	private readonly patch = { x: 0, z: 0, r: 15 };
 	private readonly lastEye = { at: new THREE.Vector3(), dir: new THREE.Vector3() };
@@ -241,9 +243,13 @@ export class World {
 			// The sky goes on to the match.
 			studio.remove(dome);
 			discard(studio);
-			this.scene.environmentIntensity = 1.35;
-
-			this.key(s.clone(), new THREE.Color(1, 0.86, 0.68), 5.2, true, 2048);
+			// Turf in the shade is about a third as bright as turf in the sun. More light from the sky than this, and
+			// players look flat and seem to float.
+			this.scene.environmentIntensity = 1.08;
+			// Fielders away from the action need shadows too. The larger map keeps them as sharp.
+			const wide = this.quality.name === "high" || this.quality.name === "ultra";
+			if (wide) this.reach = 1.5;
+			this.key(s.clone(), new THREE.Color(1, 0.86, 0.68), 7.6, true, wide ? 3072 : 2048);
 		}
 		this.scene.environment = this.environment.texture;
 		this.addSky(dome);
@@ -462,7 +468,7 @@ export class World {
 		patch.x = damp(patch.x, this.focus.x, rate, dt);
 		patch.z = damp(patch.z, this.focus.z, rate, dt);
 		// Whole half metres: each size lays its texels differently, and creeping through them would shimmer.
-		patch.r = damp(patch.r, this.focusRadius, rate, dt);
+		patch.r = damp(patch.r, this.focusRadius * this.reach, rate, dt);
 		const r = Math.round(patch.r * 2) / 2;
 		if (this.night) this.floodlight(dt, cut);
 		for (const { light, dir } of this.lights) {

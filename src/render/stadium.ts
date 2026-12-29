@@ -310,8 +310,8 @@ export class Stadium {
 		const haze = hazeAt(venue, night);
 		const crowd = new Crowd(seats, people, venue, sides, quality, {
 			// At night the stands sit back in the dark, so that the play stands out.
-			ambient: night ? new THREE.Color(0.2, 0.21, 0.24) : new THREE.Color(0.7, 0.75, 0.82),
-			sun: night ? new THREE.Color(0, 0, 0) : new THREE.Color(1.98, 1.7, 1.3),
+			ambient: night ? new THREE.Color(0.2, 0.21, 0.24) : new THREE.Color(0.6, 0.64, 0.7),
+			sun: night ? new THREE.Color(0, 0, 0) : new THREE.Color(2.6, 2.23, 1.7),
 			dir: new THREE.Vector3(...info.sun).normalize(),
 			flood: night ? new THREE.Color(0.6, 0.61, 0.63) : new THREE.Color(0.1, 0.13, 0.07),
 			haze: new THREE.Color(haze.color),

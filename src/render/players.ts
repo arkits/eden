@@ -151,6 +151,8 @@ export class PlayerKit {
 	private readonly shells = new Map<string, Float32Array>();
 	/** Whether the picture has several samples a pixel, which soft strands of hair need. */
 	private readonly fine: boolean;
+	/** Share of the light from all round which reaches a player. By day the stands hide the lower half of the sky. */
+	private readonly skylight: number;
 	private readonly parents: string[];
 
 	private constructor(p: {
@@ -166,7 +168,9 @@ export class PlayerKit {
 		sides: Sides;
 		neural?: ArrayBuffer;
 		fine: boolean;
+		night: boolean;
 	}) {
+		this.skylight = p.night ? 0.9 : 0.66;
 		this.fine = p.fine;
 		this.info = p.info;
 		this.assignments = p.assignments;
@@ -246,7 +250,7 @@ export class PlayerKit {
 		this.blob.renderOrder = 2;
 	}
 
-	static async load(loader: Loader, sides: Sides, quality: Quality) {
+	static async load(loader: Loader, sides: Sides, quality: Quality, night: boolean) {
 		const d = "/models/players/";
 		const image = (n: string, srgb = false) => loader.texture(`${d}${n}.webp`, srgb);
 		const players = sides.flatMap((id) => TEAMS[id].players);
@@ -291,6 +295,7 @@ export class PlayerKit {
 			neural,
 			textures,
 			fine: quality.msaa > 0,
+			night,
 		});
 	}
 
@@ -352,7 +357,7 @@ export class PlayerKit {
 			if (found) return found;
 		}
 		const m = src.clone();
-		m.envMapIntensity = 0.9;
+		m.envMapIntensity = this.skylight;
 		if (isCloth) {
 			const shirt = n === "M_Shirt";
 			const kit = this.kits.get(classic ? "classic" : side);
