@@ -32,11 +32,49 @@ const rig = () => {
 const across = (c: THREE.PerspectiveCamera, d: number) => (Math.tan((c.fov * Math.PI) / 360) * 2 * d * 16) / 9;
 
 it("the main camera zooms in all the way from the run-up to the bat", () => {
-	for (const push of ["pace", "spin", "batting"] as const) {
+	for (const push of ["pace", "spin"] as const) {
 		const moments: Moment[] = [4, 3, 2, 1, 0.5, 0.2, 0].map((toRelease) => ({ toRelease }));
 		for (const toBat of [0.55, 0.35, 0.15, 0]) moments.push({ toRelease: 0, toBat });
 		const fovs = moments.map((m) => mainView(GANTRY[0] as [number, number, number], m, push).fov);
 		for (let i = 2; i < fovs.length; i++) expect(fovs[i]).toBeLessThan(fovs[i - 1] as number);
+	}
+});
+
+it("holds perfectly still for a player batting, with the bowler's action in the picture", () => {
+	for (const pos of GANTRY) {
+		const { rig: r, camera } = rig();
+		const moment: Moment = { toRelease: 4 };
+		const field = placeField("balanced", 2, 1);
+		r.cut(
+			shots.end(
+				pos,
+				() => moment,
+				"batting",
+				() => new THREE.Vector3(0, 1, 8),
+				{ field: () => field, mark: () => -8 - moment.toRelease * 3 },
+			),
+		);
+		r.update(DT);
+		const { fov } = camera;
+		const facing = camera.quaternion.clone();
+		for (let t = -3.5; t < 0.5; t += DT) {
+			moment.toRelease = Math.max(0, -t);
+			if (t > 0) moment.toBat = 0.5 - t;
+			r.update(DT);
+			expect(camera.fov).toBeCloseTo(fov, 4);
+			// The operator's hands sway by a hair, no more.
+			expect(camera.quaternion.angleTo(facing)).toBeLessThan(0.002);
+		}
+		for (const p of [
+			[-0.8, 0.85, -8.5],
+			[-0.8, 2.6, -8.5],
+			[-0.8, 1.8, -13],
+		] as [number, number, number][]) {
+			const { x, y } = seen(pos, { toRelease: 0 }, p, field);
+			expect(Math.abs(x)).toBeLessThan(0.9);
+			expect(y).toBeGreaterThan(-0.95);
+			expect(y).toBeLessThan(0.95);
+		}
 	}
 });
 
@@ -85,7 +123,7 @@ it("fills a good part of the picture with the batter, and keeps the crouching ke
 	for (const pos of GANTRY)
 		for (const toBat of [0.6, 0.3, 0]) {
 			const at = (y: number, z: number) => seen(pos, { toRelease: 0, toBat }, [0, y, z]).y;
-			expect((at(1.8, 9) - at(0, 9)) / 2).toBeGreaterThan(0.28);
+			expect((at(1.8, 9) - at(0, 9)) / 2).toBeGreaterThan(pos[2] < -50 ? 0.28 : 0.23);
 			expect(at(1.25, 22)).toBeLessThan(0.97);
 		}
 });

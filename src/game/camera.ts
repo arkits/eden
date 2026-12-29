@@ -113,7 +113,7 @@ const RUN_UP_LOOK: Table = [
 ];
 /**
  * Metres the main camera shows across the striker, by seconds from the ball reaching the bat. Pace and spin end where
- * television does, from a closer start. A player with the bat needs to see where the ball pitches, so theirs waits.
+ * television does, from a closer start. The camera of a player with the bat holds still, so it is not here.
  * A player aiming the ball needs the most of the pitch.
  */
 export const PUSH = {
@@ -134,21 +134,21 @@ export const PUSH = {
 		[0.2, 4.3],
 		[0.3, 4.2],
 	],
-	batting: [
-		[-0.6, 9.4],
-		[0, 9],
-		[0.3, 6.8],
-	],
 	aiming: [[0, 11.7]],
 } satisfies Record<string, Table>;
-export type Push = keyof typeof PUSH;
+export type Push = keyof typeof PUSH | "batting";
 /** The rig trails its target by about this many seconds during a delivery. */
 const LAG = 1 / 18;
 
 type Standing = readonly { x: number; z: number }[];
 
-/** Where a short ball pitches, the top of a raised bat, and a keeper standing back in a crouch: metres up and along. */
+/**
+ * The lowest part of the bowler worth showing as the ball leaves the hand, in metres up and along: their knees, or
+ * their hips from a camera as near as the one in the alley. Then where a short ball pitches.
+ */
+const bowlerFrom = (away: number) => ({ y: away < 50 ? 0.85 : 0.6, z: -8.5 });
 const PITCHED = { y: 0, z: -1.6 };
+/** The top of a raised bat, and a keeper standing back in a crouch. */
 const BEYOND = [
 	{ y: 2.3, z: 9 },
 	{ y: 1.4, z: 22 },
@@ -158,12 +158,12 @@ const SLIP = { y: 1.72, x: 6.5 };
 /** How far a gantry looks down, in metres of height per metre away, before the run-up needs a wider picture. */
 const STEEP = 0.117;
 /**
- * Keep the length in the picture, from just above the score to the raised bat, the keeper and the slips, wherever the
+ * Keep the length in the picture, `from` just above the score to the raised bat, the keeper and the slips, wherever the
  * camera stands. High gantries look down on more of it. `on` is how much this counts.
  */
-function lengthwise(w: View, field: Standing, on: number): View {
+function lengthwise(w: View, field: Standing, on: number, from = PITCHED): View {
 	const down = (p: { y: number; z: number }) => Math.atan2(w.pos.y - p.y, p.z - w.pos.z) / DEG;
-	const near = down(PITCHED);
+	const near = down(from);
 	const slips = field.filter((f) => f.z > STUMPS_Z && Math.abs(f.x) < SLIP.x).map(({ z }) => ({ y: SLIP.y, z }));
 	const fov = Math.max(w.fov, (near - Math.min(...[...BEYOND, ...slips].map(down))) / 0.82);
 	const y = w.pos.y - Math.tan((near - 0.35 * fov) * DEG) * (w.look.z - w.pos.z);
@@ -208,6 +208,10 @@ export function mainView(
 ): View {
 	const p = v(...pos);
 	const away = p.distanceTo(v(0, 0, 8.8));
+	// A zoom or a tilt as the ball leaves the hand makes it hard to pick up. A player batting gets one still picture,
+	// as close as it can be with the bowler's action in it.
+	if (push === "batting")
+		return aside(lengthwise({ pos: p, look: v(0, 0, 3), fov: 0, stiff: 18 }, field, 1, bowlerFrom(away)), field, 1);
 	if (toBat === undefined) {
 		const close = smoothstep(1.3, 0, toRelease);
 		const wider = lerp(Math.max(1, p.y / Math.abs(8.8 - p.z) / STEEP), 1, close);
@@ -226,11 +230,11 @@ export function mainView(
 	}
 	const at = past - toBat;
 	const down = smoothstep(-0.6, 0.05, at);
-	// The whole length for a player batting, until the ball has gone.
-	const z = push === "batting" || push === "aiming" ? 3 + down + 4.5 * smoothstep(0, 0.3, at) : lerp(3, 8.5, down);
+	// The whole length for a player aiming, until the ball has gone.
+	const z = push === "aiming" ? 3 + down + 4.5 * smoothstep(0, 0.3, at) : lerp(3, 8.5, down);
 	const w = { pos: p, look: v(0, lerp(0.75, 1.05, down), z), fov: lens(curve(PUSH[push], at), away), stiff: 18 };
 	if (push === "aiming") return w;
-	const before = push === "batting" ? smoothstep(0.3, 0, at) : 1 - down;
+	const before = 1 - down;
 	return aside(lengthwise(w, field, before), field, before);
 }
 
@@ -438,7 +442,7 @@ export const shots = {
 			const w = mainView(pos, m, push, past + LAG, field?.());
 			// In the alley the bowler starts just a few metres from the camera.
 			// Open up enough to keep both the run-up and the striker in frame.
-			if (mark && m.toBat === undefined) {
+			if (mark && push !== "batting" && m.toBat === undefined) {
 				const near = Math.atan2(w.pos.y, Math.max(1, mark() - w.pos.z));
 				const far = Math.atan2(w.pos.y - 2.3, 9 - w.pos.z);
 				const k = smoothstep(0, 0.7, m.toRelease);
