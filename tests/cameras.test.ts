@@ -17,7 +17,7 @@ const DT = 1 / 60;
 
 /** Where a point falls in a 16:9 picture: -1 to 1 across and up. */
 function seen(pos: [number, number, number], m: Moment, p: [number, number, number], field: Position[] = []) {
-	const w = mainView(pos, m, "batting", 0, field);
+	const w = mainView(pos, m, "still", 0, field);
 	const cam = new THREE.PerspectiveCamera(w.fov, 16 / 9, 0.1, 500);
 	cam.position.copy(w.pos);
 	cam.lookAt(w.look);
@@ -40,7 +40,7 @@ it("the main camera zooms in all the way from the run-up to the bat", () => {
 	}
 });
 
-it("holds perfectly still for a player batting, with the bowler's action in the picture", () => {
+it("holds perfectly still for a player batting or bowling, with the bowler's action in the picture", () => {
 	for (const pos of GANTRY) {
 		const { rig: r, camera } = rig();
 		const moment: Moment = { toRelease: 4 };
@@ -49,7 +49,7 @@ it("holds perfectly still for a player batting, with the bowler's action in the 
 			shots.end(
 				pos,
 				() => moment,
-				"batting",
+				"still",
 				() => new THREE.Vector3(0, 1, 8),
 				{ field: () => field, mark: () => -8 - moment.toRelease * 3 },
 			),
@@ -145,7 +145,7 @@ it("keeps both slips in the picture until the ball arrives, and the striker near
 				}
 				// Nobody turns the camera for one slip or a wide gully, which it could only half show.
 				const one = placeField("balanced", 2, side);
-				expect(mainView(at, { toRelease: 0, toBat: 0.3 }, "batting", 0, one).look.x).toBe(0);
+				expect(mainView(at, { toRelease: 0, toBat: 0.3 }, "still", 0, one).look.x).toBe(0);
 			}
 });
 

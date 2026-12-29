@@ -911,8 +911,8 @@ export class Director {
 		this.stage.setEnd((i.balls / 6) % 2 === 1);
 		let p: Player;
 		if (this.humanBowls) {
-			const { arm } = this.setScene(aiPickBowler(this.rng, m), true);
-			this.stage.camera.cut(shots.still(this.mainAt(arm)));
+			const { arm, spots } = this.setScene(aiPickBowler(this.rng, m), true);
+			this.stage.camera.cut(shots.still(this.mainAt(arm), spots));
 			p = await hud.chooseBowler(m);
 		} else p = aiPickBowler(this.rng, m);
 		m.setBowler(p.id);
@@ -1189,7 +1189,7 @@ export class Director {
 				hud.closePanel();
 				stage.guides.hideAll();
 				stage.world.setFocus(0, 4, 21);
-				stage.camera.cut(shots.still(this.mainAt(s.arm)));
+				stage.camera.cut(this.playShotCamera(s));
 				this.radar(s, true);
 				closed();
 			},
@@ -1219,7 +1219,7 @@ export class Director {
 	}
 	protected playShotCamera(s: BallScene): Shot {
 		const { side, arm, spin, bowlerActor } = s;
-		const push: Push = this.humanBats ? "batting" : spin ? "spin" : "pace";
+		const push: Push = this.humanBats || this.humanBowls ? "still" : spin ? "spin" : "pace";
 		return this.humanBats && this.batCam === "batter"
 			? shots.batter(side)
 			: shots.end(
@@ -1275,8 +1275,7 @@ export class Director {
 		}
 		this.ballsSeen++;
 		let cam = this.batCam;
-		// Aiming the ball needs a closer look at the pitch than the run-up does.
-		stage.camera.cut(this.humanBowls ? shots.still(this.mainAt(s.arm)) : this.playShotCamera(s));
+		stage.camera.cut(this.playShotCamera(s));
 
 		// A direction chosen for this ball stays until it is played.
 		this.input.keepAim(this.humanBats);
@@ -1353,7 +1352,6 @@ export class Director {
 		// With nobody playing, some overs begin from the rope behind the bowler.
 		let low = this.o.human === undefined && s.i.balls % 6 === 0 && this.dice.chance(0.5);
 		if (low) stage.camera.cut(this.lowShot());
-		else if (this.humanBowls) stage.camera.blend(this.playShotCamera(s));
 		await clock.each((gdt, dt) => {
 			t += gdt;
 			this.moment.toRelease = Math.max(0, total - t);
@@ -2783,7 +2781,7 @@ export class Director {
 			// The main camera, stopped as the ball hits the pad, with its path so far drawn in.
 			stage.replayAt = recorder.at("moment") ?? 0;
 			recorder.pose(stage.replayAt);
-			stage.camera.cut(shots.still(main));
+			stage.camera.cut(shots.still(main, s.spots));
 			const impact = Math.max(
 				4,
 				path.findIndex((p) => p.z >= impactZ),

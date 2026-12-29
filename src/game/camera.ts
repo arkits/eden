@@ -113,8 +113,7 @@ const RUN_UP_LOOK: Table = [
 ];
 /**
  * Metres the main camera shows across the striker, by seconds from the ball reaching the bat. Pace and spin end where
- * television does, from a closer start. The camera of a player with the bat holds still, so it is not here.
- * A player aiming the ball needs the most of the pitch.
+ * television does, from a closer start. These are for watching: the camera holds still for anyone playing.
  */
 export const PUSH = {
 	pace: [
@@ -134,9 +133,8 @@ export const PUSH = {
 		[0.2, 4.3],
 		[0.3, 4.2],
 	],
-	aiming: [[0, 11.7]],
 } satisfies Record<string, Table>;
-export type Push = keyof typeof PUSH | "batting";
+export type Push = keyof typeof PUSH | "still";
 /** The rig trails its target by about this many seconds during a delivery. */
 const LAG = 1 / 18;
 
@@ -208,9 +206,9 @@ export function mainView(
 ): View {
 	const p = v(...pos);
 	const away = p.distanceTo(v(0, 0, 8.8));
-	// A zoom or a tilt as the ball leaves the hand makes it hard to pick up. A player batting gets one still picture,
-	// as close as it can be with the bowler's action in it.
-	if (push === "batting")
+	// A zoom or a tilt as the ball leaves the hand makes it hard to pick up, and hard to time. A player batting or
+	// bowling gets one still picture, as close as it can be with the bowler's action in it.
+	if (push === "still")
 		return aside(lengthwise({ pos: p, look: v(0, 0, 3), fov: 0, stiff: 18 }, field, 1, bowlerFrom(away)), field, 1);
 	if (toBat === undefined) {
 		const close = smoothstep(1.3, 0, toRelease);
@@ -230,10 +228,8 @@ export function mainView(
 	}
 	const at = past - toBat;
 	const down = smoothstep(-0.6, 0.05, at);
-	// The whole length for a player aiming, until the ball has gone.
-	const z = push === "aiming" ? 3 + down + 4.5 * smoothstep(0, 0.3, at) : lerp(3, 8.5, down);
-	const w = { pos: p, look: v(0, lerp(0.75, 1.05, down), z), fov: lens(curve(PUSH[push], at), away), stiff: 18 };
-	if (push === "aiming") return w;
+	const look = v(0, lerp(0.75, 1.05, down), lerp(3, 8.5, down));
+	const w = { pos: p, look, fov: lens(curve(PUSH[push], at), away), stiff: 18 };
 	const before = 1 - down;
 	return aside(lengthwise(w, field, before), field, before);
 }
@@ -440,9 +436,10 @@ export const shots = {
 			const m = moment();
 			past = m.toBat === 0 ? past + dt : 0;
 			const w = mainView(pos, m, push, past + LAG, field?.());
+			if (push === "still") return w;
 			// In the alley the bowler starts just a few metres from the camera.
 			// Open up enough to keep both the run-up and the striker in frame.
-			if (mark && push !== "batting" && m.toBat === undefined) {
+			if (mark && m.toBat === undefined) {
 				const near = Math.atan2(w.pos.y, Math.max(1, mark() - w.pos.z));
 				const far = Math.atan2(w.pos.y - 2.3, 9 - w.pos.z);
 				const k = smoothstep(0, 0.7, m.toRelease);
@@ -454,9 +451,9 @@ export const shots = {
 			return w;
 		};
 	},
-	/** The same camera held still, with the batter's half of the pitch filling the picture. */
-	still(pos: [number, number, number]): Shot {
-		return () => mainView(pos, { toRelease: 0, toBat: 0 }, "aiming");
+	/** The same camera held still, as it is for anyone playing. */
+	still(pos: [number, number, number], field: Standing): Shot {
+		return () => mainView(pos, { toRelease: 0 }, "still", 0, field);
 	},
 	/** Over the batter's shoulder. */
 	batter(side: number): Shot {
