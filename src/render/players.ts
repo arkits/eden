@@ -149,6 +149,8 @@ export class PlayerKit {
 	/** The soft shade under everyone. */
 	private readonly blob: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 	private readonly shells = new Map<string, Float32Array>();
+	/** Whether the picture has several samples a pixel, which soft strands of hair need. */
+	private readonly fine: boolean;
 	private readonly parents: string[];
 
 	private constructor(p: {
@@ -163,7 +165,9 @@ export class PlayerKit {
 		textures: THREE.Texture[];
 		sides: Sides;
 		neural?: ArrayBuffer;
+		fine: boolean;
 	}) {
+		this.fine = p.fine;
 		this.info = p.info;
 		this.assignments = p.assignments;
 		this.heads = p.heads;
@@ -242,7 +246,7 @@ export class PlayerKit {
 		this.blob.renderOrder = 2;
 	}
 
-	static async load(loader: Loader, sides: Sides) {
+	static async load(loader: Loader, sides: Sides, quality: Quality) {
 		const d = "/models/players/";
 		const image = (n: string, srgb = false) => loader.texture(`${d}${n}.webp`, srgb);
 		const players = sides.flatMap((id) => TEAMS[id].players);
@@ -286,6 +290,7 @@ export class PlayerKit {
 			sides,
 			neural,
 			textures,
+			fine: quality.msaa > 0,
 		});
 	}
 
@@ -374,7 +379,7 @@ export class PlayerKit {
 			m.color.setRGB(target.r / source.r, target.g / source.g, target.b / source.b);
 			if (n !== "M_Skin" && wear?.player?.details.includes("bald")) m.map = this.shaved.get(head) ?? m.map;
 			skin(m, n === "M_Skin" ? { map: this.folds.tense, shapes: FLESH.Arms as string[] } : undefined, wear?.sweat);
-		} else if (/Hair|Beard|Crop|Lash/.test(n)) hair(m);
+		} else if (/Hair|Beard|Crop|Lash/.test(n)) hair(m, this.fine);
 		else if (n.startsWith("M_Eyes")) {
 			m.envMapIntensity = 1.4;
 			eye(m);

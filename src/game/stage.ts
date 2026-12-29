@@ -179,7 +179,7 @@ export class Stage {
 		const world = new World(host, renderer, venue, quality, time);
 		const [stadium, kit, wickets, turf] = await Promise.all([
 			Stadium.load(loader, venue, quality, flagTexture(), sides, time),
-			PlayerKit.load(loader, sides),
+			PlayerKit.load(loader, sides, quality),
 			Wicket.pair(loader, venue === "gully"),
 			loadTurf(loader),
 			loadPhysics().then(rehearse),

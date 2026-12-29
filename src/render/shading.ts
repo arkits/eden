@@ -218,10 +218,38 @@ export function skin(
 	m.customProgramCacheKey = () => (tense ? "skin-tense" : "skin");
 }
 
-/** Hair: a stretched highlight along the strand, and a little light through the edges. */
-export function hair(m: THREE.MeshStandardMaterial) {
+/**
+ * Hair: a stretched highlight along the strand, and a little light through the edges. `soft` lets each strand cover
+ * a part of the pixel, for pictures with several samples a pixel. Without it a lock seen from afar is a solid chip.
+ */
+export function hair(m: THREE.MeshStandardMaterial, soft: boolean) {
+	m.alphaToCoverage = soft;
+	if (soft) {
+		// How much of the pixel is covered goes out as alpha. Keep it from staying in the picture, which is solid.
+		m.blending = THREE.CustomBlending;
+		m.blendSrc = THREE.OneFactor;
+		m.blendDst = THREE.ZeroFactor;
+		m.blendSrcAlpha = THREE.ZeroFactor;
+		m.blendDstAlpha = THREE.OneFactor;
+	}
 	m.onBeforeCompile = (s) => {
 		s.fragmentShader = s.fragmentShader
+			// Locks are lit by the way the head faces, whichever side of the strip shows. Turned round they came out black.
+			.replace(
+				"#include <normal_fragment_begin>",
+				THREE.ShaderChunk.normal_fragment_begin.replace("gl_FrontFacing ? 1.0 : - 1.0", "1.0"),
+			)
+			.replace(
+				"#include <alphatest_fragment>",
+				`#ifdef ALPHA_TO_COVERAGE
+				// Shifted about from pixel to pixel and lock to lock, as strips that cover the same samples hide each other.
+				float eGrain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + fract(vMapUv * 7.0) * 3.0, vec2(0.06711056, 0.00583715))));
+				diffuseColor.a = saturate((diffuseColor.a - alphaTest) * (alphaTest > 0.45 ? 2.2 : 1.25) + 0.46 + (eGrain - 0.5) * 0.24);
+				if (diffuseColor.a < 0.1) discard;
+			#else
+				#include <alphatest_fragment>
+			#endif`,
+			)
 			// Deepened as the skin is, so that hair in the photograph and hair on top of it match.
 			.replace(
 				"#include <map_fragment>",
@@ -235,7 +263,7 @@ export function hair(m: THREE.MeshStandardMaterial) {
 			#include <opaque_fragment>`,
 			);
 	};
-	m.customProgramCacheKey = () => "hair";
+	m.customProgramCacheKey = () => (soft ? "hair-soft" : "hair");
 }
 
 /** Eyes: clear the whites and calm the brown, which the grade would otherwise push to red. */

@@ -1,6 +1,6 @@
 declare module "n8ao" {
 	import type { Pass } from "postprocessing";
-	import type { Camera, Scene, WebGLRenderer, WebGLRenderTarget } from "three";
+	import type { Camera, Material, Scene, WebGLRenderer, WebGLRenderTarget } from "three";
 	export class N8AOPostPass extends Pass {
 		constructor(scene: Scene, camera: Camera, width?: number, height?: number);
 		configuration: {
@@ -13,6 +13,9 @@ declare module "n8ao" {
 		/** Where the finished picture goes before `copyQuad` copies it on. */
 		outputTargetInternal: WebGLRenderTarget;
 		copyQuad: { render(renderer: WebGLRenderer): void };
+		/** Lays the shade over the picture. */
+		effectCompositerQuad: { material: Material };
+		configureEffectCompositer(...how: unknown[]): void;
 		setQualityMode(mode: "Performance" | "Low" | "Medium" | "High" | "Ultra"): void;
 	}
 }

@@ -39,7 +39,7 @@ const sides = [(query.get("team") ?? "ind") as TeamId, (query.get("opponent") ??
 const flag = new THREE.Texture();
 const [stadium, kit, turf] = await Promise.all([
 	Stadium.load(loader, venue, quality, flag, sides, time),
-	PlayerKit.load(loader, sides),
+	PlayerKit.load(loader, sides, quality),
 	loadTurf(loader),
 ]);
 const field = new Field(venue, quality, turf, stadium.boards, world.night);
