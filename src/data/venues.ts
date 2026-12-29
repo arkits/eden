@@ -72,17 +72,6 @@ export const VENUES: Record<VenueId, Venue> = {
 		pace: 1.01,
 		turn: 1.08,
 	},
-	gully: {
-		id: "gully",
-		home: ["ind", "mi"],
-		name: "Gully",
-		city: "Mumbai",
-		time: "day",
-		blurb: "Mumbai street cricket. Play off the side walls and score boundaries at either end.",
-		bounce: 1.09,
-		pace: 1.04,
-		turn: 0.72,
-	},
 	colosseum: {
 		id: "colosseum",
 		home: [],
@@ -93,6 +82,17 @@ export const VENUES: Record<VenueId, Venue> = {
 		bounce: 1,
 		pace: 1,
 		turn: 1,
+	},
+	gully: {
+		id: "gully",
+		home: ["ind", "mi"],
+		name: "Gully",
+		city: "Mumbai",
+		time: "day",
+		blurb: "Mumbai street cricket. Play off the side walls and score boundaries at either end.",
+		bounce: 1.09,
+		pace: 1.04,
+		turn: 0.72,
 	},
 };
 
