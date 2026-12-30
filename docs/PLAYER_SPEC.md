@@ -166,6 +166,12 @@ keeper, and the feet also to umpires, and to batters who stand, walk, run betwee
   says how far out each foot and knee goes: the lifter stands astride, the one in the air has their legs together, two in a hug have
   one leg each in between the other's, and in a huddle they are close together, as the ring is tighter at the feet than at the
   shoulders. In a lift or a hug `Berth.lanes` keeps `untangle` from pushing a leg out on the wrong side.
+  Nobody's knee or foot is pushed closer than 13 cm to their own other one. Two who run past each other keep 65 cm between their
+  middles. Room made for somebody who has since gone round to the other side is given up at once.
+- **Walking up to each other** (`Walker`, `Greeting` in `src/game/rejoice.ts`). People go round where the others are going to be, up
+  to a second ahead, with 8 cm more room at a jog. Whoever gets to a meeting place first waits 0.6 m back until the other is there,
+  or has landed from a jump. The two face each other to within 0.2 rad before either steps in, and a hug or a lift starts from 0.1 s
+  into the clip so that the feet are out before the bodies meet.
 - **Hands** (`Arms.seat`, `Arms.clasp`). The ball sits in the palm, not on the fingertips. The fingers open before it arrives, then
   each one closes joint by joint until it meets the ball.
 

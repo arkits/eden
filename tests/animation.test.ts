@@ -4846,10 +4846,8 @@ it("keeps legs and boots out of each other as people step into a hug or a lift",
 			}
 			expect(hug.done, `${clip} ${k}`).toBe(true);
 		}
-	// A brush of a few frames in eight of them.
-	expect(seconds.hug_front ?? 0).toBeLessThan(0.05);
-	expect(seconds.hug_lift ?? 0).toBeLessThan(0.1);
-	expect(Math.max(...Object.values(worst))).toBeLessThan(0.06);
+	expect(seconds).toEqual({});
+	expect(Math.max(...Object.values(worst))).toBeLessThan(0.02);
 	expect(Object.entries(slid).filter(([, d]) => d > 0.2)).toEqual([]);
 });
 
@@ -4875,8 +4873,68 @@ it("keeps legs and boots out of each other in a ring, and as the last two close 
 		}
 		expect(side.every((a) => a.clip === "huddle")).toBe(true);
 	}
-	expect(seconds).toBeLessThan(0.15);
+	expect(seconds).toBe(0);
 	expect(Object.entries(slid).filter(([, d]) => d > 0.2)).toEqual([]);
+});
+
+it("lets a whole side celebrate a wicket without walking through each other", { timeout: 120_000 }, () => {
+	const side = players.map((p) => actor(p.role === "wk" ? "keeper" : "fielder", p));
+	const stood = [actor("batter", players[1]), actor("umpire", players[3])] as [Actor, Actor];
+	const cast = [...side, ...stood];
+	const bowler = players.find((p) => p.bowl?.style === "legspin") as Player;
+	const bowled = side[players.indexOf(bowler)] as Actor;
+	const field = makeFielders(players, bowler.id, placeField("balanced", 5, 1), keeperSpot(true, 1));
+	const knees = ["shin_L", "shin_R"].map((n) => names.indexOf(n));
+	const [one, two] = [new THREE.Vector3(), new THREE.Vector3()];
+	const slid: Record<string, number> = {};
+	const found: string[] = [];
+	let [seconds, knocked] = [0, 0];
+	// Some of the worst of the first two hundred, before people looked where the others were going.
+	for (const k of [5, 40, 45, 53, 76, 77, 86, 98, 100, 118, 128, 155]) {
+		for (const f of field) {
+			const a = side[players.indexOf(f.player)] as Actor;
+			a.place(f.x, f.z, f.heading);
+			a.play("ready", { fade: 0 });
+		}
+		bowled.place(0.8, k % 4 ? -CREASE_Z + 4 : CREASE_Z - 1.4, 0);
+		stood[0].place(-0.2, CREASE_Z - 0.4, Math.PI);
+		stood[1].place(0, -12, 0);
+		const rng = new Rng(k);
+		const hero = k % 3 === 2 ? rng.pick(side) : bowled;
+		const joy = (["clap", "five", "sprint"] as const)[k % 3] as "clap" | "five" | "sprint";
+		const ways = ["stroll", "fist", "roar", "jump", "wings", "dash", "small", "kneel"] as const;
+		const delight = ways[(k + Math.floor(k / 30)) % 8] as (typeof ways)[number];
+		const party = new Rejoicing(rng, side, hero, bowled, joy, delight, stood, k % 5 === 0);
+		let see = slides(slid);
+		for (let i = 0; i < 60 * 17; i++) {
+			// Then the ring, after a cut.
+			if (i === 60 * 13) {
+				party.gather(party.middle, 0.7);
+				see = slides(slid);
+			}
+			party.step(1 / 60);
+			together(cast);
+			for (const [n, a] of cast.entries()) {
+				see(`${n}`, a, 1 / 60);
+				for (const b of cast.slice(n + 1)) {
+					if (a.group.position.distanceToSquared(b.group.position) > 2.25) continue;
+					const deep = tangled(a, b);
+					if (deep <= 0.02) continue;
+					seconds += 1 / 60;
+					if (deep > 0.1) found.push(`${k} at ${(i / 60).toFixed(2)}: ${a.clip} ${b.clip} ${deep.toFixed(3)}`);
+				}
+				if (a.clip !== "huddle") continue;
+				const [l, r] = knees.map((b) => a.bones[b] as THREE.Bone) as [THREE.Bone, THREE.Bone];
+				if (l.getWorldPosition(one).distanceTo(r.getWorldPosition(two)) < 0.12) knocked++;
+			}
+		}
+	}
+	expect(found).toEqual([]);
+	// A few frames in more than three minutes.
+	expect(seconds).toBeLessThan(0.3);
+	// Nobody's own knees are pushed into each other to make room for a neighbour who isn't even close.
+	expect(knocked).toBe(0);
+	expect(Object.entries(slid).filter(([, d]) => d > 0.25)).toEqual([]);
 });
 
 it("makes room at once after a cut, and goes back without a jerk or a slide", () => {

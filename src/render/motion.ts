@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { clamp, smoothstep } from "../core/math.ts";
+import { clamp, lerp, smoothstep } from "../core/math.ts";
 import { Shape, type Solid } from "./solids.ts";
 
 export interface BlendNode {
@@ -991,6 +991,7 @@ export class Legs {
 		const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
 		const pace = Math.hypot(velocity.x, velocity.z);
 		footing.still = pace < 0.15 ? footing.still + dt : 0;
+		const brisk = smoothstep(0.8, 1.6, pace);
 		const start = (foot: Foot) => {
 			foot.state = "step";
 			foot.from.copy(foot.mark);
@@ -1017,7 +1018,9 @@ export class Legs {
 			const jump = ground(delta, foot.clip);
 			foot.clip.copy(delta);
 			// Over the ground, the foot in the air goes far faster than the body, and the one that is down stands still.
-			const quick = striding && dt > 0 && jump < 0.5 ? smoothstep(0.4 + pace, 0.8 + 1.6 * pace, jump / dt) : 0;
+			// In the last slow steps before they stop there is less between the two.
+			const [least, most] = [lerp(0.15, 0.4, brisk) + pace, lerp(0.35, 0.8, brisk) + lerp(1.4, 1.6, brisk) * pace];
+			const quick = striding && dt > 0 && jump < 0.5 ? smoothstep(least, most, jump / dt) : 0;
 			foot.swing += (quick - foot.swing) * (1 - Math.exp(-45 * dt));
 			// Somebody has been put down somewhere else.
 			if (foot.state !== "free" && (ground(foot.clip, foot.mark) > 1.3 || (footing.cut && jump > 0.06 + pace * dt))) {

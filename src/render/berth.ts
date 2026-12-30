@@ -9,12 +9,18 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 /** Clothes give by this much, so people may brush past each other. */
 const BRUSH = 0.012;
+/** Metres between two who are in each other's way if either goes towards the other. */
+const ROUND = 0.95;
+/** Metres between two who are side by side by themselves. */
+const BESIDE = 0.4;
 /** Seconds ahead that people see somebody coming. */
 const AHEAD = 0.55;
 /** The same for heads, which have less far to go. */
 const SOON = 0.15;
 /** Metres to spare when somebody runs past. */
 const SWING = 0.03;
+/** Metres between the middles of two who run past each other. */
+const PASSING = 0.65;
 /** Metres a head goes to the side before the whole body has to. */
 const LEAN = 0.075;
 
@@ -65,12 +71,14 @@ const LIMB = /^(leg|boot)$/;
 const SPARE = 0.006;
 /** Seconds ahead that two who are closing in find room for their feet. */
 const STEP = 0.15;
+/** Metres between somebody's own two knees or feet that nobody else pushes them closer than. */
+const OWN = 0.13;
 /** Metres a knee turns out or in. */
 const TURNED = 0.09;
 /** How much of what the knee and the foot do is done `t` of the way along each stretch of a leg, from the hip down. */
 const knee = (k: number, t: number) => (k === 0 ? t : k === 1 ? 1 - t : 0);
 const foot = (k: number, t: number) => (k === 0 ? 0 : k === 1 ? t : 1);
-const [bone, some, across] = [V(), V(), V()];
+const [bone, some, across, gone] = [V(), V(), V(), V()];
 const wants = [0, 1].map(() => ({ need: 0, shares: [0, 0, 0, 0] }));
 
 /**
@@ -95,8 +103,8 @@ function untangle(a: Berth, b: Berth, mine: number, theirs: number, lanes: boole
 						const t = m / 4;
 						point.lerpVectors(s.from, s.to, t).add(off);
 						if (!o.within(point, 0.12)) continue;
-						const thick = reach(s, t, UP);
-						const deep = o.depth(point, thick, out) + SPARE;
+						const thick = reach(s, t, UP) + SPARE;
+						const deep = o.depth(point, thick, out);
 						if (deep <= 0) continue;
 						bone.subVectors(o.to, o.from);
 						const u = THREE.MathUtils.clamp(some.subVectors(point, o.from).dot(bone) / bone.lengthSq(), 0, 1);
@@ -210,6 +218,20 @@ export class Berth {
 		f.addScaledVector(way, over).clampLength(0, WIDE);
 		this.swing(side, bone.subVectors(k, bone), some.subVectors(f, some));
 	}
+	/** One leg isn't moved into the other: where that would happen, both go over. */
+	part() {
+		const { legs, to, body } = this;
+		const { side } = body[0] as Solid;
+		for (const [i, moved] of [to.knees, to.feet].entries()) {
+			const [left, right] = legs.map((leg) => (leg[i] as Solid).to) as [THREE.Vector3, THREE.Vector3];
+			const gap = across.subVectors(left, right).dot(side);
+			const was = gap - across.subVectors(moved[0] as THREE.Vector3, moved[1] as THREE.Vector3).dot(side);
+			const by = (Math.min(was, OWN) - gap) / 2;
+			if (by < 1e-3) continue;
+			this.edge(0, side, i ? 0 : by, i ? by : 0);
+			this.edge(1, side, i ? 0 : -by, i ? -by : 0);
+		}
+	}
 	/** The leg goes with its knee and its foot. */
 	swing(side: number, turned: THREE.Vector3, over: THREE.Vector3) {
 		const [thigh, calf, boot] = this.legs[side as 0 | 1] as [Solid, Solid, Solid];
@@ -304,9 +326,22 @@ export function makeRoom(cast: readonly Body[], dt: number) {
 		for (const o of a.near) if (o.berth.posed && cast.indexOf(o) > i) pairs.push([a, o]);
 	}
 	for (const [a, o] of pairs) untangle(a.berth, o.berth, a.nimble, o.nimble, false, STILL, true);
-	for (const { berth: b } of new Set(pairs.flat()))
+	const met = new Set(pairs.flatMap(([a, o]) => [a.berth, o.berth]));
+	for (const b of met)
 		for (const k of [0, 1] as const)
 			b.swing(k, bone.subVectors(b.to.knees[k], b.had.knees[k]), some.subVectors(b.to.feet[k], b.had.feet[k]));
+	for (const [a, o] of pairs) {
+		// Room made for somebody who has gone round to the other side by now is in their way.
+		const all = a.yields + o.yields;
+		push.subVectors(a.group.position, o.group.position).setY(0);
+		const gap = push.length();
+		// Where the two would all but stand in each other, it is what keeps them apart.
+		if (!all || gap > ROUND || gap < BESIDE) continue;
+		const nearer = -last.subVectors(a.berth.to.aside, o.berth.to.aside).dot(push.divideScalar(gap));
+		if (nearer <= 0) continue;
+		a.berth.over(last.copy(push).multiplyScalar((nearer * a.yields) / all));
+		o.berth.over(last.copy(push).multiplyScalar((-nearer * o.yields) / all));
+	}
 	if (pairs.length)
 		for (let pass = 0; pass < 6; pass++) {
 			let worst = 0;
@@ -337,10 +372,18 @@ export function makeRoom(cast: readonly Body[], dt: number) {
 					const pace = rel.lengthSq();
 					last.copy(a.group.position).add(p.to.aside).sub(o.group.position).sub(q.to.aside).setY(0);
 					const when = pace > 0.5 && !meeting ? -last.dot(rel) / pace : 0;
+					gone.copy(last);
 					if (when > 0 && when < AHEAD) {
 						deep = overlap(p.body, q.body, push, false, last.copy(rel).multiplyScalar(when));
 						// Arms and legs swing on the way there, so a bit more than it looks like now.
 						deep += Math.min(deep, SWING) - BRUSH;
+						// At a run they swing further still.
+						some.copy(gone).addScaledVector(rel, when);
+						const wide = PASSING * THREE.MathUtils.smoothstep(pace, 16, 49) - some.length();
+						if (wide > Math.max(deep, 0)) {
+							deep = wide;
+							push.copy(some).normalize();
+						}
 						if (deep > 0) {
 							// To the side, that is. Neither stops for it.
 							rel.divideScalar(Math.sqrt(pace));
@@ -365,6 +408,7 @@ export function makeRoom(cast: readonly Body[], dt: number) {
 				}
 				if (!meeting) feet();
 			}
+			for (const b of met) b.part();
 			if (worst < 1e-3) break;
 		}
 	for (const { berth: b } of cast) {

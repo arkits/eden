@@ -17,11 +17,17 @@ const GREETINGS: Record<Joy, string[]> = {
 const ARRIVALS = ["clap", "celebrate_fist", "celebrate_roar"];
 /** Clip time a greeting opens at: the arm is still coming up. */
 const OPEN = 0.3;
+/** Greetings in which their legs are in between each other's. */
+const CLOSE = /^hug_(front|lift)$/;
+/** Clip time those open at, which leaves the feet time to be out where they belong before the bodies meet. */
+const EARLY = 0.1;
 
 const NOWHERE: Spot = { x: 0, z: 0, heading: 0 };
 const GAIT = /^(walk|jog|sprint|celebrate_run)$/;
 /** Metres between two people passing. */
 const APART = 0.62;
+/** Metres more than that for the legs of somebody who is running. */
+const STRIDE = 0.08;
 
 /**
  * What the one everybody is running to does first. `run` is seconds on the move, at up to `top` m/s, and `hold` how long
@@ -52,7 +58,17 @@ interface Taken {
 	z: number;
 	/** As near as its middle may be passed. */
 	clear: number;
+	/** Where it is off to, in metres a second. */
+	pace?: { x: number; z: number };
 }
+/** Seconds ahead that somebody sees where the others are going. */
+const FORESEEN = 1;
+/** Metres the one who is there first keeps back, until the other has come to stand where they meet. */
+const BACK = 0.6;
+/** Nobody goes right up to somebody who is doing this. */
+const LEAPS = /^celebrate_jump$/;
+/** Radians two people may be turned away from each other when they step in. */
+const FACING = 0.2;
 
 /** Somebody on their way to a spot, which may itself be moving. */
 export class Walker {
@@ -95,23 +111,42 @@ export class Walker {
 		}
 		dx /= d;
 		dz /= d;
-		for (const { x, z, clear } of around) {
-			const [ox, oz] = [x - p.x, z - p.z];
+		for (const { x, z, clear, pace } of around) {
+			let [ox, oz] = [x - p.x, z - p.z];
+			if (pace) {
+				// Round where they are going to be by then, not where they are.
+				const [vx, vz] = [pace.x - dx * this.pace, pace.z - dz * this.pace];
+				const fast = vx * vx + vz * vz;
+				const when = fast > 0.05 ? clamp(-(ox * vx + oz * vz) / fast, 0, FORESEEN) : 0;
+				[ox, oz] = [ox + pace.x * when, oz + pace.z * when];
+			}
 			const along = ox * dx + oz * dz;
 			if (along < 0 || along > Math.min(d, 3)) continue;
 			const off = ox * dz - oz * dx;
 			const push = Math.max(0, clear + 0.23 - Math.abs(off)) * (off > 0 ? -1.4 : 1.4);
 			[dx, dz] = [dx + dz * push, dz - dx * push];
 		}
-		const k = step / Math.hypot(dx, dz);
+		// Once beside somebody, on round them rather than up against them.
+		const wide = STRIDE * smoothstep(0.8, 2, this.pace);
+		for (const { x, z, clear } of around) {
+			const [ox, oz] = [x - p.x, z - p.z];
+			const gap = Math.hypot(ox, oz);
+			const into = (dx * ox + dz * oz) / gap;
+			const near = 1 - smoothstep(clear + wide, clear + wide + 0.2, gap);
+			if (gap < 0.01 || into <= 0 || !near) continue;
+			dx -= (ox / gap) * into * near;
+			dz -= (oz / gap) * into * near;
+		}
+		const k = step / Math.max(0.3, Math.hypot(dx, dz));
 		p.x += dx * k;
 		p.z += dz * k;
 		// Brushing past is as close as it gets.
 		for (const { x, z, clear } of around) {
 			const [ox, oz] = [p.x - x, p.z - z];
 			const gap = Math.hypot(ox, oz);
-			if (gap > clear || gap < 0.01) continue;
-			const out = Math.min(clear - gap, (0.15 + 0.8 * this.pace) * dt) / gap;
+			const room = clear + wide;
+			if (gap > room || gap < 0.01) continue;
+			const out = Math.min(room - gap, (0.15 + 0.8 * this.pace) * dt) / gap;
 			p.x += ox * out;
 			p.z += oz * out;
 		}
@@ -131,6 +166,10 @@ export class Greeting {
 	/** Clip time, once they have begun, and where each of them started. */
 	private t?: number;
 	private began = 0;
+	/** The guest is there, and the host has turned to them. */
+	met = false;
+	/** The host is not there yet, or not to be got near. */
+	private early = false;
 	private from: [Spot, Spot] = [NOWHERE, NOWHERE];
 	private readonly clip: string;
 	private readonly hostClip: string;
@@ -157,6 +196,16 @@ export class Greeting {
 		const [p, q] = [this.host.group.position, this.guest.actor.group.position];
 		return { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, clear: Math.hypot(p.x - q.x, p.z - q.z) / 2 + APART };
 	}
+	/** As near as the two may come to each other on the way there. */
+	private clear(spot: Spot, at: { x: number; z: number }) {
+		if (this.early) return APART;
+		return Math.min(APART, Math.hypot(spot.x - at.x, spot.z - at.z) - 0.1);
+	}
+	/** The guest, for a host who is still on the way to `at`. */
+	ahead(at: Spot): Taken {
+		const { position: p } = this.guest.actor.group;
+		return { x: p.x, z: p.z, clear: this.clear(standWith(this.host, this.guest.actor, this.clip, at), at) };
+	}
 	/** `at` is where the host stands or is about to, facing the way they will for it. `free`: the host has time for it. */
 	step(at: Spot, free: boolean, dt: number, around: readonly Taken[]) {
 		const { host, guest, clip } = this;
@@ -171,8 +220,21 @@ export class Greeting {
 			}
 			// As near to the host as they are going to stand, and no nearer.
 			const { x, z } = host.group.position;
-			const clear = Math.min(APART, Math.hypot(spot.x - x, spot.z - z) - 0.1);
-			if (guest.go(spot, dt, [...around, { x, z, clear }]) && free) this.begin(at, 0.25);
+			const early = dist2d(host.group.position, at) > 0.3 || (LEAPS.test(host.clip) && !host.done);
+			if (early !== this.early) guest.there = false;
+			this.early = early;
+			const clear = this.clear(spot, { x, z });
+			if (early) {
+				spot.x -= Math.sin(spot.heading) * BACK;
+				spot.z -= Math.cos(spot.heading) * BACK;
+			}
+			if (!guest.go(spot, dt, [...around, { x, z, clear }]) || !free) return;
+			// They look at each other before either steps in.
+			this.met = true;
+			const off = (a: Actor, heading: number) => Math.abs(wrapAngle(heading - a.heading));
+			// Nobody turns round on their knees.
+			if (off(host, at.heading) > FACING && !/kneel/.test(host.clip)) host.face(at.heading, dt, 7);
+			else if (off(guest.actor, spot.heading) < FACING) this.begin(at, 0.25, CLOSE.test(clip) ? EARLY : OPEN);
 			return;
 		}
 		this.t += dt;
@@ -372,7 +434,14 @@ export class Rejoicing {
 	/** What `a` has to go round. Not the one they are about to meet. */
 	private near(a: Actor, other?: Actor): Taken[] {
 		const people = [...this.cast, ...this.stood].filter((b) => b !== a && b !== other);
-		const taken = people.map(({ group }): Taken => ({ x: group.position.x, z: group.position.z, clear: APART }));
+		const taken = people.map(
+			({ group: { position }, velocity }): Taken => ({
+				x: position.x,
+				z: position.z,
+				clear: APART,
+				pace: velocity,
+			}),
+		);
 		for (const { greeting } of [...this.fans, ...this.pairs])
 			if (greeting.on && !greeting.has(a)) taken.push(greeting.taken);
 		return taken;
@@ -491,7 +560,8 @@ export class Rejoicing {
 			if (this.t < 0.5) all = false;
 			else if (!greeting.done) {
 				const at = spot();
-				const there = host.there || host.go(at, dt, this.near(host.actor, greeting.guest.actor));
+				const there =
+					host.there || host.go(at, dt, [...this.near(host.actor, greeting.guest.actor), greeting.ahead(at)]);
 				const { x, z } = there ? host.actor.group.position : at;
 				if (there && !greeting.on) host.actor.face(at.heading, dt, 5);
 				greeting.step(
@@ -524,7 +594,8 @@ export class Rejoicing {
 		this.up += dt;
 		const moving = !this.down && this.up > 0.25 && this.up < run;
 		this.pace = damp(this.pace, moving ? top : 0, moving ? 4 : 5, dt);
-		if (!this.down && !this.fans.some(({ greeting }) => greeting.on || greeting.done)) hero.face(this.away, dt, 5);
+		if (!this.down && !this.fans.some(({ greeting }) => greeting.met || greeting.on || greeting.done))
+			hero.face(this.away, dt, 5);
 		if (moving) hero.play(gait, { fade: 0.22 });
 		else if (this.up > 0.25 && this.pace < Math.max(0.6, top * 0.4)) {
 			if (!this.still && !this.down) hero.play(clip, { fade: 0.25, travel: clip === "kneel_roar", next: "idle" });
