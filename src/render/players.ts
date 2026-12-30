@@ -1497,6 +1497,7 @@ export class Actor {
 		this.under.weight = this.under.way = 0;
 		this.chaseTime = Infinity;
 		this.berth.reset();
+		this.over.set(0, 0, 0);
 		this.feet.reset();
 		this.stood = -1;
 		this.reaction.reset();
@@ -1956,6 +1957,8 @@ export class Actor {
 		if (afoot && !this.wasAfoot) this.feet.reset();
 		this.wasAfoot = afoot;
 		if (!afoot || this.drawn) for (const v of [...berth.had.feet, ...berth.had.knees]) v.set(0, 0, 0);
+		// They start to move over all at once, and the foot they are putting down can't.
+		this.over.lerp(berth.pace, 1 - Math.exp(-12 * dt));
 		if (afoot) {
 			this.feet.beside ??= berth;
 			const { position } = this.group;
@@ -1969,7 +1972,7 @@ export class Actor {
 					position,
 					this.heading,
 					this.width,
-					(striding ? v1.copy(this.velocity) : v1.subVectors(this.velocity, this.own)).add(berth.pace),
+					(striding ? v1.copy(this.velocity) : v1.subVectors(this.velocity, this.own)).add(this.over),
 					dt,
 					striding || this.under.weight > 0.5 || Math.hypot(this.own.x, this.own.z) > 1.5,
 					this.spin,
@@ -2079,6 +2082,8 @@ export class Actor {
 
 	/** Room made for whoever is standing too close. */
 	readonly berth = new Berth();
+	/** How fast that takes them aside, as far as their feet are concerned. */
+	private readonly over = V();
 	/** How ready they are to go out of somebody's way. */
 	get yields() {
 		// Batters and umpires hold their line. The fielders go round them.

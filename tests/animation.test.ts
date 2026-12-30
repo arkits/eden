@@ -4790,11 +4790,11 @@ it("keeps fielders out of the batters running between them, in steps", { timeout
 	const cast = [...side.values(), ...bats];
 	const worst: Record<string, number> = {};
 	let aside = 0;
-	// The same hits every time, some of which used to send people through each other.
+	// The same hits every time. Some used to send people through each other, and in the others a foot slid.
 	const rng = new Rng(5);
-	for (let k = 0; k < 100; k++) {
+	for (let k = 0; k < 170; k++) {
 		const [way, pace, up] = [rng.range(0, Math.PI * 2), rng.range(3, 32), rng.range(-1, 20)];
-		if (![8, 35, 83].includes(k)) continue;
+		if (![8, 35, 53, 81, 83, 149, 169].includes(k)) continue;
 		const from = new THREE.Vector3(-0.2, 0.5, 8.7);
 		const field = placeField(k % 3 ? "defend" : "attack", 2, 1);
 		const fielders = makeFielders(players, bowler.id, field, keeperSpot(k % 2 === 0, 1));
@@ -4829,7 +4829,7 @@ it("keeps fielders out of the batters running between them, in steps", { timeout
 	}
 	// Somebody did have to move.
 	expect(aside).toBeGreaterThan(0.1);
-	expect(Object.entries(worst).filter(([, d]) => d > 0.2)).toEqual([]);
+	expect(Object.entries(worst).filter(([, d]) => d > 0.08)).toEqual([]);
 });
 
 it("puts two heads side by side in a hug, with the arms still round each other", () => {
@@ -4949,8 +4949,8 @@ it("lets a whole side celebrate a wicket without walking through each other", { 
 	const slid: Record<string, number> = {};
 	const found: string[] = [];
 	let [seconds, knocked] = [0, 0];
-	// Some of the worst of the first two hundred, before people looked where the others were going.
-	for (const k of [5, 40, 45, 53, 76, 77, 86, 98, 100, 118, 128, 155]) {
+	// Some of the worst of the first two hundred, before people looked where the others were going and put their feet down.
+	for (const k of [5, 40, 45, 53, 76, 77, 86, 98, 100, 118, 128, 152, 155, 179, 205]) {
 		for (const f of field) {
 			const a = side[players.indexOf(f.player)] as Actor;
 			a.place(f.x, f.z, f.heading);
@@ -4990,11 +4990,11 @@ it("lets a whole side celebrate a wicket without walking through each other", { 
 		}
 	}
 	expect(found).toEqual([]);
-	// A few frames in more than three minutes.
+	// A few frames in more than four minutes.
 	expect(seconds).toBeLessThan(0.3);
 	// Nobody's own knees are pushed into each other to make room for a neighbour who isn't even close.
 	expect(knocked).toBe(0);
-	expect(Object.entries(slid).filter(([, d]) => d > 0.25)).toEqual([]);
+	expect(Object.entries(slid).filter(([, d]) => d > 0.08)).toEqual([]);
 });
 
 it("makes room at once after a cut, and goes back without a jerk or a slide", () => {

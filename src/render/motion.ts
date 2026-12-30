@@ -1021,6 +1021,8 @@ export class Legs {
 			// In the last slow steps before they stop there is less between the two.
 			const [least, most] = [lerp(0.15, 0.4, brisk) + pace, lerp(0.35, 0.8, brisk) + lerp(1.4, 1.6, brisk) * pace];
 			const quick = striding && dt > 0 && jump < 0.5 ? smoothstep(least, most, jump / dt) : 0;
+			// At the end of its swing it goes on with the body. Once it is at the grass by then, it is put down.
+			const lands = !quick || jump / dt < 0.6 + 1.5 * pace;
 			foot.swing += (quick - foot.swing) * (1 - Math.exp(-45 * dt));
 			// Somebody has been put down somewhere else.
 			if (foot.state !== "free" && (ground(foot.clip, foot.mark) > 1.3 || (footing.cut && jump > 0.06 + pace * dt))) {
@@ -1041,7 +1043,7 @@ export class Legs {
 				foot.off.multiplyScalar(left);
 				foot.turn *= left;
 				// In the middle of a stride the toe skims the grass, but it is still on its way.
-				if (toe.y < DOWN && !quick) {
+				if (toe.y < DOWN && lands) {
 					foot.state = "down";
 					foot.mark.addVectors(foot.clip, foot.off);
 					foot.yaw = foot.way + foot.turn;
