@@ -78,17 +78,13 @@ const wants = [0, 1].map(() => ({ need: 0, shares: [0, 0, 0, 0] }));
  * which of them can. Returns how deep the worst of it was. `off`: how much further along `a` is than where its solids say.
  * `look`: only mark the legs that are in each other.
  */
-function untangle(a: Berth, b: Berth, mine: number, theirs: number, off = STILL, look = false) {
+function untangle(a: Berth, b: Berth, mine: number, theirs: number, lanes: boolean, off = STILL, look = false) {
 	let worst = 0;
 	const [one, two] = [a.body[0] as Solid, b.body[0] as Solid];
 	if (across.subVectors(one.from, two.from).setY(0).lengthSq() > 1) return 0;
 	// Knees and feet go to the side, whichever way the two are facing. Those that point at each other then pass.
-	across
-		.copy(two.side)
-		.multiplyScalar(one.side.dot(two.side) < 0 ? -1 : 1)
-		.add(one.side)
-		.setY(0)
-		.normalize();
+	const turned = one.side.dot(two.side) < 0 ? -1 : 1;
+	across.copy(two.side).multiplyScalar(turned).add(one.side).setY(0).normalize();
 	for (let i = 0; i < 2; i++)
 		for (let j = 0; j < 2; j++) {
 			// The knees and the feet each see to what is nearest to them. Neither would get a turn if the other had run out.
@@ -111,14 +107,16 @@ function untangle(a: Berth, b: Berth, mine: number, theirs: number, off = STILL,
 						some.copy(out);
 						const apart = thick + o.wide[0] + (o.wide[1] - o.wide[0]) * u - deep;
 						const side = some.dot(across) * apart;
+						// Out on the side it is on already, unless they each have their own lanes.
+						const to = (lanes ? (a.lanes?.[i] ?? 0) - turned * (b.lanes?.[j] ?? 0) : side) < 0 ? -1 : 1;
 						// As far to the side as it takes for the two to miss.
-						const far = Math.sqrt(side * side + 2 * apart * deep + deep * deep) - Math.abs(side);
+						const far = Math.sqrt(side * side + 2 * apart * deep + deep * deep) - side * to;
 						worst = Math.max(worst, deep);
 						const [myKnee, myFoot, theirKnee, theirFoot] = by as [number, number, number, number];
 						const want = wants[myFoot + theirFoot > myKnee + theirKnee ? 1 : 0] as (typeof wants)[number];
 						if (far / all <= want.need) continue;
 						want.need = far / all;
-						want.shares = by.map((w) => ((side < 0 ? -w : w) * far) / all);
+						want.shares = by.map((w) => (w * to * far) / all);
 					}
 			for (const { need, shares } of wants) {
 				if (!need) continue;
@@ -141,6 +139,8 @@ export class Berth {
 	/** Each foot, on top of that, and each knee. */
 	readonly feet = [V(), V()];
 	readonly knees = [V(), V()];
+	/** Where each foot goes in a clip that two do together, in metres to the left. Theirs are in between, or outside. */
+	lanes?: readonly [number, number];
 	/** Legs that are in somebody else's right now, and can't wait until the next step is due. */
 	readonly hurry = [false, false];
 	/** Metres a second the body is going aside. */
@@ -303,7 +303,7 @@ export function makeRoom(cast: readonly Body[], dt: number) {
 		b.fetch(a.solids, a.group.position);
 		for (const o of a.near) if (o.berth.posed && cast.indexOf(o) > i) pairs.push([a, o]);
 	}
-	for (const [a, o] of pairs) untangle(a.berth, o.berth, a.nimble, o.nimble, STILL, true);
+	for (const [a, o] of pairs) untangle(a.berth, o.berth, a.nimble, o.nimble, false, STILL, true);
 	for (const { berth: b } of new Set(pairs.flat()))
 		for (const k of [0, 1] as const)
 			b.swing(k, bone.subVectors(b.to.knees[k], b.had.knees[k]), some.subVectors(b.to.feet[k], b.had.feet[k]));
@@ -321,11 +321,12 @@ export function makeRoom(cast: readonly Body[], dt: number) {
 				};
 				const meeting = a.meets === o || o.meets === a;
 				// Two who want to be close find room for their feet first.
+				const lanes = meeting && !!p.lanes && !!q.lanes;
 				const feet = () => {
-					worst = Math.max(worst, untangle(p, q, a.nimble, o.nimble));
+					worst = Math.max(worst, untangle(p, q, a.nimble, o.nimble, lanes));
 					// A step takes a moment, so it starts before they get there.
 					last.subVectors(a.velocity, o.velocity).setY(0);
-					if (meeting && last.lengthSq() > 0.25) untangle(p, q, a.nimble, o.nimble, last.multiplyScalar(STEP));
+					if (meeting && last.lengthSq() > 0.25) untangle(p, q, a.nimble, o.nimble, lanes, last.multiplyScalar(STEP));
 				};
 				if (meeting) feet();
 				if (all) {

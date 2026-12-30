@@ -769,6 +769,14 @@ class Foot {
 	readonly lag = R();
 }
 
+/** How far out to its own side a foot or a knee may be, at the least and at the most, in metres. */
+type Lane = readonly [number, number];
+/** The ball of each foot and each knee, the left one first. */
+export interface Stance {
+	feet: readonly [Lane, Lane];
+	knees: readonly [Lane, Lane];
+}
+
 /** Room for other people's legs, in metres over the ground: what each foot and knee is asked to do, and `had`, what they did. */
 interface Beside {
 	feet: readonly THREE.Vector3[];
@@ -784,6 +792,8 @@ export class Footing {
 	readonly feet = [new Foot(), new Foot()];
 	/** Room for other people's feet, from `Berth`: how far to put each down beside where it was going, in the world. */
 	beside?: Beside;
+	/** They are taking up a stance, and don't wait for a foot to be far out of place. */
+	eager = false;
 	/** Seconds they have been standing still, and how far the hips are down to let the legs reach. */
 	still = 0;
 	drop = 0;
@@ -1026,7 +1036,7 @@ export class Legs {
 			if (foot.state !== "down") return 0;
 			const [gap, turned] = [ground(foot.clip, foot.mark), Math.abs(angle(foot.yaw - foot.way))];
 			// Out from under somebody else's leg.
-			if (beside?.hurry[feet.indexOf(foot)] && gap > 0.03) return Math.max(1.1, gap / 0.05);
+			if ((footing.eager || beside?.hurry[feet.indexOf(foot)]) && gap > 0.03) return Math.max(1.1, gap / 0.05);
 			if (striding) return Math.max(gap / 0.24, turned / 0.8);
 			// Having stopped, they put their feet back under them.
 			if (footing.still > 0.45) return Math.max(gap / 0.07, turned / 0.22);
@@ -1206,6 +1216,28 @@ export class Legs {
 	stand(p: Pose, footing: Footing, position: THREE.Vector3, heading: number, width: number) {
 		footing.reset();
 		this.tread(p, footing, position, heading, width, STILL, 0);
+	}
+
+	/** Bring the feet and the knees into their lanes, and leave them where they are in there. */
+	straddle(p: Pose, { feet, knees }: Stance, weight: number) {
+		for (const [i, leg] of this.sides.entries()) {
+			const out = i ? -1 : 1;
+			const aside = (x: number, [least, most]: Lane) => (clamp(x * out, least, most) * out - x) * weight;
+			this.read(p);
+			const { delta } = this;
+			delta
+				.copy(this.soles[i] as THREE.Vector3)
+				.applyQuaternion(leg.rotation)
+				.add(leg.end);
+			delta.set(aside(delta.x, feet[i] as Lane), 0, 0);
+			leg.move(p, delta);
+			this.read(p);
+			leg.point(1, delta);
+			const by = aside(delta.x, knees[i] as Lane);
+			if (Math.abs(by) < 1e-4) continue;
+			delta.x += by;
+			leg.swivel(p, delta.sub(leg.start), 1);
+		}
 	}
 
 	/** Keep soles from dipping below turf level during grounded transitions, leans, and pivots. */

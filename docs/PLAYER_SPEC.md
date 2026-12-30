@@ -160,6 +160,10 @@ keeper, and the feet also to umpires, and to batters who stand, walk, run betwee
   and a knee turned up to 9 cm, by as little as it takes, so that two in a hug or a lift stand with their feet beside each other's.
   Two who are closing in do so 0.15 s ahead. `Actor.nimble` says who can, which includes the two in a lift. `Footing.beside` hands it
   to `Legs.tread`, which takes a step for it at once. The lifter waits 0.35 m behind and steps in as part of the lift.
+  Clips that put two people's legs in the same place have a stance of their own (`STANCES` in `players.ts`, `Legs.straddle`), which
+  says how far out each foot and knee goes: the lifter stands astride, the one in the air has their legs together, two in a hug have
+  one leg each in between the other's, and in a huddle they are close together, as the ring is tighter at the feet than at the
+  shoulders. In a lift or a hug `Berth.lanes` keeps `untangle` from pushing a leg out on the wrong side.
 - **Hands** (`Arms.seat`, `Arms.clasp`). The ball sits in the palm, not on the fingertips. The fingers open before it arrives, then
   each one closes joint by joint until it meets the ball.
 

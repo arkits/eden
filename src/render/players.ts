@@ -45,6 +45,7 @@ import {
 	rootAt,
 	rotateBy,
 	runUnder,
+	type Stance,
 	strafe,
 	twistAbout,
 } from "./motion.ts";
@@ -107,6 +108,27 @@ const SPRAWLED =
 	/^(dive_|rope_dive|slide_|lie_|kneel_|gather_(dive|save|slide)_|catch_(leap|scoop|prone|slip|roll)|keep_take_)/;
 /** Two people carrying or being carried. They would come apart. */
 const HOISTED = /^(hug_lift|celebrate_lift)$/;
+const both = (foot: [number, number], knee: [number, number]): Stance => ({ feet: [foot, foot], knees: [knee, knee] });
+/**
+ * Where the legs go when somebody else's are in the same place: astride of whoever is being lifted, who has theirs
+ * together, and close together in a ring, which is tighter at the feet than at the shoulders. Two in a hug have
+ * their right leg in between the other's, and the left one outside.
+ */
+const STANCES: Record<string, Stance> = {
+	hug_front: {
+		feet: [
+			[0.2, 0.24],
+			[0.1, 0.12],
+		],
+		knees: [
+			[0.22, 0.26],
+			[0.1, 0.13],
+		],
+	},
+	hug_lift: both([0.25, 0.25], [0.27, 0.32]),
+	celebrate_lift: both([0.06, 0.08], [0.07, 0.1]),
+	huddle: both([0.05, 0.1], [0.06, 0.1]),
+};
 /** Clips that take the ball in the bowling hand alone. */
 const ONE_HAND = /^(pickup_run|slide_stop|gather_(run|slide)_.*|catch_leap|rope_parry)$/;
 /** On their feet with nothing much to do, so the shoulders and head are free to lead them round. */
@@ -1449,6 +1471,7 @@ export class Actor {
 		this.chaseTime = Infinity;
 		this.berth.reset();
 		this.feet.reset();
+		this.stood = -1;
 		this.reaction.reset();
 	}
 
@@ -1813,6 +1836,9 @@ export class Actor {
 	}
 
 	/** Layer the living details over the clip and hand the result to the bones. */
+	/** The stance they took up last, and how much of it is left. Below zero they have just been put there, and it is all or nothing. */
+	private stance?: Stance;
+	private stood = 0;
 	private settle(dt: number) {
 		const { at, pose, bones } = this;
 		const { q } = pose;
@@ -1842,6 +1868,15 @@ export class Actor {
 			this.reaction.apply(pose, this.kit.rig, at, this.lefty);
 		}
 		this.sidestep(dt);
+		const stance = STANCES[this.clip];
+		if (stance) this.stance = stance;
+		// Taken up at once, and given up before the clip is over.
+		const over = !stance || (this.options.next && this.time > this.infoOf(this.clip).duration - 0.3);
+		const taken = over ? 0 : 1;
+		this.stood = this.stood < 0 ? taken : this.stood + (taken - this.stood) * (1 - Math.exp(-(over ? 6 : 18) * dt));
+		this.feet.eager = !over;
+		this.berth.lanes = over ? undefined : [stance.feet[0][0], -stance.feet[1][0]];
+		if (this.stance && this.stood > 0.01) this.kit.legs.straddle(pose, this.stance, this.stood);
 		const { berth } = this;
 		if (berth.jumped) this.feet.reset();
 		berth.shift(pose, this.group.position, this.heading, this.width, this.inertia.apart);

@@ -31,6 +31,9 @@ export function standFor(a: Actor, clip: string, heading: number, { x, z }: { x:
 	return new THREE.Vector3(x - to.x, 0, z - to.z);
 }
 
+/** Metres two in a hug stand to the right of each other, to have room for their legs. Whichever hand they use. */
+const ASIDE = 0.04;
+
 /** Where `guest` starts a clip from, to do it with a host at `x`, `z` who looks along `heading`. */
 export function standWith(host: Actor, guest: Actor, clip: string, { x, z, heading }: Spot): Spot {
 	const [left, ahead] = host.infoOf(clip).pair as [number, number, number];
@@ -43,7 +46,12 @@ export function standWith(host: Actor, guest: Actor, clip: string, { x, z, headi
 	const facing = heading + Math.PI;
 	const one = moved(host, clip, heading, touch).add(local(host, clip, heading, left / 2, ahead / 2));
 	const two = moved(guest, clip, facing, touch).add(local(guest, clip, facing, left / 2, ahead / 2));
-	return { x: x + one.x - two.x, z: z + one.z - two.z, heading: facing };
+	const aside = clip === "hug_front" ? ASIDE : 0;
+	return {
+		x: x + one.x - two.x - Math.cos(heading) * aside,
+		z: z + one.z - two.z + Math.sin(heading) * aside,
+		heading: facing,
+	};
 }
 
 const UP = new THREE.Vector3(0, 1, 0);

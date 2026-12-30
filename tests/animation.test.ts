@@ -4816,9 +4816,35 @@ it("keeps legs and boots out of each other as people step into a hug or a lift",
 			expect(hug.done, `${clip} ${k}`).toBe(true);
 		}
 	// A brush of a few frames in eight of them.
-	expect(seconds.hug_front ?? 0).toBeLessThan(0.2);
-	expect(seconds.hug_lift ?? 0).toBeLessThan(0.4);
-	expect(Math.max(...Object.values(worst))).toBeLessThan(0.07);
+	expect(seconds.hug_front ?? 0).toBeLessThan(0.05);
+	expect(seconds.hug_lift ?? 0).toBeLessThan(0.1);
+	expect(Math.max(...Object.values(worst))).toBeLessThan(0.06);
+	expect(Object.entries(slid).filter(([, d]) => d > 0.2)).toEqual([]);
+});
+
+it("keeps legs and boots out of each other in a ring, and as the last two close it", () => {
+	const side = players.slice(0, 7).map((p) => actor("fielder", p));
+	let seconds = 0;
+	const slid: Record<string, number> = {};
+	for (let k = 0; k < 6; k++) {
+		side.forEach((a, i) => {
+			a.place(Math.sin(i) * 3, Math.cos(i) * 3, i);
+			a.play("ready", { fade: 0 });
+		});
+		const party = new Rejoicing(new Rng(k), side, side[k] as Actor, side[k] as Actor, "five", "fist");
+		party.gather({ x: 0, z: 0 }, k * 0.7);
+		const see = slides(slid);
+		for (let i = 0; i < 270; i++) {
+			party.step(1 / 60);
+			together(side);
+			for (const [n, a] of side.entries()) {
+				see(`${n}`, a, 1 / 60);
+				for (const b of side.slice(n + 1)) if (tangled(a, b) > 0.02) seconds += 1 / 60;
+			}
+		}
+		expect(side.every((a) => a.clip === "huddle")).toBe(true);
+	}
+	expect(seconds).toBeLessThan(0.15);
 	expect(Object.entries(slid).filter(([, d]) => d > 0.2)).toEqual([]);
 });
 

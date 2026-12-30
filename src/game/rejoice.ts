@@ -413,7 +413,7 @@ export class Rejoicing {
 		const [hero, ...rest] = this.circle;
 		if (!hero) return;
 		const count = rest.length + 1;
-		const far = huddleRadius(count) + 0.04;
+		const far = huddleRadius(count);
 		// The hero is right across from the camera, looking at it over the gap. Nobody has a place in line with the two.
 		const angle = (k: number) => lens + Math.PI + ((k + (count % 2 ? 0 : 0.5)) / count) * Math.PI * 2;
 		const spot = (k: number, out = 0): Spot => ({
@@ -438,7 +438,7 @@ export class Rejoicing {
 		const late = gap.map((k, i) => ({
 			walker: new Walker(side[k] as Actor, 3.2),
 			spot: spot(k),
-			after: this.t + 0.35 + i * 0.3,
+			after: this.t + i * 0.2,
 		}));
 		this.closing = { side, late };
 	}
@@ -448,7 +448,7 @@ export class Rejoicing {
 			if (walker.actor.clip === "huddle") continue;
 			all = false;
 			if (this.t < after) continue;
-			if (walker.go(spot, dt, [])) link(side, side.indexOf(walker.actor), { fade: 0.3 });
+			if (walker.go(between(walker, spot), dt, [])) link(side, side.indexOf(walker.actor), { fade: 0.3 });
 		}
 		return all;
 	}
@@ -624,8 +624,15 @@ export class Trudge {
 	}
 }
 
-/** Metres from the middle of a huddle to each of them: shoulder to shoulder. */
-const huddleRadius = (many: number) => 0.3 / Math.sin(Math.PI / many);
+/** Metres from the middle of a huddle to each of them: shoulder to shoulder, with room for their feet further in. */
+const huddleRadius = (many: number) => 0.3 / Math.sin(Math.PI / many) + 0.08;
+/** On the way to a place in a ring: up behind it first, and straight in between the others once in line with it. */
+function between({ actor }: Walker, spot: Spot): Spot {
+	const { x, z } = actor.group.position;
+	const [sin, cos] = [Math.sin(spot.heading), Math.cos(spot.heading)];
+	const back = Math.min(0.8, 3 * Math.abs((x - spot.x) * cos - (z - spot.z) * sin));
+	return { x: spot.x - sin * back, z: spot.z - cos * back, heading: spot.heading };
+}
 /** Into the ring with their arms round the two beside them. Each is placed further round to the right. */
 function link(side: Actor[], k: number, o: PlayOptions) {
 	const at = (i: number) => side[(i + side.length) % side.length] as Actor;
@@ -680,7 +687,7 @@ export class Triumph {
 		for (const { greeting, at, home } of this.pairs) {
 			if (!greeting.done) greeting.step(at, true, dt, []);
 			for (const { walker, spot } of home) {
-				if (!greeting.done || !walker.go(spot, dt, [])) all = false;
+				if (!greeting.done || !walker.go(between(walker, spot), dt, [])) all = false;
 				else link(this.side, this.side.indexOf(walker.actor), { fade: 0.35 });
 			}
 		}
