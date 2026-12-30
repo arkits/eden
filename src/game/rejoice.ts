@@ -164,8 +164,8 @@ export class Greeting {
 		guest.actor.meets = host;
 		if (this.t === undefined) {
 			const spot = standWith(host, guest.actor, clip, at);
-			// Not up against their back until it is time.
-			if (clip === "hug_lift" && !free) {
+			// Not right up against their back. The last step is part of the lift.
+			if (clip === "hug_lift") {
 				spot.x -= Math.sin(spot.heading) * 0.35;
 				spot.z -= Math.cos(spot.heading) * 0.35;
 			}

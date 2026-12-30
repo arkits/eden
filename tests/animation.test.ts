@@ -4641,6 +4641,66 @@ it("puts two heads side by side in a hug, with the arms still round each other",
 	}
 });
 
+/** How far the legs and boots of two players are inside each other, from their bones, in metres. */
+function tangled(a: Actor, b: Actor) {
+	const RADII = [0.09, 0.078, 0.045];
+	const legs = [a, b].map((x) => {
+		x.group.updateMatrixWorld(true);
+		return ["L", "R"].map((s) =>
+			["thigh", "shin", "foot", "toe"].map((n) =>
+				(x.bones[names.indexOf(`${n}_${s}`)] as THREE.Bone).getWorldPosition(new THREE.Vector3()),
+			),
+		);
+	});
+	const [near, spot] = [new THREE.Vector3(), new THREE.Vector3()];
+	const line = new THREE.Line3();
+	let worst = 0;
+	for (const mine of legs[0] as THREE.Vector3[][])
+		for (const theirs of legs[1] as THREE.Vector3[][])
+			for (const [i, r] of RADII.entries())
+				for (const [j, q] of RADII.entries()) {
+					line.set(theirs[j] as THREE.Vector3, theirs[j + 1] as THREE.Vector3);
+					for (let k = 0; k <= 8; k++) {
+						spot.lerpVectors(mine[i] as THREE.Vector3, mine[i + 1] as THREE.Vector3, k / 8);
+						line.closestPointToPoint(spot, true, near);
+						worst = Math.max(worst, r + q - spot.distanceTo(near));
+					}
+				}
+	return worst;
+}
+
+it("keeps legs and boots out of each other as people step into a hug or a lift", () => {
+	const side = players.slice(0, 8).map((p) => actor("fielder", p));
+	const seconds: Record<string, number> = {};
+	const worst: Record<string, number> = {};
+	const slid: Record<string, number> = {};
+	for (const clip of ["hug_front", "hug_lift"])
+		for (let k = 0; k < 8; k++) {
+			const [a, b] = [side[k], side[(k + 3) % 8]] as [Actor, Actor];
+			const [turn, way] = [k * 0.9, k * 2.3];
+			a.place(0, 0, turn);
+			a.play("idle", { fade: 0 });
+			b.place(Math.sin(way) * 4, Math.cos(way) * 4, way + Math.PI);
+			b.play("jog", { fade: 0 });
+			const see = slides(slid);
+			const hug = new Greeting(a, new Walker(b, 2.5 + (k % 4)), clip);
+			for (let i = 0; i < 300; i++) {
+				hug.step({ x: 0, z: 0, heading: turn }, i > 20 + k * 12, 1 / 60, []);
+				together([a, b]);
+				const deep = tangled(a, b);
+				worst[clip] = Math.max(worst[clip] ?? 0, deep);
+				if (deep > 0.02) seconds[clip] = (seconds[clip] ?? 0) + 1 / 60;
+				for (const [n, x] of [a, b].entries()) see(`${clip} ${n}`, x, 1 / 60);
+			}
+			expect(hug.done, `${clip} ${k}`).toBe(true);
+		}
+	// A brush of a few frames in eight of them.
+	expect(seconds.hug_front ?? 0).toBeLessThan(0.2);
+	expect(seconds.hug_lift ?? 0).toBeLessThan(0.4);
+	expect(Math.max(...Object.values(worst))).toBeLessThan(0.07);
+	expect(Object.entries(slid).filter(([, d]) => d > 0.2)).toEqual([]);
+});
+
 it("makes room at once after a cut, and goes back without a jerk or a slide", () => {
 	const [a, b] = [actor("fielder", players[2]), actor("fielder", players[3])];
 	const worst: Record<string, number> = {};

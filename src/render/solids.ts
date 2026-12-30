@@ -20,7 +20,7 @@ export class Solid {
 	readonly wide: [number, number] = [0, 0];
 	readonly deep: [number, number] = [0, 0];
 	readonly off: [number, number] = [0, 0];
-	readonly part: "trunk" | "head" | "leg" | "arm";
+	readonly part: "trunk" | "head" | "leg" | "boot" | "arm";
 	/** 0 left, 1 right. */
 	readonly which: number;
 
@@ -42,6 +42,11 @@ export class Solid {
 	/** Whether any of it is within `r` of `p`. */
 	within(p: THREE.Vector3, r: number) {
 		return p.distanceToSquared(this.middle) < (this.bound + r) ** 2;
+	}
+
+	/** Whether any of it may be touching any of `o`, moved by `off`. */
+	meets(o: Solid, off: THREE.Vector3) {
+		return rel.copy(this.middle).add(off).distanceToSquared(o.middle) < (this.bound + o.bound) ** 2;
 	}
 
 	round(from: number, to: number) {
@@ -196,6 +201,7 @@ export class Shape {
 			...[0, 1].flatMap((s) => [
 				new Solid("leg", s).round(0.12, 0.09),
 				new Solid("leg", s).round(0.09, 0.075),
+				new Solid("boot", s).round(0.055, 0.045),
 				new Solid("arm", s).round(0.072, 0.05),
 				new Solid("arm", s).round(0.046, 0.03),
 				new Solid("arm", s).round(0.036, 0.03),
@@ -264,7 +270,7 @@ export class Shape {
 				.clone()
 				.applyQuaternion(hips.q)
 				.add(hips.p);
-			chain(leg, hips.q, ["thigh", "shin", "foot"]);
+			chain(leg, hips.q, ["thigh", "shin", "foot", "toe"]);
 			const turned = chest.q.clone();
 			const shoulder = new THREE.Vector3()
 				.fromArray(pose.shoulders, 3 * i)

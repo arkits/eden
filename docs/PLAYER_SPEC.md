@@ -145,6 +145,10 @@ keeper, and the feet also to umpires and batters who stand, walk or run between 
   `Legs.tread`. Heads that meet, as in a hug, lean apart by up to 7.5 cm first. `Actor.yields` says who gives way: not batters,
   umpires, bowlers in their action, anyone sprawled, or the two in a lift. The game's own position for a player stays as it
   was, and they go back to it once there is room. `Actor.meets` is somebody they are walking up to, not past.
+  Legs get room of their own (`untangle`): for each pair of legs that are in each other, a foot is put down up to 20 cm to the side
+  and a knee turned up to 9 cm, by as little as it takes, so that two in a hug or a lift stand with their feet beside each other's.
+  Two who are closing in do so 0.15 s ahead. `Actor.nimble` says who can, which includes the two in a lift. `Footing.beside` hands it
+  to `Legs.tread`, which takes a step for it at once. The lifter waits 0.35 m behind and steps in as part of the lift.
 - **Hands** (`Arms.seat`, `Arms.clasp`). The ball sits in the palm, not on the fingertips. The fingers open before it arrives, then
   each one closes joint by joint until it meets the ball.
 

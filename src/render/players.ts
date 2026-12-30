@@ -1793,7 +1793,9 @@ export class Actor {
 		// Something else has been placing them until now.
 		if (afoot && !this.wasAfoot) this.feet.reset();
 		this.wasAfoot = afoot;
+		if (!afoot) for (const v of [...berth.had.feet, ...berth.had.knees]) v.set(0, 0, 0);
 		if (afoot) {
+			this.feet.beside ??= berth;
 			const { position } = this.group;
 			if (steps) this.kit.legs.stand(pose, this.feet, position, this.heading, this.width);
 			else
@@ -1907,6 +1909,10 @@ export class Actor {
 		// Their feet have somewhere to be, or their hands are at the stumps.
 		return this.steps || this.clip === "keep_stump" ? 0.1 : 1;
 	}
+	/** Whether they can choose where their feet go. */
+	get nimble() {
+		return this.afoot && !this.steps ? 1 : 0;
+	}
 	/** Somebody they are on their way up to. */
 	meets?: Actor;
 	/** Whoever is close enough to touch. The stage keeps this up to date. */
@@ -1956,6 +1962,7 @@ export class Actor {
 				if (other === this || other.group.position.distanceToSquared(this.group.position) > 2.6) continue;
 				const clasped = options.shake || other.options.shake;
 				for (const s of other.solids) {
+					if (s.part === "boot") continue;
 					// Too far for a hand of this one to reach any of it.
 					if (!s.within(v1.copy(this.group.position).setY(1.1 * this.stature), 1.3)) continue;
 					if (s.part === "arm" && (clasped || other.order > this.order)) continue;

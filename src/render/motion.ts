@@ -761,11 +761,21 @@ class Foot {
 	readonly rotation = R();
 }
 
+/** Room for other people's legs, in metres over the ground: what each foot and knee is asked to do, and `had`, what they did. */
+interface Beside {
+	feet: readonly THREE.Vector3[];
+	knees: readonly THREE.Vector3[];
+	hurry: readonly boolean[];
+	had: { feet: readonly THREE.Vector3[]; knees: readonly THREE.Vector3[] };
+}
+
 /** Per-player foot contacts. A shared solver can pose every athlete. */
 export class Footing {
 	readonly marks = [V(), V()];
 	readonly planted = [false, false];
 	readonly feet = [new Foot(), new Foot()];
+	/** Room for other people's feet, from `Berth`: how far to put each down beside where it was going, in the world. */
+	beside?: Beside;
 	/** Seconds they have been standing still, and how far the hips are down to let the legs reach. */
 	still = 0;
 	drop = 0;
@@ -928,7 +938,7 @@ export class Legs {
 		spin = 0,
 	) {
 		this.read(p);
-		const { feet } = footing;
+		const { feet, beside } = footing;
 		const { toe, delta, facing } = this;
 		const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
 		const pace = Math.hypot(velocity.x, velocity.z);
@@ -955,6 +965,7 @@ export class Legs {
 				toe.y,
 				position.z + width * (cos * toe.z - sin * toe.x),
 			);
+			if (beside) delta.add(beside.feet[i] as THREE.Vector3);
 			const jump = ground(delta, foot.clip);
 			foot.clip.copy(delta);
 			// Over the ground, the foot in the air goes far faster than the body, and the one that is down stands still.
@@ -989,6 +1000,8 @@ export class Legs {
 		const late = (foot: Foot) => {
 			if (foot.state !== "down") return 0;
 			const [gap, turned] = [ground(foot.clip, foot.mark), Math.abs(angle(foot.yaw - foot.way))];
+			// Out from under somebody else's leg.
+			if (beside?.hurry[feet.indexOf(foot)] && gap > 0.03) return Math.max(1.1, gap / 0.05);
 			if (striding) return Math.max(gap / 0.24, turned / 0.8);
 			// Having stopped, they put their feet back under them.
 			if (footing.still > 0.45) return Math.max(gap / 0.07, turned / 0.22);
@@ -1052,8 +1065,24 @@ export class Legs {
 		for (const [i, leg] of this.sides.entries()) {
 			const foot = feet[i] as Foot;
 			leg.rotation.copy(foot.rotation);
+			if (beside) {
+				const [was, room] = [beside.had.feet[i] as THREE.Vector3, beside.feet[i] as THREE.Vector3];
+				was.subVectors(foot.mark, foot.clip).add(room).setY(0);
+			}
 			foot.up = leg.heel(foot.to, this.soles[i] as THREE.Vector3, foot.up, dt, foot.state === "down");
 			leg.place(p, foot.to);
+			const turned = beside?.knees[i];
+			beside?.had.knees[i]?.set(0, 0, 0);
+			if (!turned || turned.lengthSq() < 1e-6) continue;
+			this.read(p);
+			leg.point(1, delta).sub(leg.start);
+			toe.copy(delta);
+			delta.x += (cos * turned.x - sin * turned.z) / width;
+			delta.z += (sin * turned.x + cos * turned.z) / width;
+			leg.swivel(p, delta, 1);
+			this.read(p);
+			leg.point(1, delta).sub(leg.start).sub(toe).multiplyScalar(width);
+			beside?.had.knees[i]?.set(cos * delta.x + sin * delta.z, 0, cos * delta.z - sin * delta.x);
 		}
 	}
 
