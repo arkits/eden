@@ -10,6 +10,7 @@ import { crest, fixture } from "./crest.ts";
 import { h } from "./dom.ts";
 import { fullButton } from "./fullscreen.ts";
 import { type Child, type Destination, face, groundPicture, modeScreens, picture, point, type Start } from "./modes.ts";
+import { type Drawing, drawing, turning } from "./motionArt.ts";
 import { key, padBar } from "./prompts.ts";
 import { options, type Settings, type SettingsHooks, saveSettings, settingsScreen } from "./settings.ts";
 import { teamPicker } from "./teams.ts";
@@ -72,41 +73,66 @@ export function titleScreen(
 		drawSound();
 		const main = (at?: string) => {
 			const earned = Object.keys(career.profile.earned).length;
+			/** Something to play, with a picture of it. */
+			const tile = (label: string, art: string, go: () => void, note?: string) => {
+				const image = h("i", { class: "art", "aria-hidden": "true" });
+				image.innerHTML = art;
+				return h(
+					"button",
+					{ type: "button", class: "tile", "data-id": label, onclick: go, onpointerenter: point },
+					image,
+					h("span", null, h("b", null, label), note && h("small", null, note)),
+				);
+			};
+			const mode = (label: string, art: Drawing, go: () => void, note?: string) => tile(label, drawing(art), go, note);
+			/** Everything else, in a row of words below. */
 			const item = (label: string, go: () => void, note?: string) =>
 				h(
 					"button",
-					{ type: "button", "data-id": label, onclick: go, onpointerenter: point },
+					{ type: "button", class: "item", "data-id": label, onclick: go, onpointerenter: point },
 					label,
 					note && h("small", null, note),
 				);
 			const resume = (from: SavedMatch) => {
-				const b = item("Continue match", () => start(from), `${VENUES[from.venue].name}. ${from.summary}`);
-				b.classList.add("resume");
-				return b;
+				const { venue, first, second = "pak", summary } = from;
+				return tile(
+					"Continue match",
+					turning(TEAMS[first].primary, TEAMS[second].secondary),
+					() => start(from),
+					`${VENUES[venue].name}. ${summary}`,
+				);
 			};
 			show(
-				"main",
-				at ? `[data-id="${at}"]` : ".menu button",
+				"main opening",
+				at ? `[data-id="${at}"]` : ".modes .tile",
 				name,
 				h(
 					"nav",
-					{ class: "menu", "aria-label": "Main menu" },
-					saved && resume(saved),
-					item("New match", team),
-					item("Tutorial", () => begin({ mode: "tutorial" }), "Batting and bowling"),
-					item("Scenarios", modes.scenarios, modes.medals()),
-					item("Tournament", modes.tournament, modes.cup()),
-					item("Practice nets", modes.nets),
-					item("Photo mode", () => begin({ mode: "photo" }), "Pose players"),
-					// Sound can be switched there as well.
-					item("Settings", () => void settingsScreen(root, s, hooks).then(drawSound)),
-					item("How to play", () => void howTo(root)),
-					item("Achievements", () => achievements(root, career), `${earned} of ${ACHIEVEMENTS.length}`),
-					desktop && item("Quit", () => desktop?.quit()),
+					{ class: "modes", "aria-label": "Play" },
+					h(
+						"div",
+						{ class: "single" },
+						saved && resume(saved),
+						mode("New match", "match", team, "Pick the teams, the ground and the overs"),
+					),
+					mode("Tournament", "cup", modes.tournament, modes.cup() ?? "The Championship Cup"),
+					mode("Scenarios", "scenarios", modes.scenarios, `${modes.medals()} medals`),
+					mode("Practice nets", "nets", modes.nets, "Work on your timing"),
+					mode("Tutorial", "tutorial", () => begin({ mode: "tutorial" }), "Batting and bowling"),
+					mode("Photo mode", "photo", () => begin({ mode: "photo" }), "Pose players"),
 				),
 				h(
 					"div",
 					{ class: "foot" },
+					h(
+						"nav",
+						{ class: "items", "aria-label": "More" },
+						// Sound can be switched there as well.
+						item("Settings", () => void settingsScreen(root, s, hooks).then(drawSound)),
+						item("How to play", () => void howTo(root)),
+						item("Achievements", () => achievements(root, career), `${earned} of ${ACHIEVEMENTS.length}`),
+						desktop && item("Quit", () => desktop?.quit()),
+					),
 					h(
 						"p",
 						{ class: "note" },
@@ -124,6 +150,8 @@ export function titleScreen(
 					padBar(),
 				),
 			);
+			// Every picture plays once to begin with. After that only the one that is lit does.
+			setTimeout(() => el.classList.remove("opening"), 2600);
 		};
 
 		/** One step of setting up a match, with a way back to the step before. */

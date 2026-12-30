@@ -1896,47 +1896,263 @@ kbd {
 	outline: none;
 }
 
-/* Main menu. One item is always lit, whichever way the player is steering. */
-.menu {
+/*
+ * Main menu: the name and the ground above, pictures of everything there is to play, and the rest in a row of words. One
+ * of them is always lit, whichever way the player is steering.
+ */
+.title.main {
+	--hot: linear-gradient(90deg, #2a8a62, var(--gold) 55%, var(--red));
+	--rule: #f4f1e633;
+	/* The ground is behind this, in points. See src/render/cloud.ts. */
+	background:
+		linear-gradient(0deg, #07130df2 0, #07130dc0 42%, #07130d00 68%), linear-gradient(90deg, #07130dcc 0, #07130d00 36%);
+}
+.main .in {
+	position: relative;
+	max-width: none;
+	align-content: stretch;
+	grid-template-rows: auto minmax(min-content, 1fr) auto;
+	gap: calc(var(--u) * 2);
+}
+.modes {
+	--gap: calc(var(--u) * 1.6);
 	display: grid;
-	justify-items: start;
-	margin-left: calc(var(--u) * -1.6);
+	grid-template-columns: 1.5fr repeat(3, minmax(0, 1fr));
+	/* Both rows are as tall as there is room for, up to a point, which leaves the ground in sight above them. */
+	grid-template-rows: repeat(2, minmax(calc(var(--u) * 13), 1fr));
+	gap: var(--gap);
+	align-self: end;
+	height: 100%;
+	max-height: calc(var(--u) * 46);
 }
-.menu button {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 0 calc(var(--u) * 1.6);
-	text-align: left;
-	font-weight: 800;
+/* A single match and the cup are the tall ones. With a match to go back to, the first is shared. */
+.modes > :is(.single, [data-id="Tournament"]) {
+	grid-row: span 2;
+}
+.modes .single {
+	display: grid;
+	grid-auto-rows: minmax(0, 1fr);
+	gap: var(--gap);
+}
+/* No box: a rule along the top, the picture under it, and the words under that. */
+.modes .tile {
+	grid-template-rows: minmax(0, 1fr) auto;
+	align-content: stretch;
+	min-height: 0;
+	padding: 0;
+	overflow: visible;
+	background: none;
+	border-top: 1px solid var(--rule);
+}
+.modes .tile::before {
+	content: "";
+	position: absolute;
+	inset: -2px 0 auto;
+	height: 3px;
+	background: var(--hot);
+	transform: scaleX(0);
+	transform-origin: 0 50%;
+	transition: transform 0.35s var(--ease);
+}
+.modes .tile:focus::before {
+	transform: none;
+}
+.modes .art {
+	display: block;
+	position: relative;
+	margin: calc(var(--u) * 1.2) calc(var(--u) * 1.2) 0;
+	opacity: 0.8;
+	filter: saturate(0.75);
+	transition: 0.25s;
+	transition-property: opacity, filter;
+}
+/* Taken out of the reckoning, so that a drawing never makes its row taller. */
+.modes .art svg {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+.modes .tile:focus .art {
+	opacity: 1;
+	filter: none;
+}
+/* All of them play through their steps as the menu opens, one after another, and the one that is lit goes on playing. */
+@media (prefers-reduced-motion: no-preference) {
+	:root:not(.calm) .opening .tile:not(:focus) .art svg > * {
+		animation: strobe 0.25s calc(var(--n, 0) * 130ms + var(--i, 0) * 14ms) backwards;
+	}
+	:root:not(.calm) .modes .tile:focus .art svg > * {
+		animation: strobes 4.2s calc(var(--i, 0) * 22ms) infinite backwards;
+	}
+}
+.modes > .tile:nth-child(2) {
+	--n: 1;
+}
+.modes > .tile:nth-child(3) {
+	--n: 2;
+}
+.modes > .tile:nth-child(4) {
+	--n: 3;
+}
+.modes > .tile:nth-child(5) {
+	--n: 4;
+}
+.modes > .tile:nth-child(6) {
+	--n: 5;
+}
+@keyframes strobe {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes strobes {
+	from,
+	94%,
+	to {
+		opacity: 0;
+	}
+	5%,
+	86% {
+		opacity: var(--o, 1);
+	}
+}
+.modes .tile span {
+	gap: calc(var(--u) * 0.2);
+	background: none;
+	border: 0;
+	padding: calc(var(--u) * 0.8) 0 0;
+}
+.modes .tile b {
+	font-size: calc(var(--u) * 3.2);
+	transition: color 0.15s;
+}
+.modes .single b {
 	font-size: calc(var(--u) * 4.6);
-	line-height: 1;
-	padding: calc(var(--u) * 0.75) calc(var(--u) * 1.6);
-	min-height: 40px;
 }
-.menu button small {
-	font-size: calc(var(--u) * 2);
-	font-weight: 600;
+.modes .tile small {
+	font-size: calc(var(--u) * 1.8);
 	line-height: 1.15;
+	text-wrap: balance;
 	color: var(--mute);
 }
-/* A match in progress stands apart from the rest of the menu. */
-.menu .resume {
-	flex-direction: column;
-	background: var(--ink-3);
-	padding-block: calc(var(--u) * 1.2);
-	margin-bottom: calc(var(--u) * 2.4);
+.modes .tile:focus {
+	outline: none;
+	background: linear-gradient(0deg, #ffb42e00, #ffb42e1c);
 }
-.menu .resume small {
-	margin-top: 0.3em;
+.modes .tile:focus b {
+	color: var(--gold);
 }
-.menu button:focus {
-	background: var(--gold);
-	color: var(--ink);
+.modes .tile:focus small {
+	color: var(--ivory);
+}
+/* Two in the space of one: the words go beside the picture. */
+.modes .single:has(> :nth-child(2)) .tile {
+	grid-template: minmax(0, 1fr) / minmax(0, 1fr) 36%;
+}
+.modes .single:has(> :nth-child(2)) span {
+	order: -1;
+	align-content: end;
+	padding-bottom: calc(var(--u) * 0.4);
+}
+.main .foot {
+	flex-wrap: wrap;
+	gap: calc(var(--u) * 0.6) calc(var(--u) * 3);
+	border-top: 1px solid var(--rule);
+	padding-top: calc(var(--u) * 1);
+}
+.items {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 calc(var(--u) * 2.8);
+}
+.items .item {
+	position: relative;
+	font-weight: 800;
+	font-size: calc(var(--u) * 2.6);
+	line-height: 1;
+	min-height: 44px;
+	padding: 0;
+}
+.items .item::after {
+	content: "";
+	position: absolute;
+	inset: auto 0 calc(50% - 0.85em);
+	height: 3px;
+	background: var(--hot);
+	transform: scaleX(0);
+	transform-origin: 0 50%;
+	transition: transform 0.25s var(--ease);
+}
+.items .item:focus::after {
+	transform: none;
+}
+.items small {
+	margin-left: 0.5em;
+	font-size: calc(var(--u) * 1.8);
+	font-weight: 600;
+	color: var(--mute);
+}
+.items .item:focus {
+	color: var(--gold);
 	outline: none;
 }
-.menu button:focus small {
-	color: inherit;
+.main .icon {
+	background: none;
+	border: 1px solid var(--rule);
+}
+.main .icon:focus {
+	background: none;
+	border-color: var(--gold);
+	color: var(--gold);
+}
+
+/* Held upright: a single match across the top, then the cup beside two of the others, and the last two below. */
+@media (orientation: portrait) {
+	/* The pictures cover nearly all of the ground, so it is dimmer. */
+	.title.main {
+		background: linear-gradient(0deg, #07130df2 0, #07130dc8 70%, #07130d66 88%, #07130d00);
+	}
+	.main .in {
+		gap: calc(var(--u) * 1.6);
+	}
+	.main h1 {
+		width: 42vw;
+		max-width: 320px;
+	}
+	.main .modes {
+		--gap: calc(var(--u) * 1.4);
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		grid-template-rows: auto repeat(3, minmax(calc(var(--u) * 11), 1fr));
+		max-height: none;
+	}
+	.modes > .single {
+		grid-area: auto / 1 / auto / -1;
+		grid-auto-rows: calc(var(--u) * 11);
+	}
+	.main .modes .single .tile {
+		grid-template: minmax(0, 1fr) / minmax(0, 1fr) 30%;
+	}
+	.main .modes .single span {
+		order: -1;
+		align-content: end;
+		padding-bottom: calc(var(--u) * 0.4);
+	}
+	.main .modes .single b {
+		font-size: calc(var(--u) * 3.8);
+	}
+	.main .modes .art {
+		margin: calc(var(--u) * 0.8) calc(var(--u) * 0.8) 0;
+	}
+	.items {
+		gap: 0 calc(var(--u) * 2);
+	}
+	.items .item {
+		font-size: calc(var(--u) * 2.15);
+	}
+	.items small {
+		font-size: calc(var(--u) * 1.6);
+	}
 }
 
 /* Setting up a match, one choice to a screen */
@@ -3781,26 +3997,42 @@ kbd.face {
 	.stops button {
 		font-size: 14px;
 	}
-	.menu button {
-		font-size: 24px;
-		line-height: 1;
-		min-height: 38px;
-		padding-block: 5px;
+	.title.main {
+		background: linear-gradient(0deg, #07130df2 0, #07130db0 60%, #07130d80);
 	}
-	/* Two to a row, so that they all fit. */
-	.menu {
-		grid-template-columns: auto auto;
-		justify-content: start;
+	/* The words go beside the name, which leaves the rest of the height to the pictures. */
+	.main .in {
+		grid-template: auto minmax(min-content, 1fr) / auto minmax(0, 1fr);
 		column-gap: 24px;
 	}
-	.menu .resume {
-		grid-column: 1 / -1;
-		flex-direction: row;
-		padding-block: 5px;
-		margin-bottom: 14px;
+	.main .modes {
+		grid-area: 2 / 1 / auto / -1;
 	}
-	.menu .resume small {
-		margin-top: 0;
+	.main .foot {
+		grid-area: 1 / 2;
+		align-content: start;
+		justify-content: end;
+		gap: 0 16px;
+	}
+	.items {
+		justify-content: end;
+	}
+	.items .item {
+		font-size: 18px;
+	}
+	.modes .tile b {
+		font-size: 19px;
+	}
+	.main .foot {
+		border: 0;
+		padding: 0;
+	}
+	.modes .single b {
+		font-size: 25px;
+	}
+	.modes .tile small,
+	.items small {
+		font-size: 13px;
 	}
 	/* Side by side along the top, clear of the batter and the thumbstick. */
 	.nets {

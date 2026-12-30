@@ -56,7 +56,8 @@ await press("up");
 await shot("title");
 expect((await focus()).startsWith("New match"), "the main menu starts on New match");
 expect(await page.locator(".padbar kbd").first().isVisible(), "controller footer on the title");
-await reach("Settings", "down");
+await press("down");
+await reach("Settings", "left");
 await press("a");
 await shot("settings");
 for (const tab of ["Picture", "Sound", "Controls"]) {
@@ -66,11 +67,11 @@ for (const tab of ["Picture", "Sound", "Controls"]) {
 }
 await press("b");
 expect((await focus()).startsWith("Settings"), "focus returns after closing settings");
-await reach("How to play", "down");
+await reach("How to play", "right");
 await press("a");
 await shot("how-to");
 await press("b");
-await reach("Achievements", "down");
+await reach("Achievements", "right");
 await press("a");
 await shot("achievements");
 await press("b");
