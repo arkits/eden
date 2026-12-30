@@ -6,7 +6,7 @@ import { load, store, write } from "./touch/pack.mjs";
 import { restep } from "./touch/stepping.mjs";
 
 /** The last commit before this was drawn. */
-const BASE = "a90a86a";
+const BASE = "268fee4";
 const DIR = "public/models/players/";
 const kit = await load(undefined, (f) => readFileSync(DIR + f));
 const { clips } = await load(BASE);
