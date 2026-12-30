@@ -9,10 +9,11 @@ import { Rng } from "../src/core/math.ts";
 import { approachSpeed, runUp, timeToRelease } from "../src/data/styles.ts";
 import { isSpin, type Player, TEAMS } from "../src/data/teams.ts";
 import { Backlift } from "../src/game/backlift.ts";
+import { Feet } from "../src/game/footwork.ts";
 import { KeeperTake } from "../src/game/keeper.ts";
 import { ASIDE, BackingUp, DOWN, LivePlay } from "../src/game/liveplay.ts";
 import { moved } from "../src/game/pairs.ts";
-import { Greeting, Rejoicing, Walker } from "../src/game/rejoice.ts";
+import { Greeting, Rejoicing, Trudge, Walker } from "../src/game/rejoice.ts";
 import { Shuffle } from "../src/game/shuffle.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { overlap as inEach, makeRoom } from "../src/render/berth.ts";
@@ -4589,8 +4590,44 @@ it("steps the batters through stroke, backing up, run and turn, with no skating,
 		}
 	}
 	for (const [clip, d] of Object.entries(worst))
-		if (d > 0.2 && clip !== "bat_slide") found.push(`${clip} slides ${d.toFixed(2)}`);
+		if (d > 0.08 && clip !== "bat_slide") found.push(`${clip} slides ${d.toFixed(2)}`);
 	for (const clip of ["bat_backup", "bat_run", "bat_run_in", "bat_turn"]) expect(clips).toContain(clip);
+	expect(found).toEqual([]);
+});
+
+it("has batters step wherever they are sent before the ball, and when they are out, and never slide", () => {
+	const found: string[] = [];
+	const strokes = ["drive_on", "switch_hit", "loft_straight", "defend_back", "slog_sweep", "pull"];
+	const walks = ["shoulder", "tuck", "rue", "lash", "drag", "smash"] as const;
+	for (let k = 0; k < 24; k++) {
+		const p = players[k % 7];
+		const a = actor("batter", p);
+		a.place(-0.2, CREASE_Z + 0.22, Math.PI);
+		a.play("bat_stance", { fade: 0 });
+		const [lift, feet, shuffle] = [new Backlift(a, p), new Feet(a), new Shuffle(a, 1)];
+		const sent = (["back", "advance", "across", "back and across"] as const)[k % 4];
+		if (sent !== "across") feet.choice = sent === "advance" ? "advance" : "back";
+		const shot = strokes[Math.floor(k / 4)];
+		const clip = `bat_dejected_${walks[(k + Math.floor(k / 4)) % walks.length]}` as const;
+		const off = new Trudge(a, Math.PI / 2, { clip });
+		const worst: Record<string, number> = {};
+		const see = slides(worst);
+		const dt = 1 / 60;
+		for (let t = -1.8; t < 6; t += dt) {
+			if (t < 0.35) {
+				lift.step(-t, dt);
+				if (/across/.test(sent)) shuffle.step(t < -1.3 ? 0 : t < -0.7 ? 1 : t < -0.1 ? -1 : 0, dt);
+				feet.step(-t, dt);
+			} else if (t < 0.35 + dt) a.play(shot, { from: 0.1, fade: 0.13, next: "bat_idle" });
+			else if (t >= 0.8 && t < 0.8 + dt) a.play("bat_bowled", { fade: 0.2 });
+			else if (t > 1) off.step(dt);
+			a.update(dt);
+			see(p.id, a, dt);
+		}
+		expect(a.clip).toBe(clip);
+		for (const [on, d] of Object.entries(worst))
+			if (d > 0.08) found.push(`${sent}, ${shot}: ${on} slides ${d.toFixed(2)}`);
+	}
 	expect(found).toEqual([]);
 });
 

@@ -118,7 +118,7 @@ Replays store the state of every shape. The farthest level of detail has only th
 
 A clip can't know how fast its player is going, who is standing next to them or where the ball will arrive. `Actor.settle` in
 `src/render/players.ts` answers for that after the clip is sampled, in this order. It applies to fielders and the
-keeper, and the feet also to umpires, and to batters who stand, walk, run between the wickets or play a stroke.
+keeper, and the feet also to umpires, and to batters in all they do but the dive for the crease and what is only seen after a cut.
 
 - **Feet** (`Legs.tread` in `src/render/motion.ts`). A planted foot stays on its spot of turf whatever the body does. Once the
   body has left it behind, the foot lifts and steps to where it is needed next. On the run, a clip made for standing still, such
@@ -128,16 +128,19 @@ keeper, and the feet also to umpires, and to batters who stand, walk, run betwee
   - A foot in the middle of a stride is not down, however low the toe skims. It is carried clear of the grass.
   - At the end of a stride the heel comes up before the knee is straight, so the knee never locks and snaps.
   - The way a boot points is read across it. From heel to toe it flips over as the heel comes up.
-- **Drawn steps** (`Legs.follow`). Bowling actions, strokes, and a batter's backing up, last strides and turn are drawn with
-  their own footfalls, so the solver adds no steps to them. The boots go exactly where the clip by itself has them, whatever the
+- **Drawn steps** (`Legs.follow`). Bowling actions, strokes, and a batter's backing up, last strides, turn, walk in and walk off
+  are drawn with their own footfalls, so the solver adds no steps to them. The boots go exactly where the clip by itself has them, whatever the
   player's own habits do to the hips and trunk. A foot that is down stays put, free to turn on the ball and lift the heel. One
   in the air catches up with the clip on a spring, and one that stands somewhere else when a clip takes over lifts and steps there.
   - Whoever moves the body over during such a clip, to reach the ball or come into line, puts what is left of it in
     `Actor.ahead`. The feet then step to where the body will be.
   - `Actor.hitStride` adjusts a run by a few per cent a stride, so it arrives at the right point of one: `TAKE_OFF` for a bowling
     action, `LAST_STRIDES` for `bat_run_in`. Those last strides start at the pace the batter has.
-  - Shuffling across the crease (`Actor.sidle`) has steps of its own, and they blend in and out of these. The last creep on
-    to the spot takes no step.
+  - A batter's foot on its way across is carried at least `CLEAR` above the grass, however low it was drawn. The back foot of a
+    quick bowler does drag, as it should.
+  - A batter sent across the crease, back into it or down the pitch before the ball (`Actor.sidle`) goes over to `Legs.tread`
+    until the stroke, with the hips kept level. An umpire who sidles has steps of their own for it. The last creep on to the spot
+    takes no step.
   - When a bowler goes into anything else while still running through, as in an appeal, `Actor.strideOf` finds the stride their
     legs are in, and the run goes on beneath it from there. They lose the pace over two or three strides.
   - A non-striker who has backed up keeps that start, and the simulation catches up with them down the pitch.
@@ -560,7 +563,7 @@ without the motion model. It takes a few seconds.
   room in front of the body.
 - `defend_front`: the later bake keeps the blade down for a second after the ball instead of waving it.
 - `drive_straight`, `drive_cover`, `defend_front`, `sweep`: the front foot strides once, lands before the ball and stays put
-  until the batter steps back. The toe of the back foot still drags, as in the bake.
+  until the batter steps back. The toe of the back foot drags in the clip, as in the bake. In play it is lifted (`CLEAR`).
 - The eight variants of those nine strokes and of `slog_sweep` (`touch/grid.mjs`) are made from the finished centre clip and
   replace the baked ones, which carried the old faults and another clock. Each keeps the timing of the centre and reaches
   the same `lines` and `heights` with a longer or shorter stride, the hips, the trunk, the angle of the bat and the hands. All

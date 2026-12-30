@@ -49,6 +49,6 @@ export class Feet {
 		}
 		if (down) actor.play("bat_walk", { fade: 0.14, speed: 1.7 });
 		this.moved += by;
-		actor.group.position.z += by;
+		actor.sidle(0, by);
 	}
 }

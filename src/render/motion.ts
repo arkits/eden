@@ -796,6 +796,9 @@ interface Beside {
 	had: { feet: readonly THREE.Vector3[]; knees: readonly THREE.Vector3[] };
 }
 
+/** How far down the hips go for a foot that is further off, in metres. */
+export const SINK = 0.16;
+
 /** Per-player foot contacts. A shared solver can pose every athlete. */
 export class Footing {
 	readonly marks = [V(), V()];
@@ -808,6 +811,8 @@ export class Footing {
 	/** Seconds they have been standing still, and how far the hips are down to let the legs reach. */
 	still = 0;
 	drop = 0;
+	/** The furthest they go down for it, in metres. Beyond that the heel comes up. */
+	sink = SINK;
 	/** The pose may have changed at once: where it did, the feet go with it. */
 	cut = false;
 	/** `Legs.follow` has been placing them. */
@@ -823,8 +828,10 @@ export class Footing {
 			foot.turn = foot.up = 0;
 		}
 	}
+	/** Whether the marks are where the feet have just been, and not where they were before somebody was put here. */
+	known = false;
 	reset() {
-		this.follows = false;
+		this.follows = this.known = false;
 		this.planted.fill(false);
 		for (const foot of this.feet) {
 			foot.state = "free";
@@ -845,6 +852,8 @@ const DOWN = 0.035;
 const OFF = 0.085;
 /** How high it is carried through a stride, clear of the grass. */
 const SKIM = 0.062;
+/** The same for a batter's drawn steps, which are kept as low as they can be without looking like a slide. */
+export const CLEAR = 0.045;
 /** How stiffly a foot is drawn to where the clip wants it. */
 const CATCH = 20;
 /** Metres between where a foot stands and where the next clip has it that are not worth a step. */
@@ -1051,6 +1060,7 @@ export class Legs {
 			}
 		}
 		footing.cut = false;
+		footing.known = true;
 		// Whichever is further behind goes first, off the other one.
 		const late = (foot: Foot) => {
 			if (foot.state !== "down") return 0;
@@ -1111,7 +1121,7 @@ export class Legs {
 			if (foot.state !== "free") short = Math.max(short, leg.short(foot.to));
 		}
 		// The knees bend for a foot that is further off.
-		const want = Math.min(short, striding ? 0.03 : 0.16);
+		const want = Math.min(short, striding ? 0.03 : footing.sink);
 		footing.drop += (want - footing.drop) * (1 - Math.exp(-(want > footing.drop ? 30 : 9) * dt));
 		if (footing.drop > 1e-4) {
 			p.hips[1] -= footing.drop;
@@ -1144,7 +1154,8 @@ export class Legs {
 	/**
 	 * Take every step just as the clip does, whatever has been done to the rest of the body since. `drawn` is where the
 	 * clip by itself has the boots. Until one stands still they come over from wherever they were. One that is down stays
-	 * on its spot, and is free to turn on the ball of the foot and to lift the heel.
+	 * on its spot, and is free to turn on the ball of the foot and to lift the heel. One on its way across is carried at
+	 * least `clear` metres above the grass, however low it was drawn.
 	 */
 	follow(
 		p: Pose,
@@ -1154,6 +1165,7 @@ export class Legs {
 		heading: number,
 		width: number,
 		dt: number,
+		clear = 0,
 	) {
 		this.read(p);
 		const { toe, delta, facing } = this;
@@ -1180,7 +1192,7 @@ export class Legs {
 				off.add(ball(foot.rotation));
 				drift.subVectors(off, foot.mark).setY(0);
 				if (dt > 0) drift.divideScalar(dt).clampLength(0, 12);
-				if (foot.state !== "free" || !dt) drift.set(0, 0, 0);
+				if (foot.state !== "free" || !dt || !footing.known) drift.set(0, 0, 0);
 				off.sub(delta);
 				// One that is on the grass in much the same place in both of them has no reason to move.
 				if (foot.state === "down" && delta.y < 0.055 && Math.hypot(off.x, off.z) < NEAR) {
@@ -1195,7 +1207,8 @@ export class Legs {
 				// Wherever the clip has it down already, it has to step across there first.
 				const far = Math.hypot(off.x, off.z);
 				foot.state = low && (down || far < NEAR / 2) ? "down" : "free";
-				const lift = foot.state === "free" ? clamp(0.7 * far, 0, SKIM) - Math.max(0, delta.y + off.y) : 0;
+				const over = Math.max(clamp(0.7 * far, 0, SKIM), clear * smoothstep(0.4, 1.4, pace));
+				const lift = foot.state === "free" ? over - Math.max(0, delta.y + off.y) : 0;
 				// Quickly up, and put down rather than dropped.
 				foot.up += (Math.max(0, lift) - foot.up) * (1 - Math.exp(-(lift > foot.up ? 60 : 28) * dt));
 				const left = Math.exp(-13 * dt);
@@ -1229,7 +1242,7 @@ export class Legs {
 			leg.rotation.copy(foot.rotation).premultiply(this.body.copy(facing).invert());
 			leg.place(p, foot.to);
 		}
-		footing.follows = true;
+		footing.follows = footing.known = true;
 	}
 
 	/** Start from where the feet are now, when something else has just been placing them. */

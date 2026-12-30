@@ -28,6 +28,7 @@ import {
 	Arms,
 	type BlendWeights,
 	blendMotions,
+	CLEAR,
 	type ClipInfo,
 	contactAt,
 	Footing,
@@ -45,6 +46,7 @@ import {
 	rootAt,
 	rotateBy,
 	runUnder,
+	SINK,
 	type Stance,
 	strafe,
 	twistAbout,
@@ -137,15 +139,17 @@ const ONE_HAND = /^(pickup_run|slide_stop|gather_(run|slide)_.*|catch_leap|rope_
 /** On their feet with nothing much to do, so the shoulders and head are free to lead them round. */
 const LOOSE = /^(ready|idle|keep_crouch|ump_idle|turn_|run_stop|walk$|jog$|sprint$)/;
 /** Umpires and batters use the fielders' footwork in these. Signals and strokes have feet of their own. */
-const AMBLES = /^(ump_idle|turn_|run_stop|walk$|jog$|sprint$|bat_(idle|walk|run)$)/;
+const AMBLES = /^(ump_idle|turn_|run_stop|walk$|jog$|sprint$|bat_(idle|walk|run|bowled)$)/;
+/** Waiting for the ball. A batter who is sent across the crease or back into it meanwhile steps as they have to. */
+const WAITS = /^bat_(stance|trigger)$/;
 /** Ways of standing about. No two players are ever at the same point of one. */
 const LULLS = /^(ready|ready_2|idle|idle_2|idle_3|clap)$/;
 /** Radians the eyes and neck cover by themselves before anybody bothers to move their feet. */
 const GLANCE = 0.55;
 /** Clips in which the body turns as the feet go. */
 const TURNS = /^(appeal_turn|bat_turn)$/;
-/** Batters take the very steps these were drawn with, as in every stroke. */
-const DRAWN = /^bat_(backup|run_in|turn|trigger)$/;
+/** Batters take the very steps these were drawn with, as in every stroke, unless something else is moving them. */
+const DRAWN = /^bat_(backup|run_in|turn|trigger|dejected.*|enter_.*)$/;
 /** How far through its stride a run is when the turn for it comes out on the first step. */
 const OFF_THE_TURN = 0.34;
 /**
@@ -1360,10 +1364,12 @@ export class Actor {
 		this.duck = { age: 0, duration: Math.max(0.35, duration), sway };
 		this.flinch(0.7);
 	}
-	/** Move this many metres along the ground's X, with the feet stepping across under the body. */
-	sidle(by: number) {
+	/** Move this many metres along the ground's X, and its Z, with the feet stepping across under the body. */
+	sidle(by: number, along = 0) {
 		this.group.position.x += by;
-		this.crab.by += by;
+		this.group.position.z += along;
+		if (this.costume === "batter") this.shifted ||= WAITS.test(this.clip);
+		else this.crab.by += by;
 	}
 
 	/** Step round on the spot rather than swivel. `by` is the angle still to turn. */
@@ -1498,6 +1504,7 @@ export class Actor {
 		this.chaseTime = Infinity;
 		this.berth.reset();
 		this.over.set(0, 0, 0);
+		this.shifted = false;
 		this.feet.reset();
 		this.stood = -1;
 		this.reaction.reset();
@@ -1675,8 +1682,10 @@ export class Actor {
 		this.group.rotation.y = this.heading;
 		this.sample(this.time, this.pose);
 		// The steps of an action are the ones it was drawn with, whatever the player's own habits do to the rest.
+		if (!WAITS.test(this.clip)) this.shifted = this.clip === "bat_walk";
 		this.drawn =
-			BOWLS.test(this.clip) || (this.costume === "batter" && (info.contactPoint || DRAWN.test(this.clip)))
+			BOWLS.test(this.clip) ||
+			(this.costume === "batter" && !this.shifted && (info.contactPoint || DRAWN.test(this.clip)))
 				? this.kit.legs.footprints(this.pose, v1.copy(this.group.position).add(this.ahead), this.heading, this.width)
 				: undefined;
 		if (!this.drawn) this.feet.leave();
@@ -1706,6 +1715,8 @@ export class Actor {
 
 	/** Where the clip by itself puts the boots, if they are to go nowhere else. */
 	private drawn?: Footprint[];
+	/** Sent across the crease, or back into it, with the bat already up. From there on they step as they have to. */
+	private shifted = false;
 	/**
 	 * Metres the body has yet to come over to where the clip in play has it. The feet are there already: they take their
 	 * steps from the place it is going to, not from one that slides along beneath them.
@@ -1788,7 +1799,7 @@ export class Actor {
 	/** A fielder on their feet. The solver in `Legs.tread` answers for where those are. */
 	private get afoot() {
 		if (this.costume === "umpire" || this.costume === "batter")
-			return (AMBLES.test(this.clip) || !!this.drawn) && !this.crab.phase;
+			return (AMBLES.test(this.clip) || !!this.drawn || this.shifted) && !this.crab.phase;
 		return !SPRAWLED.test(this.clip);
 	}
 
@@ -1940,6 +1951,8 @@ export class Actor {
 		const taken = over ? 0 : 1;
 		this.stood = this.stood < 0 ? taken : this.stood + (taken - this.stood) * (1 - Math.exp(-(over ? 6 : 18) * dt));
 		this.feet.eager = !over;
+		// A batter waiting for the ball keeps the head level.
+		this.feet.sink = this.shifted ? 0.06 : SINK;
 		this.berth.lanes = over ? undefined : [stance.feet[0][0], -stance.feet[1][0]];
 		if (this.stance && this.stood > 0.01) this.kit.legs.straddle(pose, this.stance, this.stood);
 		const { berth } = this;
@@ -1963,8 +1976,11 @@ export class Actor {
 			this.feet.beside ??= berth;
 			const { position } = this.group;
 			const striding = STRIDES.test(this.clip);
-			if (this.drawn) this.kit.legs.follow(pose, this.feet, this.drawn, position, this.heading, this.width, dt);
-			else if (steps) this.kit.legs.stand(pose, this.feet, position, this.heading, this.width);
+			if (this.drawn) {
+				// The back foot of a quick bowler is meant to drag. That of a batter comes up to the other one, in a step.
+				const clear = this.costume === "batter" ? CLEAR : 0;
+				this.kit.legs.follow(pose, this.feet, this.drawn, position, this.heading, this.width, dt, clear);
+			} else if (steps) this.kit.legs.stand(pose, this.feet, position, this.heading, this.width);
 			else
 				this.kit.legs.tread(
 					pose,
@@ -2395,7 +2411,7 @@ export class Actor {
 	private sidestep(dt: number) {
 		const { crab } = this;
 		if (!crab.phase) return;
-		if (!/^(bat_(stance|trigger|idle|backup)|ump_idle)$/.test(this.clip)) {
+		if (this.clip !== "ump_idle") {
 			crab.phase = 0;
 			return;
 		}
@@ -2403,7 +2419,7 @@ export class Actor {
 		if (!crab.moving) crab.phase = crab.phase < 0.5 ? Math.max(0, crab.phase - dt * 3) : (crab.phase + dt * 3) % 1;
 		if (!crab.moving && crab.phase < dt * 3) crab.phase = 0;
 		this.kit.legs.sidle(this.pose, crab.phase, crab.way, CRAB / this.width);
-		// A stroke begun half-way across starts from where the feet are.
+		// Whatever comes next, half-way across, starts from where the feet are.
 		this.inertia.rememberOnly(this.pose, this.kit.legs.bones);
 	}
 

@@ -165,7 +165,13 @@ describe("footwork", () => {
 
 describe("the striker's feet", () => {
 	const feet = () => {
-		const actor = { clip: "bat_stance", group: { position: { z: 9 } }, play: (clip: string) => (actor.clip = clip) };
+		const position = { z: 9 };
+		const actor = {
+			clip: "bat_stance",
+			group: { position },
+			play: (clip: string) => (actor.clip = clip),
+			sidle: (_: number, along: number) => (position.z += along),
+		};
 		return { feet: new Feet(actor as unknown as Actor), actor };
 	};
 	const run = (f: Feet, from: number, to: number) => {
