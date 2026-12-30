@@ -8,6 +8,7 @@ const KEYS: Record<SaveName, string> = {
 	match: "eden.match",
 	scenarios: "eden.scenarios",
 	tournament: "eden.tournament",
+	scene: "eden.scene",
 	settings: "eden.settings",
 };
 

@@ -96,6 +96,7 @@ export function titleScreen(
 					item("Scenarios", modes.scenarios, modes.medals()),
 					item("Tournament", modes.tournament, modes.cup()),
 					item("Practice nets", modes.nets),
+					item("Photo mode", () => begin({ mode: "photo" }), "Pose players"),
 					// Sound can be switched there as well.
 					item("Settings", () => void settingsScreen(root, s, hooks).then(drawSound)),
 					item("How to play", () => void howTo(root)),

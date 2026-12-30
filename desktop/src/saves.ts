@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import type { SaveName } from "./bridge.d.ts";
 
-export const SAVE_NAMES: readonly SaveName[] = ["profile", "match", "scenarios", "tournament", "settings"];
+export const SAVE_NAMES: readonly SaveName[] = ["profile", "match", "scenarios", "tournament", "scene", "settings"];
 const LIMIT = 4_000_000;
 
 /** Small JSON files, written so that a crash or power cut never leaves half a file behind. */

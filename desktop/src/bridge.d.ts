@@ -1,5 +1,5 @@
 /** Files the game keeps. All but `settings` sit in the folder that Steam Cloud syncs. */
-export type SaveName = "profile" | "match" | "scenarios" | "tournament" | "settings";
+export type SaveName = "profile" | "match" | "scenarios" | "tournament" | "scene" | "settings";
 
 /** What the desktop shell offers the game, as `window.desktop`. */
 export interface DesktopBridge {

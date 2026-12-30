@@ -15,6 +15,7 @@ import { Director, type MatchOptions } from "./game/director.ts";
 import { Input } from "./game/input.ts";
 import { Nets } from "./game/nets.ts";
 import { isScene } from "./game/opening.ts";
+import { firstScene, readScene, type SceneDoc } from "./game/scene.ts";
 import { Stage } from "./game/stage.ts";
 import { Tutorial } from "./game/tutorial.ts";
 import { keepOffline, reachable } from "./offline.ts";
@@ -35,6 +36,7 @@ import type { Destination } from "./ui/modes.ts";
 import { Monitor } from "./ui/monitor.ts";
 import { moveMenu } from "./ui/nav.ts";
 import { NetsHud } from "./ui/nets.ts";
+import { PhotoMode } from "./ui/photo.ts";
 import { usePrompts } from "./ui/prompts.ts";
 import { loadSettings, MAP_SCALE, type Settings, saveSettings, settingsScreen } from "./ui/settings.ts";
 import { playSideways } from "./ui/sideways.ts";
@@ -79,6 +81,7 @@ class App {
 	private stage?: Stage;
 	private stageKey = "";
 	private director?: Director;
+	private photo?: PhotoMode;
 	private busy = false;
 	private last = performance.now();
 	private readonly auto: QualityName;
@@ -185,6 +188,8 @@ class App {
 			phase("finished");
 			return;
 		}
+		// A link straight to it, which is also how tools/scene.mjs gets there.
+		if (q.has("photo")) await this.takePhotos();
 		let back: Destination | undefined;
 		for (;;) {
 			// Between matches of a cup or goes at a scenario, stay at the ground they are already at.
@@ -208,6 +213,7 @@ class App {
 			else if (start.mode === "tournament") back = await this.playFixture();
 			else if (start.mode === "tutorial") await this.playTutorial();
 			else if (start.mode === "nets") back = await this.playNets(start.enclosed);
+			else if (start.mode === "photo") await this.takePhotos();
 			else await this.playMatch(undefined, start.from);
 		}
 	}
@@ -300,6 +306,34 @@ class App {
 			}
 		}
 		return { mode: "nets" };
+	}
+
+	/** Photo mode, with the scene the player left there last. Moving to another ground builds it all again. */
+	private async takePhotos() {
+		const { venue, time = VENUES[venue].time, team, opponent } = this.settings;
+		let scene: SceneDoc | undefined = firstScene(venue, time, [team, opponent]);
+		const kept = load<SceneDoc>("scene");
+		try {
+			if (kept) scene = readScene(JSON.stringify(kept));
+		} catch (e) {
+			report(e, "Saved scene could not be opened");
+		}
+		void this.audio.music(undefined);
+		doing("playing");
+		while (scene) {
+			await this.prepare(scene.venue, scene.sides, scene.time);
+			const photo = new PhotoMode(this.ui, this.stage as Stage, scene);
+			this.photo = photo;
+			if (q.has("debug")) Object.assign(window, { eden: { photo, stage: this.stage, THREE } });
+			phase("ready");
+			try {
+				scene = await photo.done;
+			} finally {
+				this.photo = undefined;
+				photo.dispose();
+			}
+			if (scene) save("scene", scene);
+		}
 	}
 
 	/** Load the ground if it is not the one already standing. */
@@ -624,7 +658,10 @@ class App {
 					for (let k = 0; k < 6; k++) await Promise.resolve();
 				}
 			} else if (d) d.tick(dt);
-			else {
+			else if (this.photo) {
+				this.photo.tick(dt);
+				this.audio.update(dt, 0.2);
+			} else {
 				stage.update(dt, dt);
 				stage.render(dt, dt);
 				this.audio.update(dt, 0.2);

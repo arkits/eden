@@ -41,7 +41,8 @@ export type Start =
 	| { mode: "match"; from?: SavedMatch }
 	| { mode: "scenario"; id: string }
 	| { mode: "tournament" }
-	| { mode: "nets"; enclosed: boolean };
+	| { mode: "nets"; enclosed: boolean }
+	| { mode: "photo" };
 /** Where to pick the menus up again after playing something other than a single match. */
 export type Destination =
 	| { mode: "scenario"; id: string; grade?: Grade; text?: string; best?: boolean }

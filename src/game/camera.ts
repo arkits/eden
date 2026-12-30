@@ -268,6 +268,8 @@ export class CameraRig {
 	steady = false;
 	/** Replays come from cameras on tripods. A wobble at full speed would look wrong over slow motion. */
 	tripod = false;
+	/** Set while somebody holds the camera by hand, as in photo mode. It puts the lens exactly where they want it. */
+	manual?: (camera: THREE.PerspectiveCamera) => void;
 
 	constructor(world: World) {
 		this.world = world;
@@ -316,6 +318,7 @@ export class CameraRig {
 			this.next = undefined;
 		}
 		const cam = this.world.camera;
+		if (this.manual) return this.manual(cam);
 		const shot = this.shot(this.t, dt);
 		const w = this.street ? laneView(shot) : shot;
 		const k = this.fresh ? 1e6 : (w.stiff ?? 7);

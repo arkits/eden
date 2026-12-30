@@ -122,6 +122,8 @@ export class World {
 	private readonly resolution: Resolution;
 	/** The canvas no longer suits the window or the frame rate, and the next frame puts it right. */
 	private outgrown = false;
+	/** The canvas is a size somebody asked for. See `hold`. */
+	private held = false;
 	private readonly host: HTMLElement;
 
 	constructor(
@@ -205,6 +207,21 @@ export class World {
 		this.composer.setSize(w, h);
 		this.camera.aspect = w / h;
 		this.camera.updateProjectionMatrix();
+	}
+
+	/** Draw pictures of exactly this many pixels, whatever the window is, until what this returns is called. */
+	hold(width: number, height: number): () => void {
+		this.held = true;
+		this.renderer.setPixelRatio(1);
+		// The page keeps showing the canvas at the size it was.
+		this.renderer.setSize(width, height, false);
+		this.composer.setSize(width, height);
+		this.camera.aspect = width / height;
+		this.camera.updateProjectionMatrix();
+		return () => {
+			this.held = false;
+			this.resize();
+		};
 	}
 
 	/** Sky, image-based light and key lights for the venue. */
@@ -361,8 +378,8 @@ export class World {
 		return () => this.setFocus(x, z, radius);
 	}
 
-	/** Shallow depth of field for close-ups and replays. Pass undefined to switch it off. */
-	setDof(target?: THREE.Vector3) {
+	/** Shallow depth of field for close-ups and replays. Pass undefined to switch it off. `strength` multiplies the blur. */
+	setDof(target?: THREE.Vector3, strength = 1) {
 		if (!this.dof) return;
 		this.dof.pass.enabled = target !== undefined;
 		if (!target) return;
@@ -375,7 +392,8 @@ export class World {
 		const long = 1 - smoothstep(4, 20, this.camera.fov);
 		// From the rope a player some metres behind stays nearly sharp, and only the stands go right off.
 		effect.cocMaterial.focusRange = Math.max(1.1, d * lerp(0.28, 0.9, long));
-		effect.bokehScale = BLUR_SCALE * this.renderer.domElement.width * lerp(0.0036, this.night ? 0.02 : 0.012, long);
+		effect.bokehScale =
+			BLUR_SCALE * this.renderer.domElement.width * lerp(0.0036, this.night ? 0.02 : 0.012, long) * strength;
 	}
 
 	/**
@@ -456,8 +474,10 @@ export class World {
 
 	render(dt: number) {
 		const max = Math.min(devicePixelRatio, this.quality.maxDpr);
-		if (this.resolution.step(dt, this.targetFps, max)) this.outgrown = true;
-		if (this.outgrown) this.resize();
+		if (!this.held) {
+			if (this.resolution.step(dt, this.targetFps, max)) this.outgrown = true;
+			if (this.outgrown) this.resize();
+		}
 		this.skyTime += Math.min(dt, 0.1);
 		for (const s of this.skies) {
 			const u = (s.material as THREE.ShaderMaterial).uniforms;

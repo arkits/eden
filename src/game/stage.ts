@@ -88,6 +88,8 @@ export class Stage {
 	ballHolder?: Actor;
 	/** 0-1 ambient mood of the crowd. */
 	mood = 0.25;
+	/** Set by photo mode, which has the ground to itself: nobody else is there, and it poses them. See `setCast`. */
+	private cast?: readonly Actor[];
 	private active?: Set<string>;
 	private fielders = new Map<string, Actor>();
 	private readonly batters = new Map<string, Actor>();
@@ -275,8 +277,22 @@ export class Stage {
 	}
 	/** Everyone in the picture. */
 	get allActors(): Actor[] {
+		if (this.cast) return [...this.cast];
 		if (this.reviewing) return this.filmed;
 		return [...this.fieldingSide, ...this.batters.values(), this.umpires.main, this.umpires.leg];
+	}
+
+	/** Send everyone off and have only these at the ground, or bring the rest back. Whoever makes them gets rid of them. */
+	setCast(cast?: readonly Actor[]) {
+		if (!this.cast) {
+			for (const a of this.allActors) a.group.visible = false;
+			this.ballHolder = undefined;
+			this.holdBall();
+			this.wickets.striker.reset();
+			this.wickets.bowler.reset();
+			this.setEnd(false);
+		}
+		this.cast = cast;
 	}
 
 	/** Let go of the ball where it is, moving at `v`, and let it bounce off whatever it meets. */
@@ -439,7 +455,7 @@ export class Stage {
 		if (this.replayAt !== undefined) {
 			this.recorder.pose(this.replayAt);
 			this.glass?.draw(this.replayAt - (this.recorder.at("glass") ?? Infinity));
-		} else {
+		} else if (!this.cast) {
 			const ball = this.ball.object.visible ? this.ball.position : undefined;
 			const cast = this.allActors;
 			for (const a of cast)

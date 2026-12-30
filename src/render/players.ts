@@ -86,6 +86,8 @@ const DECALS = ["Decal_Name", "Decal_Number", "Decal_ChestNumber"];
 const LODS = ["", "_LOD1", "_LOD2"];
 /** Shape keys which are settled once per costume and baked into the mesh. */
 const FACE = ["blink", "jawOpen", "smile", "effort"] as const;
+/** How far each goes, from 0 to 1. */
+export type Expression = Record<(typeof FACE)[number], number>;
 const clothOf = (side: Side) => (side === "ump" ? "#ffffff" : TEAMS[side].cloth);
 /** Average colour of the arm texture, which is dyed to match each face. */
 const ARM = new THREE.Color("#a2694b");
@@ -1106,7 +1108,7 @@ export class Actor {
 	private saccadePitch = 0;
 	private flinchLevel = 0;
 	private duck?: { age: number; duration: number; sway: number };
-	private readonly mood = { blink: 0, jawOpen: 0, smile: 0, effort: 0 };
+	private readonly mood: Expression = { blink: 0, jawOpen: 0, smile: 0, effort: 0 };
 
 	constructor(kit: PlayerKit, model: THREE.Object3D, bones: THREE.Bone[], parts: ActorParts) {
 		this.kit = kit;
@@ -1888,7 +1890,7 @@ export class Actor {
 	private stance?: Stance;
 	private stood = 0;
 	private settle(dt: number) {
-		const { at, pose, bones } = this;
+		const { at, pose } = this;
 		const { q } = pose;
 		this.life += dt;
 		if (this.duck) {
@@ -1994,7 +1996,14 @@ export class Actor {
 				this.kit.legs.ground(pose);
 			}
 		}
+		this.embody(dt, breath);
+		this.express(dt);
+	}
 
+	/** Put the pose on the bones, with all that follows from it by itself: skin that shares a twist, cloth and muscles. */
+	private embody(dt: number, breath: number) {
+		const { at, pose, bones } = this;
+		const { q } = pose;
 		for (const [twist, bone, axis] of [
 			["upperarm_twist_L", "upperarm_L", "armL"],
 			["upperarm_twist_R", "upperarm_R", "armR"],
@@ -2020,7 +2029,14 @@ export class Actor {
 		const bat = this.kit.rig.bat;
 		this.socketBat.position.fromArray(pose.bat);
 		this.socketBat.quaternion.fromArray(q, ((this.lefty ? this.at.socket_bat : bat) as number) * 4);
-		this.express(dt);
+	}
+
+	/** Hold a pose made by hand, with a face to go with it, in photo mode. Such a player is never sent `update`. */
+	strike(p: Pose, face: Readonly<Expression>) {
+		this.pose.copy(p);
+		this.embody(0, 0);
+		Object.assign(this.mood, face);
+		this.wearFace();
 	}
 
 	/** Both hands open for a ball on its way into them, and close round it. After anything else that moves the arms. */
@@ -2572,9 +2588,12 @@ export class Actor {
 		if (this.life > this.blinkAt + 0.16) this.blinkAt = this.life + 1.6 + ((this.life * 7.13) % 1) * 3.6;
 		const rawBlink = clamp(1 - Math.abs(this.life - this.blinkAt - 0.08) / 0.08, 0, 1);
 		mood.blink = Math.max(rawBlink, this.flinchLevel * 0.45);
-		for (const m of meshes)
+		this.wearFace();
+	}
+	private wearFace() {
+		for (const m of (this.parts.details[0] as Detail).face)
 			FACE.forEach((n, i) => {
-				(m.morphTargetInfluences as number[])[i] = mood[n];
+				(m.morphTargetInfluences as number[])[i] = this.mood[n];
 			});
 	}
 
@@ -2596,7 +2615,8 @@ export class Actor {
 		for (const s of this.parts.shadows) s.mesh.visible = s.far === (level === 2) && s.hat !== this.bare;
 		this.muscles.apply(this.flesh, this.bones);
 		if (this.bat) this.bat.visible = seen;
-		this.blob.position.y = 0.012;
+		// On the grass, even under somebody who is not.
+		this.blob.position.y = 0.012 - this.group.position.y;
 	}
 
 	/** Everything about them has been drawn. */

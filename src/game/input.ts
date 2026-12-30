@@ -222,7 +222,8 @@ export class Input {
 					return;
 				}
 				this.use("keys");
-				const typing = e.target instanceof HTMLSelectElement;
+				const typing =
+					e.target instanceof HTMLSelectElement || (e.target instanceof HTMLInputElement && e.target.type !== "range");
 				if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
 				const move = KEY_MENU[e.code];
 				if (move && this.menu?.(move)) {

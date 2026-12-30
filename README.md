@@ -13,6 +13,7 @@ A cricket game for the browser and desktop, presented like a TV broadcast. Pick 
 - The Championship Cup, for countries or for Indian Premier League sides: a group of four or six teams, semi-finals and a final, played over as many sittings as you like
 - A six-lesson interactive tutorial with guided batting, running and bowling, then real-time timing practice
 - Practice nets, with a read-out of your timing, contact, exit speed and direction after every stroke
+- A photo mode, where you pose any player joint by joint, fly the camera anywhere and save the picture, or the whole scene as a file. [How it works](docs/PHOTO_MODE.md)
 - Seven grounds with different pitch conditions, including Rome’s Colosseum with a grass oval, street cricket in a 12 × 40 m Mumbai alley at Gully (live side walls, boundaries at either end, four outfielders, keeper and bowler, with the full XI available to bat and bowl) and recreations of Lord’s in London (St John’s Wood Ground), the MCG in Melbourne (Yarra Park Stadium) and Newlands in Cape Town (Table Mountain Oval)
 - Choose daylight or floodlights at any of the seven grounds. At night, dew settles on the side bowling second: the ball skids on, turns less and is harder to hold
 - Batting on timing and direction, with 19 strokes that depend on the ball you get. On easy, the landing marker turns green when it is time to hit
@@ -78,7 +79,7 @@ Git hooks run Biome and the type checker before each commit, and the tests befor
 ## How it fits together
 
 - `src/sim` holds the laws, ball physics, batting, fielding and AI. It has no rendering code, so a whole match can run in a test.
-- `src/game` plays a match on screen. `director.ts` is the script for each ball, and `camera.ts` has the shots. `nets.ts` is the same script with nobody in the field and nothing scored.
+- `src/game` plays a match on screen. `director.ts` is the script for each ball, and `camera.ts` has the shots. `nets.ts` is the same script with nobody in the field and nothing scored. `photo.ts`, `scene.ts` and `freecam.ts` are photo mode, and `posing.ts` in `src/render` has its sliders.
 - `src/render` draws it with Three.js. `replay.ts` records the ball being played, and `tape.ts` packs it down to about 400 KB when the next one starts, so that a whole match fits in memory. Leaving a match lets the recordings go.
 - `src/ui` and `src/audio` cover the graphics overlay and the sound.
 - `tools/blender` builds the stadiums, `tools/trees` and `tools/crowd` what fills them, and `tools/players` the cricketers: heads, kit, and animation in `tools/players/motion`.
@@ -92,6 +93,8 @@ To play a full match at high speed in headless Chromium, start the dev server an
 ```sh
 node tools/fullmatch.mjs http://localhost:5173 ind pak 20 1
 ```
+
+To draw a scene saved from photo mode, run `node tools/scene.mjs http://localhost:5173 scene.json out.png`.
 
 To see the scenarios, the cup and the nets at desktop and phone sizes, run `node tools/modes.mjs http://localhost:5173 <folder>`, which saves screenshots there.
 
