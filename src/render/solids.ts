@@ -20,7 +20,7 @@ export class Solid {
 	readonly wide: [number, number] = [0, 0];
 	readonly deep: [number, number] = [0, 0];
 	readonly off: [number, number] = [0, 0];
-	readonly part: "trunk" | "head" | "leg" | "boot" | "arm";
+	readonly part: "trunk" | "head" | "leg" | "boot" | "arm" | "pad";
 	/** 0 left, 1 right. */
 	readonly which: number;
 
@@ -78,7 +78,7 @@ export class Solid {
 		const t = clamp(raw, 0, 1);
 		const a = this.wide[0] + (this.wide[1] - this.wide[0]) * t;
 		rel.addScaledVector(axis, -t);
-		if (this.part !== "trunk") {
+		if (this.part !== "trunk" && this.part !== "pad") {
 			const d = rel.length();
 			if (d > a + r || d < 1e-5) return 0;
 			out.copy(rel).divideScalar(d);
@@ -169,6 +169,43 @@ const TRUNK: { bone: string; at: [y: number, wide: number, back: number, front: 
 	},
 ];
 
+/**
+ * A batting pad with the leg in it, measured on the model at rest: how far down the bone, half the width, and how far back
+ * and front of the bone it goes. The flap over the thigh first, then from the knee roll to the instep.
+ */
+const PAD: { bone: "thigh" | "shin"; at: [down: number, wide: number, back: number, front: number][] }[] = [
+	{
+		bone: "thigh",
+		at: [
+			[0.66, 0.082, -0.08, 0.122],
+			[1, 0.096, -0.08, 0.104],
+		],
+	},
+	{
+		bone: "shin",
+		at: [
+			[0, 0.096, -0.08, 0.1],
+			[0.2, 0.094, -0.09, 0.076],
+		],
+	},
+	{
+		bone: "shin",
+		at: [
+			[0.2, 0.094, -0.09, 0.076],
+			[0.7, 0.08, -0.08, 0.058],
+		],
+	},
+	{
+		bone: "shin",
+		at: [
+			[0.7, 0.08, -0.08, 0.058],
+			[1, 0.07, -0.07, 0.1],
+		],
+	},
+];
+/** The knee roll, which fills the corner in front of a bent knee: how far ahead of the joint, and how big. */
+const ROLL = { ahead: 0.012, r: 0.09 };
+
 /** Works out where the solid parts of a body are from its pose. */
 export class Shape {
 	private readonly rig: Rig;
@@ -207,6 +244,61 @@ export class Shape {
 				new Solid("arm", s).round(0.036, 0.03),
 			]),
 		];
+	}
+
+	/** Both legs of a batter in pads, for `readPads`. */
+	static pads() {
+		return [0, 1].flatMap((s) => [
+			new Solid("leg", s).round(0.11, 0.092),
+			...PAD.map(() => new Solid("pad", s)),
+			new Solid("leg", s).round(ROLL.r, ROLL.r),
+		]);
+	}
+
+	/** Into `out`, as `pads` made it, in the clip's own space. */
+	readPads(pose: Pose, out: readonly Solid[]) {
+		const { rig, index, p, q, r, v } = this;
+		const rest = (name: string) => rig.rest[index[name] as number] as THREE.Vector3;
+		let n = 0;
+		for (const side of ["L", "R"]) {
+			q.fromArray(pose.q, rig.hips * 4);
+			p.copy(rest(`thigh_${side}`))
+				.applyQuaternion(q)
+				.add(v.fromArray(pose.hips));
+			const thigh = out[n++] as Solid;
+			for (const [bone, end] of [
+				["thigh", "shin"],
+				["shin", "foot"],
+			] as const) {
+				q.multiply(r.fromArray(pose.q, (index[`${bone}_${side}`] as number) * 4));
+				const along = v.copy(rest(`${end}_${side}`)).applyQuaternion(q);
+				if (bone === "thigh") {
+					thigh.from.copy(p);
+					thigh.to.copy(p).addScaledVector(along, 0.66);
+				}
+				for (const part of PAD) {
+					if (part.bone !== bone) continue;
+					const s = out[n++] as Solid;
+					for (const e of [0, 1] as const) {
+						const [down, wide, back, front] = part.at[e] as (typeof part.at)[number];
+						(e ? s.to : s.from).copy(p).addScaledVector(along, down);
+						s.wide[e] = wide;
+						s.deep[e] = (front - back) / 2;
+						s.off[e] = (front + back) / 2;
+					}
+					s.side.set(1, 0, 0).applyQuaternion(q);
+					s.front.set(0, 0, 1).applyQuaternion(q);
+				}
+				p.add(along);
+				if (bone === "thigh") {
+					const roll = out[n + PAD.filter((k) => k.bone === "shin").length] as Solid;
+					roll.from.set(0, 0, ROLL.ahead).applyQuaternion(q).add(p);
+					roll.to.copy(roll.from);
+				}
+			}
+			n++;
+		}
+		for (const s of out) s.fit();
 	}
 
 	/** Into `out`, as `solids` made it, in the clip's own space. */

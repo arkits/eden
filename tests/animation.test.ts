@@ -4200,6 +4200,66 @@ it.each(["R", "L"])("keeps the arms out of the batter's helmet and neck in every
 	expect(bad).toEqual([]);
 });
 
+// A low ball brings the knees up to the gloves, and one at the body the bat back on to the legs.
+it.each(["R", "L"])("keeps the gloves and the bat out of the pads in every stroke, without a jerk (%s)", (hand) => {
+	const a = actor("batter", players.find((p) => p.hand === hand) as Player);
+	const inside = a as unknown as { pose: Pose; padding?: unknown };
+	const { padding } = inside;
+	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+	const tracked = [...["hand_L", "hand_R", "shin_L", "shin_R"].map((n) => a.bones[names.indexOf(n)]), bat];
+	const play = (name: string, height: number, line: number, padded: boolean) => {
+		inside.padding = padded ? padding : undefined;
+		const c = info[name];
+		a.place(0, 0, 0);
+		a.play("bat_trigger", { fade: 0, from: 0.48, travel: false });
+		a.update(1 / 60);
+		a.play(name, { fade: 0.13, from: 0.1, stroke: { height, line, step: new THREE.Vector3() } });
+		let [deep, when] = [0, 0];
+		const path: THREE.Vector3[][] = [];
+		while (!a.done) {
+			a.update(1 / 60);
+			const d = kit.arms.inPads(inside.pose, a.lefty);
+			if (d > deep) [deep, when] = [d, a.time - c.events.contact];
+			a.group.updateMatrixWorld(true);
+			path.push(tracked.map((b) => b.getWorldPosition(new THREE.Vector3())));
+		}
+		// How much the speed of anything changes from one frame to the next.
+		const jerks = path.slice(2).map((now, i) =>
+			now.map((p, k) =>
+				p
+					.clone()
+					.addScaledVector(path[i + 1][k], -2)
+					.add(path[i][k])
+					.length(),
+			),
+		);
+		return { deep, when, jerks };
+	};
+	const bad: string[] = [];
+	let before = 0;
+	for (const [name, c] of Object.entries(info)) {
+		if (!c.contactPoint || name.includes("__")) continue;
+		const { lines, heights } = c.blendSpace ?? { lines: [c.contactPoint[0]], heights: [c.contactPoint[1]] };
+		for (const y of c.blendSpace ? [0.25, ...heights.slice(1)] : heights)
+			for (const x of lines) {
+				const was = play(name, y, x, false);
+				const now = play(name, y, x, true);
+				before = Math.max(before, was.deep);
+				const at = `${name} ${y.toFixed(2)} ${x.toFixed(2)}`;
+				if (now.deep > 0.03) bad.push(`${at}: ${(now.deep * 1000).toFixed(0)} mm at ${now.when.toFixed(2)}`);
+				if (now.deep > Math.max(0.015, was.deep + 0.005)) bad.push(`${at}: worse than before`);
+				for (const [i, frame] of now.jerks.entries())
+					for (const [k, j] of frame.entries()) {
+						const usual = Math.max(...[-1, 0, 1].map((o) => was.jerks[i + o]?.[k] ?? 0));
+						if (j > usual + 0.045) bad.push(`${at}: ${tracked[k].name} jerks ${((j - usual) * 1000).toFixed(0)} mm`);
+					}
+			}
+	}
+	expect(bad).toEqual([]);
+	// Without `Padding` they are deep in them.
+	expect(before).toBeGreaterThan(0.08);
+});
+
 it.each(["bat_rehearse", "bat_stretch", "bat_bowled", "bat_century", "bat_frustrated"])(
 	"keeps the arms out of the batter's helmet between balls in %s",
 	(name) => {

@@ -153,6 +153,12 @@ keeper, and the feet also to umpires, and to batters who stand, walk, run betwee
   turned out of it at the shoulder and elbow, at no more than 3.6 rad/s. `Stage` fills in `Actor.near`. When the shirt or trousers
   change shape, measure `TRUNK` again. Bowling, throwing and picking up skip their own body, and a player whose clip has
   a contact point skips the others.
+- **Pads** (`src/render/padding.ts`, `Arms.wantRoom`, `Arms.makeRoom`). A stroke is drawn for one ball and played to another. A low one
+  brings the knees up to the gloves, and one at the body the bat back on to the legs. As a stroke begins, `Padding` looks through all of
+  it for that, on ovals measured from the pads (`PAD` in `solids.ts`), and plans a smooth way out: up to 7 cm by the knee, and the rest by
+  the hands and the bat, which turns about the ball while the two meet. What the plan could not know of, such as a jolt on impact, is
+  eased out as it comes. `NEAREST` in `players.ts` keeps the back-foot defence from being played on the front leg: the batter moves
+  inside the line. When the pads or gloves change shape, measure `PAD` again.
 - **Room** (`src/render/berth.ts`). Before the next poses, `Stage` calls `makeRoom`, which finds trunks, heads and legs that are
   inside each other, or will be within 0.55 s if both keep going, and moves the two apart. The body moves over in steps, by way of
   `Legs.tread`. Heads that meet, as in a hug, lean apart by up to 7.5 cm first. `Actor.yields` says who gives way: not batters,

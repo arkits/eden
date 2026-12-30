@@ -51,6 +51,7 @@ import {
 } from "./motion.ts";
 import { FLESH, fleshy, Muscles } from "./muscle.ts";
 import { NeuralMotion } from "./neural.ts";
+import { Padding } from "./padding.ts";
 import { applyPersonality, type PlayerPersonality, personalityOf } from "./personality.ts";
 import type { Quality } from "./quality.ts";
 import { type BatImpactOptions, type DiveImpactOptions, ReactionController } from "./reaction.ts";
@@ -147,6 +148,11 @@ const TURNS = /^(appeal_turn|bat_turn)$/;
 const DRAWN = /^bat_(backup|run_in|turn|trigger)$/;
 /** How far through its stride a run is when the turn for it comes out on the first step. */
 const OFF_THE_TURN = 0.34;
+/**
+ * The nearest to the body that some strokes are played, along the clip's X. Any nearer and the bat comes down on the front
+ * leg, so the batter moves over inside the line instead.
+ */
+const NEAREST: Record<string, number> = { defend_back: -0.3 };
 /** People shake hands with the right and hug right arm over left, whichever hand they bowl with. */
 const RIGHT_HANDED = /^(handshake|hug_front)$/;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -1120,6 +1126,7 @@ export class Actor {
 		this.capOff(false);
 		this.lefty = (parts.costume === "batter" ? parts.player?.hand : parts.player?.bowl?.arm) === "L";
 		this.bones = bones;
+		if (parts.costume === "batter") this.padding = new Padding(kit.arms, kit.legs, bones.length);
 		const seed = [...(parts.player?.id ?? parts.costume)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
 		this.seed = seed;
 		this.beat = (seed * 0.6180339887) % 1;
@@ -1302,7 +1309,8 @@ export class Actor {
 		this.blend = undefined;
 		this.blendClips.length = 0;
 		if (info.blendSpace && o.stroke) {
-			const clipX = o.stroke.line ?? info.blendSpace.lines[1];
+			const line = o.stroke.line ?? info.blendSpace.lines[1];
+			const clipX = Math.min(line, NEAREST[name] ?? line);
 			const clipY = o.stroke.height / this.stature;
 			const resolved = resolveBlend(info.blendSpace, clipX, clipY);
 			const clips: Motion[] = [];
@@ -1320,6 +1328,7 @@ export class Actor {
 		rootAt(info, from, this.lastRoot, this.blend);
 		this.coast.set(0, 0, 0);
 		if (o.coast && fade) this.beyond(from);
+		this.foresee(from);
 		// Diving and sliding accumulate grass & clay stains on the kit.
 		if (/^(dive_|rope_dive|catch_prone_hold)$/.test(name)) this.soil(0.36);
 		else if (/^(catch_slip_[LR]|catch_roll)$/.test(name)) this.soil(0.3);
@@ -1515,7 +1524,7 @@ export class Actor {
 	blendFor(name: string, clipX: number, worldHeight: number): BlendWeights | undefined {
 		const bs = this.infoOf(name).blendSpace;
 		if (!bs) return undefined;
-		const resolved = resolveBlend(bs, clipX, worldHeight / this.stature);
+		const resolved = resolveBlend(bs, Math.min(clipX, NEAREST[name] ?? clipX), worldHeight / this.stature);
 		for (let k = 0; k < resolved.count; k++) {
 			if (!this.kit.motions.get(resolved.nodes[k].clip)) return undefined;
 		}
@@ -1663,11 +1672,7 @@ export class Actor {
 			this.faced = this.heading;
 		}
 		this.group.rotation.y = this.heading;
-		if (this.blend && this.blendClips.length > 0)
-			blendMotions(this.blendClips, this.blend.weights, this.blend.count, this.time, this.pose);
-		else motion.sample(this.time, this.pose);
-		if (info.speed && Math.abs(this.stride - 1) > 0.015) this.kit.legs.stretch(this.pose, this.stride);
-		if (this.flips(this.clip)) mirror(this.pose, this.kit.rig);
+		this.sample(this.time, this.pose);
 		// The steps of an action are the ones it was drawn with, whatever the player's own habits do to the rest.
 		this.drawn =
 			BOWLS.test(this.clip) || (this.costume === "batter" && (info.contactPoint || DRAWN.test(this.clip)))
@@ -1687,6 +1692,15 @@ export class Actor {
 			const { next, travel } = this.options;
 			if (next) this.play(next, { fade: 0.35, coast: !!travel, next: next === "run_stop" ? "idle" : undefined });
 		}
+	}
+
+	/** The clip in play by itself, at another moment of it as well. */
+	private sample(time: number, out: Pose) {
+		if (this.blend && this.blendClips.length > 0)
+			blendMotions(this.blendClips, this.blend.weights, this.blend.count, time, out);
+		else this.motion?.sample(time, out);
+		if (this.infoOf(this.clip).speed && Math.abs(this.stride - 1) > 0.015) this.kit.legs.stretch(out, this.stride);
+		if (this.flips(this.clip)) mirror(out, this.kit.rig);
 	}
 
 	/** Where the clip by itself puts the boots, if they are to go nowhere else. */
@@ -2084,6 +2098,7 @@ export class Actor {
 	private readonly order = made++;
 	private solid?: Solid[];
 	private solidFor = false;
+	private pads?: Solid[];
 	/** Where the body and its limbs are in the world, as last posed. */
 	get solids() {
 		this.solid ??= Shape.solids();
@@ -2119,6 +2134,11 @@ export class Actor {
 			shape.read(pose, this.solid);
 			const own = this.solid.filter((s) => s.part === "trunk" || s.part === "leg");
 			met = kit.arms.clear(pose, own, free, thick, true);
+		} else if ((this.costume === "batter" && !this.gripped) || (this.costume === "keeper" && this.afoot)) {
+			// With the bat in both hands, `Padding` has seen to it. A keeper throwing underarm swings past their own pad.
+			this.pads ??= Shape.pads();
+			shape.readPads(pose, this.pads);
+			met = kit.arms.clear(pose, this.pads, free, thick, true);
 		}
 		let n = 0;
 		if (!info.contactPoint)
@@ -2202,6 +2222,8 @@ export class Actor {
 
 	/** How far each joint of the fingers has closed on the ball. */
 	private readonly bends = new Float32Array(30);
+	/** Room between a batter's gloves, bat and pads. */
+	private readonly padding?: Padding;
 	/** How deep in the hand a ball lies, for `Arms.seat`. */
 	private seat = 0;
 	/** How much of the hands a ball on its way into them has. */
@@ -2227,28 +2249,13 @@ export class Actor {
 		const close = smoothstep(0, 1, this.gripped);
 		if (!gripping && close > 0) kit.arms.grip(pose, lefty, 0, close);
 		if (gripping) {
-			let lift = 0;
-			if (options.stroke && info.contactPoint) {
-				const cp = contactAt(info, this.blend, this.cpScratch);
-				const t = time - info.events.contact;
-				const on = smoothstep(-0.28, 0, t) * (1 - smoothstep(0, 0.38, t));
-				// Share any residual change of height beyond the 2D blend-space between knees and hands.
-				const height = options.stroke.height / this.stature;
-				const shift = clamp(height - cp[1], -Math.min(0.24, Math.max(0, cp[1] - 0.17)), 0.2) * on;
-				const sink = Math.max(0, -shift * 0.55);
-				lift = shift + sink;
-				const plant = v1
-					.copy(options.stroke.step)
-					.applyAxisAngle(UP, -this.heading)
-					.multiplyScalar(-(1 - smoothstep(0.03, 0.48, t)) / this.width)
-					.clampLength(0, 0.22);
-				// Feet that stay where they came down need no help.
-				kit.legs.stretch(pose, 1, sink, this.drawn && this.afoot ? undefined : plant, lefty);
-			}
+			const lift = this.reachBall(pose, time, !!this.drawn && this.afoot);
 			kit.arms.grip(pose, lefty, lift, close);
 			// The bat stays with the ball while they meet, and the elbows and the head do what they can.
 			if (info.contactPoint) kit.arms.clearHelmet(pose, smoothstep(0.02, 0.1, Math.abs(time - info.events.contact)));
 			else if (this.clip === "bat_bowled") kit.arms.clearHelmet(pose, 1);
+			// Whatever comes next, such as a run, starts from there.
+			if (close === 1 && this.padding?.apply(pose, time, lefty, dt, this.snap)) this.inertia.remember(pose);
 		} else if (this.costume === "batter" && /^bat_(rehearse|stretch)$/.test(this.clip)) kit.arms.clearHelmet(pose, 1);
 		const chase = this.reachAfter(dt);
 		const take = options.receive;
@@ -2298,6 +2305,42 @@ export class Actor {
 		this.taking = Math.max(weight, chase);
 		kit.arms.receive(pose, lefty, point, this.taking, both, floor, hold);
 		this.inertia.remember(pose);
+	}
+
+	/** Go down or up for a ball at another height than the clip was drawn for. Returns how far the hands still have to go up. */
+	private reachBall(pose: Pose, time: number, planted: boolean) {
+		const { stroke } = this.options;
+		const info = this.infoOf(this.clip);
+		if (!stroke || !info.contactPoint) return 0;
+		const cp = contactAt(info, this.blend, this.cpScratch);
+		const t = time - (info.events.contact as number);
+		const on = smoothstep(-0.28, 0, t) * (1 - smoothstep(0, 0.38, t));
+		// Share any residual change of height beyond the 2D blend-space between knees and hands.
+		const height = stroke.height / this.stature;
+		const shift = clamp(height - cp[1], -Math.min(0.24, Math.max(0, cp[1] - 0.17)), 0.2) * on;
+		const sink = Math.max(0, -shift * 0.55);
+		const plant = v1
+			.copy(stroke.step)
+			.applyAxisAngle(UP, -this.heading)
+			.multiplyScalar(-(1 - smoothstep(0.03, 0.48, t)) / this.width)
+			.clampLength(0, 0.22);
+		// Feet that stay where they came down need no help.
+		this.kit.legs.stretch(pose, 1, sink, planted ? undefined : plant, this.lefty);
+		return shift + sink;
+	}
+	/** Look through the stroke that is just beginning for where the gloves or the bat would go into the pads. */
+	private foresee(from: number) {
+		const { padding, kit, lefty, clip } = this;
+		const { contactPoint, duration, events } = this.infoOf(clip);
+		if (!padding) return;
+		padding.forget();
+		if (!contactPoint) return;
+		padding.prepare(from, duration, events.contact as number, lefty, (t, out) => {
+			this.sample(t, out);
+			this.character(out, clip, t);
+			const lift = this.reachBall(out, t, true);
+			kit.arms.grip(out, lefty, lift);
+		});
 	}
 
 	/** A world position in the clip's own space, undoing the player's size. */

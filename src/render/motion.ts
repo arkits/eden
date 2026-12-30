@@ -1258,6 +1258,13 @@ export class Legs {
 		}
 	}
 
+	/** Turn a knee out of the way by about `by`, 0 the left and 1 the right, with the hip and the boot left where they are. */
+	giveWay(p: Pose, side: number, by: THREE.Vector3) {
+		this.read(p);
+		const leg = this.sides[side] as Chain;
+		leg.swivel(p, leg.point(1, this.delta).add(by).sub(leg.start), 1);
+	}
+
 	/** Keep soles from dipping below turf level during grounded transitions, leans, and pivots. */
 	ground(p: Pose, maxLift = 0.055) {
 		this.read(p);
@@ -1335,6 +1342,28 @@ const REACH = [
 	})),
 	...HAND,
 ];
+
+/** A bat as balls: how far down from the top of the handle, how far to either side, how far towards the face, and how big. */
+const BAT = [
+	...[0.02, 0.1, 0.18, 0.26].map((y) => ({ x: 0, y, z: 0, r: 0.018 })),
+	...[0.36, 0.44, 0.52, 0.6, 0.68, 0.76, 0.84].flatMap((y) =>
+		[-0.036, 0, 0.036].map((x) => ({ x, y, z: x ? 0.004 : -0.008, r: x ? 0.02 : 0.03 })),
+	),
+];
+/** How many of those are the handle. */
+const HANDLE = 4;
+/** From where a batting glove counts as one, along the arm, and how much thicker than the arm it is. */
+const CUFF = { from: 1.6, thick: 0.024 };
+/** Metres a knee goes over at most to make room for the gloves and the bat. */
+const GIVE = 0.07;
+/**
+ * How far a batter's hands and knees go out of each other's way, in metres: where in it each part is. `by`: the hands and
+ * the bat all together. `turn`: the hands alone, as the bat turns about the ball. `tip`: the blade alone, turned in the
+ * hands. `knees`: the left and the right.
+ */
+export type Room = Float32Array;
+const ROOM = { by: 0, turn: 3, knees: 6, tip: 12 } as const;
+export const newRoom = (): Room => new Float32Array(15);
 
 /** Radians the thumb turns out of the way of whatever is under a flat hand. */
 const SPREAD = 0.7;
@@ -1643,6 +1672,152 @@ export class Arms {
 			}
 		}
 		return worst;
+	}
+
+	private readonly pads = Shape.pads();
+	private readonly gives = [V(), V()];
+	private readonly shove = { by: V(), at: V() };
+	private readonly pivot = V();
+	private readonly lever = V();
+	private readonly middle = V();
+	private readonly aside = V();
+	private readonly swing = R();
+
+	/** Point `n` of the gloves and the bat, into `v`, with the arms as last read. Returns how big it is there. */
+	private held(p: Pose, lefty: boolean, n: number) {
+		const { v, q } = this;
+		if (n < BAT.length) {
+			const { x, y, z, r } = BAT[n] as (typeof BAT)[number];
+			const top = this.arms[lefty ? 1 : 0] as Chain;
+			v.set(x, y, z).applyQuaternion(q.fromArray(p.q, 4 * this.rig.bat));
+			v.x += p.bat[0] as number;
+			v.y += p.bat[1] as number;
+			v.z += p.bat[2] as number;
+			v.applyQuaternion(top.rotation).add(top.end);
+			return r;
+		}
+		const side = n - BAT.length < REACH.length ? 0 : 1;
+		const k = n - BAT.length - side * REACH.length;
+		const { u, r } = REACH[k] as (typeof REACH)[number];
+		if (u < CUFF.from) return 0;
+		this.along(p, this.arms[side] as Chain, side, k);
+		return r + CUFF.thick;
+	}
+
+	/** How deep the gloves and the bat are in the pads, in metres. */
+	inPads(p: Pose, lefty: boolean) {
+		this.read(p);
+		this.shape.readPads(p, this.pads);
+		let deep = 0;
+		for (let n = 0; n < BAT.length + 2 * REACH.length; n++) {
+			const r = this.held(p, lefty, n);
+			if (r) for (const s of this.pads) deep = Math.max(deep, s.depth(this.v, r, this.other));
+		}
+		return deep;
+	}
+
+	/** Turn the hands and the bat as one about `at`, by what takes the end of `lever` as far as `room` says at `to`. */
+	private turnAbout(p: Pose, at: THREE.Vector3, lever: THREE.Vector3, room: Room, to: number) {
+		const { delta, other, swing } = this;
+		other.fromArray(room, to);
+		const far = lever.lengthSq();
+		if (other.lengthSq() < 1e-8 || far < 1e-4) return;
+		const axis = other.cross(lever).negate();
+		const angle = Math.min(0.5, axis.length() / far);
+		if (angle < 1e-6) return;
+		swing.setFromAxisAngle(axis.normalize(), angle);
+		for (const arm of this.arms) {
+			delta.subVectors(arm.end, at).applyQuaternion(swing).add(at).sub(arm.end);
+			arm.rotation.premultiply(swing);
+			// However little the wrist itself moves, it has turned.
+			if (delta.lengthSq() < 1e-8) delta.set(0, 1e-4, 0);
+			arm.move(p, delta);
+		}
+		this.read(p);
+	}
+
+	/** Where the ball is on the bat, into `pivot`, and the middle of the grip from there, into `delta`. */
+	private hinge(p: Pose, lefty: boolean, ball: number) {
+		const { q, delta, other, pivot } = this;
+		const top = this.arms[lefty ? 1 : 0] as Chain;
+		q.fromArray(p.q, 4 * this.rig.bat);
+		pivot.set(0, ball, 0).applyQuaternion(q).add(other.fromArray(p.bat)).applyQuaternion(top.rotation).add(top.end);
+		return delta.lerpVectors((this.arms[0] as Chain).end, (this.arms[1] as Chain).end, 0.5).sub(pivot);
+	}
+
+	/**
+	 * Move a batter holding the bat in both hands as `room` says: the knees over, and then the gloves and the bat as one.
+	 * `ball` is how far down the bat it meets the ball.
+	 */
+	makeRoom(p: Pose, legs: Legs, lefty: boolean, ball: number, room: Room) {
+		const { delta, other, pivot, lever } = this;
+		for (const k of [0, 1]) {
+			other.fromArray(room, ROOM.knees + 3 * k).clampLength(0, GIVE);
+			if (other.lengthSq() > 1e-8) legs.giveWay(p, k, other);
+		}
+		this.read(p);
+		lever.copy(this.hinge(p, lefty, ball));
+		this.turnAbout(p, pivot, lever, room, ROOM.turn);
+		lever.copy(this.hinge(p, lefty, ball));
+		pivot.add(lever);
+		this.turnAbout(p, pivot, lever.negate(), room, ROOM.tip);
+		other.fromArray(room, ROOM.by);
+		for (const arm of this.arms) arm.move(p, delta.copy(other));
+		// Whichever arm ran out of reach first, both gloves are still on the handle.
+		this.grip(p, lefty, 0);
+	}
+
+	/**
+	 * Add to `room` what this pose still needs for the gloves and the bat to be out of the pads. `met` is how much of a hold
+	 * the ball has on the bat, which then turns about it. `ease` is how much of the way to go at once, and `most` how many
+	 * times over the usual limits. Returns how deep the worst of it is, in metres.
+	 */
+	wantRoom(p: Pose, lefty: boolean, ball: number, met: number, room: Room, ease = 0.7, most = 1) {
+		const { v, delta, other, pads, gives, shove, pivot, middle, aside } = this;
+		this.read(p);
+		const lever = this.hinge(p, lefty, ball).length();
+		middle.lerpVectors((this.arms[0] as Chain).end, (this.arms[1] as Chain).end, 0.5);
+		let blade = false;
+		this.shape.readPads(p, pads);
+		let deepest = 0;
+		for (const g of gives) g.set(0, 0, 0);
+		for (let n = 0; n < BAT.length + 2 * REACH.length; n++) {
+			const r = this.held(p, lefty, n);
+			if (!r) continue;
+			for (const s of pads) {
+				const deep = s.depth(v, r, other);
+				if (deep <= 5e-4) continue;
+				const through = s.part === "pad" ? smoothstep(0.45, 0.8, deep / ((s.wide[0] as number) + r)) : 0;
+				if (n >= HANDLE && n < BAT.length && s.part === "pad") {
+					// The blade hangs from hands that are on the right side of the legs. The shortest way out may be in between them.
+					aside.subVectors(middle, s.from).setY(0).normalize();
+					other.lerp(aside, 0.5 + 0.5 * through).normalize();
+				} else if (through) other.lerp(delta.copy(s.front).setY(0).normalize(), through).normalize();
+				if (deep > deepest) {
+					deepest = deep;
+					blade = n >= HANDLE && n < BAT.length;
+					shove.at.copy(v);
+					shove.by.copy(other).multiplyScalar(deep * ease);
+				}
+				const give = gives[s.which] as THREE.Vector3;
+				if (deep * deep > give.lengthSq()) give.copy(other).multiplyScalar(-deep);
+			}
+		}
+		if (deepest < 1e-3) return deepest;
+		const add = (to: number, by: THREE.Vector3, limit: number) => {
+			by.add(delta.fromArray(room, to)).clampLength(0, limit).toArray(room, to);
+		};
+		const from = shove.at.distanceTo(pivot);
+		const hang = shove.at.distanceTo(middle);
+		const about = met * smoothstep(0.12, 0.3, from);
+		const tip = blade ? (1 - met) * smoothstep(0.2, 0.45, hang) : 0;
+		// Nearer the ball it takes a wider turn of the hands, and nearer the hands one of the bat.
+		add(ROOM.turn, other.copy(shove.by).multiplyScalar((about * lever) / Math.max(from, 0.12)), 0.3 * most);
+		add(ROOM.tip, other.copy(shove.by).multiplyScalar((tip * lever) / Math.max(hang, 0.2)), 0.35 * most);
+		add(ROOM.by, other.copy(shove.by).multiplyScalar(Math.max(0, 1 - about - tip)), 0.3 * most);
+		for (const [k, give] of gives.entries())
+			if (give.lengthSq()) add(ROOM.knees + 3 * k, give.multiplyScalar(0.6 * ease), GIVE * most);
+		return deepest;
 	}
 
 	/** Lean the neck so that the head goes over by `by`, with the eyes kept where they were. */
