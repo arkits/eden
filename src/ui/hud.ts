@@ -101,6 +101,11 @@ export class Hud {
 		);
 	}
 
+	/** Add a button to the ones along the top, before Pause. */
+	tool(button: HTMLElement | undefined) {
+		if (button) this.root.querySelector(".topbar")?.lastElementChild?.before(button);
+	}
+
 	/** Put something in a named slot, replacing what was there. */
 	protected show(name: string, el: HTMLElement | undefined, seconds?: number) {
 		clearTimeout(this.timers.get(name));

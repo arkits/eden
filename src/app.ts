@@ -31,6 +31,7 @@ import { enterResult, openTournament, playerFixture, summarise, type Tournament 
 import { doing, log, type MatchFacts, matchEnded, matchStarted, type Outcome, report, tag } from "./telemetry.ts";
 import { boot } from "./ui/boot.ts";
 import { h } from "./ui/dom.ts";
+import { fullButton, onFullChoice } from "./ui/fullscreen.ts";
 import { Hud } from "./ui/hud.ts";
 import type { Destination } from "./ui/modes.ts";
 import { Monitor } from "./ui/monitor.ts";
@@ -131,6 +132,10 @@ class App {
 			if (!desktop?.steam) this.hud?.award(a);
 		};
 		this.apply();
+		onFullChoice((on) => {
+			this.settings.fullscreen = on;
+			save("settings", this.settings);
+		});
 		if (this.input.touch)
 			playSideways(
 				() => this.settings.fullscreen,
@@ -275,6 +280,7 @@ class App {
 		const sides: Sides = [team, opponent];
 		await this.prepare(venue, sides, time);
 		const hud = new TutorialHud(this.ui, (a) => this.input.emit(a));
+		hud.tool(fullButton());
 		void this.audio.preload([]);
 		void this.audio.enterGround();
 		const untouch = this.input.touch ? touchControls(this.ui, this.input) : undefined;
@@ -289,6 +295,7 @@ class App {
 		const sides: Sides = [human, opponent];
 		await this.prepare(venue, sides, time);
 		const hud = new NetsHud(this.ui, (a) => this.input.emit(a));
+		hud.tool(fullButton());
 		void this.audio.preload([]);
 		void this.audio.enterGround(enclosed);
 		const untouch = this.input.touch ? touchControls(this.ui, this.input) : undefined;
@@ -447,6 +454,7 @@ class App {
 		const stage = this.stage as Stage;
 		const human = event ? event.human : back ? back.human : s.spectate ? undefined : s.team;
 		const hud = new Hud(this.ui, (a) => this.input.emit(a), event?.mode === "scenario" ? "challenge" : "match", sides);
+		hud.tool(fullButton());
 		hud.visible(false);
 		void this.audio.preload(linesFor(venue, sides));
 		void this.audio.enterGround();

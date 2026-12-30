@@ -8,6 +8,7 @@ import type { SavedMatch } from "../sim/savegame.ts";
 import { carousel } from "./carousel.ts";
 import { crest, fixture } from "./crest.ts";
 import { h } from "./dom.ts";
+import { fullButton } from "./fullscreen.ts";
 import { type Child, type Destination, face, groundPicture, modeScreens, picture, point, type Start } from "./modes.ts";
 import { key, padBar } from "./prompts.ts";
 import { options, type Settings, type SettingsHooks, saveSettings, settingsScreen } from "./settings.ts";
@@ -110,6 +111,7 @@ export function titleScreen(
 						"p",
 						{ class: "note" },
 						sound,
+						fullButton({ class: "icon", onpointerenter: point }),
 						!desktop &&
 							face(
 								h("a", { class: "icon", href: REPO, target: "_blank", rel: "noreferrer", onpointerenter: point }),

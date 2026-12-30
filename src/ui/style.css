@@ -934,6 +934,13 @@ kbd {
 	padding: calc(var(--u) * 0.6) calc(var(--u) * 1.2);
 	min-height: 32px;
 }
+.topbar [data-full] {
+	display: grid;
+	place-items: center;
+}
+.topbar [data-full] svg {
+	width: 1.15em;
+}
 .topbar button:hover {
 	background: var(--ivory);
 	color: var(--ink);
