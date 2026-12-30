@@ -4517,3 +4517,36 @@ it("closes the ring after a wicket with every arm round a back and none through 
 		}
 	}
 });
+
+it.each([
+	["fielder", "catch_high"],
+	["fielder", "catch_chest"],
+	["fielder", "catch_waist"],
+	["fielder", "catch_low"],
+	["keeper", "keep_take"],
+] as const)("opens the hands of a %s for the ball and closes them on it in %s", (costume, clip) => {
+	const a = actor(costume, players.find((p) => p.hand === "R" && p.bowl?.arm !== "L") as Player);
+	const pose = (a as unknown as { pose: Parameters<Arms["gaps"]>[0] }).pose;
+	const { time, point } = a.grabPose(clip, 1.2);
+	a.play(clip, { fade: 0, travel: false, receive: { point: a.toWorld(point.toArray()), grab: time } });
+	const reach = () => {
+		const [wrist, tip] = ["hand_R", "middle_03_R"].map((n) =>
+			a.bones[names.indexOf(n)].getWorldPosition(new THREE.Vector3()),
+		);
+		return wrist.distanceTo(tip);
+	};
+	let open = 0;
+	for (let i = 0; i < 60 * (time + 0.5); i++) {
+		a.sync(i / 60);
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		const t = i / 60 - time;
+		if (t > -0.12 && t < 0) open = Math.max(open, reach());
+		if (t < 0.12) continue;
+		// Fingers fold round it, some of them on each hand, and none of them go into it.
+		expect(reach(), `at ${t.toFixed(2)}`).toBeLessThan(open - 0.01);
+		const gaps = kit.arms.gaps(pose, false, 0).concat(kit.arms.gaps(pose, false, 1));
+		expect(Math.min(...gaps), `at ${t.toFixed(2)}`).toBeGreaterThan(-0.004);
+		expect(gaps.filter((g) => g < 0.022).length, `at ${t.toFixed(2)}`).toBeGreaterThanOrEqual(5);
+	}
+});

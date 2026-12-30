@@ -128,6 +128,8 @@ A clip can't know how fast its player is going, who is standing next to them or 
   turned out of it at the shoulder and elbow, at no more than 3.6 rad/s. `Stage` fills in `Actor.near`. When the shirt or trousers
   change shape, measure `TRUNK` again. Bowling, throwing and picking up skip their own body, and a player whose clip has
   a contact point skips the others. Only arms give way: trunks and legs are not pushed apart.
+- **Hands** (`Arms.seat`, `Arms.clasp`). The ball sits in the palm, not on the fingertips. The fingers open before it arrives, then
+  each one closes joint by joint until it meets the ball.
 
 ## Rebuilding the animation
 

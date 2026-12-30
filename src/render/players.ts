@@ -103,6 +103,8 @@ const STRIDES = /^(walk|jog|sprint|bowl_run|bat_run|bat_walk|celebrate_run)$/;
 /** Fielders are down on the grass, sliding along it, or in their bowling stride in these. In all others they are on their feet. */
 const SPRAWLED =
 	/^(dive_|rope_dive|slide_|lie_|kneel_|gather_(dive|save|slide)_|catch_(leap|scoop|prone|slip|roll)|keep_take_|bowl_(fast|sling|medium|spin|offspin|legspin|follow))/;
+/** Clips that take the ball in the bowling hand alone. */
+const ONE_HAND = /^(pickup_run|slide_stop|gather_(run|slide)_.*|catch_leap|rope_parry)$/;
 /** Clips in which the body turns as the feet go. */
 const TURNS = /^(appeal_turn|bat_turn)$/;
 /** People shake hands with the right and hug right arm over left, whichever hand they bowl with. */
@@ -1389,6 +1391,7 @@ export class Actor {
 			const [first, last] = reaching(clip) as [number, number];
 			for (let frame = first; frame <= last; frame++) {
 				motion.sample(frame / 30, sample);
+				this.kit.arms.seat = 0;
 				this.kit.arms.pocket(sample, v1);
 				const error = Math.abs(v1.y * this.stature - height);
 				if (error < best) {
@@ -1623,6 +1626,7 @@ export class Actor {
 		const pose = new Pose(this.bones.length);
 		(kit.motions.get(this.variant(clip)) as Motion).sample(release, pose);
 		if (this.flips(clip)) mirror(pose, kit.rig);
+		kit.arms.seat = 0;
 		const was = kit.arms.ball(pose, lefty, V());
 		this.character(pose, clip, release, delivery);
 		const { x, y } = kit.arms.ball(pose, lefty, V()).sub(was);
@@ -1690,6 +1694,7 @@ export class Actor {
 		}
 		if (this.options.beside) this.huddle(this.options.beside, dt);
 		this.collide(dt);
+		this.clasp(dt);
 		if (afoot) {
 			// Settled already.
 		} else if (steps) {
@@ -1741,6 +1746,30 @@ export class Actor {
 		this.socketBat.position.fromArray(pose.bat);
 		this.socketBat.quaternion.fromArray(q, ((this.lefty ? this.at.socket_bat : bat) as number) * 4);
 		this.express(dt);
+	}
+
+	/** Both hands open for a ball on its way into them, and close round it. After anything else that moves the arms. */
+	private clasp(dt: number) {
+		const { kit, pose, clip, options } = this;
+		if (!options.receive || /drop|parry/.test(clip)) return;
+		const t = this.time - options.receive.grab;
+		// The clip's own hands take over again before a throw.
+		const kept = /^(gather|pickup)_/.test(clip) ? 1 - smoothstep(0.12, 0.3, t) : 1;
+		const open = smoothstep(-0.34, -0.12, t) * kept;
+		if (open <= 0) return;
+		const shut = smoothstep(-0.025, 0.06, t) * kept;
+		const k = t < 0 || dt <= 0 ? 1 : 1 - Math.exp(-22 * dt);
+		kit.arms.clasp(
+			pose,
+			this.lefty,
+			!ONE_HAND.test(clip),
+			open,
+			shut,
+			this.bends,
+			k,
+			this.costume === "keeper" ? 0.007 : 0,
+		);
+		this.inertia.rememberOnly(pose, kit.arms.fingers);
 	}
 
 	/** Whoever is close enough to touch. The stage keeps this up to date. */
@@ -1862,10 +1891,21 @@ export class Actor {
 		this.inertia.remember(pose);
 	}
 
+	/** How far each joint of the fingers has closed on the ball. */
+	private readonly bends = new Float32Array(30);
+	/** How deep in the hand a ball lies, for `Arms.seat`. */
+	private seat = 0;
 	/** How much of the hands a ball on its way into them has. */
 	private taking = 0;
 	private contacts(dt: number) {
 		this.taking = 0;
+		// Into the palm as it is caught, and out to the fingers again to be thrown.
+		const caught = this.options.receive;
+		const since = caught ? this.time - caught.grab : -1;
+		const deep = since > -0.3 && !/^(gather|pickup|drop|rope)_/.test(this.clip) ? 1 : 0;
+		this.seat = damp(this.seat, deep, 12, dt);
+		this.kit.arms.seat = this.seat;
+		this.kit.arms.seated(this.socketBall.position);
 		const { kit, pose, time, options, lefty } = this;
 		const info = this.infoOf(this.clip);
 		if (
@@ -1922,7 +1962,7 @@ export class Actor {
 		if (overhead && point.y < height) {
 			kit.legs.stretch(pose, 1, Math.min(0.18, (height - point.y) * 0.55) * weight);
 		}
-		const both = !/^(pickup_run|slide_stop|gather_(run|slide)_.*|catch_leap|rope_parry)$/.test(this.clip);
+		const both = !ONE_HAND.test(this.clip);
 		// Curl the ball up off the grass as the hand closes.
 		const floor = (0.042 + (chase > 0 ? 0 : 0.12 * smoothstep(0, 0.3, t))) / this.stature;
 		if (LYING.test(this.clip)) {

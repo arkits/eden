@@ -1018,6 +1018,23 @@ const HELMET = [
 /** Points along an arm from the shoulder, as `Chain.point` counts them, and how thick it is there. */
 const ALONG = [0.45, 0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5, 1.7, 1.85, 2].map((u) => ({ u, r: u < 1 ? 0.055 : 0.045 }));
 
+type Digit = [number, number, number];
+/** Radius of a cricket ball, in metres. */
+const BALL = 0.036;
+/** How far the joints of a finger and of the thumb go, in radians. */
+const CURL = [
+	[-0.15, 1.25],
+	[0, 1.5],
+	[0, 0.9],
+];
+const THUMB = [
+	[-0.5, 0.75],
+	[-0.1, 0.6],
+	[0, 0.7],
+];
+const grab = { ball: V(), hinge: V(), at: V(), from: V(), turn: R() };
+const CLIP = R();
+const CROSSED = R();
 /** The same for the points of a hand, as `Arms.feel` counts them. */
 const HAND = [0.026, 0.024, 0.02, 0.011, 0.011].map((r) => ({ u: 2, r }));
 /** The same for a bare arm in short sleeves, and on into the hand. */
@@ -1050,7 +1067,11 @@ export class Arms {
 	private readonly palm: THREE.Vector3[];
 	/** The joints of the middle and the little finger of each hand. */
 	private readonly outer: number[][][];
+	/** Every joint of the fingers and the thumbs. */
+	readonly fingers: readonly number[];
 	private readonly tip = V();
+	/** The joints of the fingers and the thumb, the axis fingers bend about, and the one they spread about. */
+	private readonly grips: { digits: Digit[]; across: THREE.Vector3; out: THREE.Vector3 }[];
 	private readonly bent = R();
 	private readonly socket: THREE.Vector3;
 	private readonly pockets = [V(), V()];
@@ -1080,6 +1101,22 @@ export class Arms {
 		this.outer = ["L", "R"].map((s) =>
 			["middle", "pinky"].map((f) => [1, 2, 3].map((k) => rig.names.indexOf(`${f}_0${k}_${s}`))),
 		);
+		this.grips = ["L", "R"].map((s, i) => {
+			const joint = (f: string, k: number) => rig.names.indexOf(`${f}_0${k}_${s}`);
+			const at = (f: string) => rig.rest[joint(f, 1)] as THREE.Vector3;
+			const fingers = at("middle").clone().normalize();
+			const across = V().subVectors(at("index"), at("pinky"));
+			across.addScaledVector(fingers, -across.dot(fingers)).normalize();
+			// The way the back of the hand faces is the same on both, so the left hand closes the other way round.
+			const out = V().crossVectors(across, fingers);
+			if (!i) across.negate();
+			return {
+				digits: ["index", "middle", "ring", "pinky", "thumb"].map((f) => [1, 2, 3].map((k) => joint(f, k)) as Digit),
+				across,
+				out,
+			};
+		});
+		this.fingers = this.grips.flatMap(({ digits }) => digits.flat());
 		// Match the palm frame and handle positions in tools/players/motion/grip.py.
 		this.palm = ["L", "R"].map((s, i) => {
 			const at = (n: string) => rig.rest[rig.names.indexOf(`${n}_01_${s}`)];
@@ -1337,10 +1374,19 @@ export class Arms {
 		neck.premultiply(R().copy(body).invert()).toArray(p.q, 4 * this.neck);
 	}
 
+	/** How deep in the palm a ball lies: 0 at the roots of the fingers, ready to go, 1 where they close on it. */
+	seat = 0;
+	/** Where that is, in the space of the right hand. */
+	seated(out: THREE.Vector3) {
+		const line = (this.grips[1] as (typeof this.grips)[number]).digits[1] as Digit;
+		out.copy(this.rig.rest[line[0]] as THREE.Vector3).setLength(-0.03 * this.seat);
+		return out.add(this.socket);
+	}
+
 	private readPockets(p: Pose) {
 		this.read(p);
 		for (const [i, arm] of this.arms.entries()) {
-			const pocket = this.pockets[i].copy(this.socket);
+			const pocket = this.seated(this.pockets[i] as THREE.Vector3);
 			if (i === 0) pocket.x *= -1;
 			pocket.applyQuaternion(arm.rotation).add(arm.end);
 		}
@@ -1441,6 +1487,103 @@ export class Arms {
 	pocket(p: Pose, out: THREE.Vector3) {
 		this.readPockets(p);
 		this.sharedPocket(out, 0);
+	}
+
+	/**
+	 * Hands for a ball. `open` spreads the fingers out to meet it, and `shut` closes them on it: joint by joint, each as far
+	 * as it goes before that part of the finger touches the ball. `bends` keeps how far they have got, and moves on by `k`
+	 * of the way. `thick` is what gloves add to a finger.
+	 */
+	clasp(p: Pose, lefty: boolean, both: boolean, open: number, shut: number, bends: Float32Array, k: number, thick = 0) {
+		this.readPockets(p);
+		const ball = this.pockets[lefty ? 0 : 1] as THREE.Vector3;
+		if (both && shut > 0) {
+			// The other hand stays on it too, whatever the clip does from here.
+			const side = lefty ? 1 : 0;
+			const off = this.delta.subVectors(ball, this.pockets[side] as THREE.Vector3);
+			(this.arms[side] as Chain).move(p, off.multiplyScalar(shut).clampLength(0, 0.1));
+			this.readPockets(p);
+		}
+		const { v, q, tip, bent } = this;
+		const { rest } = this.rig;
+		/** From one joint of a finger to the next. The last bone is nearly as long as the one before it. */
+		const stretch = (line: Digit, j: number, out: THREE.Vector3) =>
+			out.copy(rest[line[j + 1] ?? (line[j] as number)] as THREE.Vector3).multiplyScalar(j < 2 ? 1 : 0.8);
+		for (const [i, arm] of this.arms.entries()) {
+			if (!both && i !== (lefty ? 0 : 1)) continue;
+			const { digits, across, out } = this.grips[i] as (typeof this.grips)[number];
+			grab.ball.subVectors(ball, arm.end).applyQuaternion(q.copy(arm.rotation).invert());
+			for (const [f, line] of digits.entries()) {
+				const thumb = f === 4;
+				const base = rest[line[0]] as THREE.Vector3;
+				// Fingers bend across the palm. The thumb comes over towards the ball, wherever that is.
+				const hinge = grab.hinge.copy(across);
+				if (thumb) hinge.crossVectors(rest[line[1]] as THREE.Vector3, v.subVectors(grab.ball, base)).normalize();
+				grab.at.copy(base);
+				grab.turn.identity();
+				for (const [j, b] of line.entries()) {
+					stretch(line, j, tip);
+					// Nothing from here to the end of the next stretch may be in the ball.
+					const clear = (bend: number) => {
+						q.copy(grab.turn).multiply(bent.setFromAxisAngle(hinge, bend));
+						grab.from.copy(grab.at);
+						for (let n = j; n < Math.min(j + 2, line.length); n++) {
+							stretch(line, n, v).applyQuaternion(q);
+							const t = clamp(CROSS.subVectors(grab.ball, grab.from).dot(v) / v.lengthSq(), 0, 1);
+							if (CROSS.addScaledVector(v, -t).length() < BALL + 0.0085 + thick) return false;
+							grab.from.add(v);
+						}
+						return true;
+					};
+					const [least, most] = thumb ? (THUMB[j] as [number, number]) : (CURL[j] as [number, number]);
+					let bend = least;
+					while (bend < most && clear(bend + 0.1)) bend += 0.1;
+					const meets = bend < most;
+					if (meets) {
+						let step = 0.05;
+						for (let n = 0; n < 4; n++, step /= 2) if (clear(bend + step)) bend += step;
+					}
+					const slot = i * 15 + f * 3 + j;
+					// One that misses the ball lies beside the finger next to it.
+					if (!meets) bend = thumb || !f ? 0.4 : (bends[slot - 3] as number) + 0.06;
+					// Closing takes a moment. Out of the way of the ball they go at once.
+					const by = Math.min(bend, most) - (bends[slot] as number);
+					bends[slot] = (bends[slot] as number) + by * (by < 0 ? 1 : k);
+					q.setFromAxisAngle(hinge, bends[slot] as number);
+					// Spread for the ball: straight, with the fingers apart.
+					bent.setFromAxisAngle(hinge, thumb ? 0.28 : j ? 0.12 : -0.08);
+					if (!j && !thumb) bent.premultiply(CROSSED.setFromAxisAngle(out, (f - 1.2) * (i ? -0.1 : 0.1)));
+					const at = b * 4;
+					CLIP.fromArray(p.q, at).slerp(bent, open).slerp(q, shut).toArray(p.q, at);
+					// Further along from where the finger is once it has closed.
+					grab.turn.multiply(q);
+					grab.at.add(tip.applyQuaternion(grab.turn));
+				}
+			}
+		}
+	}
+
+	/** Metres from the middle of the ball to the nearest part of each finger of a hand, less the ball itself. */
+	gaps(p: Pose, lefty: boolean, side: 0 | 1): number[] {
+		this.readPockets(p);
+		const arm = this.arms[side] as Chain;
+		const ball = V()
+			.subVectors(this.pockets[lefty ? 0 : 1] as THREE.Vector3, arm.end)
+			.applyQuaternion(arm.rotation.clone().invert());
+		return (this.grips[side] as (typeof this.grips)[number]).digits.map((line) => {
+			const [at, turn] = [(this.rig.rest[line[0]] as THREE.Vector3).clone(), R()];
+			let near = Infinity;
+			for (const [j, b] of line.entries()) {
+				turn.multiply(R().fromArray(p.q, b * 4));
+				const next = line[j + 1];
+				const way = (this.rig.rest[next ?? b] as THREE.Vector3).clone().multiplyScalar(next === undefined ? 0.8 : 1);
+				way.applyQuaternion(turn);
+				const t = clamp(V().subVectors(ball, at).dot(way) / way.lengthSq(), 0, 1);
+				near = Math.min(near, ball.distanceTo(at.clone().addScaledVector(way, t)));
+				at.add(way);
+			}
+			return near - BALL;
+		});
 	}
 
 	/** Bring the catching pocket to the ball, then lift it clear of the turf. */
