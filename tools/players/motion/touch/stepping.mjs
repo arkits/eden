@@ -12,9 +12,9 @@ const glide = (a, b, va, vb, k) =>
 	a * (1 + 2 * k) * (1 - k) ** 2 + va * k * (1 - k) ** 2 + b * k * k * (3 - 2 * k) + vb * k * k * (k - 1);
 
 /**
- * `steps` are [side, off, on, until]: the frame in which the foot leaves the ground, or from which it is to be taken in
- * hand, the one in which it is down again, and the last one in which it stands there. `from` leaves everything before
- * that frame as it is, hips included.
+ * `steps` are [side, off, on, until, hang]: the frame in which the foot leaves the ground, or from which it is to be taken in
+ * hand, the one in which it is down again, the last one in which it stands there, and how much the boot is to hang from the
+ * shin on the way, from 0 to 1. `from` leaves everything before that frame as it is, hips included.
  */
 export function restep(clip, steps, from) {
 	const { fps } = clip;
@@ -22,7 +22,7 @@ export function restep(clip, steps, from) {
 	const marks = base.map(() => ({}));
 	/** In the air the boot hangs from the shin as it did. On the way down it is turned to the ground again. */
 	const loose = base.map(() => ({}));
-	for (const [side, off, on, until] of steps) {
+	for (const [side, off, on, until, hang = 1] of steps) {
 		const ball = (i) => sole(base[i], side)[BALL];
 		const [a, b] = [ball(off), ball(Math.round((on + until) / 2))];
 		const pace = ball(off)
@@ -39,7 +39,7 @@ export function restep(clip, steps, from) {
 			const left = i < on ? Math.hypot(b.x - to.x, b.z - to.z) : 0;
 			to.y += Math.max(0, Math.min(0.05, 0.8 * left) - low);
 			marks[i][side] = to.lerp(own, 1 - w).sub(own);
-			loose[i][side] = window(k, 0, 0.3, 0.6, 1);
+			loose[i][side] = hang * window(k, 0, 0.3, 0.6, 1);
 		}
 	}
 	/** Where the ankle goes. */

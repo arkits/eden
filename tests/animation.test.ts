@@ -8,6 +8,7 @@ import { expect, it } from "vitest";
 import { Rng } from "../src/core/math.ts";
 import { approachSpeed, runUp, timeToRelease } from "../src/data/styles.ts";
 import { isSpin, type Player, TEAMS } from "../src/data/teams.ts";
+import { Backlift } from "../src/game/backlift.ts";
 import { KeeperTake } from "../src/game/keeper.ts";
 import { ASIDE, BackingUp, DOWN, LivePlay } from "../src/game/liveplay.ts";
 import { moved } from "../src/game/pairs.ts";
@@ -24,7 +25,7 @@ import { personalityOf } from "../src/render/personality.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
 import { Recorder } from "../src/render/replay.ts";
 import { Solid } from "../src/render/solids.ts";
-import { STUMPS_Z } from "../src/sim/ballistics.ts";
+import { CREASE_Z, STUMPS_Z } from "../src/sim/ballistics.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
 import { releaseReach } from "../src/sim/headless.ts";
 import { type Fielder, makeFielders, Play, THROW_SPEED } from "../src/sim/play.ts";
@@ -4421,6 +4422,83 @@ it("carries every bowler through the run-up and action without a foot sliding or
 		for (const [clip, d] of Object.entries(worst))
 			if (d > (clip === own ? 0.2 : 0.06)) found.push(`${p.id} ${clip} slides ${d.toFixed(2)}`);
 	}
+	expect(found).toEqual([]);
+});
+
+it("steps the batters through stroke, backing up, run and turn, with no skating, snapping or going backwards", {
+	timeout: 120_000,
+}, () => {
+	const rng = new Rng(3);
+	const worst: Record<string, number> = {};
+	const found: string[] = [];
+	const clips = new Set<string>();
+	const shins = ["shin_L", "shin_R"].map((n) => names.indexOf(n));
+	const teams = Object.values(TEAMS);
+	const strokes = ["drive_cover", "leave", "defend_front", "pull", "cut", "defend_back", "flick"];
+	for (let seed = 0; seed < 28; seed++) {
+		const team = teams[seed % teams.length].players;
+		const theirs = teams[(seed + 1) % teams.length].players;
+		const bowler = theirs.find((p) => p.bowl) as Player;
+		const pair = [team[seed % 7], team[(seed + 1) % 7]];
+		const [on, off] = pair.map((p) => actor("batter", p));
+		on.place(-0.2, 9.06, Math.PI);
+		on.play("bat_stance", { fade: 0 });
+		off.place(-1.45, -CREASE_Z - BackingUp.START, 0);
+		off.play("bat_idle", { fade: 0 });
+		const lift = new Backlift(on, pair[0]);
+		const backing = new BackingUp(off);
+		const shot = strokes[seed % strokes.length];
+		const contact = info[shot].events.contact as number;
+		const [way, pace] = [rng.range(0, Math.PI * 2), rng.range(6, 27)];
+		const [release, hit] = [1.6, 2.2];
+		const from = new THREE.Vector3(-0.2, 0.5, 8.7);
+		const v = shot === "leave" ? { x: 0.2, y: 0, z: 30 } : { x: Math.sin(way) * pace, y: 0, z: Math.cos(way) * pace };
+		const fielders = makeFielders(theirs, bowler.id, placeField("balanced", 2, 1), keeperSpot(false, 1));
+		const play = new Play({ rng: new Rng(seed), from, v, fielders, slips: 0, autoRun: shot === "leave" ? -9 : -0.4 });
+		const cast = new Map(
+			fielders.map((f) => {
+				const a = actor(f.role === "keeper" ? "keeper" : "fielder", f.player);
+				a.place(f.x, f.z, f.heading);
+				return [f.player.id, a];
+			}),
+		);
+		const stage = {
+			fielder: (id: string) => cast.get(id),
+			batter: (id: string) => (id === pair[0].id ? on : off),
+			ball: { position: from.clone() },
+			freeBall: () => {},
+		} as unknown as Stage;
+		let live: LivePlay | undefined;
+		const see = slides(worst);
+		const last = new Map<Actor, { turned: THREE.Quaternion[]; rate: number[] }>();
+		for (let t = 0; t < 14 && !play.dead; t += 1 / 60) {
+			if (t < hit - 0.3) lift.step(release - t, 1 / 60);
+			else if (!/^(bat_(idle|run|run_in|turn|slide))$/.test(on.clip) && on.clip !== shot)
+				on.play(shot, { from: Math.max(0, contact - 0.3), fade: 0.13, next: "bat_idle" });
+			if (t > release - BackingUp.LEAD) backing.forward();
+			if (t >= hit) {
+				live ??= new LivePlay(stage, play, pair[0], pair[1], bowler.id, from, backing);
+				live.update(1 / 60);
+			}
+			for (const a of [on, off]) {
+				a.update(1 / 60);
+				clips.add(a.clip);
+				see(`${seed} ${a.costume} ${a === on}`, a, 1 / 60);
+				const was = last.get(a);
+				const turned = shins.map((k) => a.bones[k].quaternion.clone());
+				const rate = turned.map((q, s) => (was ? q.angleTo(was.turned[s]) * 60 : 0));
+				const jerk = Math.max(...rate.map((r, s) => Math.abs(r - (was?.rate[s] ?? 0))));
+				if (t > 0.1 && jerk > 32) found.push(`${seed} ${a.clip} ${a.time.toFixed(2)}: knee ${jerk.toFixed(0)} rad/s`);
+				last.set(a, { turned, rate });
+			}
+			// Off for the first run, whoever has backed up goes on from there.
+			if (off.clip === "bat_run" && play.running && !play.runs && !play.turningBack && off.velocity.z < -0.3)
+				found.push(`${seed} backwards at ${off.velocity.z.toFixed(1)} m/s`);
+		}
+	}
+	for (const [clip, d] of Object.entries(worst))
+		if (d > 0.2 && clip !== "bat_slide") found.push(`${clip} slides ${d.toFixed(2)}`);
+	for (const clip of ["bat_backup", "bat_run", "bat_run_in", "bat_turn"]) expect(clips).toContain(clip);
 	expect(found).toEqual([]);
 });
 

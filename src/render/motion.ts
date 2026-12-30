@@ -810,6 +810,8 @@ const OFF = 0.085;
 const SKIM = 0.062;
 /** How stiffly a foot is drawn to where the clip wants it. */
 const CATCH = 20;
+/** Metres between where a foot stands and where the next clip has it that are not worth a step. */
+const NEAR = 0.12;
 const ground = (a: THREE.Vector3, b: THREE.Vector3) => Math.hypot(a.x - b.x, a.z - b.z);
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -1136,16 +1138,21 @@ export class Legs {
 				if (dt > 0) drift.divideScalar(dt).clampLength(0, 12);
 				if (foot.state !== "free" || !dt) drift.set(0, 0, 0);
 				off.sub(delta);
-				// One that is on the grass in both of them has no reason to move.
-				if (foot.state === "down" && delta.y < 0.055) {
+				// One that is on the grass in much the same place in both of them has no reason to move.
+				if (foot.state === "down" && delta.y < 0.055 && Math.hypot(off.x, off.z) < NEAR) {
 					off.x = foot.mark.x - delta.x;
 					off.z = foot.mark.z - delta.z;
 				} else foot.state = "free";
-				foot.u = 0;
+				foot.u = foot.up = 0;
 			} else if (dt > 0) {
 				const pace = ground(delta, foot.clip) / dt;
 				const down = foot.state === "down";
-				foot.state = delta.y < (down ? 0.055 : DOWN) && pace < (down ? 1.6 : 0.8) ? "down" : "free";
+				const low = delta.y < (down ? 0.055 : DOWN) && pace < (down ? 1.6 : 0.8);
+				// Wherever the clip has it down already, it has to step across there first.
+				const far = Math.hypot(off.x, off.z);
+				foot.state = low && (down || far < NEAR / 2) ? "down" : "free";
+				const lift = foot.state === "free" ? clamp(0.7 * far, 0, SKIM) - Math.max(0, delta.y + off.y) : 0;
+				foot.up += (Math.max(0, lift) - foot.up) * (1 - Math.exp(-60 * dt));
 				const left = Math.exp(-13 * dt);
 				if (foot.state === "down") {
 					// One that has just come down stays where it is.
@@ -1169,8 +1176,9 @@ export class Legs {
 			foot.rotation.copy(rotation).premultiply(foot.lag);
 			toe.set(1, 0, 0).applyQuaternion(foot.rotation);
 			foot.yaw = foot.way = Math.atan2(-toe.z, toe.x);
-			foot.turn = foot.up = 0;
+			foot.turn = 0;
 			delta.add(foot.off).sub(ball(foot.rotation));
+			delta.y += foot.up;
 			const [x, z] = [(delta.x - position.x) / width, (delta.z - position.z) / width];
 			foot.to.set(cos * x - sin * z, delta.y, sin * x + cos * z);
 			leg.rotation.copy(foot.rotation).premultiply(this.body.copy(facing).invert());

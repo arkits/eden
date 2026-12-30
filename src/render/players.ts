@@ -119,6 +119,10 @@ const LULLS = /^(ready|ready_2|idle|idle_2|idle_3|clap)$/;
 const GLANCE = 0.55;
 /** Clips in which the body turns as the feet go. */
 const TURNS = /^(appeal_turn|bat_turn)$/;
+/** Batters take the very steps these were drawn with, as in every stroke. */
+const DRAWN = /^bat_(backup|run_in|turn|trigger)$/;
+/** How far through its stride a run is when the turn for it comes out on the first step. */
+const OFF_THE_TURN = 0.34;
 /** People shake hands with the right and hug right arm over left, whichever hand they bowl with. */
 const RIGHT_HANDED = /^(handshake|hug_front)$/;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -1209,6 +1213,7 @@ export class Actor {
 			const matched = this.kit.neural?.matchPhase(this.variant(this.clip), this.time, this.variant(name));
 			from = matched ?? (this.time / this.infoOf(this.clip).duration) * info.duration;
 		}
+		if (o.from === undefined && name === "bat_run" && this.clip === "bat_turn") from = OFF_THE_TURN * info.duration;
 		// Out of a run the legs carry on from the same step, and back into one likewise.
 		if (STRIDES.test(this.clip) && !STRIDES.test(name)) {
 			this.under.clip = "";
@@ -1224,6 +1229,8 @@ export class Actor {
 		if (o.from === undefined && STRIDES.test(name) && this.under.weight > 0.3)
 			from = (this.under.time / this.infoOf(this.under.clip).duration) * info.duration;
 		this.chaseTime = Infinity;
+		this.ahead.set(0, 0, 0);
+		this.feet.follows = false;
 		if (!(name === "catch_prone_hold" && /^dive_/.test(this.clip)) && !name.startsWith("gather_"))
 			this.reaction.reset();
 		const fade = this.motion ? (o.fade ?? 0.25) : 0;
@@ -1607,6 +1614,7 @@ export class Actor {
 		if (this.coast.lengthSq() > 1e-5) {
 			this.group.position.addScaledVector(this.coast, dt);
 			this.coast.multiplyScalar(Math.exp(-5 * dt));
+			this.ahead.multiplyScalar(Math.exp(-5 * dt));
 		}
 		// Nobody stops half way round because the ball went dead.
 		if (this.aim && !this.aim.fresh && this.heading === this.faced && LOOSE.test(this.clip))
@@ -1624,15 +1632,16 @@ export class Actor {
 		else motion.sample(this.time, this.pose);
 		if (info.speed && Math.abs(this.stride - 1) > 0.015) this.kit.legs.stretch(this.pose, this.stride);
 		if (this.flips(this.clip)) mirror(this.pose, this.kit.rig);
-		// The steps of a bowling action are the ones it was drawn with, whatever the bowler's own habits do to the rest.
-		this.drawn = BOWLS.test(this.clip)
-			? this.kit.legs.footprints(this.pose, this.group.position, this.heading, this.width)
-			: undefined;
+		// The steps of an action are the ones it was drawn with, whatever the player's own habits do to the rest.
+		this.drawn =
+			BOWLS.test(this.clip) || (this.costume === "batter" && (info.contactPoint || DRAWN.test(this.clip)))
+				? this.kit.legs.footprints(this.pose, v1.copy(this.group.position).add(this.ahead), this.heading, this.width)
+				: undefined;
 		if (!this.drawn) this.feet.follows = false;
 		// Before the blend, which would otherwise not smooth these over from clip to clip.
 		this.character(this.pose, this.clip, this.time, this.options.delivery);
 		// A bowler runs through on the strides of the action itself.
-		if (BOWLS.test(this.clip)) this.under.weight = 0;
+		if (this.drawn) this.under.weight = 0;
 		else if (this.afoot) this.legwork(info, before, dt);
 		this.inertia.apply(this.pose, dt);
 		this.settle(dt);
@@ -1645,6 +1654,11 @@ export class Actor {
 
 	/** Where the clip by itself puts the boots, if they are to go nowhere else. */
 	private drawn?: Footprint[];
+	/**
+	 * Metres the body has yet to come over to where the clip in play has it. The feet are there already: they take their
+	 * steps from the place it is going to, not from one that slides along beneath them.
+	 */
+	readonly ahead = new THREE.Vector3();
 
 	/** How fast a running clip plays at this ground speed, and how long its strides are. `down`: how much of a foot is down. */
 	private turnover(clip: string, pace: number, down: number) {
@@ -1689,7 +1703,8 @@ export class Actor {
 
 	/** A fielder on their feet. The solver in `Legs.tread` answers for where those are. */
 	private get afoot() {
-		if (this.costume === "umpire" || this.costume === "batter") return AMBLES.test(this.clip) && !this.crab.phase;
+		if (this.costume === "umpire" || this.costume === "batter")
+			return (AMBLES.test(this.clip) || !!this.drawn) && !this.crab.phase;
 		return !SPRAWLED.test(this.clip);
 	}
 
@@ -2132,7 +2147,8 @@ export class Actor {
 					.applyAxisAngle(UP, -this.heading)
 					.multiplyScalar(-(1 - smoothstep(0.03, 0.48, t)) / this.width)
 					.clampLength(0, 0.22);
-				kit.legs.stretch(pose, 1, sink, plant, lefty);
+				// Feet that stay where they came down need no help.
+				kit.legs.stretch(pose, 1, sink, this.drawn && this.afoot ? undefined : plant, lefty);
 			}
 			kit.arms.grip(pose, lefty, lift, close);
 			// The bat stays with the ball while they meet, and the elbows and the head do what they can.

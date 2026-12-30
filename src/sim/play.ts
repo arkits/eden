@@ -1,4 +1,4 @@
-import { clamp, dist2d, type Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
+import { clamp, damp, dist2d, type Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import type { Player } from "../data/teams.ts";
 import { along, type Flight, flight } from "../physics/flight.ts";
 import { BALL_R, type Ball, CREASE_Z, newBall, type Sample, STUMPS_Z } from "./ballistics.ts";
@@ -1115,10 +1115,14 @@ export class Play {
 		return { striker: s, nonStriker: -s as 1 | -1 };
 	}
 
+	/** Share of their full pace the batters run at. */
+	private effort = 1;
 	private moveRunners(dt: number) {
 		if (this.boundary || this.caught) {
 			this.running = this.running && this.progress < 1;
-			if (this.running) this.progress = Math.min(1, this.progress + dt / RUN_TIME / 1.4);
+			// Nothing to hurry for any more.
+			this.effort = damp(this.effort, 1 / 1.4, 5, dt);
+			if (this.running) this.progress = Math.min(1, this.progress + (dt / RUN_TIME) * this.effort);
 			return;
 		}
 		if (this.runout) return;

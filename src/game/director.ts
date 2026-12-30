@@ -1743,6 +1743,7 @@ export class Director {
 			}
 			// Down the pitch to a spinner and beaten: that takes them out of their ground.
 			else if (!hit && !shift && s.spin && CHARGE.test(contact.shot)) nudge.z = -0.45;
+			a.ahead.copy(nudge);
 			swingStart = t;
 			swingEnd = t + remaining;
 			nudged = 0;
@@ -1806,6 +1807,7 @@ export class Director {
 				const k = smoothstep(0, plant, u);
 				step.copy(nudge).multiplyScalar(k);
 				s.batActor.group.position.addScaledVector(nudge, k - nudged);
+				s.batActor.ahead.copy(nudge).multiplyScalar(1 - k);
 				nudged = k;
 				if (u >= 1) swingContact = 0;
 			}

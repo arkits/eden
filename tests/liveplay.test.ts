@@ -74,6 +74,8 @@ class Puppet {
 		this.retreated = true;
 	}
 	retreated = false;
+	readonly ahead = new THREE.Vector3();
+	hitStride() {}
 	pivot() {}
 	reface() {}
 	readonly velocity = new THREE.Vector3();

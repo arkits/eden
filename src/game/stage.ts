@@ -571,6 +571,11 @@ export class Follower {
 		Object.assign(this.was, { x, z });
 		this.fresh = true;
 	}
+	/** Something else has moved them across since. */
+	aside() {
+		this.off.x = this.actor.group.position.x - this.was.x;
+		this.rate.x = 0;
+	}
 	/** `bias` is how far off the simulated Z to settle. */
 	follow(x: number, z: number, heading: number, dt: number, rate = 5, turn = 11, bias = 0) {
 		if (dt > 0) {
