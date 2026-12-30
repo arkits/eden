@@ -6,6 +6,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { expect, it } from "vitest";
 import { Rng } from "../src/core/math.ts";
+import { approachSpeed, runUp, timeToRelease } from "../src/data/styles.ts";
 import { isSpin, type Player, TEAMS } from "../src/data/teams.ts";
 import { KeeperTake } from "../src/game/keeper.ts";
 import { ASIDE, BackingUp, DOWN, LivePlay } from "../src/game/liveplay.ts";
@@ -13,7 +14,7 @@ import { moved } from "../src/game/pairs.ts";
 import { Greeting, Rejoicing, Walker } from "../src/game/rejoice.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { overlap as inEach, makeRoom } from "../src/render/berth.ts";
-import { type BowlingDeliveryOptions, bowlingClip } from "../src/render/bowling.ts";
+import { type BowlingDeliveryOptions, bowlingClip, TAKE_OFF } from "../src/render/bowling.ts";
 import { BUILDS, bodySculpt, fitShirt, liftSleeves, sculpt } from "../src/render/build.ts";
 import { longSleeves, necktie } from "../src/render/dress.ts";
 import { Arms, type ClipInfo, Legs, Motion, Pose, rigOf, rootAt } from "../src/render/motion.ts";
@@ -4381,6 +4382,47 @@ function slides(worst: Record<string, number>) {
 		}
 	};
 }
+
+it("carries every bowler through the run-up and action without a foot sliding or a knee jerking", {
+	timeout: 60_000,
+}, () => {
+	const shins = ["shin_L", "shin_R"].map((n) => names.indexOf(n));
+	const found: string[] = [];
+	for (const { p, delivery, run, own } of bowlers) {
+		const a = actor("fielder", p);
+		const r = runUp(p);
+		const gather = timeToRelease(r, info[own].events.release) - info[own].events.release / r.rate;
+		a.place(0, 0, 0);
+		const strides = a.stridesOver(run, gather, (t) => approachSpeed(r, t));
+		const from = (((TAKE_OFF - strides) % 1) + 1) % 1;
+		a.play(run, { fade: 0.25, delivery, lean: r.lean, from: from * info[run].duration });
+		for (let t = 1 / 60; a.group.position.z < r.length; t += 1 / 60) {
+			a.group.position.z += approachSpeed(r, t) / 60;
+			a.hitStride(TAKE_OFF, gather - t, (on) => approachSpeed(r, t + on));
+			a.update(1 / 60);
+		}
+		const stride = Math.abs(a.time / info[run].duration - TAKE_OFF);
+		if (stride > 0.08) found.push(`${p.id} takes off ${stride.toFixed(2)} of a stride out`);
+		a.play(own, { fade: 0.12, speed: r.rate, lean: r.lean, delivery, next: "bowl_follow_idle" });
+		const worst: Record<string, number> = {};
+		const see = slides(worst);
+		const was = shins.map((k) => a.bones[k].quaternion.clone());
+		let pace = [0, 0];
+		for (let i = 0; i < 230; i++) {
+			a.update(1 / 60);
+			see(p.id, a, 1 / 60);
+			const now = shins.map((k, s) => a.bones[k].quaternion.angleTo(was[s]) * 60);
+			const jerk = Math.max(...now.map((v, s) => Math.abs(v - pace[s])));
+			if (i > 1 && jerk > 32) found.push(`${p.id} ${own} knee ${jerk.toFixed(0)} rad/s at ${a.time.toFixed(2)}`);
+			for (const [s, k] of shins.entries()) was[s].copy(a.bones[k].quaternion);
+			pace = now;
+		}
+		// The toe of the back foot does drag through the grass as the front leg braces.
+		for (const [clip, d] of Object.entries(worst))
+			if (d > (clip === own ? 0.2 : 0.06)) found.push(`${p.id} ${clip} slides ${d.toFixed(2)}`);
+	}
+	expect(found).toEqual([]);
+});
 
 it("never slides a fielder along on still legs, whatever is hit and whoever goes for it", { timeout: 120_000 }, () => {
 	const rng = new Rng(77);

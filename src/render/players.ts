@@ -31,6 +31,7 @@ import {
 	type ClipInfo,
 	contactAt,
 	Footing,
+	type Footprint,
 	type Footsteps,
 	Inertia,
 	type Laying,
@@ -101,9 +102,9 @@ const reaching = (clip: string) =>
 /** Metres a batter covers with one step across the crease. */
 const CRAB = 0.3;
 const STRIDES = /^(walk|jog|sprint|bowl_run|bat_run|bat_walk|celebrate_run)$/;
-/** Fielders are down on the grass, sliding along it, or in their bowling stride in these. In all others they are on their feet. */
+/** Fielders are down on the grass or sliding along it in these. In all others they are on their feet. */
 const SPRAWLED =
-	/^(dive_|rope_dive|slide_|lie_|kneel_|gather_(dive|save|slide)_|catch_(leap|scoop|prone|slip|roll)|keep_take_|bowl_(fast|sling|medium|spin|offspin|legspin|follow))/;
+	/^(dive_|rope_dive|slide_|lie_|kneel_|gather_(dive|save|slide)_|catch_(leap|scoop|prone|slip|roll)|keep_take_)/;
 /** Two people carrying or being carried. They would come apart. */
 const HOISTED = /^(hug_lift|celebrate_lift)$/;
 /** Clips that take the ball in the bowling hand alone. */
@@ -1012,6 +1013,8 @@ export class Actor {
 	private readonly crab = { phase: 0, way: 1, moving: false };
 	/** Which way the feet turn over: 1 forwards, -1 backwards, and in between while they change. */
 	private readonly gait = { to: 1, now: 1 };
+	/** Strides still to go to the one `hitStride` is after. */
+	private need = 0;
 	/** Legs that keep running under a body which is doing something else, and how far round the stride points. */
 	private readonly under = { pose: undefined as Pose | undefined, clip: "", time: 0, weight: 0, way: 0, back: false };
 	/** Where the last clip was in its cycle when this one took over. */
@@ -1556,11 +1559,7 @@ export class Actor {
 		if (info.speed && STRIDES.test(this.clip)) {
 			const pace = Math.hypot(this.velocity.x, this.velocity.z);
 			if (pace > 0.4) {
-				const want = clamp(pace / (info.speed * this.stature), 0.5, 1.9);
-				// Bowlers run in on short, quick steps.
-				stride = clamp(want ** 0.45, 0.8, this.clip === "bowl_run" ? 0.9 : 1.2);
-				rate = want / stride;
-				if (rate > 1) rate = 1 + (rate - 1) * (0.35 + 0.65 * this.kit.grounded(this.clip, this.time / info.duration));
+				({ rate, stride } = this.turnover(this.clip, pace, this.kit.grounded(this.clip, this.time / info.duration)));
 			}
 		}
 		if (this.chaseTime < 0.65) {
@@ -1576,8 +1575,10 @@ export class Actor {
 			stride += (clamp(scale, 0.42, 1.05) - stride) * mix;
 			this.chaseTime += dt;
 		}
-		this.stride += (stride - this.stride) * Math.min(1, dt * (this.chaseTime < 0.65 ? 22 : 8));
 		const { gait } = this;
+		// More steps over the same ground are shorter ones.
+		if (gait.now > 0.5) stride /= gait.now;
+		this.stride += (stride - this.stride) * Math.min(1, dt * (this.chaseTime < 0.65 ? 22 : 8));
 		const before = this.time;
 		if (!STRIDES.test(this.clip)) gait.to = gait.now = 1;
 		else gait.now = damp(gait.now, gait.to, 14, dt);
@@ -1623,9 +1624,16 @@ export class Actor {
 		else motion.sample(this.time, this.pose);
 		if (info.speed && Math.abs(this.stride - 1) > 0.015) this.kit.legs.stretch(this.pose, this.stride);
 		if (this.flips(this.clip)) mirror(this.pose, this.kit.rig);
+		// The steps of a bowling action are the ones it was drawn with, whatever the bowler's own habits do to the rest.
+		this.drawn = BOWLS.test(this.clip)
+			? this.kit.legs.footprints(this.pose, this.group.position, this.heading, this.width)
+			: undefined;
+		if (!this.drawn) this.feet.follows = false;
 		// Before the blend, which would otherwise not smooth these over from clip to clip.
 		this.character(this.pose, this.clip, this.time, this.options.delivery);
-		if (this.afoot) this.legwork(info, before, dt);
+		// A bowler runs through on the strides of the action itself.
+		if (BOWLS.test(this.clip)) this.under.weight = 0;
+		else if (this.afoot) this.legwork(info, before, dt);
 		this.inertia.apply(this.pose, dt);
 		this.settle(dt);
 		if (!info.loop && this.time >= info.duration - 0.02 && !this.finished) {
@@ -1633,6 +1641,50 @@ export class Actor {
 			const { next, travel } = this.options;
 			if (next) this.play(next, { fade: 0.35, coast: !!travel, next: next === "run_stop" ? "idle" : undefined });
 		}
+	}
+
+	/** Where the clip by itself puts the boots, if they are to go nowhere else. */
+	private drawn?: Footprint[];
+
+	/** How fast a running clip plays at this ground speed, and how long its strides are. `down`: how much of a foot is down. */
+	private turnover(clip: string, pace: number, down: number) {
+		const want = clamp(pace / ((this.infoOf(clip).speed as number) * this.stature), 0.5, 1.9);
+		// Bowlers run in on short, quick steps.
+		const stride = clamp(want ** 0.45, 0.8, clip === "bowl_run" ? 0.9 : 1.2);
+		const rate = want / stride;
+		return { stride, rate: rate > 1 ? 1 + (rate - 1) * (0.35 + 0.65 * down) : rate };
+	}
+
+	/**
+	 * Strides, two steps each, that a clip takes over so many seconds at the ground speed `paceAt` gives for each moment.
+	 * `phase` is how far through one it begins.
+	 */
+	stridesOver(clip: string, seconds: number, paceAt: (t: number) => number, phase = 0) {
+		const { duration } = this.infoOf(clip);
+		const slices = Math.ceil(seconds * 30);
+		const each = seconds / slices;
+		let strides = 0;
+		for (let i = 0; i < slices; i++) {
+			const pace = paceAt((i + 0.5) * each);
+			const down = this.kit.grounded(clip, (phase + strides) % 1);
+			strides += ((pace > 0.4 ? this.turnover(clip, pace, down).rate : 1) * each) / duration;
+		}
+		return strides;
+	}
+
+	/**
+	 * Shorten or lengthen the stride a little, to be `phase` of the way through one, from 0 to 1, in so many seconds.
+	 * `paceAt` is the ground speed so long from now.
+	 */
+	hitStride(phase: number, seconds: number, paceAt: (t: number) => number) {
+		if (seconds < 0.04) return;
+		const now = this.time / this.infoOf(this.clip).duration;
+		const left = this.stridesOver(this.clip, seconds, paceAt, now);
+		// The nearest stride that ends there. Close to the end there is no changing one's mind.
+		const on = phase - now;
+		const need = on + Math.round((left < 1.2 && this.need > 0 ? this.need : left) - on);
+		this.need = need;
+		this.gait.to = clamp(need / left, 0.82, 1.2);
 	}
 
 	/** A fielder on their feet. The solver in `Legs.tread` answers for where those are. */
@@ -1797,7 +1849,9 @@ export class Actor {
 		if (afoot) {
 			this.feet.beside ??= berth;
 			const { position } = this.group;
-			if (steps) this.kit.legs.stand(pose, this.feet, position, this.heading, this.width);
+			const striding = STRIDES.test(this.clip);
+			if (this.drawn) this.kit.legs.follow(pose, this.feet, this.drawn, position, this.heading, this.width, dt);
+			else if (steps) this.kit.legs.stand(pose, this.feet, position, this.heading, this.width);
 			else
 				this.kit.legs.tread(
 					pose,
@@ -1805,9 +1859,9 @@ export class Actor {
 					position,
 					this.heading,
 					this.width,
-					(STRIDES.test(this.clip) ? v1.copy(this.velocity) : v1.subVectors(this.velocity, this.own)).add(berth.pace),
+					(striding ? v1.copy(this.velocity) : v1.subVectors(this.velocity, this.own)).add(berth.pace),
 					dt,
-					STRIDES.test(this.clip) || this.under.weight > 0.5 || Math.hypot(this.own.x, this.own.z) > 1.5,
+					striding || this.under.weight > 0.5 || Math.hypot(this.own.x, this.own.z) > 1.5,
 					this.spin,
 				);
 			// Whatever comes next starts from where the feet really are.
@@ -1905,7 +1959,7 @@ export class Actor {
 	get yields() {
 		// Batters and umpires hold their line. The fielders go round them.
 		if (this.costume === "umpire" || this.costume === "batter") return 0;
-		if (!this.afoot || HOISTED.test(this.clip)) return 0;
+		if (!this.afoot || HOISTED.test(this.clip) || BOWLS.test(this.clip)) return 0;
 		// Their feet have somewhere to be, or their hands are at the stumps.
 		return this.steps || this.clip === "keep_stump" ? 0.1 : 1;
 	}

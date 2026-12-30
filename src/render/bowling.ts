@@ -32,6 +32,8 @@ const STYLE_INDEX: Record<BowlStyle, number> = {
 export type BowlingClip = "bowl_fast" | "bowl_sling" | "bowl_medium" | "bowl_spin" | "bowl_offspin" | "bowl_legspin";
 /** The clips that let go of the ball, and not those a bowler runs in with or waits in. */
 export const BOWLS = /^bowl_(fast|sling|medium|spin|offspin|legspin)$/;
+/** How far through a stride of the run-up a bowler is as the action begins. */
+export const TAKE_OFF = 0.31;
 /** Arm slot from which a fast bowler slings it, out beyond the shoulder. */
 const SLINGY = 0.45;
 /** Arm slot already drawn into a clip, so that the controller only adds what this bowler has on top of it. */

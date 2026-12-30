@@ -6,7 +6,7 @@ import { approachSpeed, battingStyle, type RunUp, runUp, timeToRelease } from ".
 import { isSpin, type Player, type Sides, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
 import { crowdSides, VENUES, type Venue, type VenueId } from "../data/venues.ts";
 import type { BallReport } from "../profile.ts";
-import { type BowlingClip, bowlingClip } from "../render/bowling.ts";
+import { type BowlingClip, bowlingClip, TAKE_OFF } from "../render/bowling.ts";
 import { type Actor, contactAt, rootAt } from "../render/players.ts";
 import { RATE } from "../render/replay.ts";
 import {
@@ -1336,7 +1336,13 @@ export class Director {
 			s.from.x += now.x - usual.x;
 			s.from.y += now.y;
 		}
-		b.play(s.spin ? "jog" : "bowl_run", { fade: 0.25, lean, delivery: deliveryOpts });
+		const run = s.spin ? "jog" : "bowl_run";
+		/** When the run-up ends and the action begins. */
+		const gather = total - release / rate;
+		// They set off on the foot that brings them in on the right one, and see to the rest on the way.
+		const strides = b.stridesOver(run, gather, (at) => approachSpeed(s.runUp, at));
+		const from = ((((TAKE_OFF - strides) % 1) + 1) % 1) * b.infoOf(run).duration;
+		b.play(run, { fade: 0.25, lean, delivery: deliveryOpts, from });
 		let pressed: number | undefined;
 		if (this.humanBowls) {
 			this.onAction = (a) => {
@@ -1363,6 +1369,7 @@ export class Director {
 				const gone = (at: number) => paced(clamp(at / Math.min(1.8, total * 0.6), 0, 1));
 				b.group.position.x += across * (gone(t) - gone(t - gdt));
 				b.group.position.z += approachSpeed(s.runUp, t) * gdt;
+				b.hitStride(TAKE_OFF, gather - t, (on) => approachSpeed(s.runUp, t + on));
 				if (b.group.position.z >= s.clipZ) {
 					b.group.position.z = s.clipZ;
 					b.play(s.clip, { fade: 0.12, speed: rate, lean, delivery: deliveryOpts, next: "bowl_follow_idle" });

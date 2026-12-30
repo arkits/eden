@@ -759,6 +759,9 @@ class Foot {
 	way = 0;
 	readonly to = V();
 	readonly rotation = R();
+	/** How fast `off` is changing, and how the boot is still turned beyond how the clip has it. */
+	readonly drift = V();
+	readonly lag = R();
 }
 
 /** Room for other people's legs, in metres over the ground: what each foot and knee is asked to do, and `had`, what they did. */
@@ -781,7 +784,10 @@ export class Footing {
 	drop = 0;
 	/** The pose may have changed at once: where it did, the feet go with it. */
 	cut = false;
+	/** `Legs.follow` has been placing them. */
+	follows = false;
 	reset() {
+		this.follows = false;
 		this.planted.fill(false);
 		for (const foot of this.feet) {
 			foot.state = "free";
@@ -796,15 +802,18 @@ export class Footing {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const STILL = V();
+const LEVEL = R();
 /** Heights of the ball of the foot, in metres, below which it is on the ground and above which it has left it. */
 const DOWN = 0.035;
 const OFF = 0.085;
 /** How high it is carried through a stride, clear of the grass. */
 const SKIM = 0.062;
+/** How stiffly a foot is drawn to where the clip wants it. */
+const CATCH = 20;
 const ground = (a: THREE.Vector3, b: THREE.Vector3) => Math.hypot(a.x - b.x, a.z - b.z);
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-interface Footprint {
+export interface Footprint {
 	at: THREE.Vector3;
 	rotation: THREE.Quaternion;
 }
@@ -1084,6 +1093,90 @@ export class Legs {
 			leg.point(1, delta).sub(leg.start).sub(toe).multiplyScalar(width);
 			beside?.had.knees[i]?.set(cos * delta.x + sin * delta.z, 0, cos * delta.z - sin * delta.x);
 		}
+	}
+
+	/**
+	 * Take every step just as the clip does, whatever has been done to the rest of the body since. `drawn` is where the
+	 * clip by itself has the boots. Until one stands still they come over from wherever they were. One that is down stays
+	 * on its spot, and is free to turn on the ball of the foot and to lift the heel.
+	 */
+	follow(
+		p: Pose,
+		footing: Footing,
+		drawn: readonly Footprint[],
+		position: THREE.Vector3,
+		heading: number,
+		width: number,
+		dt: number,
+	) {
+		this.read(p);
+		const { toe, delta, facing } = this;
+		const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
+		facing.setFromAxisAngle(UP, heading);
+		for (const [i, leg] of this.sides.entries()) {
+			const foot = footing.feet[i] as Foot;
+			const { at, rotation } = drawn[i] as Footprint;
+			/** From the ankle to the ball of the foot, over the ground. */
+			const ball = (turned: THREE.Quaternion) => {
+				toe.copy(this.soles[i] as THREE.Vector3).applyQuaternion(turned);
+				toe.x *= width;
+				toe.z *= width;
+				return toe;
+			};
+			delta.copy(at).add(ball(rotation));
+			const { off, drift } = foot;
+			if (!footing.follows) {
+				// From where the blend out of the last clip has it, and as fast as it was going.
+				foot.rotation.copy(leg.rotation).premultiply(facing);
+				foot.lag.copy(rotation).invert().premultiply(foot.rotation);
+				const { x, y, z } = leg.end;
+				off.set(position.x + width * (cos * x + sin * z), y, position.z + width * (cos * z - sin * x));
+				off.add(ball(foot.rotation));
+				drift.subVectors(off, foot.mark).setY(0);
+				if (dt > 0) drift.divideScalar(dt).clampLength(0, 12);
+				if (foot.state !== "free" || !dt) drift.set(0, 0, 0);
+				off.sub(delta);
+				// One that is on the grass in both of them has no reason to move.
+				if (foot.state === "down" && delta.y < 0.055) {
+					off.x = foot.mark.x - delta.x;
+					off.z = foot.mark.z - delta.z;
+				} else foot.state = "free";
+				foot.u = 0;
+			} else if (dt > 0) {
+				const pace = ground(delta, foot.clip) / dt;
+				const down = foot.state === "down";
+				foot.state = delta.y < (down ? 0.055 : DOWN) && pace < (down ? 1.6 : 0.8) ? "down" : "free";
+				const left = Math.exp(-13 * dt);
+				if (foot.state === "down") {
+					// One that has just come down stays where it is.
+					if (!down) foot.mark.copy(foot.clip).add(off);
+					off.set(foot.mark.x - delta.x, off.y * left, foot.mark.z - delta.z);
+					drift.set(0, 0, 0);
+					foot.u = 0;
+				} else {
+					// Caught up with the clip on a spring, from the speed the foot has and not all at once.
+					if (!foot.u) drift.addScaledVector(toe.subVectors(delta, foot.clip), -1 / dt);
+					foot.u = 1;
+					const fade = Math.exp(-CATCH * dt);
+					toe.copy(drift).addScaledVector(off, CATCH);
+					off.addScaledVector(toe, dt).multiplyScalar(fade);
+					drift.addScaledVector(toe, -CATCH * dt).multiplyScalar(fade);
+				}
+				foot.lag.slerp(LEVEL, 1 - left);
+			}
+			foot.clip.copy(delta);
+			if (foot.state !== "down") foot.mark.copy(delta).add(foot.off);
+			foot.rotation.copy(rotation).premultiply(foot.lag);
+			toe.set(1, 0, 0).applyQuaternion(foot.rotation);
+			foot.yaw = foot.way = Math.atan2(-toe.z, toe.x);
+			foot.turn = foot.up = 0;
+			delta.add(foot.off).sub(ball(foot.rotation));
+			const [x, z] = [(delta.x - position.x) / width, (delta.z - position.z) / width];
+			foot.to.set(cos * x - sin * z, delta.y, sin * x + cos * z);
+			leg.rotation.copy(foot.rotation).premultiply(this.body.copy(facing).invert());
+			leg.place(p, foot.to);
+		}
+		footing.follows = true;
 	}
 
 	/** Start from where the feet are now, when something else has just been placing them. */

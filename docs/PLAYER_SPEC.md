@@ -128,6 +128,10 @@ keeper, and the feet also to umpires and batters who stand, walk or run between 
   - A foot in the middle of a stride is not down, however low the toe skims. It is carried clear of the grass.
   - At the end of a stride the heel comes up before the knee is straight, so the knee never locks and snaps.
   - The way a boot points is read across it. From heel to toe it flips over as the heel comes up.
+- **Bowlers' steps** (`Legs.follow`). An action is drawn with its own footfalls, so the solver adds no steps here. The boots go
+  exactly where the clip by itself has them, whatever the bowler's own habits do to the hips and trunk. A foot that is down stays
+  put, free to turn on the ball and lift the heel. One in the air catches up with the clip on a spring. `Actor.stridesOver` and
+  `hitStride` adjust the run-up by a few per cent a stride, so everybody takes off from the same point in it (`TAKE_OFF`).
 - **Turning** (`Actor.face`, `faceBy`, `attend`). Nothing in the game sets `heading` a fixed step at a time, which looks
   like a turntable. `face` sets off and stops gently, `faceBy` has them round by a given moment, and `attend` is for a player
   who stands watching something: the head goes first, the body follows only when the neck can't cover it, and a big turn
@@ -234,6 +238,9 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    bat_dejected_drag bat_dejected_smash`. It uses the finished
    `bat_walk` and grips and replaces the baked `bat_dejected`, so run it after `hold.mjs`. It downloads the CMU files it needs.
    `node tools/players/motion/mendfast.mjs` mends two leaps in `bowl_fast`, then `clear.mjs bowl_fast`.
+   `node tools/players/motion/bowlsteps.mjs` gives the six bowling actions proper steps after the release, where the feet used to
+   skate through the follow-through. The frames of each step are listed at the top. It starts from the clips in the commit it
+   names, so it can be run again at any time. Everything up to the release stays as it was.
    After any change to the shirt, `clear.mjs` without a name lists the clips with a hand in the cloth. Clear them by name, but
    leave the batting strokes: it would move the hands, and so the bat, at contact.
    `node tools/players/motion/entrances.mjs` draws the opening pair walking out, then `clear.mjs bat_enter_whirl bat_enter_glove`. It
