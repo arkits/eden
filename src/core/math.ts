@@ -4,6 +4,12 @@ export const smoothstep = (a: number, b: number, v: number) => {
 	const t = clamp((v - a) / (b - a), 0, 1);
 	return t * t * (3 - 2 * t);
 };
+/** From 0 to 1 at an even pace, but for a first and last share `ramp` spent getting going and pulling up. */
+export const paced = (u: number, ramp = 0.18) => {
+	const slow = 2 * ramp * (1 - ramp);
+	if (u < ramp) return u ** 2 / slow;
+	return u > 1 - ramp ? 1 - (1 - u) ** 2 / slow : (u - ramp / 2) / (1 - ramp);
+};
 /** Frame-rate independent exponential approach. */
 export const damp = (a: number, b: number, rate: number, dt: number) => lerp(a, b, 1 - Math.exp(-rate * dt));
 export const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

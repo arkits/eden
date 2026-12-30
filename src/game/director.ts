@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { type AudioDesk, matchTension } from "../audio/audio.ts";
 import { about, type Line, versus } from "../audio/lines.ts";
-import { clamp, damp, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
+import { clamp, damp, paced, Rng, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import { approachSpeed, battingStyle, type RunUp, runUp, timeToRelease } from "../data/styles.ts";
 import { isSpin, type Player, type Sides, STYLE_LABEL, TEAMS, type TeamId } from "../data/teams.ts";
 import { crowdSides, VENUES, type Venue, type VenueId } from "../data/venues.ts";
@@ -1325,12 +1325,14 @@ export class Director {
 					length: lengthName(plan.target.z),
 				}
 			: undefined;
+		/** Metres they drift across as they set off, to come in on that line. */
+		let across = 0;
 		if (deliveryOpts) {
 			// They run in where their usual ball leaves the hand on line. Any other ball leaves from wherever the hand then is,
 			// so that the run-up gives nothing away.
 			const usual = b.drift(s.clip, { ...deliveryOpts, variation: "stock", length: "good", effort: 0.5 });
 			const now = b.drift(s.clip, deliveryOpts);
-			b.group.position.x -= usual.x;
+			across = -usual.x;
 			s.from.x += now.x - usual.x;
 			s.from.y += now.y;
 		}
@@ -1345,8 +1347,6 @@ export class Director {
 				}
 			};
 		}
-		for (const f of s.fielders)
-			if (f.role === "field" && !this.waits(f)) stage.fielder(f.player.id).play("walk", { fade: 0.4 });
 		let t = 0;
 		let released = false;
 		// With nobody playing, some overs begin from the rope behind the bowler.
@@ -1360,15 +1360,19 @@ export class Director {
 				stage.camera.cut(this.playShotCamera(s));
 			}
 			if (b.clip !== s.clip) {
+				const gone = (at: number) => paced(clamp(at / Math.min(1.8, total * 0.6), 0, 1));
+				b.group.position.x += across * (gone(t) - gone(t - gdt));
 				b.group.position.z += approachSpeed(s.runUp, t) * gdt;
 				if (b.group.position.z >= s.clipZ) {
 					b.group.position.z = s.clipZ;
 					b.play(s.clip, { fade: 0.12, speed: rate, lean, delivery: deliveryOpts, next: "bowl_follow_idle" });
 				}
 			} else if (b.time >= release) released = true;
-			for (const f of s.fielders) {
+			for (const [n, f] of s.fielders.entries()) {
 				if (f.role === "bowler") continue;
 				const a = stage.fielder(f.player.id);
+				// Everybody in their own time, not as one.
+				const own = (n * 0.618) % 1;
 				if (f.role === "keeper") {
 					if (t > total - SETTLE.keeper[pace] && a.clip !== "keep_crouch") a.play("keep_crouch", { fade: 0.55 });
 					continue;
@@ -1376,13 +1380,18 @@ export class Director {
 				if (this.waits(f)) {
 					// They wait where they are, and get down as the bowler gathers. Right by the bat, that is sooner.
 					const lead = f.z > STUMPS_Z ? SETTLE.slip : SETTLE.close[pace];
-					if (t > total - lead && a.clip !== "ready") a.play("ready", { fade: 0.4 });
+					if (t > total - lead - own * 0.35 && a.clip !== "ready") a.play("ready", { fade: 0.45 });
 					continue;
 				}
-				const k = clamp(1 - t / (total * 0.92), 0, 1) * (this.alley ? 0.65 : 2.4);
+				const [off, there] = [own * 0.5, total * (0.95 - ((own * 7) % 1) * 0.1)];
+				if (t < off) continue;
+				const u = clamp((t - off) / (there - off), 0, 1);
+				const k = (1 - paced(u)) * (this.alley ? 0.65 : 2.4);
 				const h = a.heading;
 				a.group.position.set(f.x - Math.sin(h) * k, 0, f.z - Math.cos(h) * k);
-				if (k === 0) a.play("ready", { fade: 0.3 });
+				// The last pace takes them down into the crouch.
+				if (u > 0.93) a.play("ready", { fade: 0.45 });
+				else a.play("walk", { fade: 0.4 });
 			}
 			if (total - t < BackingUp.LEAD) s.backing.forward();
 			s.lift.step(total - t, dt);
@@ -2612,7 +2621,7 @@ export class Director {
 				[from, line],
 				[to, line + Math.PI],
 			] as const)
-				a.heading += clamp(wrapAngle(h - a.heading), -6 * dt, 6 * dt);
+				a.face(h, dt, 5);
 		};
 		const release = from.infoOf("toss_under").events.release as number;
 		from.play("toss_under", { fade: 0.25, travel: false, next: "idle" });
@@ -2676,7 +2685,7 @@ export class Director {
 	protected async decide(s: BallScene, a: Appeal, path: Vec3[] = [], impactZ = 0) {
 		const { stage, clock, rng, audio } = this;
 		const ump = stage.umpires.main;
-		s.bowlerActor.play("appeal_turn", { fade: 0.16, focus: ump.headPosition() });
+		s.bowlerActor.play("appeal_turn", { fade: 0.16, focus: ump.headPosition(), coast: true });
 		await this.appeal(s, a.kind === "behind");
 		stage.camera.cut(this.closeUp(s.bowlerActor, { span: 2.1, angle: 0.3, drop: 0.4, heading: Math.PI }));
 		await clock.wait(1.3);

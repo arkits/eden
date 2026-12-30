@@ -1,4 +1,4 @@
-import { clamp, damp, wrapAngle } from "../core/math.ts";
+import { clamp, damp } from "../core/math.ts";
 import type { Actor } from "../render/players.ts";
 import type { Sample } from "../sim/ballistics.ts";
 import { CREASE_Z, STUMPS_Z } from "../sim/ballistics.ts";
@@ -110,13 +110,14 @@ export class Official {
 		}
 		// Round to the wicket over the last stride.
 		const to = d > 0.7 ? Math.atan2(dx, dz) : Math.atan2(-p.x, -STUMPS_Z - p.z);
-		actor.heading += clamp(wrapAngle(to - actor.heading), -6 * dt, 6 * dt);
+		actor.face(to, dt, 5);
 		actor.locomote(this.pace, "ump_idle");
 	}
 	/** The ball is dead. */
 	settle() {
-		if (/^(jog|sprint)$/.test(this.actor.clip)) this.actor.play("run_stop", { fade: 0.18, next: "ump_idle" });
-		else if (this.actor.clip === "walk") this.actor.play("ump_idle", { fade: 0.4 });
+		if (/^(jog|sprint)$/.test(this.actor.clip))
+			this.actor.play("run_stop", { fade: 0.18, next: "ump_idle", coast: true });
+		else if (this.actor.clip === "walk") this.actor.play("ump_idle", { fade: 0.4, coast: true });
 	}
 }
 

@@ -80,7 +80,7 @@ export function runUp(p: Player): RunUp {
 		: { length: r(13, 15.5) + quick, speed: r(5, 5.4) + quick * 0.4, build: r(1, 1.4) };
 	return { ...approach, rate: r(0.94, 1.06), lean: r(-0.05, 0.08), veer: spin ? 0.1 : 0.24, ...RUN_UPS[p.id] };
 }
-/** Speed `t` seconds after setting off: off the mark at half pace, up to full speed inside a second or so. */
-export const approachSpeed = (a: RunUp, t: number) => a.speed * Math.min(1, 0.5 + t / a.build / 2);
+/** Speed `t` seconds after setting off: a first step, then hard at it, and up to full speed inside a second or so. */
+export const approachSpeed = (a: RunUp, t: number) => a.speed * (1 - 0.88 * Math.max(0, 1 - t / a.build) ** 2.52);
 /** Seconds from setting off to letting go, with the release at `release` in the bowling clip. */
 export const timeToRelease = (a: RunUp, release: number) => a.length / a.speed + a.build / 4 + release / a.rate;

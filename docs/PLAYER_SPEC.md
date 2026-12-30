@@ -117,12 +117,24 @@ Replays store the state of every shape. The farthest level of detail has only th
 ## Mended every frame
 
 A clip can't know how fast its player is going, who is standing next to them or where the ball will arrive. `Actor.settle` in
-`src/render/players.ts` answers for that after the clip is sampled, in this order. It applies to fielders and the keeper.
+`src/render/players.ts` answers for that after the clip is sampled, in this order. It applies to fielders and the
+keeper, and the feet also to umpires and batters who stand, walk or run between the wickets.
 
 - **Feet** (`Legs.tread` in `src/render/motion.ts`). A planted foot stays on its spot of turf whatever the body does. Once the
   body has left it behind, the foot lifts and steps to where it is needed next. On the run, a clip made for standing still, such
   as a catch, gets running legs beneath it until the player has stopped. So no clip can slide a player along, new ones
   included. Dives, slides and rolls are left out: there the body does slide.
+  - Turning on the spot, the foot on the inside goes first and lands ahead of the body, turned to where the body will be.
+  - A foot in the middle of a stride is not down, however low the toe skims. It is carried clear of the grass.
+  - At the end of a stride the heel comes up before the knee is straight, so the knee never locks and snaps.
+  - The way a boot points is read across it. From heel to toe it flips over as the heel comes up.
+- **Turning** (`Actor.face`, `faceBy`, `attend`). Nothing in the game sets `heading` a fixed step at a time, which looks
+  like a turntable. `face` sets off and stops gently, `faceBy` has them round by a given moment, and `attend` is for a player
+  who stands watching something: the head goes first, the body follows only when the neck can't cover it, and a big turn
+  plays `turn_left` or `turn_right`. An unfinished turn finishes itself. The shoulders lead the hips round.
+- **Setting off and stopping**. `play(clip, { coast: true })` lets a player nobody else is moving lose what pace they have over a
+  step or two. `Follower` springs a runner on to the simulated line from the pace they are at. No two players stand about,
+  or walk in with the bowler, on the same beat.
 - **Bodies** (`src/render/solids.ts`, `Arms.clear`, `Actor.collide`). Each player has oval tubes for the trunk, legs and arms,
   measured from the shirt and trouser meshes. Any part of an arm inside a tube, their own or that of someone within reach, is
   turned out of it at the shoulder and elbow, at no more than 3.6 rad/s. `Stage` fills in `Actor.near`. When the shirt or trousers
@@ -207,6 +219,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    `clear.mjs keep_crouch keep_take keep_leg_L keep_leg_R`.
    `node tools/players/motion/ground.mjs` draws the clips under "Ground fielding and throws from film", then
    `clear.mjs throw_over throw_turn throw_under toss_under pickup_still slide_stop pickup_run`.
+   `node tools/players/motion/untwist.mjs` takes the flips out of the arms in the throws, catches and dives, where an arm spun half
+   round its own length in one frame. It starts from the clips in the commit it names. Then run `clear.mjs` on the clips it lists.
    `node tools/players/motion/gathers.mjs` draws the clips under "From the pick-up to the throw", then `clear.mjs` on all of
    them (`gather_*`). They start and end in other clips, so this comes last, and again after any change to those.
    `node tools/players/motion/hold.mjs` turns the bat round in the clips under "Holding the bat between balls", then

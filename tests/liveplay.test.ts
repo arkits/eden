@@ -50,7 +50,10 @@ class Puppet {
 			point: new THREE.Vector3(...(grabPoint ?? touchPoint ?? [0, 0.6, 1])),
 		};
 	}
+	private readonly was = new THREE.Vector3();
 	step(dt: number) {
+		this.velocity.subVectors(this.group.position, this.was).divideScalar(dt).clampLength(0, 8);
+		this.was.copy(this.group.position);
 		this.time += dt;
 		const info = this.infoOf(this.clip);
 		if (!info.loop && this.time >= info.duration) this.done = true;
@@ -73,6 +76,19 @@ class Puppet {
 	retreated = false;
 	pivot() {}
 	reface() {}
+	readonly velocity = new THREE.Vector3();
+	spin = 0;
+	face(to: number, dt: number, rate = 8) {
+		const by = Math.atan2(Math.sin(to - this.heading), Math.cos(to - this.heading));
+		this.heading += Math.max(-rate * dt, Math.min(rate * dt, by));
+	}
+	faceBy(to: number, left: number, dt: number) {
+		this.heading +=
+			Math.atan2(Math.sin(to - this.heading), Math.cos(to - this.heading)) * Math.min(1, dt / Math.max(left, dt));
+	}
+	attend(to: number, dt: number) {
+		this.face(to, dt);
+	}
 	carryOn() {}
 	locomote(speed: number) {
 		this.play(speed > 3 ? "sprint" : speed > 0.6 ? "jog" : "ready");

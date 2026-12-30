@@ -16,7 +16,7 @@ import { overlap as inEach, makeRoom } from "../src/render/berth.ts";
 import { type BowlingDeliveryOptions, bowlingClip } from "../src/render/bowling.ts";
 import { BUILDS, bodySculpt, fitShirt, liftSleeves, sculpt } from "../src/render/build.ts";
 import { longSleeves, necktie } from "../src/render/dress.ts";
-import { Arms, type ClipInfo, Legs, Motion, rigOf, rootAt } from "../src/render/motion.ts";
+import { Arms, type ClipInfo, Legs, Motion, Pose, rigOf, rootAt } from "../src/render/motion.ts";
 import { FLESH, Muscles, SHAPES } from "../src/render/muscle.ts";
 import { NeuralMotion } from "../src/render/neural.ts";
 import { personalityOf } from "../src/render/personality.ts";
@@ -4668,4 +4668,197 @@ it("makes room at once after a cut, and goes back without a jerk or a slide", ()
 	}
 	expect(a.berth.aside.length()).toBeLessThan(0.01);
 	expect(Math.max(...Object.values(worst))).toBeLessThan(0.1);
+});
+
+it("never spins an arm round its own length in one frame of a clip", () => {
+	const pose = new Pose(names.length);
+	const flips: string[] = [];
+	for (const [clip, motion] of kit.motions) {
+		if (clip.includes("__") || !info[clip]) continue;
+		for (const bone of ["upperarm_L", "upperarm_R", "forearm_L", "forearm_R", "hand_L", "hand_R"]) {
+			const was = new THREE.Quaternion();
+			const now = new THREE.Quaternion();
+			const rates: number[] = [];
+			for (let i = 0; i / 30 < info[clip].duration; i++) {
+				motion.sample(i / 30, pose);
+				now.fromArray(pose.q, names.indexOf(bone) * 4);
+				if (i) rates.push(now.angleTo(was) * 30);
+				was.copy(now);
+			}
+			// Half a turn and more in a thirtieth of a second. The throws did 2.8 radians of it.
+			for (const [i, r] of rates.entries())
+				if (r > 55) flips.push(`${clip} ${bone} ${(i / 30).toFixed(2)}: ${r.toFixed(0)}`);
+		}
+	}
+	expect(flips).toEqual([]);
+});
+
+it.each(["fielder", "umpire"] as const)("turns a %s about in steps, setting off and stopping gently", (costume) => {
+	const a = actor(costume, players[4]);
+	a.play(costume === "umpire" ? "ump_idle" : "ready", { fade: 0 });
+	a.place(0, 0, 0);
+	for (let i = 0; i < 20; i++) a.update(1 / 60);
+	const lifts = [0, 0];
+	const up = [false, false];
+	let [was, rate, peak, jerk] = [0, 0, 0, 0];
+	for (let i = 0; i < 150; i++) {
+		a.face(Math.PI, 1 / 60, 8);
+		const now = (a.heading - was) * 60;
+		jerk = Math.max(jerk, Math.abs(now - rate));
+		peak = Math.max(peak, Math.abs(now));
+		[was, rate] = [a.heading, now];
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		for (const [k, s] of ["L", "R"].entries()) {
+			const { y } = a.bones[names.indexOf(`foot_${s}`)].getWorldPosition(new THREE.Vector3());
+			if (y > 0.14 && !up[k]) lifts[k]++;
+			up[k] = y > 0.14 || (up[k] && y > 0.125);
+		}
+	}
+	expect(Math.abs(Math.abs(a.heading) - Math.PI)).toBeLessThan(0.05);
+	// It used to go from nothing to full speed at once, and to stop the same way.
+	expect(jerk).toBeLessThan(1.6);
+	expect(peak).toBeLessThan(8.1);
+	expect(Math.min(...lifts)).toBeGreaterThanOrEqual(1);
+	expect(lifts[0] + lifts[1]).toBeGreaterThanOrEqual(3);
+});
+
+it.each([
+	["fielder", "walk", 1.4],
+	["fielder", "jog", 5],
+	["fielder", "sprint", 7.8],
+	["batter", "bat_walk", 1.6],
+	["batter", "bat_run", 6.6],
+] as const)("runs a %s through %s without a knee locking or a boot flipping", (costume, clip, speed) => {
+	const a = actor(costume, players[4]);
+	a.play(clip, { fade: 0 });
+	const bones = ["shin_L", "shin_R", "foot_L", "foot_R"].map((n) => a.bones[names.indexOf(n)]);
+	const was = bones.map((b) => b.quaternion.clone());
+	const rate = bones.map(() => 0);
+	let worst = 0;
+	for (let i = 0; i < 180; i++) {
+		a.group.position.z += speed / 60;
+		a.update(1 / 60);
+		for (const [k, b] of bones.entries()) {
+			const now = b.quaternion.angleTo(was[k]) * 60;
+			if (i > 40) worst = Math.max(worst, Math.abs(now - rate[k]));
+			rate[k] = now;
+			was[k].copy(b.quaternion);
+		}
+	}
+	// Up to 160 when the boots were read from heel to toe, and 44 with the knees locking straight.
+	expect(worst).toBeLessThan(36);
+});
+
+it("starts no two players on the same moment of standing about", () => {
+	const times = players.map((p) => {
+		const a = actor("fielder", p);
+		a.play("ready", { fade: 0 });
+		for (let i = 0; i < 30; i++) a.update(1 / 60);
+		return a.time;
+	});
+	times.sort((x, y) => x - y);
+	const together = times.filter((t, i) => i > 0 && t - times[i - 1] < 0.005).length;
+	expect(together).toBeLessThanOrEqual(1);
+});
+
+it("moves fielders through a ball in play without stopping dead for a frame or snapping round", {
+	timeout: 60_000,
+}, () => {
+	const rng = new Rng(21);
+	const stalls: string[] = [];
+	const snaps: string[] = [];
+	for (let k = 0; k < 14; k++) {
+		const way = rng.range(0, Math.PI * 2);
+		const pace = rng.range(6, 28);
+		const seen = new Map<string, { x: number; z: number; h: number; v: number[]; w: number }>();
+		fielding(
+			[Math.sin(way) * pace, rng.range(-1, 18), Math.cos(way) * pace],
+			players,
+			(_play, _a, cast) => {
+				for (const [id, a] of cast) {
+					const { x, z } = a.group.position;
+					const s = seen.get(id);
+					if (!s) {
+						seen.set(id, { x, z, h: a.heading, v: [], w: 0 });
+						continue;
+					}
+					const by = Math.atan2(Math.sin(a.heading - s.h), Math.cos(a.heading - s.h)) * 60;
+					if (Math.abs(by - s.w) > 3) snaps.push(`${k} ${id} ${a.clip} ${s.w.toFixed(1)} to ${by.toFixed(1)}`);
+					s.v = [...s.v, Math.hypot(x - s.x, z - s.z) * 60].slice(-3);
+					const [p, q, r] = s.v;
+					if (r !== undefined && Math.min(p, r) - q > 1.5)
+						stalls.push(`${k} ${id} ${a.clip} ${s.v.map((v) => v.toFixed(1))}`);
+					Object.assign(s, { x, z, h: a.heading, w: by });
+				}
+				return false;
+			},
+			{ seed: 300 + k, field: k % 2 ? "defend" : "attack", autoRun: -0.3 },
+		);
+	}
+	expect(stalls).toEqual([]);
+	expect(snaps).toEqual([]);
+});
+
+it("brings the bottom hand back to the bat, rather than having it there at once", () => {
+	const a = actor("batter", players[0]);
+	a.play("bat_walk", { fade: 0 });
+	const hand = a.bones[names.indexOf(a.lefty ? "hand_L" : "hand_R")];
+	const at = new THREE.Vector3();
+	const was = new THREE.Vector3();
+	let fastest = 0;
+	for (let i = 0; i < 90; i++) {
+		if (i === 30) a.play("bat_stance", { fade: 0.3 });
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		hand.getWorldPosition(at);
+		if (i > 28) fastest = Math.max(fastest, at.distanceTo(was) * 60);
+		was.copy(at);
+	}
+	expect(fastest).toBeLessThan(5);
+});
+
+it("sets off walking from standing without a knee going backwards", () => {
+	for (const from of ["idle", "idle_2", "ready"])
+		for (const p of players.slice(0, 6)) {
+			const a = actor("fielder", p);
+			a.play(from, { fade: 0 });
+			for (let i = 0; i < 40; i++) a.update(1 / 60);
+			const shins = ["shin_L", "shin_R"].map((n) => a.bones[names.indexOf(n)]);
+			const was = shins.map((b) => b.quaternion.clone());
+			let worst = 0;
+			for (let i = 0; i < 40; i++) {
+				a.group.position.z += Math.min(1.4, i * 0.03) / 60;
+				a.play("walk", { fade: 0.4 });
+				a.update(1 / 60);
+				for (const [k, b] of shins.entries()) {
+					worst = Math.max(worst, b.quaternion.angleTo(was[k]) * 60);
+					was[k].copy(b.quaternion);
+				}
+			}
+			// It flipped through 1.3 radians in one frame.
+			expect(worst, `${from} ${p.id}`).toBeLessThan(25);
+		}
+});
+
+it("stops a fielder who had just picked the ball up on the run when it goes dead", () => {
+	const a = actor("fielder", players[3]);
+	a.play("pickup_run", { fade: 0, travel: false });
+	for (let i = 0; i < 70; i++) {
+		a.group.position.z += 5 / 60;
+		a.update(1 / 60);
+	}
+	a.carryOn("run_stop");
+	let speed = 5;
+	let brake = 0;
+	for (let i = 0; i < 150; i++) {
+		const z = a.group.position.z;
+		a.update(1 / 60);
+		const now = (a.group.position.z - z) * 60;
+		brake = Math.max(brake, speed - now);
+		speed = now;
+	}
+	expect(speed).toBeLessThan(0.1);
+	expect(brake).toBeLessThan(1.5);
+	expect(a.clip).toBe("idle");
 });

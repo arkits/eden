@@ -1901,6 +1901,8 @@ export class Actor {
 	readonly berth = new Berth();
 	/** How ready they are to go out of somebody's way. */
 	get yields() {
+		// Batters and umpires hold their line. The fielders go round them.
+		if (this.costume === "umpire" || this.costume === "batter") return 0;
 		if (!this.afoot || HOISTED.test(this.clip)) return 0;
 		// Their feet have somewhere to be, or their hands are at the stumps.
 		return this.steps || this.clip === "keep_stump" ? 0.1 : 1;

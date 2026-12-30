@@ -13,6 +13,8 @@ const BRUSH = 0.012;
 const AHEAD = 0.55;
 /** The same for heads, which have less far to go. */
 const SOON = 0.15;
+/** Metres to spare when somebody runs past. */
+const SWING = 0.03;
 /** Metres a head goes to the side before the whole body has to. */
 const LEAN = 0.075;
 
@@ -181,7 +183,9 @@ export function makeRoom(cast: readonly Body[], dt: number) {
 						const when = pace > 0.5 ? -last.dot(rel) / pace : 0;
 						if (when > 0 && when < AHEAD) {
 							last.copy(base).addScaledVector(rel, when);
-							deep = overlap(a.solids, o.solids, push, false, last) - BRUSH;
+							deep = overlap(a.solids, o.solids, push, false, last);
+							// Arms and legs swing on the way there, so a bit more than it looks like now.
+							deep += Math.min(deep, SWING) - BRUSH;
 							// To the side, that is. Neither stops for it.
 							rel.divideScalar(Math.sqrt(pace));
 							push.addScaledVector(rel, -push.dot(rel));

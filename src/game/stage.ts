@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { clamp, damp, wrapAngle } from "../core/math.ts";
 import { type Player, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import type { TimeOfDay, VenueId } from "../data/venues.ts";
 import { Arena } from "../physics/arena.ts";
@@ -557,24 +556,53 @@ export class Stage {
 /** Ease an actor towards a simulated position without teleporting. */
 export class Follower {
 	readonly actor: Actor;
-	private ox = 0;
-	private oz = 0;
+	/** How far the drawn actor is from the simulated one on the ground, how fast that is closing, and where the latter was. */
+	private readonly off = { x: 0, z: 0 };
+	private readonly rate = { x: 0, z: 0 };
+	private readonly was = { x: 0, z: 0 };
+	private fresh = true;
 	constructor(actor: Actor) {
 		this.actor = actor;
 	}
 	/** Remember how far the drawn actor is from where the simulation has it. */
 	resync(x: number, z: number) {
-		this.ox = this.actor.group.position.x - x;
-		this.oz = this.actor.group.position.z - z;
+		this.off.x = this.actor.group.position.x - x;
+		this.off.z = this.actor.group.position.z - z;
+		Object.assign(this.was, { x, z });
+		this.fresh = true;
 	}
 	/** `bias` is how far off the simulated Z to settle. */
 	follow(x: number, z: number, heading: number, dt: number, rate = 5, turn = 11, bias = 0) {
-		this.ox = damp(this.ox, 0, rate, dt);
-		this.oz = damp(this.oz, bias, rate, dt);
-		this.actor.group.position.set(x + this.ox, 0, z + this.oz);
-		const by = wrapAngle(heading - this.actor.heading);
-		this.actor.pivot(by);
-		const pace = this.actor.clip.startsWith("turn_") ? Math.min(turn, 4.2) : turn;
-		this.actor.heading += clamp(by, -pace * dt, pace * dt);
+		if (dt > 0) {
+			const { off, rate: v, was } = this;
+			// They set off from the pace they are at, not the one they should have.
+			if (this.fresh) {
+				if (x === was.x && z === was.z) {
+					// No telling yet how fast that is.
+					off.x += this.actor.velocity.x * dt;
+					off.z += this.actor.velocity.z * dt;
+					this.actor.group.position.set(x + off.x, 0, z + off.z);
+					return this.actor.face(heading, dt, turn);
+				}
+				v.x = this.actor.velocity.x - (x - was.x) / dt;
+				v.z = this.actor.velocity.z - (z - was.z) / dt;
+				this.fresh = false;
+			}
+			// A critically damped spring, stepped exactly.
+			const w = 2 * rate;
+			const left = Math.exp(-w * dt);
+			for (const [k, to] of [
+				["x", 0],
+				["z", bias],
+			] as const) {
+				const gap = off[k] - to;
+				const push = (v[k] + w * gap) * dt;
+				off[k] = to + (gap + push) * left;
+				v[k] = (v[k] - w * push) * left;
+			}
+			Object.assign(was, { x, z });
+		}
+		this.actor.group.position.set(x + this.off.x, 0, z + this.off.z);
+		this.actor.face(heading, dt, turn);
 	}
 }

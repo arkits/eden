@@ -672,11 +672,14 @@ class Chain {
 			// A straight leg gives no hint which way it folds, or the wrong one. A knee only ever goes forwards.
 			const { front } = this;
 			front.set(0, 0, 1).applyQuaternion(this.a);
-			front.addScaledVector(axis, -front.dot(axis)).normalize();
+			front.addScaledVector(axis, -front.dot(axis));
+			// With the leg straight out in front, forwards is no way for a knee to go.
+			const sure = smoothstep(0.35, 0.65, front.length());
+			front.normalize();
 			const ahead = bend.dot(front);
 			// Unless the hip is turned so far that it goes out to the side.
 			const aside = Math.sqrt(Math.max(0, bend.lengthSq() - ahead * ahead));
-			bend.addScaledVector(front, Math.max(0, 0.03 - ahead) * (1 - smoothstep(0.05, 0.12, aside)));
+			bend.addScaledVector(front, Math.max(0, 0.03 - ahead) * (1 - smoothstep(0.05, 0.12, aside)) * sure);
 		}
 		if (bend.lengthSq() < 1e-9) return;
 		r.setFromUnitVectors(axis, v.normalize());

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { clamp, damp, dist2d, type Rng, wrapAngle } from "../core/math.ts";
+import { clamp, damp, dist2d, type Rng, smoothstep, wrapAngle } from "../core/math.ts";
 import { rootAt } from "../render/motion.ts";
 import type { Actor, PlayOptions } from "../render/players.ts";
 import { STUMPS_Z } from "../sim/ballistics.ts";
@@ -81,13 +81,13 @@ export class Walker {
 		if (this.there && d > 1.2) this.there = false;
 		if (this.there) {
 			if (GAIT.test(actor.clip)) actor.locomote(0, "idle");
-			this.turn(to.heading, dt, 6);
+			actor.face(to.heading, dt, 5);
 			return true;
 		}
 		// Slow down in time to stop on it.
-		this.pace = damp(this.pace, Math.min(this.top, Math.sqrt(5 * d) + 0.25), 7, dt);
+		this.pace = Math.min(this.pace + 6 * dt, this.top, Math.sqrt(4.4 * d) + 0.1);
 		const step = this.pace * dt;
-		if (d < Math.max(0.06, step)) {
+		if (d < Math.max(0.006, step)) {
 			p.set(to.x, 0, to.z);
 			this.there = true;
 			this.pace = 0;
@@ -111,18 +111,15 @@ export class Walker {
 			const [ox, oz] = [p.x - x, p.z - z];
 			const gap = Math.hypot(ox, oz);
 			if (gap > clear || gap < 0.01) continue;
-			const out = Math.min(clear - gap, 3 * dt) / gap;
+			const out = Math.min(clear - gap, (0.15 + 0.8 * this.pace) * dt) / gap;
 			p.x += ox * out;
 			p.z += oz * out;
 		}
-		this.turn(d < 0.5 ? to.heading : Math.atan2(dx, dz), dt, 7);
+		actor.face(d < 0.5 ? to.heading : Math.atan2(dx, dz), dt, 7);
 		if (this.gait && this.pace > 3.4) actor.play(this.gait, { fade: 0.2 });
-		else actor.locomote(this.pace, "idle");
+		// Still walking over the last few centimetres, or keeping up with a spot that moves slowly.
+		else actor.locomote(Math.max(this.pace, 0.4), "idle");
 		return false;
-	}
-	turn(to: number, dt: number, rate: number) {
-		const { actor } = this;
-		actor.heading += clamp(wrapAngle(to - actor.heading), -rate * dt, rate * dt);
 	}
 }
 
@@ -133,6 +130,7 @@ export class Greeting {
 	done = false;
 	/** Clip time, once they have begun, and where each of them started. */
 	private t?: number;
+	private began = 0;
 	private from: [Spot, Spot] = [NOWHERE, NOWHERE];
 	private readonly clip: string;
 	private readonly hostClip: string;
@@ -179,8 +177,9 @@ export class Greeting {
 		}
 		this.t += dt;
 		// Whatever is left of the turn and of the last step is gone by the time they touch.
-		const left = touchOf(host, clip) - 0.1 - this.t;
-		this.stand(left > 0 ? Math.min(1, dt / left) : 1);
+		const met = touchOf(host, clip) - 0.1;
+		const ahead = (t: number) => 1 - smoothstep(this.began, met, t);
+		this.stand(this.t < met ? 1 - ahead(this.t) / Math.max(1e-6, ahead(this.t - dt)) : 1);
 		if (this.t > host.infoOf(clip).duration - 0.3) {
 			this.done = true;
 			guest.actor.meets = undefined;
@@ -197,7 +196,7 @@ export class Greeting {
 	}
 	private begin(at: Spot, fade: number, from = OPEN) {
 		const { host, guest, clip } = this;
-		this.t = from;
+		this.t = this.began = from;
 		this.from = [{ ...at }, standWith(host, guest.actor, clip, at)];
 		guest.actor.play(clip, { from, fade, travel: false, next: "clap" });
 		if (!this.beside) host.play(this.hostClip, { from, fade, travel: false, next: "idle" });
@@ -494,7 +493,7 @@ export class Rejoicing {
 				const at = spot();
 				const there = host.there || host.go(at, dt, this.near(host.actor, greeting.guest.actor));
 				const { x, z } = there ? host.actor.group.position : at;
-				if (there && !greeting.on) host.turn(at.heading, dt, 5);
+				if (there && !greeting.on) host.actor.face(at.heading, dt, 5);
 				greeting.step(
 					{ x, z, heading: at.heading },
 					there && this.open(greeting),
@@ -525,8 +524,7 @@ export class Rejoicing {
 		this.up += dt;
 		const moving = !this.down && this.up > 0.25 && this.up < run;
 		this.pace = damp(this.pace, moving ? top : 0, moving ? 4 : 5, dt);
-		if (!this.down && !this.fans.some(({ greeting }) => greeting.on || greeting.done))
-			hero.heading += clamp(wrapAngle(this.away - hero.heading), -5 * dt, 5 * dt);
+		if (!this.down && !this.fans.some(({ greeting }) => greeting.on || greeting.done)) hero.face(this.away, dt, 5);
 		if (moving) hero.play(gait, { fade: 0.22 });
 		else if (this.up > 0.25 && this.pace < Math.max(0.6, top * 0.4)) {
 			if (!this.still && !this.down) hero.play(clip, { fade: 0.25, travel: clip === "kneel_roar", next: "idle" });
@@ -606,7 +604,7 @@ export class Trudge {
 		const far = this.covers((dt * this.pace) / top);
 		const p = gone.group.position;
 		const way = p.x * Math.sin(to) > this.wall ? (p.z < 0 ? Math.PI : 0) : to;
-		gone.heading += clamp(wrapAngle(way - gone.heading), -2.6 * dt, 2.6 * dt);
+		gone.face(way, dt, 2.6);
 		p.x += Math.sin(gone.heading) * far;
 		p.z += Math.cos(gone.heading) * far;
 		return false;

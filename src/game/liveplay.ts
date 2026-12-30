@@ -20,6 +20,8 @@ interface Act {
 	/** Carry unspent approach speed into a landing. */
 	carry: THREE.Vector3;
 	landed?: number;
+	/** The frame on which it will be in the hands, as far as anyone can tell. */
+	due?: number;
 	/** The ball got away, or they knocked it back in from the rope. */
 	spilled?: Spill | "parry";
 	/** Play time at which the hands meet the ball. */
@@ -105,6 +107,8 @@ const PROUD: Record<string, { clip: string; at: number; from?: number; turn?: nu
 };
 /** Fielders whose place is within this many metres of the striker's stumps go for a low one on reflex. */
 const CLOSE = 18;
+/** Metres to their place that fielders cover backwards, rather than turn their back on the ball. */
+const HOMEWARD = 6.5;
 /** Metres from the bat within which there is no time to do anything about a hard hit. */
 export const CLOSE_IN = 8;
 /** What joins a pick-up to a throw, and the seconds after the ball is in the hand at which it takes over. */
@@ -205,7 +209,7 @@ export class BackingUp {
 		// Round in a small arc, away from the pitch.
 		let by = wrapAngle(Math.PI - actor.heading);
 		if (Math.abs(by) > 3) by = Math.sign(actor.group.position.x) * Math.abs(by);
-		actor.heading += clamp(by, -3.2 * dt, 3.2 * dt);
+		actor.face(Math.abs(by) > 2 ? actor.heading + Math.sign(by) * 1.5 : Math.PI, dt, 3.2);
 		actor.play("bat_walk", { fade: 0.3 });
 		this.step(Math.abs(by) > 0.5 ? 0.8 : 1.3, dt);
 	}
@@ -466,7 +470,7 @@ export class LivePlay {
 		return close && act === "dive" && height < 0.8 && f.speed <= 2.7;
 	}
 
-	private begin(s: State) {
+	private begin(s: State, dt: number) {
 		const { play } = this;
 		const { f, actor } = s;
 		const plan = f.plan as NonNullable<Fielder["plan"]>;
@@ -580,6 +584,14 @@ export class LivePlay {
 			mindRope(this.play.rope.gap, carry, to, (room) => room * brake(clip));
 			v1.add(carry);
 		}
+		// Short of the ball by less than a run at this pace covers, they ease into it, and do not stop and set off again.
+		const own = v1.length();
+		if (running && own > 0.5) {
+			const mean = to.distanceTo(pos) / T;
+			const most = clamp((1.5 * mean - v0.length() / 4) / 0.85, 0.5, own);
+			carry.copy(v1).multiplyScalar(most / own - 1);
+			v1.add(carry);
+		}
 		s.act = {
 			clip,
 			grab,
@@ -592,7 +604,8 @@ export class LivePlay {
 			to,
 			root,
 			heading,
-			began: play.t,
+			// This frame's step is still to come: without it they would hang in the air for one.
+			began: play.t - dt,
 			point,
 		};
 		s.planned = plan.at;
@@ -623,7 +636,10 @@ export class LivePlay {
 			f.led = !(actor.done || actor.clip === "bowl_follow_idle" || f.plan);
 			if (!f.led) {
 				s.busy = false;
-				[f.vx, f.vz] = [Math.sin(actor.heading) * 1.5, Math.cos(actor.heading) * 1.5];
+				// At the pace the clip left them with.
+				const v = actor.velocity.clone().setY(0).clampLength(0, 4);
+				[f.vx, f.vz, f.speed] = [v.x, v.z, v.length()];
+				pos.addScaledVector(v, dt);
 			}
 			f.x = pos.x;
 			f.z = pos.z;
@@ -639,24 +655,32 @@ export class LivePlay {
 					: f.plan.act === "dive" || f.plan.act === "ropeDive" || this.leaps(s)
 						? 0.57
 						: clamp(2.05 / Math.max(f.speed, 1), 0.33, 0.51);
-			if (f.plan.at - play.t <= lead) this.begin(s);
+			if (f.plan.at - play.t <= lead) this.begin(s, dt);
 		}
 		const act = s.act;
 		if (act) {
 			const was = pos.clone();
-			this.turn(actor, act.heading, dt, 8);
+			// Round by the time the hands are, and before they leave the ground for it.
+			actor.faceBy(act.heading, act.at - play.t + dt - (DOWN.test(act.clip) ? 0.14 : 0), dt);
 			if (actor.clip === act.clip) {
+				// The hands meet the ball on a frame, so that is when to be there. A few hundredths late, they would stop and wait.
 				if (play.t >= act.at) act.landed ??= play.t;
+				else if (dt > 0) {
+					// Added up the way the play does it, or the two may differ by a frame.
+					act.due = play.t;
+					while (act.due < act.at) act.due += dt;
+				}
 				if (!act.splashed && act.landed !== undefined && DOWN.test(act.clip)) {
 					act.splashed = true;
 					this.stage.fx?.turfImpact(pos, act.heading, act.v0.length() + 2.8, this.dew, this.stage.venue);
 				}
-				const elapsed = play.t - (act.landed ?? act.at);
+				const due = act.due ?? act.at;
+				const elapsed = play.t - (act.landed ?? due);
 				const rate = elapsed > 0 ? Math.max(act.rate, 0.85) : act.rate;
 				const time = clamp(act.grab + elapsed * rate, 0, actor.infoOf(act.clip).duration);
 				actor.sync(time);
 				if (elapsed < 0) {
-					hermite(pos, act.from, act.v0, act.to, act.v1, act.at - act.began, play.t - act.began);
+					hermite(pos, act.from, act.v0, act.to, act.v1, due - act.began, play.t - act.began);
 				} else {
 					const m = rootAt(actor.infoOf(act.clip), time);
 					if (actor.lefty) m.x *= -1;
@@ -748,7 +772,7 @@ export class LivePlay {
 			f.heading = s.aim as number;
 			// Round on the back foot, then over the front one, wherever the pick-up was still taking them.
 			if (s.spin) actor.heading = wrapAngle(s.spin.from + s.spin.by * smoothstep(0, ROUND, actor.time));
-			else this.turn(actor, f.heading, dt, 7);
+			else actor.face(f.heading, dt, 7);
 			const info = actor.infoOf(actor.clip);
 			const at = rootAt(info, actor.time).setY(0).multiplyScalar(actor.width);
 			if (actor.lefty) at.x *= -1;
@@ -763,18 +787,21 @@ export class LivePlay {
 		}
 		pos.set(f.x, 0, f.z);
 		if (actor.clip === "keep_stump") {
-			this.turn(actor, f.heading, dt, 7);
+			actor.face(f.heading, dt, 7);
 			return;
 		}
 		if (s.throwing) {
 			f.heading = s.aim as number;
-			this.turn(actor, f.heading, dt, 7);
+			actor.face(f.heading, dt, 7);
 			if (actor.done) s.throwing = false;
 			return;
 		}
 		if (this.backAway(s, dt)) return;
-		if (f.speed < 0.6) actor.pivot(wrapAngle(f.heading - actor.heading));
-		this.turn(actor, f.heading, dt, actor.clip.startsWith("turn_") ? 4.2 : 9);
+		// They look up at a ball going over them, and only turn once it is by.
+		const { p } = play.ball;
+		const over = !f.plan && p.y > 3 && dist2d(f, p) < p.y * 0.45;
+		if (f.speed < 0.6) actor.attend(over ? actor.heading : f.heading, dt, !!f.plan);
+		else actor.face(f.heading, dt, 8.5);
 		if (s.shock !== undefined) {
 			s.shock.delay -= dt;
 			if (f.plan) s.shock = undefined;
@@ -793,25 +820,31 @@ export class LivePlay {
 		actor.locomote(f.speed, this.inHand === s ? "idle" : "ready", chasing);
 	}
 
-	/** Drifting back under a high ball, nobody turns away from it. Says whether they are doing that. */
+	/**
+	 * Nobody turns away from the ball to drift back under a high one, or for the few metres to their place: a bowler
+	 * returning to the stumps backs up to them. Says whether they are doing that.
+	 */
 	private backAway(s: State, dt: number) {
 		const { f, actor } = s;
 		const { ball, t } = this.play;
 		const [dx, dz] = [ball.p.x - f.x, ball.p.z - f.z];
 		const d = Math.hypot(dx, dz);
 		const catching = !!f.plan && /^catch/.test(f.plan.act) && ball.p.y > 2.5;
+		const home = !f.plan && this.inHand !== s && f.goal && f.goal.at === undefined && dist2d(f, f.goal) < HOMEWARD;
 		// Once they have begun it takes more to stop them, so that they never dither. Long enough to be worth it, too.
 		const on = s.backing;
 		const away = d > 0.01 ? -(f.vx * dx + f.vz * dz) / (d * Math.max(f.speed, 0.01)) : 0;
 		s.backing =
-			catching &&
+			(catching || !!home) &&
 			d > 1.5 &&
 			f.speed > (on ? 0.3 : 0.5) &&
-			f.speed < (on ? 2.7 : 2.4) &&
+			f.speed < (home ? 5.2 : on ? 2.7 : 2.4) &&
 			away > (on ? 0.2 : 0.5) &&
-			(on || (f.plan as NonNullable<Fielder["plan"]>).at - t > 0.8);
+			(on || !!home || (f.plan as NonNullable<Fielder["plan"]>).at - t > 0.8);
 		if (!s.backing) return false;
-		this.turn(actor, Math.atan2(dx, dz), dt, 7);
+		actor.face(Math.atan2(dx, dz), dt, 6);
+		// The simulation has them looking where they are going.
+		f.heading = actor.heading;
 		actor.retreat(f.speed);
 		return true;
 	}
@@ -956,7 +989,7 @@ export class LivePlay {
 		w.carry.multiplyScalar(Math.exp(-brake(w.clip) * dt));
 		const rest = 1 - round(w.time);
 		if (rest > 1e-4) actor.heading += (w.to - actor.heading) * Math.min(1, (round(time) - round(w.time)) / rest);
-		else this.turn(actor, actor.heading + wrapAngle(w.to - actor.heading), dt, 3);
+		else actor.face(w.to, dt, 3);
 		w.time = time;
 		if (time < gather.duration) actor.sync(time);
 		else {
@@ -978,10 +1011,6 @@ export class LivePlay {
 		const all = w.lets - w.from - DELIVERY;
 		const k = Math.min(1, (left - DELIVERY) / over);
 		return DELIVERY + all * k * k * (3 - 2 * k) + over * (k * (1 - k) ** 2 - w.rate * k * k * (1 - k));
-	}
-
-	private turn(actor: Actor, to: number, dt: number, rate: number) {
-		actor.heading += clamp(wrapAngle(to - actor.heading), -rate * dt, rate * dt);
 	}
 
 	private drawRunners(dt: number) {
@@ -1096,7 +1125,7 @@ export class LivePlay {
 		p.x = damp(p.x, lane, 3.4, dt);
 		act.miss = damp(act.miss, act.want, 14, dt);
 		p.z = act.z + act.dir * gone * actor.width + (act.miss && act.miss * smoothstep(act.from, down, act.t));
-		if (act.clip !== "bat_turn") this.turn(actor, act.dir > 0 ? 0 : Math.PI, dt, 9);
+		if (act.clip !== "bat_turn") actor.face(act.dir > 0 ? 0 : Math.PI, dt, 9);
 		return true;
 	}
 
@@ -1119,17 +1148,19 @@ export class LivePlay {
 		for (const { actor } of this.states)
 			if (actor === this.culprit?.actor && /ready|idle|walk|throw|jog/.test(actor.clip))
 				actor.play("disappoint", { fade: 0.35, travel: false, next: "idle" });
-			else if (/jog|sprint/.test(actor.clip)) actor.play("run_stop", { fade: 0.18, next: "idle" });
-			else if (actor.clip === "walk") actor.play("idle", { fade: 0.4 });
+			else if (/jog|sprint/.test(actor.clip)) actor.play("run_stop", { fade: 0.18, next: "idle", coast: true });
+			else if (actor.clip === "walk") actor.play("idle", { fade: 0.4, coast: true });
 			// The rest applaud the effort.
 			else if (actor.clip === "ready" && !actor.hidden)
 				actor.play((["clap", "idle_3"] as const)[near.indexOf(actor)] ?? "idle", { fade: 0.4 });
 		// Nobody else moves them from here, so a roll or a slide has to finish by itself.
 		for (const s of this.states)
-			if (s.act && s.actor.clip === s.act.clip) s.actor.carryOn();
+			if (s.act && s.actor.clip === s.act.clip)
+				// These two end in the middle of a run, which somebody has to stop.
+				s.actor.carryOn(/^(pickup|catch)_run$/.test(s.act.clip) ? "run_stop" : undefined);
 			else if (s.wind) s.actor.carryOn("idle");
 		for (const { body } of this.runners)
-			if (body.actor.clip === "bat_run") body.actor.play("bat_idle", { fade: 0.35 });
+			if (body.actor.clip === "bat_run") body.actor.play("bat_idle", { fade: 0.35, coast: true });
 			else if (/^bat_(slide|run_in|turn)$/.test(body.actor.clip)) body.actor.carryOn();
 	}
 
