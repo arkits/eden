@@ -87,6 +87,10 @@ function mindRope(ropeGap: Play["rope"]["gap"], v: THREE.Vector3, at: THREE.Vect
 
 /** Clips that end up on the grass, so getting out of them takes a while. */
 export const DOWN = /dive|keep_take_|slide|catch_(leap|scoop|prone|slip|roll)|lie_/;
+/** How fast what is left of a run goes, in shares of it per second: on the feet it takes a few strides, on the grass less. */
+const brake = (clip: string) => (DOWN.test(clip) || clip.startsWith("gather_save") ? 5 : 3);
+/** Seconds' worth of that run still covered in the `t` seconds after the ball is in the hand. */
+const glide = (clip: string, t: number) => (1 - Math.exp(-brake(clip) * t)) / brake(clip);
 /** How far round from the way they face a dive goes, in radians: ASIDE in tools/players/motion/touch/dives.mjs. */
 export const ASIDE = 1.12;
 /** What they do once a catch is safe, from `at` seconds into the clip that took it. */
@@ -554,7 +558,8 @@ export class LivePlay {
 			fade: Math.min(0.16, T * 0.52),
 			travel: false,
 			receive: { point, grab },
-			steps: standing && !again ? { to, heading, until: grab } : undefined,
+			// On the run the legs go on running instead.
+			steps: standing && !again && !moving ? { to, heading, until: grab } : undefined,
 		});
 		if (DOWN.test(clip)) {
 			actor.reactToDive?.({
@@ -572,7 +577,7 @@ export class LivePlay {
 		if (!running && moving) {
 			const speed = Math.max(0, v0.length() - v1.length() - T * 3);
 			carry.copy(v0).setLength(speed);
-			mindRope(this.play.rope.gap, carry, to, (room) => room * 5);
+			mindRope(this.play.rope.gap, carry, to, (room) => room * brake(clip));
 			v1.add(carry);
 		}
 		s.act = {
@@ -656,7 +661,7 @@ export class LivePlay {
 					const m = rootAt(actor.infoOf(act.clip), time);
 					if (actor.lefty) m.x *= -1;
 					pos.copy(m.setY(0).multiplyScalar(actor.width).applyAxisAngle(UP, act.heading)).sub(act.root).add(act.to);
-					pos.addScaledVector(act.carry, (1 - Math.exp(-5 * elapsed)) / 5);
+					pos.addScaledVector(act.carry, glide(act.clip, elapsed));
 					if (this.inHand === s && play.caught) this.proud(s, act, time);
 				}
 			}
@@ -848,7 +853,7 @@ export class LivePlay {
 			rate,
 			left,
 			lets,
-			carry: act.carry.clone().multiplyScalar(Math.exp(-5 * (play.t - act.landed))),
+			carry: act.carry.clone().multiplyScalar(Math.exp(-brake(act.clip) * (play.t - act.landed))),
 			heading: actor.heading,
 			to: actor.heading + by,
 			was: actor.group.position.clone(),
@@ -870,7 +875,7 @@ export class LivePlay {
 			const m = rootAt(info, clamp(act.grab + (t - landed) * rate, 0, info.duration)).setY(0);
 			if (actor.lefty) m.x *= -1;
 			m.multiplyScalar(actor.width).applyAxisAngle(UP, act.heading).sub(act.root).add(act.to);
-			return m.addScaledVector(act.carry, (1 - Math.exp(-5 * (t - landed))) / 5);
+			return m.addScaledVector(act.carry, glide(act.clip, t - landed));
 		};
 		const STEP = 1 / 60;
 		const off = Math.max(this.play.t, act.at + 0.16, release - 0.47);
@@ -947,8 +952,8 @@ export class LivePlay {
 			step(gather, w.time, Math.min(time, gather.duration), w.heading + wrapAngle(w.to - w.heading) * way);
 		}
 		if (time > gather.duration) step(act, Math.max(w.time, gather.duration) + into, time + into, w.to);
-		pos.addScaledVector(w.carry, (1 - Math.exp(-5 * dt)) / 5);
-		w.carry.multiplyScalar(Math.exp(-5 * dt));
+		pos.addScaledVector(w.carry, glide(w.clip, dt));
+		w.carry.multiplyScalar(Math.exp(-brake(w.clip) * dt));
 		const rest = 1 - round(w.time);
 		if (rest > 1e-4) actor.heading += (w.to - actor.heading) * Math.min(1, (round(time) - round(w.time)) / rest);
 		else this.turn(actor, actor.heading + wrapAngle(w.to - actor.heading), dt, 3);

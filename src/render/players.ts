@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { clamp, damp, smoothstep, type Vec3 } from "../core/math.ts";
+import { clamp, damp, smoothstep, type Vec3, wrapAngle } from "../core/math.ts";
 import packs from "../data/head-packs.json";
 import { type Player, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import type { Limb } from "../physics/arena.ts";
@@ -42,6 +42,8 @@ import {
 	rigOf,
 	rootAt,
 	rotateBy,
+	runUnder,
+	strafe,
 	twistAbout,
 } from "./motion.ts";
 import { FLESH, fleshy, Muscles } from "./muscle.ts";
@@ -97,6 +99,9 @@ const reaching = (clip: string) =>
 /** Metres a batter covers with one step across the crease. */
 const CRAB = 0.3;
 const STRIDES = /^(walk|jog|sprint|bowl_run|bat_run|bat_walk|celebrate_run)$/;
+/** Fielders are down on the grass, sliding along it, or in their bowling stride in these. In all others they are on their feet. */
+const SPRAWLED =
+	/^(dive_|rope_dive|slide_|lie_|kneel_|gather_(dive|save|slide)_|catch_(leap|scoop|prone|slip|roll)|keep_take_|bowl_(fast|sling|medium|spin|offspin|legspin|follow))/;
 /** Clips in which the body turns as the feet go. */
 const TURNS = /^(appeal_turn|bat_turn)$/;
 /** People shake hands with the right and hug right arm over left, whichever hand they bowl with. */
@@ -979,6 +984,12 @@ export class Actor {
 	private readonly crab = { phase: 0, way: 1, moving: false };
 	/** Which way the feet turn over: 1 forwards, -1 backwards, and in between while they change. */
 	private readonly gait = { to: 1, now: 1 };
+	/** Legs that keep running under a body which is doing something else, and how far round the stride points. */
+	private readonly under = { pose: undefined as Pose | undefined, clip: "", time: 0, weight: 0, way: 0, back: false };
+	/** Where the last clip was in its cycle when this one took over. */
+	private readonly last = { phase: 0, striding: false, fresh: false };
+	/** Metres a second over the ground that the clip itself accounts for. */
+	private readonly own = V();
 	private readonly reaction = new ReactionController();
 	private readonly lifeModel: LifeController;
 	private readonly bowlingModel = new BowlingController();
@@ -1161,6 +1172,18 @@ export class Actor {
 			const matched = this.kit.neural?.matchPhase(this.variant(this.clip), this.time, this.variant(name));
 			from = matched ?? (this.time / this.infoOf(this.clip).duration) * info.duration;
 		}
+		// Out of a run the legs carry on from the same step, and back into one likewise.
+		if (STRIDES.test(this.clip) && !STRIDES.test(name)) {
+			this.under.clip = "";
+			this.last.striding = true;
+			this.last.phase = this.time / this.infoOf(this.clip).duration;
+		} else if (!STRIDES.test(this.clip)) this.last.striding = false;
+		this.last.fresh = true;
+		if (o.fade === 0) {
+			this.feet.cut = true;
+		}
+		if (o.from === undefined && STRIDES.test(name) && this.under.weight > 0.3)
+			from = (this.under.time / this.infoOf(this.under.clip).duration) * info.duration;
 		this.chaseTime = Infinity;
 		if (!(name === "catch_prone_hold" && /^dive_/.test(this.clip)) && !name.startsWith("gather_"))
 			this.reaction.reset();
@@ -1313,6 +1336,8 @@ export class Actor {
 		this.was.copy(this.group.position);
 		this.velocity.set(0, 0, 0);
 		this.lean.set(0, 0, 0);
+		this.own.set(0, 0, 0);
+		this.under.weight = this.under.way = 0;
 		this.chaseTime = Infinity;
 		this.feet.reset();
 		this.reaction.reset();
@@ -1445,6 +1470,7 @@ export class Actor {
 		}
 		this.stride += (stride - this.stride) * Math.min(1, dt * (this.chaseTime < 0.65 ? 22 : 8));
 		const { gait } = this;
+		const before = this.time;
 		if (!STRIDES.test(this.clip)) gait.to = gait.now = 1;
 		else gait.now = damp(gait.now, gait.to, 14, dt);
 		this.time = this.cue ?? this.time + dt * rate * gait.now;
@@ -1477,12 +1503,84 @@ export class Actor {
 		if (this.flips(this.clip)) mirror(this.pose, this.kit.rig);
 		// Before the blend, which would otherwise not smooth these over from clip to clip.
 		this.character(this.pose, this.clip, this.time, this.options.delivery);
+		if (this.afoot) this.legwork(info, before, dt);
 		this.inertia.apply(this.pose, dt);
 		this.settle(dt);
 		if (!info.loop && this.time >= info.duration - 0.02 && !this.finished) {
 			this.finished = true;
 			if (this.options.next) this.play(this.options.next, { fade: 0.35 });
 		}
+	}
+
+	/** A fielder on their feet. The solver in `Legs.tread` answers for where those are. */
+	private get afoot() {
+		return (this.costume === "fielder" || this.costume === "keeper") && !SPRAWLED.test(this.clip);
+	}
+
+	/**
+	 * Legs for the pace the body is really going at. The stride points along the path, not where the chest faces. While a
+	 * catch or anything else made for standing still is under way on the run, the legs run on beneath it.
+	 */
+	private legwork(info: ClipInfo, before: number, dt: number) {
+		const { under, own, kit, pose, velocity, heading } = this;
+		const striding = STRIDES.test(this.clip);
+		if (!striding && dt > 0) {
+			// Not over a jump to another moment of the clip.
+			const ran = this.time - before;
+			if (info.loop) own.multiplyScalar(this.last.fresh ? 0 : Math.exp(-12 * dt));
+			else if (ran > 0 && ran < 3 * dt) {
+				v2.copy(rootAt(info, this.time, v3, this.blend)).sub(rootAt(info, before, v3, this.blend));
+				if (this.flips(this.clip)) v2.x *= -1;
+				v2.setY(0)
+					.multiplyScalar(this.width / dt)
+					.applyAxisAngle(UP, heading);
+				own.lerp(v2, this.last.fresh ? 1 : 1 - Math.exp(-12 * dt));
+			} else if (!this.last.fresh) own.multiplyScalar(Math.exp(-12 * dt));
+			if (info.loop || ran > 0) this.last.fresh = ran >= 3 * dt && !info.loop;
+		}
+		v1.copy(velocity);
+		if (!striding) v1.sub(own);
+		const pace = Math.hypot(v1.x, v1.z);
+		let way = pace > 0.3 ? wrapAngle(Math.atan2(v1.x, v1.z) - heading) : 0;
+		if (striding) {
+			under.weight = 0;
+			if (this.gait.now < 0) way = wrapAngle(way + Math.PI);
+			const to = Math.abs(way) < 1.4 ? clamp(way, -0.8, 0.8) * smoothstep(0.5, 1.3, pace) : 0;
+			under.way = damp(under.way, to, 9, dt);
+			if (Math.abs(under.way) > 0.01) strafe(pose, kit.rig, under.way);
+			return;
+		}
+		// Straight across, nobody runs: the feet shuffle.
+		const along = Math.abs(way) < Math.PI / 2 ? way : wrapAngle(way + Math.PI);
+		// A clip that covers ground has strides of its own, and one with steps to take has those.
+		const to = this.options.steps
+			? 0
+			: smoothstep(0.9, 2.2, pace) *
+				(1 - smoothstep(0.95, 1.35, Math.abs(along))) *
+				(1 - smoothstep(0.8, 2, Math.hypot(own.x, own.z)));
+		if (!under.clip) {
+			// The step they were on, or a first one.
+			under.clip = pace > 4.2 ? "sprint" : "jog";
+			under.time = (this.last.phase % 1) * this.infoOf(under.clip).duration;
+			under.weight = this.last.striding ? to : 0;
+		} else under.weight = damp(under.weight, to, to > under.weight ? 16 : 9, dt);
+		if (under.weight < 0.02) {
+			if (!to) under.weight = 0;
+			if (pace < 0.5) under.clip = "jog";
+			return;
+		}
+		const gait = this.infoOf(under.clip);
+		const want = clamp(pace / ((gait.speed as number) * this.stature), 0.3, 1.9);
+		const stride = clamp(want ** 0.5, 0.55, 1.2);
+		under.back = Math.abs(way) > Math.PI / 2;
+		under.time = wrap(under.time + (dt * (under.back ? -want : want)) / stride, gait.duration);
+		under.way = damp(under.way, clamp(along, -0.9, 0.9), 9, dt);
+		under.pose ??= new Pose(this.bones.length);
+		(kit.motions.get(under.clip) as Motion).sample(under.time, under.pose);
+		if (Math.abs(stride - 1) > 0.015) kit.legs.stretch(under.pose, stride);
+		if (this.flips(under.clip)) mirror(under.pose, kit.rig);
+		runUnder(pose, under.pose, kit.rig, under.weight);
+		strafe(pose, kit.rig, under.way * under.weight);
 	}
 
 	/** The player's own way of standing, batting and bowling this ball. */
@@ -1561,6 +1659,24 @@ export class Actor {
 			this.kit.legs.stepTo(pose, steps, this.time, this.group.position, this.heading, this.width);
 			this.inertia.rememberOnly(pose, this.kit.legs.bones);
 		}
+		const { afoot } = this;
+		if (afoot) {
+			const { position } = this.group;
+			if (steps) this.kit.legs.stand(pose, this.feet, position, this.heading, this.width);
+			else
+				this.kit.legs.tread(
+					pose,
+					this.feet,
+					position,
+					this.heading,
+					this.width,
+					STRIDES.test(this.clip) ? this.velocity : v1.subVectors(this.velocity, this.own),
+					dt,
+					STRIDES.test(this.clip) || this.under.weight > 0.5 || Math.hypot(this.own.x, this.own.z) > 1.5,
+				);
+			// Whatever comes next starts from where the feet really are.
+			this.inertia.rememberOnly(pose, this.kit.legs.bones);
+		}
 		this.contacts(dt);
 		if (shake && shake.weight > 0) {
 			v2.copy(shake.along).applyAxisAngle(UP, -this.heading);
@@ -1568,7 +1684,9 @@ export class Actor {
 			this.inertia.remember(pose);
 		}
 		if (this.options.beside) this.huddle(this.options.beside, dt);
-		if (steps) {
+		if (afoot) {
+			// Settled already.
+		} else if (steps) {
 			this.feet.reset();
 		} else if (
 			STRIDES.test(this.clip) ||
@@ -2166,6 +2284,7 @@ export class Actor {
 	}
 }
 
+const wrap = (t: number, by: number) => ((t % by) + by) % by;
 const X = new THREE.Vector3(1, 0, 0);
 const Z = new THREE.Vector3(0, 0, 1);
 const DOWN = new THREE.Vector3(0, -1, 0);

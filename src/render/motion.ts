@@ -471,6 +471,47 @@ export class Inertia {
 	}
 }
 
+/** Bones from the hips up to the chest, and those of the legs, for `runUnder`. */
+const LEG = /^(thigh|shin|foot|toe)(_twist)?_[LR]$/;
+const under = { was: new THREE.Quaternion(), now: new THREE.Quaternion(), spine: new THREE.Quaternion() };
+/**
+ * Turn the hips, and with them the legs, while the body above them goes on facing the way it was. `turn` is in the
+ * space of the whole body.
+ */
+function rehip(p: Pose, rig: Rig, to: THREE.Quaternion) {
+	const { was, spine } = under;
+	const at = rig.names.indexOf("spine") * 4;
+	was.fromArray(p.q, rig.hips * 4);
+	spine.fromArray(p.q, at).premultiply(was).premultiply(to.clone().invert()).toArray(p.q, at);
+	to.toArray(p.q, rig.hips * 4);
+}
+/** Put the legs and hips of `legs` under the body of `p`, by `weight`. */
+export function runUnder(p: Pose, legs: Pose, rig: Rig, weight: number) {
+	const { now, was } = under;
+	const by = was.fromArray(legs.q, rig.hips * 4).clone();
+	rehip(p, rig, now.fromArray(p.q, rig.hips * 4).slerp(by, weight));
+	for (let c = 0; c < 3; c++) (p.hips[c] as number) += ((legs.hips[c] as number) - (p.hips[c] as number)) * weight;
+	for (const [i, n] of rig.names.entries()) {
+		if (!LEG.test(n)) continue;
+		now
+			.fromArray(p.q, i * 4)
+			.slerp(was.fromArray(legs.q, i * 4), weight)
+			.toArray(p.q, i * 4);
+	}
+}
+/** Point the stride `angle` round to the left of where the body faces. */
+export function strafe(p: Pose, rig: Rig, angle: number) {
+	const { now, was } = under;
+	rehip(
+		p,
+		rig,
+		now
+			.fromArray(p.q, rig.hips * 4)
+			.premultiply(was.setFromAxisAngle(UP, angle))
+			.clone(),
+	);
+}
+
 const D: [number, number, number, number] = [0, 0, 0, 1];
 /** a * inverse(b) at index i. */
 function offset(a: Float32Array, b: Float32Array, i: number) {
@@ -550,6 +591,19 @@ class Chain {
 		if (length > 1e-6) delta.addScaledVector(d, reach / length - 1);
 	}
 
+	/** Move the end to a place in model space, turned as `rotation` now says. */
+	place(p: Pose, to: THREE.Vector3) {
+		this.write(p);
+		this.move(p, to.sub(this.end));
+	}
+
+	/** How far the start has to come down for the end to reach a place without coming off it. */
+	short(to: THREE.Vector3) {
+		const { x, y, z } = this.v.subVectors(to, this.start);
+		const across = Math.min(x * x + z * z, (this.l1 + this.l2) ** 2 * 0.9);
+		return -y - Math.sqrt((this.l1 + this.l2 - 0.002) ** 2 - across);
+	}
+
 	move(p: Pose, delta: THREE.Vector3) {
 		if (delta.lengthSq() < 1e-9) return;
 		this.limit(delta);
@@ -613,16 +667,57 @@ class Chain {
 	}
 }
 
+/** One foot, on the ground or on its way to somewhere else on it. Places are in the world. */
+class Foot {
+	/** `free`: the clip has it off the ground. `step`: it is being moved, because the body has left it behind. */
+	state: "free" | "down" | "step" = "free";
+	/** Where the ball of the foot is, and which way the boot points. */
+	readonly mark = V();
+	yaw = 0;
+	/** Left over from the last mark while the clip carries the foot on. */
+	readonly off = V();
+	turn = 0;
+	/** The step: where it began, how far through it is, and how long it takes. */
+	readonly from = V();
+	aim = 0;
+	u = 0;
+	seconds = 0.3;
+	/** Where the clip has the foot this frame, and where it ends up. */
+	readonly clip = V();
+	way = 0;
+	readonly to = V();
+	readonly rotation = R();
+}
+
 /** Per-player foot contacts. A shared solver can pose every athlete. */
 export class Footing {
 	readonly marks = [V(), V()];
 	readonly planted = [false, false];
+	readonly feet = [new Foot(), new Foot()];
+	/** Seconds they have been standing still, and how far the hips are down to let the legs reach. */
+	still = 0;
+	drop = 0;
+	/** The pose may have changed at once: where it did, the feet go with it. */
+	cut = false;
 	reset() {
 		this.planted.fill(false);
+		for (const foot of this.feet) {
+			foot.state = "free";
+			foot.off.set(0, 0, 0);
+			foot.turn = 0;
+		}
+		this.still = 0;
+		this.drop = 0;
 	}
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const STILL = V();
+/** Heights of the ball of the foot, in metres, below which it is on the ground and above which it has left it. */
+const DOWN = 0.035;
+const OFF = 0.085;
+const ground = (a: THREE.Vector3, b: THREE.Vector3) => Math.hypot(a.x - b.x, a.z - b.z);
+const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 interface Footprint {
 	at: THREE.Vector3;
@@ -695,9 +790,10 @@ export class Legs {
 				b = end[i];
 			const distance = a.at.distanceTo(b.at);
 			const swing = 0.5 + 0.22 * smoothstep(0.35, 1, distance);
-			const t = i === lead ? smoothstep(0, swing, phase) : smoothstep(1 - swing, 1, phase);
+			const u = clamp((i === lead ? phase : phase - 1 + swing) / swing, 0, 1);
+			const t = smoothstep(0, 1, u);
 			const d = this.delta.lerpVectors(a.at, b.at, t);
-			d.y += Math.min(0.095, distance * 0.18) * Math.sin(Math.PI * t);
+			d.y += Math.min(0.1, distance * 0.3) * Math.sin(Math.PI * u);
 			d.x = (d.x - position.x) / width;
 			d.z = (d.z - position.z) / width;
 			leg.rotation.slerpQuaternions(a.rotation, b.rotation, t).premultiply(this.facing);
@@ -736,6 +832,139 @@ export class Legs {
 			d.set((cos * d.x - sin * d.z) * (hold / width), floorLift, (sin * d.x + cos * d.z) * (hold / width));
 			leg.move(p, d);
 		}
+	}
+
+	/**
+	 * Keep both feet honest, whatever moves the body: each is either still on the grass or in the air on its way to
+	 * somewhere else. A foot the clip has down stays on its mark. Once the body has gone on, or round, too far for that,
+	 * the foot steps after it, one foot at a time. `velocity` is what the body does over the ground beyond the steps
+	 * the clip itself takes. `striding` clips lift the feet by themselves.
+	 */
+	tread(
+		p: Pose,
+		footing: Footing,
+		position: THREE.Vector3,
+		heading: number,
+		width: number,
+		velocity: THREE.Vector3,
+		dt: number,
+		striding = false,
+	) {
+		this.read(p);
+		const { feet } = footing;
+		const { toe, delta, facing } = this;
+		const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
+		const pace = Math.hypot(velocity.x, velocity.z);
+		footing.still = pace < 0.15 ? footing.still + dt : 0;
+		const start = (foot: Foot) => {
+			foot.state = "step";
+			foot.from.copy(foot.mark);
+			foot.aim = foot.yaw;
+			foot.u = 0;
+			foot.seconds = clamp(0.3 - 0.035 * pace, 0.17, 0.3);
+		};
+		for (const [i, leg] of this.sides.entries()) {
+			const foot = feet[i] as Foot;
+			toe.copy(this.soles[i] as THREE.Vector3).applyQuaternion(leg.rotation);
+			foot.way = heading + Math.atan2(toe.x, toe.z);
+			toe.add(leg.end);
+			delta.set(
+				position.x + width * (cos * toe.x + sin * toe.z),
+				toe.y,
+				position.z + width * (cos * toe.z - sin * toe.x),
+			);
+			const jump = ground(delta, foot.clip);
+			foot.clip.copy(delta);
+			// Somebody has been put down somewhere else.
+			if (foot.state !== "free" && (ground(foot.clip, foot.mark) > 1.3 || (footing.cut && jump > 0.06 + pace * dt))) {
+				foot.state = "free";
+				foot.off.set(0, 0, 0);
+				foot.turn = 0;
+			}
+			// The clip lifts it: it goes with the clip, by way of a step if it has some catching up to do.
+			if (foot.state === "down" && toe.y > OFF && !striding && ground(foot.clip, foot.mark) > 0.06) start(foot);
+			else if (foot.state === "down" && toe.y > OFF) {
+				foot.state = "free";
+				foot.off.subVectors(foot.mark, foot.clip);
+				foot.turn = angle(foot.yaw - foot.way);
+			} else if (foot.state === "free") {
+				const left = Math.exp(-13 * dt);
+				foot.off.multiplyScalar(left);
+				foot.turn *= left;
+				if (toe.y < DOWN) {
+					foot.state = "down";
+					foot.mark.addVectors(foot.clip, foot.off);
+					foot.yaw = foot.way + foot.turn;
+				}
+			}
+		}
+		footing.cut = false;
+		// Whichever is further behind goes first, off the other one.
+		const late = (foot: Foot) => {
+			if (foot.state !== "down") return 0;
+			const [gap, turned] = [ground(foot.clip, foot.mark), Math.abs(angle(foot.yaw - foot.way))];
+			if (striding) return Math.max(gap / 0.24, turned / 0.8);
+			// Having stopped, they put their feet back under them.
+			if (footing.still > 0.45) return Math.max(gap / 0.07, turned / 0.22);
+			return Math.max(gap / (0.12 + Math.min(0.1, 0.03 * pace)), turned / 0.42);
+		};
+		const [left, right] = feet as [Foot, Foot];
+		const [a, b] = [late(left), late(right)];
+		const [foot, other, by] = a > b ? [left, right, a] : [right, left, b];
+		if (dt > 0 && by > 1) {
+			const held = other.state === "down" || (other.state === "step" && other.u > 0.6);
+			if (held || by > 2.4) start(foot);
+		}
+		let short = 0;
+		for (const [i, leg] of this.sides.entries()) {
+			const foot = feet[i] as Foot;
+			let height = Math.max(foot.clip.y, 0);
+			let yaw = foot.yaw;
+			if (foot.state === "step") {
+				foot.u = Math.min(1, foot.u + dt / foot.seconds);
+				// Down ahead of the body, which goes on over it.
+				const ahead = pace > 0.15 ? Math.min((1.45 - foot.u) * foot.seconds, 0.4 / pace) : 0;
+				// Up first, then over, then down.
+				const across = clamp((foot.u - 0.1) / 0.8, 0, 1);
+				const k = across * across * (3 - 2 * across);
+				delta.copy(foot.clip).addScaledVector(velocity, ahead);
+				const length = ground(delta, foot.from);
+				if (k < 1) {
+					foot.mark.lerpVectors(foot.from, delta, k);
+					foot.yaw = foot.aim + angle(foot.way - foot.aim) * k;
+				}
+				yaw = foot.yaw;
+				const arc = (0.04 + 0.09 * Math.min(1, length / 0.7)) * Math.sin(Math.PI * foot.u) ** 1.4;
+				height += arc * (1 - smoothstep(0.02, 0.16, height));
+				if (foot.u >= 1) foot.state = "down";
+			} else if (foot.state === "free") {
+				foot.mark.addVectors(foot.clip, foot.off);
+				yaw = foot.yaw = foot.way + foot.turn;
+			}
+			foot.rotation.copy(leg.rotation).premultiply(facing.setFromAxisAngle(UP, yaw - foot.way));
+			const [x, z] = [(foot.mark.x - position.x) / width, (foot.mark.z - position.z) / width];
+			toe.copy(this.soles[i] as THREE.Vector3).applyQuaternion(foot.rotation);
+			foot.to.set(cos * x - sin * z, height, sin * x + cos * z).sub(toe);
+			if (foot.state !== "free") short = Math.max(short, leg.short(foot.to));
+		}
+		// The knees bend for a foot that is further off.
+		const want = Math.min(short, striding ? 0.03 : 0.16);
+		footing.drop += (want - footing.drop) * (1 - Math.exp(-(want > footing.drop ? 30 : 9) * dt));
+		if (footing.drop > 1e-4) {
+			p.hips[1] -= footing.drop;
+			this.read(p);
+		}
+		for (const [i, leg] of this.sides.entries()) {
+			const foot = feet[i] as Foot;
+			leg.rotation.copy(foot.rotation);
+			leg.place(p, foot.to);
+		}
+	}
+
+	/** Start from where the feet are now, when something else has just been placing them. */
+	stand(p: Pose, footing: Footing, position: THREE.Vector3, heading: number, width: number) {
+		footing.reset();
+		this.tread(p, footing, position, heading, width, STILL, 0);
 	}
 
 	/** Keep soles from dipping below turf level during grounded transitions, leans, and pivots. */

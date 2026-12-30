@@ -114,6 +114,16 @@ finished pose. No clip needs extra data. `garments/muscle.py` sculpts them; the 
 
 Replays store the state of every shape. The farthest level of detail has only the shirt over the lap.
 
+## Mended every frame
+
+A clip can't know how fast its player is going, who is standing next to them or where the ball will arrive. `Actor.settle` in
+`src/render/players.ts` answers for that after the clip is sampled, in this order. It applies to fielders and the keeper.
+
+- **Feet** (`Legs.tread` in `src/render/motion.ts`). A planted foot stays on its spot of turf whatever the body does. Once the
+  body has left it behind, the foot lifts and steps to where it is needed next. On the run, a clip made for standing still, such
+  as a catch, gets running legs beneath it until the player has stopped. So no clip can slide a player along, new ones
+  included. Dives, slides and rolls are left out: there the body does slide.
+
 ## Rebuilding the animation
 
 The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-motion`, which holds a Python environment with NVIDIA Kimodo, the CMU BVH files and the raw clips. None of that is in the repo.

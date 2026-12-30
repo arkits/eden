@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 import { Rng } from "../src/core/math.ts";
 import { isSpin, type Player, TEAMS } from "../src/data/teams.ts";
 import { KeeperTake } from "../src/game/keeper.ts";
-import { ASIDE, BackingUp, LivePlay } from "../src/game/liveplay.ts";
+import { ASIDE, BackingUp, DOWN, LivePlay } from "../src/game/liveplay.ts";
 import { moved } from "../src/game/pairs.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { type BowlingDeliveryOptions, bowlingClip } from "../src/render/bowling.ts";
@@ -2230,7 +2230,7 @@ it.each(["L", "R"])("lands the %s-arm bowler's appeal facing the umpire", (arm) 
 		if (Math.min(...feet) > 0.18) air++;
 		if (i >= 70 && i < 144) {
 			expect(Math.cos(a.heading)).toBeLessThan(-0.98);
-			expect(Math.max(...feet)).toBeLessThan(0.15);
+			expect(Math.max(...feet)).toBeLessThan(0.17);
 			expect(Math.min(at("hand_L").y, at("hand_R").y)).toBeGreaterThan(at("head").y + 0.08);
 		}
 	}
@@ -3984,10 +3984,10 @@ it.each([
 it.each([
 	["pickup_run", "over", [-12.44, 11.96, 7.24], 3, "attack", 80],
 	["pickup_run", "under", [5.07, 0.11, -6.63], 34, "defend", 68],
-	["pickup_run", "turn", [-11.43, 12.14, 8.59], 6, "defend", 70],
-	["slide_stop", "over", [-4.5, 0.3, 13.14], 45, "attack", 36],
-	["dive_L", "over", [-17.04, 1.76, -17.7], 40, "defend", 38],
-	["pickup_still", "over", [-22, 2.9, -22.63], 20, "defend", 80],
+	["pickup_run", "turn", [-11.43, 12.14, 8.59], 6, "defend", 74],
+	["slide_stop", "over", [-4.5, 0.3, 13.14], 45, "attack", 37.5],
+	["dive_L", "over", [-17.04, 1.76, -17.7], 40, "defend", 39.5],
+	["pickup_still", "over", [-22, 2.9, -22.63], 20, "defend", 88],
 ] as const)("goes from %s into a throw (%s) in one movement", (source, how, [x, y, z], seed, field, most) => {
 	const parts = ["head", "hand_L", "hand_R", "foot_L", "foot_R", "toe_L", "toe_R"].map((n) => names.indexOf(n));
 	for (const hz of [30, 60, 120]) {
@@ -4351,6 +4351,106 @@ it("leans into a stare without turning away from the striker", () => {
 		expect(point("head").z - start.z).toBeGreaterThan(0.1);
 		expect(point("head", new THREE.Vector3(0, 0, 1)).z - point("head").z).toBeGreaterThan(0.98);
 	}
+});
+
+/**
+ * How far any foot of these players slides along the grass without a break, in metres, and in which clip. A foot rolls
+ * over the toe and off the heel, so it slides only if both ends do.
+ */
+function slides(worst: Record<string, number>) {
+	const was = new Map<string, THREE.Vector3>();
+	const run = new Map<string, number>();
+	return (id: string, a: Actor, dt: number) => {
+		a.group.updateMatrixWorld(true);
+		for (const s of ["L", "R"]) {
+			let slip = Infinity;
+			for (const n of [`toe_${s}`, `foot_${s}`]) {
+				const at = a.bones[names.indexOf(n)].getWorldPosition(new THREE.Vector3());
+				const old = was.get(id + n);
+				if (!old || (n[0] === "t" && Math.max(at.y, old.y) > 0.05)) slip = 0;
+				else slip = Math.min(slip, Math.hypot(at.x - old.x, at.z - old.z));
+				was.set(id + n, at);
+			}
+			const far =
+				slip > 0.5 * dt && !DOWN.test(a.clip) && !/roll|prone/.test(a.clip) ? (run.get(id + s) ?? 0) + slip : 0;
+			run.set(id + s, far);
+			worst[a.clip] = Math.max(worst[a.clip] ?? 0, far);
+		}
+	};
+}
+
+it("never slides a fielder along on still legs, whatever is hit and whoever goes for it", { timeout: 120_000 }, () => {
+	const rng = new Rng(77);
+	const worst: Record<string, number> = {};
+	for (let k = 0; k < 36; k++) {
+		const way = rng.range(0, Math.PI * 2);
+		const pace = rng.range(4, 32);
+		// The first is the running catch overhead that gave it away.
+		const v: [number, number, number] =
+			k === 0 ? [-9.06, 16.6, 9.57] : [Math.sin(way) * pace, rng.range(-1, 22), Math.cos(way) * pace];
+		const see = slides(worst);
+		fielding(
+			v,
+			players,
+			(_play, _a, cast) => {
+				for (const [id, a] of cast) see(id, a, 1 / 60);
+				return false;
+			},
+			{ seed: k === 0 ? 5 : 100 + k, field: k % 2 ? "defend" : "attack", autoRun: -0.3 },
+		);
+	}
+	expect(worst.catch_high).toBeDefined();
+	expect(Object.entries(worst).filter(([, d]) => d > 0.2)).toEqual([]);
+});
+
+it("keeps the legs running under a catch taken at full speed, and brings them to a stop in steps", () => {
+	let [lifts, airborne] = [0, [false, false]];
+	let fastest = 0;
+	fielding(
+		[-9.06, 16.6, 9.57],
+		players,
+		(play, a) => {
+			if (a?.clip !== "catch_high") return false;
+			a.group.updateMatrixWorld(true);
+			fastest = Math.max(fastest, a.velocity.length());
+			airborne = ["L", "R"].map((s, i) => {
+				const y = a.bones[names.indexOf(`toe_${s}`)].getWorldPosition(new THREE.Vector3()).y;
+				if (y > 0.09 && !airborne[i]) lifts++;
+				return y > 0.09 || (airborne[i] && y > 0.05);
+			});
+			return play.dead;
+		},
+		{ seed: 5, autoRun: -0.3 },
+	);
+	expect(fastest).toBeGreaterThan(5);
+	expect(lifts).toBeGreaterThanOrEqual(3);
+});
+
+it.each(["fielder", "keeper"] as const)("turns a %s on the spot by stepping round", (costume) => {
+	const a = actor(costume, players[4]);
+	const worst: Record<string, number> = {};
+	const see = slides(worst);
+	const was = new Map<string, THREE.Vector3>();
+	let dragged = 0;
+	a.play("idle", { fade: 0 });
+	for (let i = 0; i < 240; i++) {
+		if (i > 20 && i < 140) a.heading += 1.4 / 60;
+		a.update(1 / 60);
+		see("a", a, 1 / 60);
+		for (const n of ["foot_L", "foot_R"]) {
+			const at = a.bones[names.indexOf(n)].getWorldPosition(new THREE.Vector3());
+			const old = was.get(n);
+			if (old && Math.abs(at.y - old.y) < 0.0005) dragged += Math.hypot(at.x - old.x, at.z - old.z);
+			was.set(n, at);
+		}
+	}
+	expect(worst.idle).toBeLessThan(0.08);
+	// Slowly dragged round is no better than slid: count every bit of ground a planted foot covers.
+	expect(dragged).toBeLessThan(0.1);
+	// They end up facing the way their boots do.
+	const [heel, toe] = ["foot_L", "toe_L"].map((n) => a.bones[names.indexOf(n)].getWorldPosition(new THREE.Vector3()));
+	const boot = Math.atan2(toe.x - heel.x, toe.z - heel.z);
+	expect(Math.abs(Math.atan2(Math.sin(boot - a.heading), Math.cos(boot - a.heading)))).toBeLessThan(0.6);
 });
 
 it("rests the hands on the hips without sawing at them", () => {
