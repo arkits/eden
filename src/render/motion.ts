@@ -566,14 +566,18 @@ class Chain {
 	private readonly second: THREE.Vector3;
 	private readonly l1: number;
 	private readonly l2: number;
+	private readonly knee: boolean;
 	private readonly elbow = V();
 	private readonly axis = V();
 	private readonly bend = V();
+	private readonly front = V();
+	private readonly ball = V();
 	private readonly v = V();
 	private readonly r = R();
 
 	constructor(rig: Rig, side: string, names: string[]) {
 		[this.upper, this.lower, this.tip] = names.map((n) => rig.names.indexOf(`${n}_${side}`));
+		this.knee = names[0] === "thigh";
 		this.first = rig.rest[this.lower];
 		this.second = rig.rest[this.tip];
 		this.l1 = this.first.length();
@@ -598,8 +602,50 @@ class Chain {
 		if (length > 1e-6) delta.addScaledVector(d, reach / length - 1);
 	}
 
+	/** How long the leg is allowed to get for something this far off: the last bit of the knee opens ever more slowly. */
+	private eased(length: number) {
+		const all = this.l1 + this.l2;
+		const [from, room] = [0.975 * all, 0.0225 * all];
+		return length > from ? from + room * (1 - Math.exp((from - length) / room)) : length;
+	}
+
+	/**
+	 * Come up on the toe, with the end at `to` turned as `rotation` says, as far as it takes for the knee not to lock.
+	 * `sole` is from the ankle to the ball of the foot, and `last` how far up it was a moment ago, which is what comes back.
+	 */
+	heel(to: THREE.Vector3, sole: THREE.Vector3, last: number, dt: number, down: boolean) {
+		const { axis, bend, v, r } = this;
+		const far = v.subVectors(to, this.start).length();
+		const want = this.eased(far);
+		// In the air it goes back to how the clip has it.
+		if (last < 1e-3 && (!down || far - want < 1e-4)) return 0;
+		// Across the boot, level with the ground.
+		axis.set(1, 0, 0).applyQuaternion(this.rotation).setY(0).normalize();
+		bend.copy(sole).applyQuaternion(this.rotation);
+		const ball = this.ball.copy(to).add(bend);
+		let need = 0;
+		let behind = 0;
+		for (let i = 0; down && i < 4; i++) {
+			bend.copy(sole).negate().applyQuaternion(r.setFromAxisAngle(axis, need).multiply(this.rotation));
+			v.copy(ball).add(bend).sub(this.start);
+			const now = v.length();
+			// How fast the ankle nears the hip as the heel comes up. Of a foot out in front, it hardly does.
+			const nears = -bend.crossVectors(axis, bend).dot(v) / now;
+			if (!i) behind = smoothstep(0.02, 0.09, nears);
+			need = clamp(need + (now - want) / Math.max(nears, 0.05), 0, 0.75);
+		}
+		const up = last + (need * behind - last) * (1 - Math.exp(-30 * dt));
+		this.rotation.premultiply(r.setFromAxisAngle(axis, up));
+		to.copy(sole).negate().applyQuaternion(this.rotation).add(ball);
+		return up;
+	}
+
 	/** Move the end to a place in model space, turned as `rotation` now says. */
 	place(p: Pose, to: THREE.Vector3) {
+		const far = this.v.subVectors(to, this.start).length();
+		to.sub(this.start)
+			.multiplyScalar(this.eased(far) / far)
+			.add(this.start);
 		this.write(p);
 		this.move(p, to.sub(this.end));
 	}
@@ -621,8 +667,19 @@ class Chain {
 		// Carry the old bend round with the reach vector. Projecting the old
 		// elbow straight onto the new plane can reverse a nearly straight knee.
 		bend.copy(elbow).addScaledVector(axis, -elbow.dot(axis) / axis.lengthSq());
+		axis.normalize();
+		if (this.knee) {
+			// A straight leg gives no hint which way it folds, or the wrong one. A knee only ever goes forwards.
+			const { front } = this;
+			front.set(0, 0, 1).applyQuaternion(this.a);
+			front.addScaledVector(axis, -front.dot(axis)).normalize();
+			const ahead = bend.dot(front);
+			// Unless the hip is turned so far that it goes out to the side.
+			const aside = Math.sqrt(Math.max(0, bend.lengthSq() - ahead * ahead));
+			bend.addScaledVector(front, Math.max(0, 0.03 - ahead) * (1 - smoothstep(0.05, 0.12, aside)));
+		}
 		if (bend.lengthSq() < 1e-9) return;
-		r.setFromUnitVectors(axis.normalize(), v.normalize());
+		r.setFromUnitVectors(axis, v.normalize());
 		bend.normalize().applyQuaternion(r);
 		axis.copy(v);
 		const along = (reach * reach + l1 * l1 - l2 * l2) / (2 * reach);
@@ -687,8 +744,13 @@ class Foot {
 	/** The step: where it began, how far through it is, and how long it takes. */
 	readonly from = V();
 	aim = 0;
+	round = 0;
 	u = 0;
 	seconds = 0.3;
+	/** From 0 to 1, how surely it is swinging through a stride. */
+	swing = 0;
+	/** Radians the heel is up beyond where the clip has it. */
+	up = 0;
 	/** Where the clip has the foot this frame, and where it ends up. */
 	readonly clip = V();
 	way = 0;
@@ -712,6 +774,7 @@ export class Footing {
 			foot.state = "free";
 			foot.off.set(0, 0, 0);
 			foot.turn = 0;
+			foot.swing = foot.up = 0;
 		}
 		this.still = 0;
 		this.drop = 0;
@@ -723,6 +786,8 @@ const STILL = V();
 /** Heights of the ball of the foot, in metres, below which it is on the ground and above which it has left it. */
 const DOWN = 0.035;
 const OFF = 0.085;
+/** How high it is carried through a stride, clear of the grass. */
+const SKIM = 0.062;
 const ground = (a: THREE.Vector3, b: THREE.Vector3) => Math.hypot(a.x - b.x, a.z - b.z);
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -845,7 +910,8 @@ export class Legs {
 	 * Keep both feet honest, whatever moves the body: each is either still on the grass or in the air on its way to
 	 * somewhere else. A foot the clip has down stays on its mark. Once the body has gone on, or round, too far for that,
 	 * the foot steps after it, one foot at a time. `velocity` is what the body does over the ground beyond the steps
-	 * the clip itself takes. `striding` clips lift the feet by themselves.
+	 * the clip itself takes. `striding` clips lift the feet by themselves. `spin` is how fast the body is turning, in
+	 * radians a second: a foot comes down turned out to where the body is about to be, not where it was.
 	 */
 	tread(
 		p: Pose,
@@ -856,6 +922,7 @@ export class Legs {
 		velocity: THREE.Vector3,
 		dt: number,
 		striding = false,
+		spin = 0,
 	) {
 		this.read(p);
 		const { feet } = footing;
@@ -867,14 +934,19 @@ export class Legs {
 			foot.state = "step";
 			foot.from.copy(foot.mark);
 			foot.aim = foot.yaw;
+			foot.round = 0;
 			foot.u = 0;
-			foot.seconds = clamp(0.3 - 0.035 * pace, 0.17, 0.3);
+			foot.seconds = clamp(0.3 - 0.035 * pace - 0.014 * Math.abs(spin), 0.17, 0.3);
 		};
 		for (const [i, leg] of this.sides.entries()) {
 			const foot = feet[i] as Foot;
-			toe.copy(this.soles[i] as THREE.Vector3).applyQuaternion(leg.rotation);
-			foot.way = heading + Math.atan2(toe.x, toe.z);
-			toe.add(leg.end);
+			// Across the boot, which stays level as the heel comes up. From heel to toe it points straight down by then.
+			delta.set(1, 0, 0).applyQuaternion(leg.rotation);
+			foot.way = heading + Math.atan2(-delta.z, delta.x);
+			toe
+				.copy(this.soles[i] as THREE.Vector3)
+				.applyQuaternion(leg.rotation)
+				.add(leg.end);
 			delta.set(
 				position.x + width * (cos * toe.x + sin * toe.z),
 				toe.y,
@@ -882,6 +954,9 @@ export class Legs {
 			);
 			const jump = ground(delta, foot.clip);
 			foot.clip.copy(delta);
+			// Over the ground, the foot in the air goes far faster than the body, and the one that is down stands still.
+			const quick = striding && dt > 0 && jump < 0.5 ? smoothstep(0.4 + pace, 0.8 + 1.6 * pace, jump / dt) : 0;
+			foot.swing += (quick - foot.swing) * (1 - Math.exp(-45 * dt));
 			// Somebody has been put down somewhere else.
 			if (foot.state !== "free" && (ground(foot.clip, foot.mark) > 1.3 || (footing.cut && jump > 0.06 + pace * dt))) {
 				foot.state = "free";
@@ -898,7 +973,8 @@ export class Legs {
 				const left = Math.exp(-13 * dt);
 				foot.off.multiplyScalar(left);
 				foot.turn *= left;
-				if (toe.y < DOWN) {
+				// In the middle of a stride the toe skims the grass, but it is still on its way.
+				if (toe.y < DOWN && !quick) {
 					foot.state = "down";
 					foot.mark.addVectors(foot.clip, foot.off);
 					foot.yaw = foot.way + foot.turn;
@@ -916,7 +992,9 @@ export class Legs {
 			return Math.max(gap / (0.12 + Math.min(0.1, 0.03 * pace)), turned / 0.42);
 		};
 		const [left, right] = feet as [Foot, Foot];
-		const [a, b] = [late(left), late(right)];
+		// Going round to the left, the left foot opens out first and the other closes up to it.
+		const open = Math.abs(spin) > 0.4 ? 0.2 * Math.sign(spin) : 0;
+		const [a, b] = [late(left) * (1 + open), late(right) * (1 - open)];
 		const [foot, other, by] = a > b ? [left, right, a] : [right, left, b];
 		if (dt > 0 && by > 1) {
 			const held = other.state === "down" || (other.state === "step" && other.u > 0.6);
@@ -934,11 +1012,17 @@ export class Legs {
 				// Up first, then over, then down.
 				const across = clamp((foot.u - 0.1) / 0.8, 0, 1);
 				const k = across * across * (3 - 2 * across);
-				delta.copy(foot.clip).addScaledVector(velocity, ahead);
+				// Turned as far as the body will be while the foot is down.
+				const lead = clamp(spin * ((1 - foot.u) * foot.seconds + 0.11), -0.65, 0.65);
+				const [s, c] = [Math.sin(lead), Math.cos(lead)];
+				const [x, z] = [foot.clip.x - position.x, foot.clip.z - position.z];
+				delta.set(position.x + c * x + s * z, foot.clip.y, position.z + c * z - s * x).addScaledVector(velocity, ahead);
 				const length = ground(delta, foot.from);
 				if (k < 1) {
 					foot.mark.lerpVectors(foot.from, delta, k);
-					foot.yaw = foot.aim + angle(foot.way - foot.aim) * k;
+					// On the same way round, even if the body is half a turn on before the foot is down.
+					foot.round += angle(foot.way + lead - foot.aim - foot.round);
+					foot.yaw = foot.aim + foot.round * k;
 				}
 				yaw = foot.yaw;
 				const arc = (0.04 + 0.09 * Math.min(1, length / 0.7)) * Math.sin(Math.PI * foot.u) ** 1.4;
@@ -946,6 +1030,7 @@ export class Legs {
 				if (foot.u >= 1) foot.state = "down";
 			} else if (foot.state === "free") {
 				foot.mark.addVectors(foot.clip, foot.off);
+				height = Math.max(height, SKIM * foot.swing);
 				yaw = foot.yaw = foot.way + foot.turn;
 			}
 			foot.rotation.copy(leg.rotation).premultiply(facing.setFromAxisAngle(UP, yaw - foot.way));
@@ -964,6 +1049,7 @@ export class Legs {
 		for (const [i, leg] of this.sides.entries()) {
 			const foot = feet[i] as Foot;
 			leg.rotation.copy(foot.rotation);
+			foot.up = leg.heel(foot.to, this.soles[i] as THREE.Vector3, foot.up, dt, foot.state === "down");
 			leg.place(p, foot.to);
 		}
 	}
@@ -1150,8 +1236,9 @@ export class Arms {
 	}
 
 	/** The bat rides in the top hand. Close any gap introduced by blending
-	 * rotations independently, sharing the reach between both elbows. */
-	grip(p: Pose, lefty: boolean, lift: number) {
+	 * rotations independently, sharing the reach between both elbows. `weight` is
+	 * how much of the way the bottom hand has come to the handle. */
+	grip(p: Pose, lefty: boolean, lift: number, weight = 1) {
 		this.read(p);
 		const top = this.arms[lefty ? 1 : 0],
 			bottom = this.arms[lefty ? 0 : 1];
@@ -1162,8 +1249,8 @@ export class Arms {
 		q.fromArray(p.q, this.rig.bat * 4);
 		v.set(0, -0.07, 0)
 			.applyQuaternion(q)
-			.add(this.palm[lefty ? 1 : 0])
-			.toArray(p.bat);
+			.add(this.palm[lefty ? 1 : 0]);
+		other.fromArray(p.bat).lerp(v, weight).toArray(p.bat);
 		q.premultiply(top.rotation);
 		other
 			.fromArray(p.bat)
@@ -1171,7 +1258,8 @@ export class Arms {
 			.add(top.end)
 			.add(v.set(0, 0.166, 0).applyQuaternion(q))
 			.sub(v.copy(this.palm[lefty ? 0 : 1]).applyQuaternion(bottom.rotation))
-			.sub(bottom.end);
+			.sub(bottom.end)
+			.multiplyScalar(weight);
 		delta.set(0, lift, 0);
 		// Project the shared handle into the intersection of both reach spheres.
 		for (let i = 0; i < 3; i++) {

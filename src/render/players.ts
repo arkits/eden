@@ -108,6 +108,14 @@ const SPRAWLED =
 const HOISTED = /^(hug_lift|celebrate_lift)$/;
 /** Clips that take the ball in the bowling hand alone. */
 const ONE_HAND = /^(pickup_run|slide_stop|gather_(run|slide)_.*|catch_leap|rope_parry)$/;
+/** On their feet with nothing much to do, so the shoulders and head are free to lead them round. */
+const LOOSE = /^(ready|idle|keep_crouch|ump_idle|turn_|run_stop|walk$|jog$|sprint$)/;
+/** Umpires and batters use the fielders' footwork in these. Signals and strokes have feet of their own. */
+const AMBLES = /^(ump_idle|turn_|run_stop|walk$|jog$|sprint$|bat_(idle|walk|run)$)/;
+/** Ways of standing about. No two players are ever at the same point of one. */
+const LULLS = /^(ready|ready_2|idle|idle_2|idle_3|clap)$/;
+/** Radians the eyes and neck cover by themselves before anybody bothers to move their feet. */
+const GLANCE = 0.55;
 /** Clips in which the body turns as the feet go. */
 const TURNS = /^(appeal_turn|bat_turn)$/;
 /** People shake hands with the right and hug right arm over left, whichever hand they bowl with. */
@@ -917,6 +925,8 @@ export interface PlayOptions {
 	shake?: Handshake;
 	/** Whoever is on the left and on the right in a huddle, to put an arm round once they are there. */
 	beside?: [left: Actor, right: Actor];
+	/** Nobody else is moving them: whatever pace they have beyond the clip's own, they lose over the next step or two. */
+	coast?: boolean;
 	/** Clip to settle into afterwards. */
 	next?: string;
 }
@@ -973,6 +983,13 @@ export class Actor {
 	/** Deterministic per-player motion personality (backlift, stance, arm slot, cadence). */
 	readonly personality: PlayerPersonality;
 	heading = 0;
+	/** Radians a second they are turning at, and the heading that was measured from. */
+	spin = 0;
+	private faced = 0;
+	/** The turn they are in the middle of, which they finish by themselves if nobody says otherwise. */
+	private aim?: { to: number; rate: number; fresh: boolean };
+	/** How far the shoulders are ahead of the hips in a turn. */
+	private twist = 0;
 	hidden = false;
 	/** Current clip and its local time. */
 	clip = "";
@@ -983,10 +1000,13 @@ export class Actor {
 	ambientMood = 0.25;
 	private readonly kit: PlayerKit;
 	private readonly seed: number;
+	/** Their own place in everything that goes round and round, from 0 to 1. */
+	private readonly beat: number;
 	private readonly parts: ActorParts;
 	private readonly wear: { dirt: THREE.IUniform<number>; sweat: THREE.IUniform<number> };
 	private readonly pose: Pose;
 	private readonly feet = new Footing();
+	private wasAfoot = false;
 	private steps?: Footsteps;
 	/** How far through a step across they are, from 0 to 1, and which way along the clip's X. */
 	private readonly crab = { phase: 0, way: 1, moving: false };
@@ -1033,6 +1053,8 @@ export class Actor {
 	private readonly was = V();
 	/** Metres a second over the ground, smoothed. */
 	readonly velocity = V();
+	/** What is left of the pace they had before a clip that nobody else moves them in. */
+	private readonly coast = V();
 	private readonly lean = V();
 	/** The lean asked for by the clip, eased in and out. */
 	private tilt = 0;
@@ -1067,6 +1089,7 @@ export class Actor {
 		this.bones = bones;
 		const seed = [...(parts.player?.id ?? parts.costume)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
 		this.seed = seed;
+		this.beat = (seed * 0.6180339887) % 1;
 		// Each build has its own half of the height range. Partners in a high five or a hug
 		// still have to reach each other, so the range itself stays narrow.
 		this.stature = parts.player ? 0.972 + (((seed % 101) / 101) * 0.5 + BUILDS[parts.player.build].tall) * 0.056 : 0.98;
@@ -1174,7 +1197,10 @@ export class Actor {
 			this.speed = o.speed ?? 1;
 			return this;
 		}
-		let from = o.from ?? 0;
+		let from = o.from ?? (LULLS.test(name) && info.loop ? this.beat * info.duration : 0);
+		// Either foot first out of a standing start.
+		if (o.from === undefined && name === "walk" && !STRIDES.test(this.clip) && this.beat > 0.5)
+			from = info.duration / 2;
 		// Align gait changes via DeepPhase manifold when available, falling back to proportional phase.
 		if (o.from === undefined && STRIDES.test(name) && STRIDES.test(this.clip)) {
 			const matched = this.kit.neural?.matchPhase(this.variant(this.clip), this.time, this.variant(name));
@@ -1245,6 +1271,8 @@ export class Actor {
 		this.finished = false;
 		this.startHeading = this.heading;
 		rootAt(info, from, this.lastRoot, this.blend);
+		this.coast.set(0, 0, 0);
+		if (o.coast && fade) this.beyond(from);
 		// Diving and sliding accumulate grass & clay stains on the kit.
 		if (/^(dive_|rope_dive|catch_prone_hold)$/.test(name)) this.soil(0.36);
 		else if (/^(catch_slip_[LR]|catch_roll)$/.test(name)) this.soil(0.3);
@@ -1290,7 +1318,52 @@ export class Actor {
 	/** Step round on the spot rather than swivel. `by` is the angle still to turn. */
 	pivot(by: number) {
 		if (Math.abs(by) < 0.9 || !/^(ready|idle)/.test(this.clip)) return;
-		this.play(by > 0 !== this.lefty ? "turn_left" : "turn_right", { fade: 0.12, travel: false, next: "ready" });
+		this.play(by > 0 !== this.lefty ? "turn_left" : "turn_right", { fade: 0.2, travel: false, next: "ready" });
+	}
+	/** The angle to a heading, round the way they are already going if it is nearly behind them. */
+	private round(to: number) {
+		const by = wrapAngle(to - this.heading);
+		return Math.abs(by) > 2.8 && by * this.spin < -0.5 ? by - Math.sign(by) * 2 * Math.PI : by;
+	}
+	/**
+	 * Turn towards a heading as a body does: gathering pace, no faster than `rate` radians a second, and easing out of it.
+	 * Everything that turns a player goes through this or `faceBy`. Changing `heading` at a fixed rate looks like a
+	 * turntable.
+	 */
+	face(to: number, dt: number, rate = 8) {
+		if (dt <= 0) return;
+		this.aim = { to, rate, fresh: true };
+		const by = this.round(to);
+		const push = rate * 6;
+		const far = Math.abs(by);
+		const want = Math.sign(by) * Math.min(rate, far * 10, Math.sqrt(2 * push * far));
+		this.spin += clamp(want - this.spin, -push * dt, push * dt);
+		if (far < 0.004 && Math.abs(this.spin) < 0.3) {
+			this.heading = to;
+			this.spin = 0;
+		} else this.heading += this.spin * dt;
+	}
+	/** Turn to a heading in the next `left` seconds, going on smoothly from any turn they are in. */
+	faceBy(to: number, left: number, dt: number) {
+		if (dt <= 0) return;
+		if (left <= dt) return this.face(to, dt);
+		this.aim = undefined;
+		const k = dt / left;
+		this.heading += this.spin * left * k * (1 - k) ** 2 + this.round(to) * k * k * (3 - 2 * k);
+	}
+	/** Standing still, keep an eye on something in this direction. The head goes first, and the feet only when they must. */
+	attend(to: number, dt: number, keen = false) {
+		if (dt <= 0) return;
+		const by = this.round(to);
+		const far = Math.abs(by);
+		if (Math.abs(this.spin) < 0.25 && far < (keen ? 0.12 : GLANCE)) {
+			if (!this.aim) return;
+		} else if (!keen) this.pivot(by);
+		const turning = this.clip.startsWith("turn_");
+		this.face(to, dt, keen ? 6 : turning ? 4.4 : 3.4);
+		if (far > 0.08) return;
+		this.aim = undefined;
+		if (turning && !this.finished) this.play("ready", { fade: 0.3 });
 	}
 	/** One of three ways to stand about, fixed for each player so a side never moves in step. */
 	loiter(o: PlayOptions = {}) {
@@ -1325,6 +1398,8 @@ export class Actor {
 	/** Count their heading from another direction, with the body left as it is, for a clip that starts out facing that way. */
 	reface(by: number) {
 		this.heading += by;
+		this.faced += by;
+		this.aim = undefined;
 		this.group.rotation.y = this.heading;
 		this.inertia.turn(this.at.hips as number, -by);
 	}
@@ -1334,6 +1409,21 @@ export class Actor {
 		this.options.travel = true;
 		this.options.next = next;
 		rootAt(this.infoOf(this.clip), this.time, this.lastRoot, this.blend);
+		this.beyond(this.time);
+	}
+	/** Take whatever pace they have over that of the clip from the moment `from` with them, to be lost by and by. */
+	private beyond(from: number) {
+		const info = this.infoOf(this.clip);
+		this.coast.set(0, 0, 0);
+		if (this.options.travel && !info.loop) {
+			this.coast
+				.copy(rootAt(info, from + 0.05, v2, this.blend))
+				.sub(this.lastRoot)
+				.setY(0);
+			if (this.flips(this.clip)) this.coast.x *= -1;
+			this.coast.multiplyScalar((this.speed * this.width) / 0.05).applyAxisAngle(UP, this.heading);
+		}
+		this.coast.subVectors(this.velocity, this.coast).setY(0).clampLength(0, 5);
 	}
 	setSpeed(v: number) {
 		this.speed = v;
@@ -1341,10 +1431,13 @@ export class Actor {
 
 	place(x: number, z: number, heading: number) {
 		this.group.position.set(x, 0, z);
-		this.heading = heading;
+		this.heading = this.faced = heading;
+		this.spin = this.twist = 0;
+		this.aim = undefined;
 		this.group.rotation.y = heading;
 		this.was.copy(this.group.position);
 		this.velocity.set(0, 0, 0);
+		this.coast.set(0, 0, 0);
 		this.lean.set(0, 0, 0);
 		this.own.set(0, 0, 0);
 		this.under.weight = this.under.way = 0;
@@ -1413,7 +1506,7 @@ export class Actor {
 		this.gait.to = 1;
 		// A committed chase starts with two short, quick pushes. Waiting
 		// for top speed here would take the fielder through a walking cycle.
-		if (chasing && speed >= 0.35 && /^(ready|idle|keep_crouch)/.test(this.clip)) {
+		if (chasing && speed >= 0.35 && /^(ready|idle|keep_crouch|turn_)/.test(this.clip)) {
 			this.play("sprint", { fade: 0.12 });
 			this.chaseTime = 0;
 		}
@@ -1437,7 +1530,8 @@ export class Actor {
 		// From a standstill the first step is already a backward one.
 		if (!STRIDES.test(this.clip)) this.gait.now = -1;
 		this.chaseTime = Infinity;
-		this.play("walk", { fade: 0.2, speed: clamp(speed / (this.infoOf("walk").speed ?? speed), 0.55, 1.6) });
+		const name = speed > (this.clip === "jog" ? 2.3 : 2.8) ? "jog" : "walk";
+		this.play(name, { fade: 0.2, speed: clamp(speed / (this.infoOf(name).speed ?? speed), 0.55, 1.6) });
 	}
 
 	update(dt: number) {
@@ -1454,6 +1548,8 @@ export class Actor {
 			}
 		}
 		let rate = this.speed;
+		// Nobody breathes or sways in time with the next man.
+		if (LULLS.test(this.clip)) rate *= 0.93 + 0.14 * ((this.beat * 7) % 1);
 		// Feet turn over at the pace the body actually covers the ground, so they never skate. Going faster
 		// lengthens the stride and shortens the time each foot is down; time in the air stays the same.
 		let stride = 1;
@@ -1507,6 +1603,20 @@ export class Actor {
 			this.group.position.x += v2.x;
 			this.group.position.z += v2.z;
 		}
+		if (this.coast.lengthSq() > 1e-5) {
+			this.group.position.addScaledVector(this.coast, dt);
+			this.coast.multiplyScalar(Math.exp(-5 * dt));
+		}
+		// Nobody stops half way round because the ball went dead.
+		if (this.aim && !this.aim.fresh && this.heading === this.faced && LOOSE.test(this.clip))
+			this.face(this.aim.to, dt, this.aim.rate);
+		if (this.aim) this.aim.fresh = false;
+		if (dt > 0) {
+			const spin = wrapAngle(this.heading - this.faced) / dt;
+			// Any faster and they have been put there.
+			this.spin = Math.abs(spin) < 20 ? spin : 0;
+			this.faced = this.heading;
+		}
 		this.group.rotation.y = this.heading;
 		if (this.blend && this.blendClips.length > 0)
 			blendMotions(this.blendClips, this.blend.weights, this.blend.count, this.time, this.pose);
@@ -1520,13 +1630,15 @@ export class Actor {
 		this.settle(dt);
 		if (!info.loop && this.time >= info.duration - 0.02 && !this.finished) {
 			this.finished = true;
-			if (this.options.next) this.play(this.options.next, { fade: 0.35 });
+			const { next, travel } = this.options;
+			if (next) this.play(next, { fade: 0.35, coast: !!travel, next: next === "run_stop" ? "idle" : undefined });
 		}
 	}
 
 	/** A fielder on their feet. The solver in `Legs.tread` answers for where those are. */
 	private get afoot() {
-		return (this.costume === "fielder" || this.costume === "keeper") && !SPRAWLED.test(this.clip);
+		if (this.costume === "umpire" || this.costume === "batter") return AMBLES.test(this.clip) && !this.crab.phase;
+		return !SPRAWLED.test(this.clip);
 	}
 
 	/**
@@ -1539,7 +1651,7 @@ export class Actor {
 		if (!striding && dt > 0) {
 			// Not over a jump to another moment of the clip.
 			const ran = this.time - before;
-			if (info.loop) own.multiplyScalar(this.last.fresh ? 0 : Math.exp(-12 * dt));
+			if (info.loop || this.clip.startsWith("turn_")) own.multiplyScalar(this.last.fresh ? 0 : Math.exp(-12 * dt));
 			else if (ran > 0 && ran < 3 * dt) {
 				v2.copy(rootAt(info, this.time, v3, this.blend)).sub(rootAt(info, before, v3, this.blend));
 				if (this.flips(this.clip)) v2.x *= -1;
@@ -1660,6 +1772,7 @@ export class Actor {
 		const lifeMood = clamp(this.ambientMood + this.personality.idleEnergy * 0.14, 0, 1);
 		this.lifeModel.step(dt, clipName, lifeMood, this.kit.neural);
 		this.lifeModel.apply(pose, clipName, at, this.lefty);
+		this.leadRound(dt);
 		this.gaze(dt);
 		if (this.reaction.active) {
 			this.reaction.step(dt, this.kit.neural);
@@ -1677,6 +1790,9 @@ export class Actor {
 			this.inertia.rememberOnly(pose, this.kit.legs.bones);
 		}
 		const { afoot } = this;
+		// Something else has been placing them until now.
+		if (afoot && !this.wasAfoot) this.feet.reset();
+		this.wasAfoot = afoot;
 		if (afoot) {
 			const { position } = this.group;
 			if (steps) this.kit.legs.stand(pose, this.feet, position, this.heading, this.width);
@@ -1690,6 +1806,7 @@ export class Actor {
 					(STRIDES.test(this.clip) ? v1.copy(this.velocity) : v1.subVectors(this.velocity, this.own)).add(berth.pace),
 					dt,
 					STRIDES.test(this.clip) || this.under.weight > 0.5 || Math.hypot(this.own.x, this.own.z) > 1.5,
+					this.spin,
 				);
 			// Whatever comes next starts from where the feet really are.
 			this.inertia.rememberOnly(pose, this.kit.legs.bones);
@@ -1824,7 +1941,8 @@ export class Actor {
 		const free = [held, held * (1 - (options.shake?.weight ?? 0))] as [number, number];
 		for (const [i, b] of bones.entries()) (raw[i] as THREE.Quaternion).fromArray(pose.q, b * 4);
 		let met = 0;
-		if (this.afoot && !/^(bowl_|throw_|gather_|pickup_)/.test(clip)) {
+		const fields = this.costume === "fielder" || this.costume === "keeper";
+		if (fields && this.afoot && !/^(bowl_|throw_|gather_|pickup_)/.test(clip)) {
 			this.solid ??= Shape.solids();
 			shape.read(pose, this.solid);
 			const own = this.solid.filter((s) => s.part === "trunk" || s.part === "leg");
@@ -1915,6 +2033,8 @@ export class Actor {
 	private seat = 0;
 	/** How much of the hands a ball on its way into them has. */
 	private taking = 0;
+	/** How far the bottom hand has come to the handle of the bat, from 0 to 1. */
+	private gripped = 0;
 	private contacts(dt: number) {
 		this.taking = 0;
 		// Into the palm as it is caught, and out to the fingers again to be thrown.
@@ -1926,10 +2046,14 @@ export class Actor {
 		this.kit.arms.seated(this.socketBall.position);
 		const { kit, pose, time, options, lefty } = this;
 		const info = this.infoOf(this.clip);
-		if (
+		const gripping =
 			this.costume === "batter" &&
-			(info.contactPoint || /^(bat_idle|bat_stance|bat_trigger|bat_bowled)$/.test(this.clip))
-		) {
+			(!!info.contactPoint || /^(bat_idle|bat_stance|bat_trigger|bat_bowled)$/.test(this.clip));
+		// It comes off the bat and goes back to it in the time an arm takes. Nothing has to be reached after a cut.
+		this.gripped = this.snap ? +gripping : clamp(this.gripped + (gripping ? dt : -dt) / 0.3, 0, 1);
+		const close = smoothstep(0, 1, this.gripped);
+		if (!gripping && close > 0) kit.arms.grip(pose, lefty, 0, close);
+		if (gripping) {
 			let lift = 0;
 			if (options.stroke && info.contactPoint) {
 				const cp = contactAt(info, this.blend, this.cpScratch);
@@ -1947,7 +2071,7 @@ export class Actor {
 					.clampLength(0, 0.22);
 				kit.legs.stretch(pose, 1, sink, plant, lefty);
 			}
-			kit.arms.grip(pose, lefty, lift);
+			kit.arms.grip(pose, lefty, lift, close);
 			// The bat stays with the ball while they meet, and the elbows and the head do what they can.
 			if (info.contactPoint) kit.arms.clearHelmet(pose, smoothstep(0.02, 0.1, Math.abs(time - info.events.contact)));
 			else if (this.clip === "bat_bowled") kit.arms.clearHelmet(pose, 1);
@@ -2104,6 +2228,14 @@ export class Actor {
 		pre(q, spine, v2.normalize(), angle);
 	}
 
+	/** The shoulders go into a turn ahead of the hips, and wait for them at the end of it. */
+	private leadRound(dt: number) {
+		const to = LOOSE.test(this.clip) ? clamp(this.spin * 0.085, -0.34, 0.34) : 0;
+		this.twist = damp(this.twist, to, 11, dt);
+		if (Math.abs(this.twist) < 1e-3) return;
+		for (const b of ["spine", "spine2", "chest"]) turn(this.pose.q, this.at[b] as number, UP, this.twist / 3);
+	}
+
 	/** Neck, head and eyes share the work of following the ball. */
 	private gaze(dt: number) {
 		const { at, look } = this;
@@ -2139,7 +2271,9 @@ export class Actor {
 			pitch *= share;
 		}
 		const k = 1 - Math.exp(-7 * dt);
-		look.yaw += ((far ? 0 : clamp(yaw, -1.05, 1.05)) - look.yaw) * k;
+		// With nothing in sight to look at, they look where they are turning.
+		const ahead = LOOSE.test(this.clip) ? clamp(this.spin * 0.2, -0.8, 0.8) : 0;
+		look.yaw += ((far ? ahead : clamp(yaw, -1.05, 1.05)) - look.yaw) * k;
 		look.pitch += ((far ? 0 : clamp(pitch, -0.6, 0.55)) - look.pitch) * k;
 		// The neck leans into a crouch while the eyes stay level. Turning
 		// about both local up axes would roll the face as the ball passes.
