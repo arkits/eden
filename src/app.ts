@@ -163,6 +163,7 @@ class App {
 		document.documentElement.style.setProperty("--scale", String(s.uiScale));
 		document.documentElement.classList.toggle("calm", !s.flashes);
 		this.stage?.comfort(s.flashes, s.fps);
+		if (this.atTitle) this.backdrop();
 		document.documentElement.style.setProperty("--map", String(MAP_SCALE[s.mapSize] ?? 1));
 		this.director?.assist(s);
 		this.monitor.show(s.monitor);
@@ -202,6 +203,7 @@ class App {
 				await this.prepare(this.settings.venue, [this.settings.team, this.settings.opponent], this.settings.time);
 			this.idleCamera();
 			this.atTitle = true;
+			this.backdrop();
 			doing("title");
 			void this.audio.music("theme", true);
 			desktop?.presence("#Status_Menu");
@@ -212,6 +214,7 @@ class App {
 			void keepOffline(this.phone);
 			const start = await chosen;
 			this.atTitle = false;
+			this.stage?.world.points(false);
 			this.audio.unlock();
 			back = undefined;
 			if (start.mode === "scenario") back = await this.playScenario(start.id);
@@ -409,6 +412,12 @@ class App {
 				setTimeout(() => el.remove(), 700);
 			},
 		};
+	}
+
+	/** The ground behind the main menu, in points. */
+	private backdrop() {
+		const still = !this.settings.flashes || matchMedia("(prefers-reduced-motion: reduce)").matches;
+		this.stage?.world.points(true, !still);
 	}
 
 	private idleCamera() {

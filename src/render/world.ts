@@ -13,6 +13,7 @@ import { damp, lerp, smoothstep } from "../core/math.ts";
 import { VENUES, type VenueId } from "../data/venues.ts";
 import { Ambient } from "./ambient.ts";
 import { texturesOf } from "./assets.ts";
+import { Cloud } from "./cloud.ts";
 import { discard } from "./discard.ts";
 import { Dissolve } from "./dissolve.ts";
 import { Focus } from "./focus.ts";
@@ -98,6 +99,9 @@ export class World {
 	private readonly composer: Pipeline;
 	private readonly picture: TemporalScenePass;
 	private readonly mixer = new Dissolve();
+	private readonly cloud = new Cloud(this.camera);
+	/** What smooths the outlines, and draws on to the canvas whenever the cloud does not. */
+	private readonly finish: EffectPass;
 	/** Contact shade fades out where it would be only a few pixels wide, as it flickers there. */
 	private readonly shade = new THREE.Fog(0, 1, 2);
 	private readonly dof?: { effect: Focus; pass: EffectPass };
@@ -184,12 +188,15 @@ export class World {
 			);
 		effects.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }), new BroadcastEffect(this.night));
 		this.composer.add(new EffectPass(this.camera, ...effects));
-		this.composer.add(
-			new EffectPass(
-				this.camera,
-				new SMAAEffect({ preset: quality.name === "low" ? SMAAPreset.LOW : SMAAPreset.HIGH }),
-			),
+		this.finish = new EffectPass(
+			this.camera,
+			new SMAAEffect({ preset: quality.name === "low" ? SMAAPreset.LOW : SMAAPreset.HIGH }),
 		);
+		this.composer.add(this.finish);
+		this.composer.add(this.cloud);
+		// Only one of the two is ever on.
+		this.finish.renderToScreen = true;
+		this.cloud.enabled = false;
 		this.resize();
 		addEventListener("resize", this.outgrow);
 	}
@@ -417,6 +424,14 @@ export class World {
 		for (const { light } of lights) light.intensity *= this.floodlit / ground;
 	}
 
+	/** Draw the ground as a cloud of points, for behind the main menu. `waves` sends rings of heat out across it. */
+	points(on: boolean, waves = true) {
+		if (on && !this.cloud.enabled) this.cloud.restart();
+		this.cloud.enabled = on;
+		this.finish.enabled = !on;
+		this.cloud.waves = waves;
+	}
+
 	/** Get everything in the scene ready to draw, hidden or not, and the effects that come and go. */
 	async warmUp() {
 		const { renderer } = this;
@@ -430,6 +445,12 @@ export class World {
 		this.setDof(new THREE.Vector3());
 		this.drawEverything();
 		this.setDof();
+		// The menu's points as well, and the way back from them.
+		const points = this.cloud.enabled;
+		for (const on of [!points, points]) {
+			this.points(on, this.cloud.waves);
+			this.composer.render(0);
+		}
 		this.mixer.hold(renderer, 1);
 		this.mixer.draw(renderer, 0);
 		this.mixer.drop();
