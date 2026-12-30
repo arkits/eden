@@ -338,10 +338,13 @@ export function mirror(p: Pose, rig: Rig) {
 	}
 }
 
-/** Decay of an offset with a starting speed: no kink when one move cuts to another (Bollo, GDC 2018). */
-function quintic(x0: number, v0: number, duration: number, t: number) {
+/**
+ * Decay of an offset with a starting speed: no kink when one move cuts to another (Bollo, GDC 2018). One that is still
+ * growing stops there, unless it is to `carry` on for a little before it turns back.
+ */
+function quintic(x0: number, v0: number, duration: number, t: number, carry = false) {
 	if (x0 < 1e-5) return 0;
-	const v = Math.min(0, v0);
+	const v = carry ? v0 : Math.min(0, v0);
 	const t1 = v < 0 ? Math.min(duration, (-5 * x0) / v) : duration;
 	if (t >= t1) return 0;
 	const a0 = Math.max(0, (-8 * v * t1 - 20 * x0) / (t1 * t1));
@@ -367,6 +370,7 @@ export class Inertia {
 	private t = 1;
 	private duration = 0;
 	private pending = -1;
+	private carry = false;
 
 	constructor(bones: number) {
 		this.axis = new Float32Array(bones * 3);
@@ -375,13 +379,20 @@ export class Inertia {
 		this.last = new Pose(bones);
 		this.before = new Pose(bones);
 	}
-	begin(duration: number) {
+	/** `carry`: limbs that are on their way somewhere else go on for a little first, as in the middle of a run. */
+	begin(duration: number, carry = false) {
 		this.pending = duration;
+		this.carry = carry;
 	}
 
 	/** Blend in something else as well, and take no less time over what is still being blended. */
 	again(duration: number) {
 		this.pending = Math.max(this.pending, duration, this.duration - this.t);
+	}
+
+	/** The last two poses, and the seconds between them. */
+	get lately() {
+		return { now: this.last, before: this.before, step: this.step };
 	}
 
 	/** Blend `p` in place. */
@@ -396,7 +407,7 @@ export class Inertia {
 		if (this.t < this.duration) {
 			const { q } = p;
 			for (let b = 0; b < this.x.length; b++) {
-				const a = quintic(this.x[b] as number, this.v[b] as number, this.duration, this.t);
+				const a = quintic(this.x[b] as number, this.v[b] as number, this.duration, this.t, this.carry);
 				if (a === 0) continue;
 				const s = Math.sin(a / 2);
 				rotateBy(
@@ -801,6 +812,8 @@ export class Footing {
 	cut = false;
 	/** `Legs.follow` has been placing them. */
 	follows = false;
+	/** A foot that leaves the ground gathers speed first, for somebody whose run has just been taken over. */
+	gentle = false;
 	/** Leave off following. What is left over there is measured from the clip, and here from a pose that has it in already. */
 	leave() {
 		if (!this.follows) return;
@@ -1018,8 +1031,10 @@ export class Legs {
 				foot.state = "free";
 				foot.off.subVectors(foot.mark, foot.clip);
 				foot.turn = angle(foot.yaw - foot.way);
+				foot.u = 0;
 			} else if (foot.state === "free") {
-				const left = Math.exp(-13 * dt);
+				foot.u += dt;
+				const left = Math.exp(-13 * dt * (footing.gentle ? Math.min(1, foot.u / 0.05) : 1));
 				foot.off.multiplyScalar(left);
 				foot.turn *= left;
 				// In the middle of a stride the toe skims the grass, but it is still on its way.

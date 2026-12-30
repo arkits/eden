@@ -138,6 +138,8 @@ keeper, and the feet also to umpires, and to batters who stand, walk, run betwee
     action, `LAST_STRIDES` for `bat_run_in`. Those last strides start at the pace the batter has.
   - Shuffling across the crease (`Actor.sidle`) has steps of its own, and they blend in and out of these. The last creep on
     to the spot takes no step.
+  - When a bowler goes into anything else while still running through, as in an appeal, `Actor.strideOf` finds the stride their
+    legs are in, and the run goes on beneath it from there. They lose the pace over two or three strides.
   - A non-striker who has backed up keeps that start, and the simulation catches up with them down the pitch.
 - **Turning** (`Actor.face`, `faceBy`, `attend`). Nothing in the game sets `heading` a fixed step at a time, which looks
   like a turntable. `face` sets off and stops gently, `faceBy` has them round by a given moment, and `attend` is for a player

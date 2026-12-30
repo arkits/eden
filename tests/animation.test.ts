@@ -4426,6 +4426,37 @@ it("carries every bowler through the run-up and action without a foot sliding or
 	expect(found).toEqual([]);
 });
 
+it("runs every bowler on into the appeal on the stride they are in", { timeout: 60_000 }, () => {
+	const shins = ["shin_L", "shin_R"].map((n) => names.indexOf(n));
+	const found: string[] = [];
+	let hard = 0;
+	for (const since of [0.8, 1.1])
+		for (const { p, delivery, own } of bowlers) {
+			const a = actor("fielder", p);
+			const { rate } = runUp(p);
+			const release = info[own].events.release as number;
+			a.place(0, 0, 0);
+			a.play(own, { fade: 0, from: release, speed: rate, delivery, next: "bowl_follow_idle" });
+			for (let t = 0; t < since; t += 1 / 60) a.update(1 / 60);
+			const { z } = a.group.position;
+			const was = shins.map((k) => a.bones[k].quaternion.clone());
+			a.play("appeal_turn", { fade: 0.16, focus: new THREE.Vector3(-0.6, 1.65, z - 5), coast: true });
+			let turned = [0, 0];
+			for (let i = 0; i < 24; i++) {
+				a.update(1 / 60);
+				const now = shins.map((k, s) => a.bones[k].quaternion.angleTo(was[s]) * 60);
+				// Between one frame and the next. The first has the swing of the action itself behind it.
+				const jerk = i ? Math.max(...now.map((v, s) => Math.abs(v - turned[s]))) : 0;
+				if (jerk > 24) found.push(`${p.id} ${since}: knee ${jerk.toFixed(0)} rad/s after ${i} frames`);
+				if (jerk > 13) hard++;
+				for (const [s, k] of shins.entries()) was[s].copy(a.bones[k].quaternion);
+				turned = now;
+			}
+		}
+	expect(found).toEqual([]);
+	expect(hard).toBeLessThan(60);
+});
+
 it("steps the batters through stroke, backing up, run and turn, with no skating, snapping or going backwards", {
 	timeout: 120_000,
 }, () => {

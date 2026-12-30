@@ -1084,6 +1084,8 @@ export class Actor {
 	readonly velocity = V();
 	/** What is left of the pace they had before a clip that nobody else moves them in. */
 	private readonly coast = V();
+	/** How soon that is lost. Someone in the middle of a run needs another stride or two. */
+	private drag = 5;
 	private readonly lean = V();
 	/** The lean asked for by the clip, eased in and out. */
 	private tilt = 0;
@@ -1242,6 +1244,15 @@ export class Actor {
 			this.last.striding = true;
 			this.last.phase = this.time / this.infoOf(this.clip).duration;
 		} else if (!STRIDES.test(this.clip)) this.last.striding = false;
+		let carry = false;
+		// A bowler runs through on drawn steps. The legs go on from those as well.
+		const pace = Math.hypot(this.velocity.x, this.velocity.z);
+		if (this.drawn && this.costume !== "batter" && !STRIDES.test(name) && pace > 0.9) {
+			this.under.clip = pace > 4.2 ? "sprint" : "jog";
+			this.under.time = this.strideOf(this.under.clip);
+			this.under.weight = smoothstep(0.9, 2.2, pace);
+			carry = true;
+		}
 		this.last.fresh = true;
 		if (o.fade === 0) {
 			this.feet.cut = true;
@@ -1256,7 +1267,9 @@ export class Actor {
 		if (!(name === "catch_prone_hold" && /^dive_/.test(this.clip)) && !name.startsWith("gather_"))
 			this.reaction.reset();
 		const fade = this.motion ? (o.fade ?? 0.25) : 0;
-		this.inertia.begin(fade * 1.35);
+		this.inertia.begin(fade * 1.35, carry);
+		this.drag = carry ? 3 : 5;
+		this.feet.gentle = carry;
 		this.carried = undefined;
 		this.motion = motion;
 		this.clip = name;
@@ -1450,7 +1463,10 @@ export class Actor {
 			if (this.flips(this.clip)) this.coast.x *= -1;
 			this.coast.multiplyScalar((this.speed * this.width) / 0.05).applyAxisAngle(UP, this.heading);
 		}
-		this.coast.subVectors(this.velocity, this.coast).setY(0).clampLength(0, 5);
+		this.coast
+			.subVectors(this.velocity, this.coast)
+			.setY(0)
+			.clampLength(0, this.drag < 5 ? 7 : 5);
 	}
 	setSpeed(v: number) {
 		this.speed = v;
@@ -1631,8 +1647,8 @@ export class Actor {
 		}
 		if (this.coast.lengthSq() > 1e-5) {
 			this.group.position.addScaledVector(this.coast, dt);
-			this.coast.multiplyScalar(Math.exp(-5 * dt));
-			this.ahead.multiplyScalar(Math.exp(-5 * dt));
+			this.coast.multiplyScalar(Math.exp(-this.drag * dt));
+			this.ahead.multiplyScalar(Math.exp(-this.drag * dt));
 		}
 		// Nobody stops half way round because the ball went dead.
 		if (this.aim && !this.aim.fresh && this.heading === this.faced && LOOSE.test(this.clip))
@@ -1678,6 +1694,38 @@ export class Actor {
 	 * steps from the place it is going to, not from one that slides along beneath them.
 	 */
 	readonly ahead = new THREE.Vector3();
+
+	/** The moment of a running clip at which the legs are most nearly where they are now, and going the same way. */
+	private strideOf(clip: string) {
+		const { legs, motions, rig } = this.kit;
+		const { duration } = this.infoOf(clip);
+		const motion = motions.get(clip) as Motion;
+		const there = new Pose(this.bones.length);
+		const flat = V();
+		/** The boots as seen from the hips, and the same a moment before. */
+		const boots = (p: Pose) => legs.footprints(p, flat, 0, 1).map(({ at }) => at.sub(v3.fromArray(p.hips)));
+		const { now, before, step } = this.inertia.lately;
+		const [here, was] = [boots(now), boots(before)];
+		const at = (t: number) => {
+			motion.sample(wrap(t, duration), there);
+			if (this.flips(clip)) mirror(there, rig);
+			return boots(there);
+		};
+		let [best, least] = [0, Infinity];
+		for (let k = 0; k < 32; k++) {
+			const t = (k / 32) * duration;
+			const [on, ago] = [at(t), at(t - 1 / 60)];
+			let off = 0;
+			for (const i of [0, 1]) {
+				off += on[i].distanceToSquared(here[i]);
+				// Metres a second count for a twentieth of a metre each.
+				const [a, b] = [on[i].clone().sub(ago[i]).multiplyScalar(60), here[i].clone().sub(was[i]).divideScalar(step)];
+				off += 0.0025 * a.distanceToSquared(b);
+			}
+			if (off < least) [best, least] = [t, off];
+		}
+		return best;
+	}
 
 	/** How fast a running clip plays at this ground speed, and how long its strides are. `down`: how much of a foot is down. */
 	private turnover(clip: string, pace: number, down: number) {
