@@ -147,6 +147,16 @@ const DIVE = { short: 0.45, home: 0.17 };
 /** Seconds into the dive at which the bat is at full stretch, and how far ahead of the hips its toe is then. */
 const STRETCH = 0.5;
 const REACH = 1.7;
+/** By now most of the pace of it has gone, and the bat comes up off the turf. */
+const SPENT = 1;
+/** When a batter who has to run again starts to push off, and how much faster than usual they turn. */
+const UP_AGAIN = 0.8;
+const SCRAMBLE = 1.3;
+/** They are running once they are round, which is this far into the turn, and this much of a stride has gone by then. */
+const PUSHED_OFF = 0.62;
+const PUSH_STRIDE = 0.07;
+/** Seconds either way that leave a race too close to call before the ball is in. */
+const TOSS_UP = 0.03;
 /** Metres past the crease the bat is once it is down, for a batter with time to spare. */
 const OVER = 0.15;
 /** They come into that at the pace they have, which is faster than it was recorded, but not than this. */
@@ -165,7 +175,7 @@ const paceOf = (actor: Actor, clip: string, t: number) => {
 };
 
 /** How briskly a batter falls in with the simulation, setting off and later on. From a standstill it takes a few strides. */
-const FALL_IN = { first: 1.7, later: 3.4 };
+const FALL_IN = { first: 1.7, later: 3.4, behind: 1 };
 
 /** One batter between the wickets. */
 interface Runner {
@@ -174,10 +184,9 @@ interface Runner {
 	lane: number;
 	/** Metres further down the pitch than the simulation has them, from backing up. */
 	start: number;
-	/**
-	 * The last strides of a run, which move the body themselves. `miss` is what is left to make up by full stretch, which
-	 * eases to `want`. `over` is how far past the crease the bat is meant to be by then.
-	 */
+	/** Whether they were still getting up from a dive when this run began. */
+	behind?: boolean;
+	/** The last strides of a run, which move the body themselves. `miss` is what is left to make up by full stretch. */
 	act?: {
 		clip: "bat_slide" | "bat_run_in" | "bat_turn";
 		/** Clip time. */
@@ -187,11 +196,13 @@ interface Runner {
 		run: number;
 		from: number;
 		miss: number;
-		want: number;
-		over?: number;
 		/** Pace they came into it with, and how far that takes them beyond what the clip does. */
 		pace: number;
 		glide: number;
+		/** Metres a dive covers for each one of the clip. */
+		rate?: number;
+		/** Up from a dive and round for another run, as fast as they can. */
+		scramble?: boolean;
 	};
 }
 
@@ -1061,13 +1072,9 @@ export class LivePlay {
 			const p = actor.group.position;
 			if (r.act) {
 				const { act } = r;
-				const now = play.race?.who === r.who ? overBy(play.race) : undefined;
-				if (now !== undefined && act.over !== undefined && now > 0 !== act.over > 0) {
-					// Decided by a single frame, and it went the other way from what it looked when they dived.
-					act.want += (now - act.over) * act.dir;
-					act.over = now;
-				}
-				if (this.strideIn(r, r.act, dt)) continue;
+				if (act.clip === "bat_slide" && race?.who === r.who && race.end === act.dir) this.reachFor(r, act, race, dt);
+				if (this.strideIn(r, act, dt)) continue;
+				r.behind = !!act.scramble;
 				r.act = undefined;
 				r.body.resync(r.lane, z[r.who]);
 			}
@@ -1087,21 +1094,21 @@ export class LivePlay {
 				const wait = at - play.t - STRETCH;
 				if (wait <= 0) {
 					const from = Math.min(STRETCH, -wait);
-					const gone = rootAt(actor.infoOf("bat_slide"), from).z * w;
 					actor.play("bat_slide", { from, fade: 0.12, travel: false, next: "bat_idle" });
 					this.stage.fx?.turfImpact(p, end > 0 ? 0 : Math.PI, 6.2, this.dew, this.stage.venue);
-					// On at the pace they had for this frame, too.
-					const on = p.z + actor.velocity.z * dt;
-					const miss = start + end * gone - on;
-					const act = { t: from, z: on, dir: end, run: play.runs, from, miss, want: miss, over, pace: 0, glide: 0 };
-					r.act = { clip: "bat_slide", ...act };
+					// On at the pace they had, for this frame and into the dive.
+					const z = p.z + actor.velocity.z * dt;
+					const rate = clamp((actor.velocity.z * end) / paceOf(actor, "bat_slide", from), 0.7, 1.4);
+					r.act = { clip: "bat_slide", t: from, z, dir: end, run: play.runs, from, miss: 0, pace: 0, glide: 0, rate };
 					this.strideIn(r, r.act, 0);
 					continue;
 				}
 				bias = start - play.runnerZ(wait)[r.who];
 			}
 			const { x, z: from } = p;
-			const rate = play.runs || play.turningBack || play.progress > 0.45 ? FALL_IN.later : FALL_IN.first;
+			let rate = play.runs || play.turningBack || play.progress > 0.45 ? FALL_IN.later : FALL_IN.first;
+			// Up from a dive they have ground to make up. They do it over the whole run.
+			if (r.behind && !tight) rate = FALL_IN.behind;
 			r.body.follow(r.lane, z[r.who], dir > 0 ? 0 : Math.PI, dt, rate, 9, bias);
 			if (r.who === "nonStriker" && this.dodge && play.t < this.dodge.to + 0.08) {
 				// Off for a run or not, they get clear of the ball first, and into their lane once it is by.
@@ -1146,8 +1153,23 @@ export class LivePlay {
 		// This frame has moved them already.
 		const [z, run] = [actor.group.position.z, this.play.runs];
 		const pace = actor.velocity.z * dir;
-		r.act = { clip: "bat_run_in", t: dt, z, dir, run, from: dt, miss, want: miss, pace, glide: 0 };
+		r.act = { clip: "bat_run_in", t: dt, z, dir, run, from: dt, miss, pace, glide: 0 };
 	}
+	/**
+	 * Dive a little further or less far, so that the bat tells the same story as the umpire when the bails come off. Who
+	 * wins the race, and when, can still change on the way down.
+	 */
+	private reachFor({ body: { actor } }: Runner, act: NonNullable<Runner["act"]>, race: Race, dt: number) {
+		const left = race.at - this.play.t;
+		if (left <= 0) return;
+		const info = actor.infoOf("bat_slide");
+		const ahead = (rootAt(info, Math.min(act.t + left, SPENT)).z - rootAt(info, act.t).z) * actor.width;
+		if (ahead < 0.03) return;
+		const settled = race === this.play.race;
+		const to = CREASE_Z + overBy(race, settled) - REACH * actor.width - act.z * act.dir;
+		act.rate = damp(act.rate ?? 1, clamp(to / ahead, 0.3, 1.6), settled ? 18 : 9, dt);
+	}
+
 	/** Carry a batter through the end of a run. False once they have to run on. */
 	private strideIn({ body: { actor }, lane }: Runner, act: NonNullable<Runner["act"]>, dt: number) {
 		const { play } = this;
@@ -1157,17 +1179,31 @@ export class LivePlay {
 		if (act.clip === "bat_turn") {
 			// The actor sets off a shade before the clip is over. From then on the simulation moves them again.
 			if (actor.clip !== act.clip || act.t >= actor.infoOf(act.clip).duration) return false;
+			if (act.scramble && act.t >= PUSHED_OFF) {
+				// Straight on from the push into the stride that it begins.
+				actor.play("bat_run", { fade: 0.18, speed: 0.95, from: PUSH_STRIDE * actor.infoOf("bat_run").duration });
+				return false;
+			}
 		} else if (play.running) {
 			// Down on the turf they finish the slide first.
 			const lying = act.clip === "bat_slide" && play.turning;
 			const off = !lying && (play.runs > act.run || (play.progress < 0.3 && !play.turningBack));
+			const up = act.clip === "bat_slide" && (off || lying);
 			const home = act.clip === "bat_run_in" && act.t < down + 0.4;
 			if (home && (off || play.wantsMore) && act.t >= down - (off ? 0.2 : 0)) {
 				// Bat down, and round for another.
 				actor.play("bat_turn", { fade: 0.14, travel: false, next: "bat_run" });
 				const own = paceOf(actor, "bat_turn", 0);
 				const glide = Math.max(0, actor.velocity.z * act.dir - own) * BRAKING;
-				Object.assign(act, { clip: "bat_turn", t: 0, z: p.z, from: 0, miss: 0, want: 0, glide });
+				Object.assign(act, { clip: "bat_turn", t: 0, z: p.z, from: 0, miss: 0, glide });
+			} else if (up && act.t < UP_AGAIN + 0.5) {
+				// Down on the turf: as they come up out of the slide they push off and round in one go.
+				if (act.t >= UP_AGAIN) {
+					actor.play("bat_turn", { fade: 0.2, travel: false, next: "bat_run" });
+					const own = paceOf(actor, "bat_turn", 0);
+					const glide = Math.max(0, (actor.velocity.z * act.dir) / SCRAMBLE - own) * BRAKING;
+					Object.assign(act, { clip: "bat_turn", t: 0, z: p.z, from: 0, miss: 0, glide, scramble: true });
+				}
 			} else if (off) return false;
 		}
 		if (actor.clip !== act.clip) return true;
@@ -1176,16 +1212,22 @@ export class LivePlay {
 		if (act.clip === "bat_run_in") {
 			const brisk = clamp(act.pace / paceOf(actor, act.clip, act.from), 0.6, HURRY);
 			hurry = brisk + (1 - brisk) * smoothstep(0, down, act.t);
-		}
+		} else if (act.scramble) hurry = 1 + (SCRAMBLE - 1) * (1 - smoothstep(0.4, 0.62, act.t));
+		const last = act.t;
 		act.t = Math.min(info.duration, act.t + dt * hurry);
 		actor.sync(act.t);
 		const gone = rootAt(info, act.t).z - rootAt(info, act.from).z;
 		p.x = damp(p.x, lane, 3.4, dt);
-		act.miss = damp(act.miss, act.want, 14, dt);
+		if (act.rate !== undefined && act.clip === "bat_slide") {
+			act.z += act.dir * act.rate * (rootAt(info, act.t).z - rootAt(info, last).z) * actor.width;
+			p.z = act.z;
+			actor.face(act.dir > 0 ? 0 : Math.PI, dt, 9);
+			return true;
+		}
 		const made = act.miss && act.miss * smoothstep(act.from, down, act.t);
 		const slowed = act.glide * (1 - Math.exp(-act.t / BRAKING));
 		p.z = act.z + act.dir * (gone * actor.width + slowed) + made;
-		if (act.clip !== "bat_slide") actor.ahead.set(lane - p.x, 0, act.miss - made + act.dir * (act.glide - slowed));
+		actor.ahead.set(lane - p.x, 0, act.miss - made + act.dir * (act.glide - slowed));
 		if (act.clip !== "bat_turn") actor.face(act.dir > 0 ? 0 : Math.PI, dt, 9);
 		return true;
 	}
@@ -1248,7 +1290,11 @@ const UP = new THREE.Vector3(0, 1, 0);
 /** Close enough for a dive. */
 export const isTight = ({ spare }: Race) => spare > -DIVE.short && spare < DIVE.home;
 /** Metres the bat is past the crease as the bails come off. It is doing more than 4 m/s, so leave more when it is short. */
-const overBy = ({ spare }: Race) => (spare < 0 ? -clamp(-spare * 5, 0.3, 1) : clamp(spare * 5, 0.1, 0.8));
+const overBy = ({ spare }: Race, settled = true) => {
+	// Until the ball is in, something this close could go either way, and so could the bat.
+	if (!settled && Math.abs(spare) < TOSS_UP) return 0.45 * smoothstep(-TOSS_UP, TOSS_UP, spare) - 0.3;
+	return spare < 0 ? -clamp(-spare * 5, 0.3, 1) : clamp(spare * 5, 0.1, 0.8);
+};
 /** Play time at which whoever has just gathered the throw breaks the wicket, if there is any point in doing so. */
 export const bailsOff = ({ race, runout, t }: Play) =>
 	runout || (race && race.spare > -DIVE.short && race.spare < 0.3) ? (race?.at ?? t + 0.2) : undefined;

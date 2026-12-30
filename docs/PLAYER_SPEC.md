@@ -583,6 +583,7 @@ without the motion model. It takes a few seconds.
   wipe of the face, tugs at the strap of a glove, and a look up. The first covers more ground and passes the second after 2 s.
   The strides are captures, as in the walks back. Both are timed from the film for 5.7 s, and what follows only closes the loop. See the shot with `?auto=watch&opening=abreast`.
 - `bat_slide`, `bat_ground` (`touch/run.mjs`): the lunge held the bat 0.3 m off the turf; its toe now slides along it.
+  `batsteps.mjs` then evens out the pace of `bat_slide`, which jumped from 3.3 to 6.2 m/s and back to 4.7.
   `bat_ground` (new) is the same for a run with time to spare: the legs of `run_stop`, with the toe down from 0.3 to 0.65 s.
 - New clips for the time between balls (`touch/life.mjs`), all on the spot. They start and end in the idle, so they can cut
   or fade to it anywhere. `bat_gloves` tugs the strap of the top glove, `bat_helmet` settles the helmet, `bat_look` looks
@@ -602,7 +603,9 @@ without the motion model. It takes a few seconds.
 
 - How `src/game/liveplay.ts` uses the clips between the wickets and at the rope: a batter with time to spare plays
   `bat_run_in` from where its `groundPoint` ends up 15 cm past the crease, and goes into `bat_turn` there for another run.
-  A tight run still ends in `bat_slide`. The non-striker starts `bat_backup` 0.75 s before release, which is as long as the
+  A tight run still ends in `bat_slide`. The race can change while the batter is in the air, so `reachFor` keeps correcting how
+  far the dive goes, and a race too close to call puts the bat close to the line until the ball is in. A batter who has to
+  run again goes from the slide into `bat_turn` and runs out of that as soon as they are round. The non-striker starts `bat_backup` 0.75 s before release, which is as long as the
   toe of the bat stays behind the crease. A catch inside the rope is `catch_leap_back`, a six that is out of reach or
   knocked back is `rope_parry`, and a four that beats the dive is `rope_dive`. Once a catch is safe, `PROUD` says what
   comes next: `lie_ball_up` after a dive to the left, `keep_rise` for the keeper.

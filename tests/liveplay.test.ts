@@ -104,6 +104,7 @@ function watch(
 	see: (p: Play, f: Record<string, Puppet>) => void,
 	umpire?: Puppet,
 	field: FieldPreset = "balanced",
+	autoRun = -0.4,
 ) {
 	const [ours, theirs] = [TEAMS.ind.players, TEAMS.aus.players];
 	const bowler = ours.find((p) => p.bowl) as Player;
@@ -128,7 +129,7 @@ function watch(
 		freeBall() {},
 	} as unknown as Stage;
 	const from = { x: 0, y: 0.5, z: 8.7 };
-	const play = new Play({ rng: new Rng(seed), from, v, fielders, autoRun: -0.4 });
+	const play = new Play({ rng: new Rng(seed), from, v, fielders, autoRun });
 	const live = new LivePlay(
 		stage,
 		play,
@@ -183,7 +184,7 @@ test("in a tight race the bat is over the crease when the bails come off only if
 				const a = (race.who === "striker" ? striker : nonStriker) as Puppet;
 				// A direct hit settled by one frame leaves no time to put the picture right.
 				const settled = !direct || Math.abs(race.spare) > 1 / 60;
-				if (settled && a.clip === "bat_slide" && Math.abs(a.time - 0.5) < 0.03) {
+				if (settled && a.clip === "bat_slide" && a.time > 0.45 && a.time < 0.9) {
 					// The toe is this far ahead of the hips at full stretch.
 					const over = a.group.position.z * race.end + 1.7 - CREASE_Z;
 					expect(Math.sign(over), `seed ${seed}, home by ${race.spare}`).toBe(Math.sign(race.spare));
@@ -197,6 +198,37 @@ test("in a tight race the bat is over the crease when the bails come off only if
 	}
 	expect(inside).toBeGreaterThan(4);
 	expect(short).toBeGreaterThan(4);
+});
+
+test("a dive loses pace evenly whatever becomes of the race, and whoever has to run again pushes off out of it", () => {
+	const rng = new Rng(5);
+	let [dives, again] = [0, 0];
+	for (let seed = 0; seed < 700; seed++) {
+		const last = new Map<Puppet, { clip: string; z: number; pace: number; frames: number }>();
+		const see = (_: Play, { striker, nonStriker }: Record<string, Puppet>) => {
+			for (const a of [striker, nonStriker] as Puppet[]) {
+				const { z } = a.group.position;
+				const was = last.get(a);
+				const pace = was ? (z - was.z) * 60 : 0;
+				a.velocity.z = pace;
+				const down = a.clip === "bat_slide";
+				const frames = down && was?.clip === "bat_slide" ? was.frames + 1 : 0;
+				if (down && !frames) dives++;
+				if (was && down) {
+					expect(Math.abs(pace), `seed ${seed}`).toBeLessThan(8);
+					expect(Math.abs(pace - was.pace), `seed ${seed}, ${frames} frames in`).toBeLessThan(1.3);
+				}
+				if (was?.clip === "bat_slide" && !down && a.clip !== "bat_idle") {
+					expect(a.clip, `seed ${seed}`).toBe("bat_turn");
+					again++;
+				}
+				last.set(a, { clip: a.clip, z, pace, frames });
+			}
+		};
+		watch(spray(rng, [5, 25], [-2, 2]), seed, see, undefined, "balanced", -0.9);
+	}
+	expect(dives).toBeGreaterThan(30);
+	expect(again).toBeGreaterThan(8);
 });
 
 test("with time to spare the bat is run in over the crease, and they turn on it for another", () => {
