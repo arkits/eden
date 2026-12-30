@@ -10,6 +10,7 @@ import { isSpin, type Player, TEAMS } from "../src/data/teams.ts";
 import { KeeperTake } from "../src/game/keeper.ts";
 import { ASIDE, BackingUp, DOWN, LivePlay } from "../src/game/liveplay.ts";
 import { moved } from "../src/game/pairs.ts";
+import { Rejoicing } from "../src/game/rejoice.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { type BowlingDeliveryOptions, bowlingClip } from "../src/render/bowling.ts";
 import { BUILDS, bodySculpt, fitShirt, liftSleeves, sculpt } from "../src/render/build.ts";
@@ -20,6 +21,7 @@ import { NeuralMotion } from "../src/render/neural.ts";
 import { personalityOf } from "../src/render/personality.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
 import { Recorder } from "../src/render/replay.ts";
+import { Solid } from "../src/render/solids.ts";
 import { STUMPS_Z } from "../src/sim/ballistics.ts";
 import { keeperSpot, placeField } from "../src/sim/field.ts";
 import { releaseReach } from "../src/sim/headless.ts";
@@ -4468,5 +4470,50 @@ it("rests the hands on the hips without sawing at them", () => {
 			was = at;
 		}
 		expect(far / info.idle_2.duration, s).toBeLessThan(0.15);
+	}
+});
+
+it("closes the ring after a wicket with every arm round a back and none through one", () => {
+	const side = [3, 2, 5, 6, 7, 4, 8].map((i) => actor(i === 4 ? "keeper" : "fielder", players[i]));
+	const party = Object.create(Rejoicing.prototype);
+	party.t = 0;
+	Object.defineProperty(party, "circle", { get: () => side });
+	party.gather({ x: 0, z: 0 }, 0.1);
+	const arms = side.map(() => [new THREE.Vector3(), new THREE.Vector3()]);
+	for (let i = 0; i < 270; i++) {
+		party.step(1 / 60);
+		for (const a of side) {
+			a.near = side.filter((b) => b !== a && b.group.position.distanceTo(a.group.position) < 1.6);
+			a.update(1 / 60);
+		}
+		for (const [k, a] of side.entries()) {
+			a.group.updateMatrixWorld(true);
+			const pose = (a as unknown as { pose: Parameters<Arms["inside"]>[0] }).pose;
+			const inside = (arm: boolean) =>
+				kit.arms.inside(
+					pose,
+					a.near.flatMap((b) =>
+						b.solids
+							.filter((s) => (s.part === "arm") === arm)
+							.map((s) => {
+								const mine = new Solid(s.part).copy(s);
+								mine.enter(a.group.position, a.heading, a.width, a.stature);
+								return mine;
+							}),
+					),
+				);
+			// The shapes take in the loosest folds of the shirt, so a hand resting on one is a little way in.
+			expect(inside(false), `${k} at ${(i / 60).toFixed(2)}, body`).toBeLessThan(0.075);
+			expect(inside(true), `${k} at ${(i / 60).toFixed(2)}, arms`).toBeLessThan(0.085);
+			if (i > 200) {
+				expect(a.clip).toBe("huddle");
+				expect(inside(false), `${k} once they stand`).toBeLessThan(0.025);
+			}
+			for (const [j, s] of ["L", "R"].entries()) {
+				const at = a.bones[names.indexOf(`hand_${s}`)].getWorldPosition(new THREE.Vector3());
+				if (i && a.clip === "huddle") expect(at.distanceTo(arms[k][j]) * 60).toBeLessThan(5.5);
+				arms[k][j].copy(at);
+			}
+		}
 	}
 });

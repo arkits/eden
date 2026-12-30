@@ -52,6 +52,7 @@ import { applyPersonality, type PlayerPersonality, personalityOf } from "./perso
 import type { Quality } from "./quality.ts";
 import { type BatImpactOptions, type DiveImpactOptions, ReactionController } from "./reaction.ts";
 import { cloth, eye, type FoldBones, hair, lineBed, SHADOW_ONLY, skin, teamTint } from "./shading.ts";
+import { Shape, Solid } from "./solids.ts";
 import { canvas, canvasTexture } from "./textures.ts";
 
 export { type BlendWeights, type ClipInfo, contactAt, rootAt };
@@ -861,6 +862,8 @@ const WAITING: Laying = {
 	along: new THREE.Vector3(0, -1, 0.25),
 	elbow: new THREE.Vector3(0.6, 0, -1),
 };
+/** Which way the hand goes from there to somebody's back: straight out behind. */
+const BEHIND = new THREE.Vector3(0.3, 0.95, -0.55);
 const laid: Laying = {
 	at: new THREE.Vector3(),
 	into: new THREE.Vector3(),
@@ -1181,6 +1184,8 @@ export class Actor {
 		this.last.fresh = true;
 		if (o.fade === 0) {
 			this.feet.cut = true;
+			// These two go on from the very pose they take over.
+			if (!/^(gather|throw)_/.test(name)) this.snap = true;
 		}
 		if (o.from === undefined && STRIDES.test(name) && this.under.weight > 0.3)
 			from = (this.under.time / this.infoOf(this.under.clip).duration) * info.duration;
@@ -1684,6 +1689,7 @@ export class Actor {
 			this.inertia.remember(pose);
 		}
 		if (this.options.beside) this.huddle(this.options.beside, dt);
+		this.collide(dt);
 		if (afoot) {
 			// Settled already.
 		} else if (steps) {
@@ -1737,6 +1743,81 @@ export class Actor {
 		this.express(dt);
 	}
 
+	/** Whoever is close enough to touch. The stage keeps this up to date. */
+	near: readonly Actor[] = [];
+	private readonly order = made++;
+	private solid?: Solid[];
+	private solidFor = false;
+	/** Where the body and its limbs are in the world, as last posed. */
+	get solids() {
+		this.solid ??= Shape.solids();
+		if (!this.solidFor) {
+			this.kit.arms.shape.read(this.pose, this.solid);
+			for (const s of this.solid) s.place(this.group.position, this.heading, this.width, this.stature);
+			this.solidFor = true;
+		}
+		return this.solid;
+	}
+	private readonly around: Solid[] = [];
+	/** How each bone of the arms is turned out of the way at the moment, and whether to go straight there. */
+	private readonly dodge = Array.from({ length: 6 }, () => new THREE.Quaternion());
+	private dodged = false;
+	private snap = true;
+	/**
+	 * Arms go round bodies, not through them: first the player's own, then those of whoever is near. Of two arms that
+	 * meet, one gives way.
+	 */
+	private collide(dt: number) {
+		const { kit, pose, around, options, clip, dodge } = this;
+		const { bones, shape } = kit.arms;
+		this.solidFor = false;
+		const info = this.infoOf(clip);
+		const thick = this.costume === "keeper" ? 0.02 : this.costume === "batter" ? 0.018 : 0;
+		const held = 1 - this.taking;
+		const free = [held, held * (1 - (options.shake?.weight ?? 0))] as [number, number];
+		for (const [i, b] of bones.entries()) (raw[i] as THREE.Quaternion).fromArray(pose.q, b * 4);
+		let met = 0;
+		if (this.afoot && !/^(bowl_|throw_|gather_|pickup_)/.test(clip)) {
+			this.solid ??= Shape.solids();
+			shape.read(pose, this.solid);
+			const own = this.solid.filter((s) => s.part === "trunk" || s.part === "leg");
+			met = kit.arms.clear(pose, own, free, thick, true);
+		}
+		let n = 0;
+		if (!info.contactPoint)
+			for (const other of this.near) {
+				if (other === this || other.group.position.distanceToSquared(this.group.position) > 2.6) continue;
+				const clasped = options.shake || other.options.shake;
+				for (const s of other.solids) {
+					// Too far for a hand of this one to reach any of it.
+					if (!s.within(v1.copy(this.group.position).setY(1.1 * this.stature), 1.3)) continue;
+					if (s.part === "arm" && (clasped || other.order > this.order)) continue;
+					if (around[n]?.part !== s.part) around[n] = new Solid(s.part);
+					(around[n++] as Solid).copy(s).enter(this.group.position, this.heading, this.width, this.stature);
+				}
+			}
+		if (n) {
+			around.length = n;
+			met = Math.max(met, kit.arms.clear(pose, around, free, thick));
+		}
+		const { snap } = this;
+		this.snap = false;
+		if (met < 1e-3 && !this.dodged) return;
+		// Out of the way and back without a jerk, however suddenly the two met.
+		this.dodged = false;
+		for (const [i, b] of bones.entries()) {
+			const [was, by] = [raw[i] as THREE.Quaternion, dodge[i] as THREE.Quaternion];
+			q1.fromArray(pose.q, b * 4).multiply(q2.copy(was).invert());
+			const gap = by.angleTo(q1);
+			if (gap > 1e-4) by.slerp(q1, snap ? 1 : Math.min(1 - Math.exp(-18 * dt), (3.6 * dt) / gap));
+			if (Math.abs(by.w) < 0.9999995) this.dodged = true;
+			q1.copy(by)
+				.multiply(was)
+				.normalize()
+				.toArray(pose.q, b * 4);
+		}
+	}
+
 	/** Close enough in a huddle to put an arm round. */
 	private besides(a: Actor) {
 		return a.clip === this.clip && a.group.position.distanceTo(this.group.position) < 0.9;
@@ -1747,8 +1828,9 @@ export class Actor {
 		embrace.on = ease(embrace.on, 1);
 		for (const side of [0, 1] as const) {
 			const other = beside[side];
-			embrace.held[side] = ease(embrace.held[side], this.besides(other) ? 1 : 0);
-			const held = embrace.held[side];
+			const to = this.besides(other) ? 1 : 0;
+			embrace.held[side] = embrace.fresh ? to : clamp(embrace.held[side] + Math.sign(to - 0.5) * (dt / 0.8), 0, 1);
+			const held = smoothstep(0, 1, embrace.held[side]);
 			// Down at their side, and from there round the other's back.
 			const sign = side ? -1 : 1;
 			const { bone, at, into, along, elbow } = EMBRACE[side] as (typeof EMBRACE)[number];
@@ -1759,7 +1841,17 @@ export class Actor {
 			turned(laid.into.copy(into));
 			turned(laid.along.copy(along));
 			laid.elbow.copy(elbow);
-			for (const k of ["at", "into", "along", "elbow"] as const) {
+			// Out behind the two of them, over their back, and down on to it.
+			const [a, b, c] = [(1 - held) ** 3, 3 * held * (1 - held) ** 2, 3 * held * held * (1 - held)];
+			v1.copy(WAITING.at).setX(WAITING.at.x * sign);
+			v2.copy(BEHIND).setX(BEHIND.x * sign);
+			v3.copy(laid.at).addScaledVector(laid.into, -0.3);
+			laid.at
+				.multiplyScalar(held ** 3)
+				.addScaledVector(v1, a)
+				.addScaledVector(v2, b)
+				.addScaledVector(v3, c);
+			for (const k of ["into", "along", "elbow"] as const) {
 				v1.copy(WAITING[k]);
 				v1.x *= sign;
 				laid[k].lerpVectors(v1, laid[k], held);
@@ -1770,7 +1862,10 @@ export class Actor {
 		this.inertia.remember(pose);
 	}
 
+	/** How much of the hands a ball on its way into them has. */
+	private taking = 0;
 	private contacts(dt: number) {
+		this.taking = 0;
 		const { kit, pose, time, options, lefty } = this;
 		const info = this.infoOf(this.clip);
 		if (
@@ -1803,6 +1898,7 @@ export class Actor {
 		const take = options.receive;
 		if (!take) {
 			if (chase > 0) {
+				this.taking = chase;
 				kit.arms.receive(pose, lefty, this.escaped(v1), chase, true, 0.042);
 				this.inertia.remember(pose);
 			}
@@ -1843,7 +1939,8 @@ export class Actor {
 			LYING.test(this.clip) || /^gather_(dive|save)_/.test(this.clip)
 				? smoothstep(-0.14, 0, t) * (1 - smoothstep(0.48, 0.75, t))
 				: 0;
-		kit.arms.receive(pose, lefty, point, Math.max(weight, chase), both, floor, hold);
+		this.taking = Math.max(weight, chase);
+		kit.arms.receive(pose, lefty, point, this.taking, both, floor, hold);
 		this.inertia.remember(pose);
 	}
 
@@ -2284,6 +2381,8 @@ export class Actor {
 	}
 }
 
+let made = 0;
+const raw = Array.from({ length: 6 }, () => new THREE.Quaternion());
 const wrap = (t: number, by: number) => ((t % by) + by) % by;
 const X = new THREE.Vector3(1, 0, 0);
 const Z = new THREE.Vector3(0, 0, 1);

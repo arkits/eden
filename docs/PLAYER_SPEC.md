@@ -123,6 +123,11 @@ A clip can't know how fast its player is going, who is standing next to them or 
   body has left it behind, the foot lifts and steps to where it is needed next. On the run, a clip made for standing still, such
   as a catch, gets running legs beneath it until the player has stopped. So no clip can slide a player along, new ones
   included. Dives, slides and rolls are left out: there the body does slide.
+- **Bodies** (`src/render/solids.ts`, `Arms.clear`, `Actor.collide`). Each player has oval tubes for the trunk, legs and arms,
+  measured from the shirt and trouser meshes. Any part of an arm inside a tube, their own or that of someone within reach, is
+  turned out of it at the shoulder and elbow, at no more than 3.6 rad/s. `Stage` fills in `Actor.near`. When the shirt or trousers
+  change shape, measure `TRUNK` again. Bowling, throwing and picking up skip their own body, and a player whose clip has
+  a contact point skips the others. Only arms give way: trunks and legs are not pushed apart.
 
 ## Rebuilding the animation
 

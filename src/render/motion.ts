@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { clamp, smoothstep } from "../core/math.ts";
+import { Shape, type Solid } from "./solids.ts";
 
 export interface BlendNode {
 	clip: string;
@@ -1017,6 +1018,17 @@ const HELMET = [
 /** Points along an arm from the shoulder, as `Chain.point` counts them, and how thick it is there. */
 const ALONG = [0.45, 0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5, 1.7, 1.85, 2].map((u) => ({ u, r: u < 1 ? 0.055 : 0.045 }));
 
+/** The same for the points of a hand, as `Arms.feel` counts them. */
+const HAND = [0.026, 0.024, 0.02, 0.011, 0.011].map((r) => ({ u: 2, r }));
+/** The same for a bare arm in short sleeves, and on into the hand. */
+const REACH = [
+	...[0.45, 0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.45, 1.6, 1.75, 1.9].map((u) => ({
+		u,
+		r: u < 0.7 ? 0.054 : u < 1.4 ? 0.044 : 0.03,
+	})),
+	...HAND,
+];
+
 /** Radians the thumb turns out of the way of whatever is under a flat hand. */
 const SPREAD = 0.7;
 /** Where a hand rests, in the clip's own space. */
@@ -1030,9 +1042,16 @@ export interface Laying {
 /** Final contact pass, in model space, after blending and mirroring. */
 export class Arms {
 	private readonly rig: Rig;
+	readonly shape: Shape;
+	/** The bones that moving a hand turns. */
+	readonly bones: readonly number[];
 	private readonly spine: number[];
 	private readonly arms: Chain[];
 	private readonly palm: THREE.Vector3[];
+	/** The joints of the middle and the little finger of each hand. */
+	private readonly outer: number[][][];
+	private readonly tip = V();
+	private readonly bent = R();
 	private readonly socket: THREE.Vector3;
 	private readonly pockets = [V(), V()];
 	private readonly chest = V();
@@ -1051,11 +1070,16 @@ export class Arms {
 
 	constructor(rig: Rig) {
 		this.rig = rig;
+		this.shape = new Shape(rig);
+		this.bones = ["upperarm", "forearm", "hand"].flatMap((n) => ["L", "R"].map((s) => rig.names.indexOf(`${n}_${s}`)));
 		this.neck = rig.names.indexOf("neck");
 		this.head = rig.names.indexOf("head");
 		this.spine = ["spine", "spine2", "chest"].map((n) => rig.names.indexOf(n));
 		this.arms = ["L", "R"].map((s) => new Chain(rig, s, ["upperarm", "forearm", "hand"]));
 		this.socket = rig.rest[rig.names.indexOf("socket_ball")];
+		this.outer = ["L", "R"].map((s) =>
+			["middle", "pinky"].map((f) => [1, 2, 3].map((k) => rig.names.indexOf(`${f}_0${k}_${s}`))),
+		);
 		// Match the palm frame and handle positions in tools/players/motion/grip.py.
 		this.palm = ["L", "R"].map((s, i) => {
 			const at = (n: string) => rig.rest[rig.names.indexOf(`${n}_01_${s}`)];
@@ -1194,6 +1218,102 @@ export class Arms {
 				arm.swivel(p, v, 1);
 			}
 		}
+	}
+
+	/** Points of a hand, in its own space: its heel, the knuckles of the middle and the little finger, and their tips. */
+	private feel(p: Pose, side: number, n: number, out: THREE.Vector3) {
+		const { rest } = this.rig;
+		const [middle, little] = this.outer[side] as [number[], number[]];
+		const line = (n === 2 || n === 4 ? little : middle) as [number, number, number];
+		out.copy(rest[line[0]] as THREE.Vector3);
+		if (n === 0) out.multiplyScalar(0.4);
+		if (n < 3) return out;
+		const { q, tip, bent } = this;
+		q.fromArray(p.q, line[0] * 4);
+		for (const b of line.slice(1)) {
+			out.add(tip.copy(rest[b] as THREE.Vector3).applyQuaternion(q));
+			q.multiply(bent.fromArray(p.q, b * 4));
+		}
+		// The last joint is nearly as long as the one before it.
+		return out.add(
+			tip
+				.copy(rest[line[2]] as THREE.Vector3)
+				.multiplyScalar(0.8)
+				.applyQuaternion(q),
+		);
+	}
+
+	/** How deep the arms are in `solids`, in metres. */
+	inside(p: Pose, solids: readonly Solid[], own = false) {
+		this.read(p);
+		let deep = 0;
+		for (const [k, arm] of this.arms.entries())
+			for (const [n, { u, r }] of REACH.entries()) {
+				if (own && u < 0.8) continue;
+				this.along(p, arm, k, n);
+				for (const s of solids) deep = Math.max(deep, s.depth(this.v, r, this.other));
+			}
+		return deep;
+	}
+
+	/** Point `n` of `REACH` on one arm, into `v`. */
+	private along(p: Pose, arm: Chain, side: number, n: number) {
+		const hand = n - REACH.length + HAND.length;
+		if (hand < 0) return arm.point((REACH[n] as (typeof REACH)[number]).u, this.v);
+		return this.feel(p, side, hand, this.v).applyQuaternion(arm.rotation).add(arm.end);
+	}
+
+	/**
+	 * Keep both arms out of `solids`, which are other people's bodies or the player's own. Elbows go round where they can,
+	 * and the hands move off by `free` of what they should. Hands that are close together, perhaps with something between
+	 * them, stay so. `thick` is what gloves add. Returns how deep the worst of it was.
+	 */
+	clear(p: Pose, solids: readonly Solid[], free: readonly [number, number], thick = 0, own = false) {
+		const { v, delta, other, pushes } = this;
+		let worst = 0;
+		this.read(p);
+		// Whatever the arms could get to at all.
+		const near = solids.filter((s) => this.arms.some((arm) => s.within(arm.start, 0.75)));
+		if (!near.length) return 0;
+		for (let pass = 0; pass < 8; pass++) {
+			if (pass) this.read(p);
+			let deepest = 0;
+			for (const [k, arm] of this.arms.entries()) {
+				const push = pushes[k] as (typeof pushes)[number];
+				push.elbow.set(0, 0, 0);
+				push.hand.set(0, 0, 0);
+				for (const [n, { u, r }] of REACH.entries()) {
+					// The upper arm hangs from the trunk.
+					if (own && u < 0.8) continue;
+					this.along(p, arm, k, n);
+					for (const s of near) {
+						const deep = s.depth(v, r + (n >= REACH.length - HAND.length ? thick : 0), other) - 0.004;
+						if (deep <= 0) continue;
+						deepest = Math.max(deepest, deep);
+						// Whichever joint is nearer has the more of it to do.
+						const share = clamp(u - 1, 0, 1);
+						delta.copy(other).multiplyScalar(deep * (1 - share));
+						if (delta.lengthSq() > push.elbow.lengthSq()) push.elbow.copy(delta);
+						delta.copy(other).multiplyScalar(deep * (u < 1 ? 0.35 : Math.min(1, share + 0.35)));
+						if (delta.lengthSq() > push.hand.lengthSq()) push.hand.copy(delta);
+					}
+				}
+			}
+			worst = Math.max(worst, deepest);
+			if (deepest < 1e-3) break;
+			const [a, b] = pushes as [(typeof pushes)[number], (typeof pushes)[number]];
+			const together = 1 - smoothstep(0.2, 0.4, (this.arms[0] as Chain).end.distanceTo((this.arms[1] as Chain).end));
+			if (a.hand.lengthSq() > b.hand.lengthSq()) b.hand.lerp(a.hand, together);
+			else a.hand.lerp(b.hand, together);
+			for (const [k, arm] of this.arms.entries()) {
+				const { elbow, hand } = pushes[k] as (typeof pushes)[number];
+				if (hand.lengthSq() > 1e-8) arm.move(p, delta.copy(hand).multiplyScalar(0.8 * (free[k] as number)));
+				if (elbow.lengthSq() < 1e-8) continue;
+				arm.point(1, v).sub(arm.start).addScaledVector(elbow, 1.2);
+				arm.swivel(p, v, 1);
+			}
+		}
+		return worst;
 	}
 
 	/** Lean the neck so that the head goes over by `by`, with the eyes kept where they were. */

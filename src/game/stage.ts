@@ -441,7 +441,11 @@ export class Stage {
 			this.glass?.draw(this.replayAt - (this.recorder.at("glass") ?? Infinity));
 		} else {
 			const ball = this.ball.object.visible ? this.ball.position : undefined;
-			for (const a of this.allActors) {
+			const cast = this.allActors;
+			for (const a of cast) {
+				a.near = a.hidden
+					? []
+					: cast.filter((b) => b !== a && !b.hidden && a.group.position.distanceToSquared(b.group.position) < 2.6);
 				a.watch = a === this.ballHolder ? undefined : ball;
 				a.ambientMood = this.mood;
 				a.update(gdt);
