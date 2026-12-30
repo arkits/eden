@@ -1856,7 +1856,7 @@ export class Actor {
 		// Something else has been placing them until now.
 		if (afoot && !this.wasAfoot) this.feet.reset();
 		this.wasAfoot = afoot;
-		if (!afoot) for (const v of [...berth.had.feet, ...berth.had.knees]) v.set(0, 0, 0);
+		if (!afoot || this.drawn) for (const v of [...berth.had.feet, ...berth.had.knees]) v.set(0, 0, 0);
 		if (afoot) {
 			this.feet.beside ??= berth;
 			const { position } = this.group;
@@ -1974,9 +1974,9 @@ export class Actor {
 		// Their feet have somewhere to be, or their hands are at the stumps.
 		return this.steps || this.clip === "keep_stump" ? 0.1 : 1;
 	}
-	/** Whether they can choose where their feet go. */
+	/** Whether they can choose where their feet go. Drawn steps are already spoken for. */
 	get nimble() {
-		return this.afoot && !this.steps ? 1 : 0;
+		return this.afoot && !this.steps && !this.drawn ? 1 : 0;
 	}
 	/** Somebody they are on their way up to. */
 	meets?: Actor;
