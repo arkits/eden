@@ -7,6 +7,7 @@ import { rehearse } from "../physics/flight.ts";
 import { loadPhysics } from "../physics/rapier.ts";
 import type { Loader } from "../render/assets.ts";
 import { BallView } from "../render/ballview.ts";
+import { makeRoom } from "../render/berth.ts";
 import { Field } from "../render/field.ts";
 import { FieldEffects } from "../render/fx.ts";
 import { Guides } from "../render/guides.ts";
@@ -442,10 +443,12 @@ export class Stage {
 		} else {
 			const ball = this.ball.object.visible ? this.ball.position : undefined;
 			const cast = this.allActors;
-			for (const a of cast) {
+			for (const a of cast)
 				a.near = a.hidden
 					? []
-					: cast.filter((b) => b !== a && !b.hidden && a.group.position.distanceToSquared(b.group.position) < 2.6);
+					: cast.filter((b) => b !== a && !b.hidden && a.group.position.distanceToSquared(b.group.position) < 6);
+			makeRoom(cast, gdt);
+			for (const a of cast) {
 				a.watch = a === this.ballHolder ? undefined : ball;
 				a.ambientMood = this.mood;
 				a.update(gdt);

@@ -127,7 +127,12 @@ A clip can't know how fast its player is going, who is standing next to them or 
   measured from the shirt and trouser meshes. Any part of an arm inside a tube, their own or that of someone within reach, is
   turned out of it at the shoulder and elbow, at no more than 3.6 rad/s. `Stage` fills in `Actor.near`. When the shirt or trousers
   change shape, measure `TRUNK` again. Bowling, throwing and picking up skip their own body, and a player whose clip has
-  a contact point skips the others. Only arms give way: trunks and legs are not pushed apart.
+  a contact point skips the others.
+- **Room** (`src/render/berth.ts`). Before the next poses, `Stage` calls `makeRoom`, which finds trunks, heads and legs that are
+  inside each other, or will be within 0.55 s if both keep going, and moves the two apart. The body moves over in steps, by way of
+  `Legs.tread`. Heads that meet, as in a hug, lean apart by up to 7.5 cm first. `Actor.yields` says who gives way: not batters,
+  umpires, bowlers in their action, anyone sprawled, or the two in a lift. The game's own position for a player stays as it
+  was, and they go back to it once there is room. `Actor.meets` is somebody they are walking up to, not past.
 - **Hands** (`Arms.seat`, `Arms.clasp`). The ball sits in the palm, not on the fingertips. The fingers open before it arrives, then
   each one closes joint by joint until it meets the ball.
 

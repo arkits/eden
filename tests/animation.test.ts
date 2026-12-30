@@ -10,8 +10,9 @@ import { isSpin, type Player, TEAMS } from "../src/data/teams.ts";
 import { KeeperTake } from "../src/game/keeper.ts";
 import { ASIDE, BackingUp, DOWN, LivePlay } from "../src/game/liveplay.ts";
 import { moved } from "../src/game/pairs.ts";
-import { Rejoicing } from "../src/game/rejoice.ts";
+import { Greeting, Rejoicing, Walker } from "../src/game/rejoice.ts";
 import type { Stage } from "../src/game/stage.ts";
+import { overlap as inEach, makeRoom } from "../src/render/berth.ts";
 import { type BowlingDeliveryOptions, bowlingClip } from "../src/render/bowling.ts";
 import { BUILDS, bodySculpt, fitShirt, liftSleeves, sculpt } from "../src/render/build.ts";
 import { longSleeves, necktie } from "../src/render/dress.ts";
@@ -4549,4 +4550,122 @@ it.each([
 		expect(Math.min(...gaps), `at ${t.toFixed(2)}`).toBeGreaterThan(-0.004);
 		expect(gaps.filter((g) => g < 0.022).length, `at ${t.toFixed(2)}`).toBeGreaterThanOrEqual(5);
 	}
+});
+
+/** One step for everyone, as `Stage.update` does it. */
+function together(cast: Actor[], dt = 1 / 60) {
+	for (const a of cast)
+		a.near = cast.filter((b) => b !== a && b.group.position.distanceToSquared(a.group.position) < 6);
+	makeRoom(cast, dt);
+	for (const a of cast) a.update(dt);
+}
+/** How deep any two of them are in each other, in metres. Not counting arms. */
+function crowded(cast: Actor[]) {
+	const way = new THREE.Vector3();
+	let deep = 0;
+	for (const [i, a] of cast.entries())
+		for (const b of cast.slice(i + 1)) {
+			if (a.group.position.distanceTo(b.group.position) > 2) continue;
+			for (const heads of [false, true]) deep = Math.max(deep, inEach(a.solids, b.solids, way, heads));
+		}
+	return deep;
+}
+
+it("keeps fielders out of the batters running between them, in steps", { timeout: 120_000 }, () => {
+	const bowler = players.find((p) => p.bowl?.style === "legspin") as Player;
+	const side = new Map(players.map((p) => [p.id, actor(p.role === "wk" ? "keeper" : "fielder", p)]));
+	const bats = [actor("batter", players[0]), actor("batter", players[1])];
+	const cast = [...side.values(), ...bats];
+	const worst: Record<string, number> = {};
+	let aside = 0;
+	// The same hits every time, some of which used to send people through each other.
+	const rng = new Rng(5);
+	for (let k = 0; k < 100; k++) {
+		const [way, pace, up] = [rng.range(0, Math.PI * 2), rng.range(3, 32), rng.range(-1, 20)];
+		if (![8, 35, 83].includes(k)) continue;
+		const from = new THREE.Vector3(-0.2, 0.5, 8.7);
+		const field = placeField(k % 3 ? "defend" : "attack", 2, 1);
+		const fielders = makeFielders(players, bowler.id, field, keeperSpot(k % 2 === 0, 1));
+		const v = { x: Math.sin(way) * pace, y: up, z: Math.cos(way) * pace };
+		const play = new Play({ rng: new Rng(100 + k), from, v, fielders, slips: 0, autoRun: k % 4 ? 0.2 : -0.3 });
+		for (const f of fielders) {
+			const a = side.get(f.player.id) as Actor;
+			a.place(f.x, f.z, f.heading);
+			a.play("ready", { fade: 0 });
+		}
+		bats.forEach((b, i) => {
+			b.place(i ? -1.2 : 0.3, i ? -8.6 : 8.6, i ? 0 : Math.PI);
+			b.play("bat_stance", { fade: 0 });
+		});
+		const stage = {
+			fielder: (id: string) => side.get(id),
+			batter: (id: string) => bats[id === players[0].id ? 0 : 1],
+			ball: { position: from.clone() },
+			freeBall: () => {},
+		} as unknown as Stage;
+		const live = new LivePlay(stage, play, players[0], players[1], bowler.id, from);
+		const see = slides(worst);
+		while (play.t < 5 && !play.dead) {
+			live.update(1 / 60);
+			together(cast);
+			for (const [id, a] of side) {
+				see(id, a, 1 / 60);
+				aside = Math.max(aside, a.berth.aside.length());
+			}
+			expect(crowded(cast), `hit ${k} at ${play.t.toFixed(2)}`).toBeLessThan(0.03);
+		}
+	}
+	// Somebody did have to move.
+	expect(aside).toBeGreaterThan(0.1);
+	expect(Object.entries(worst).filter(([, d]) => d > 0.2)).toEqual([]);
+});
+
+it("puts two heads side by side in a hug, with the arms still round each other", () => {
+	const [a, b] = [actor("fielder", players[2]), actor("keeper", players[4])];
+	a.place(0, 0, 0);
+	b.place(0, 3, 0);
+	const hug = new Greeting(a, new Walker(b, 3), "hug_front");
+	const at = { x: 0, z: 0, heading: 0 };
+	hug.cut(at);
+	const mind = new THREE.Vector3();
+	for (let i = 0; i < 110; i++) {
+		hug.step(at, true, 1 / 60, []);
+		together([a, b]);
+		if (a.time < 1 || a.time > 1.7) continue;
+		expect(inEach(a.solids, b.solids, mind, true), `at ${a.time.toFixed(2)}`).toBeLessThan(0.025);
+		expect(crowded([a, b])).toBeLessThan(0.03);
+		// Close all the same.
+		expect(a.bones[0].getWorldPosition(mind).distanceTo(b.bones[0].getWorldPosition(new THREE.Vector3()))).toBeLessThan(
+			0.62,
+		);
+	}
+});
+
+it("makes room at once after a cut, and goes back without a jerk or a slide", () => {
+	const [a, b] = [actor("fielder", players[2]), actor("fielder", players[3])];
+	const worst: Record<string, number> = {};
+	const see = slides(worst);
+	for (const [k, x] of [a, b].entries()) {
+		x.place(k * 0.2, 0, 0);
+		x.play("idle", { fade: 0 });
+		x.update(0);
+	}
+	const hips = () => a.bones[0].getWorldPosition(new THREE.Vector3());
+	let was = hips();
+	for (let i = 0; i < 200; i++) {
+		// The other one goes, and then what they are doing changes as well.
+		if (i === 60) b.place(9, 0, 0);
+		if (i === 66) a.play("clap", { fade: 0.3 });
+		together([a, b]);
+		for (const x of [a, b]) x.group.updateMatrixWorld(true);
+		see("a", a, 1 / 60);
+		if (i > 1) {
+			if (i < 60) expect(crowded([a, b]), `${i}`).toBeLessThan(0.03);
+			expect(hips().distanceTo(was), `${i}`).toBeLessThan(0.02);
+		}
+		if (i === 30) expect(a.berth.aside.length()).toBeGreaterThan(0.05);
+		was = hips();
+	}
+	expect(a.berth.aside.length()).toBeLessThan(0.01);
+	expect(Math.max(...Object.values(worst))).toBeLessThan(0.1);
 });

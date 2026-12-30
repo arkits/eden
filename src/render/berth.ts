@@ -1,0 +1,255 @@
+import * as THREE from "three";
+import type { Inertia, Pose, Rig } from "./motion.ts";
+import type { Solid } from "./solids.ts";
+
+const V = () => new THREE.Vector3();
+const R = () => new THREE.Quaternion();
+const [point, way, out, push, base, last, rel] = [V(), V(), V(), V(), V(), V(), V()];
+const UP = new THREE.Vector3(0, 1, 0);
+
+/** Clothes give by this much, so people may brush past each other. */
+const BRUSH = 0.012;
+/** Seconds ahead that people see somebody coming. */
+const AHEAD = 0.55;
+/** The same for heads, which have less far to go. */
+const SOON = 0.15;
+/** Metres a head goes to the side before the whole body has to. */
+const LEAN = 0.075;
+
+/** How far `s` reaches from its middle, `t` of the way along it, towards `d`. */
+function reach(s: Solid, t: number, d: THREE.Vector3) {
+	const wide = s.wide[0] + (s.wide[1] - s.wide[0]) * t;
+	if (s.part !== "trunk") return wide;
+	const deep = s.deep[0] + (s.deep[1] - s.deep[0]) * t;
+	return Math.hypot(wide * s.side.dot(d), deep * s.front.dot(d));
+}
+
+/**
+ * How far two people are inside each other, in metres over the ground, and into `push` the way `a` has to go to be out
+ * of it. `off` is how much further along `a` is than where its solids say, with the head `nod` further still. `heads`:
+ * look at those alone, or at everything else but the arms, which `Arms.clear` sees to.
+ */
+export function overlap(
+	a: readonly Solid[],
+	b: readonly Solid[],
+	push: THREE.Vector3,
+	heads: boolean,
+	off = STILL,
+	nod = STILL,
+) {
+	let deepest = 0;
+	for (const s of a) {
+		if (s.part === "arm") continue;
+		for (const o of b) {
+			if (o.part === "arm" || (s.part === "head" && o.part === "head") !== heads) continue;
+			for (let k = 0; k <= 4; k++) {
+				const t = k / 4;
+				point.lerpVectors(s.from, s.to, t).add(off);
+				if (heads) point.add(nod);
+				if (s.part === "trunk") point.addScaledVector(s.front, s.off[0] + (s.off[1] - s.off[0]) * t);
+				if (!o.within(point, 0.2)) continue;
+				way.lerpVectors(o.from, o.to, 0.5).sub(point).setY(0).normalize();
+				const deep = o.depth(point, reach(s, t, way), out);
+				const flat = Math.hypot(out.x, out.z);
+				// One on top of the other: nothing to be gained by moving sideways.
+				if (deep <= 0 || flat < 0.4 || deep <= deepest) continue;
+				// Legs stride in between each other's, and are out again as quickly.
+				deepest = s.part === "leg" && o.part === "leg" ? Math.min(deep, 0.08) : deep / flat;
+				push.set(out.x / flat, 0, out.z / flat);
+			}
+		}
+	}
+	return deepest;
+}
+const STILL = V();
+
+/** How far somebody has moved over from where the game has them, to leave room for the others. */
+export class Berth {
+	/** Metres over the ground, in the world: the whole body, and the head on top of that. */
+	readonly aside = V();
+	readonly nod = V();
+	/** Metres a second the body is going aside. */
+	readonly pace = V();
+	/** The same as they were in the pose the solids come from, and where the player was in it. */
+	readonly had = { aside: V(), nod: V(), at: V() };
+	/** Nobody has seen them yet where they are now, so they may be anywhere at once. */
+	fresh = true;
+	/** They have been posed there, so their solids can be gone by. */
+	posed = false;
+	/** They have just been put aside at once, feet and all. */
+	jumped = false;
+	/** Where they are off to. */
+	readonly to = { aside: V(), nod: V() };
+
+	reset() {
+		for (const v of [this.aside, this.nod, this.pace]) v.set(0, 0, 0);
+		this.fresh = true;
+		this.posed = this.jumped = false;
+	}
+
+	/** Move over in a pose. The legs go with the hips, for the feet to be put back on the ground after. */
+	shift(p: Pose, at: THREE.Vector3, heading: number, width: number, apart: Inertia["apart"]) {
+		const { aside, had } = this;
+		had.aside.copy(aside);
+		this.posed = true;
+		this.jumped = false;
+		had.at.copy(at);
+		point.copy(aside).applyAxisAngle(UP, -heading);
+		apart.hips.set([point.x / width, 0, point.z / width]);
+		for (let c = 0; c < 3; c++) (p.hips[c] as number) += apart.hips[c] as number;
+	}
+
+	/** Lean the head over, most of it from the neck and the rest from the chest. */
+	lean(p: Pose, rig: Rig, heading: number, apart: Inertia["apart"]) {
+		const { nod, had } = this;
+		had.nod.copy(nod);
+		apart.turned.length = 0;
+		const far = nod.length();
+		if (far < 1e-4) return;
+		point.copy(nod).applyAxisAngle(UP, -heading);
+		way.crossVectors(UP, point).normalize();
+		under.identity();
+		for (const name of ["hips", "spine", "spine2", "chest", "neck"]) {
+			const b = rig.names.indexOf(name) * 4;
+			const share = name === "neck" ? 0.6 / 0.17 : name === "chest" ? 0.4 / 0.4 : 0;
+			own.fromArray(p.q, b);
+			if (share) {
+				apart.turned.push({ bone: b / 4, was: p.q.slice(b, b + 4) });
+				// Turned about an axis of the whole body, whatever is beneath.
+				turn.setFromAxisAngle(way, far * share);
+				own.premultiply(under).premultiply(turn).premultiply(back.copy(under).invert()).toArray(p.q, b);
+			}
+			under.multiply(own);
+		}
+	}
+}
+const [under, own, turn, back] = [R(), R(), R(), R()];
+
+/** What this needs to know of a player. */
+interface Body {
+	readonly group: { readonly position: THREE.Vector3 };
+	readonly solids: readonly Solid[];
+	readonly berth: Berth;
+	readonly near: readonly Body[];
+	readonly velocity: THREE.Vector3;
+	/** Somebody they are on their way up to, and not past. */
+	readonly meets?: Body;
+	/** 0: they can't move over for anyone, as somebody playing a stroke or in the middle of a dive can't. */
+	readonly yields: number;
+}
+
+/**
+ * Nobody stands in anybody else. Clips and the game put people where they like, and here whoever is in the way moves
+ * over: the body in steps, by way of `Legs.tread`, and heads that meet over a hug by leaning apart. Of two people, the
+ * one who is free to go does. Once there is room they go back to where they should be. Before anyone's next pose.
+ */
+export function makeRoom(cast: readonly Body[], dt: number) {
+	let any = false;
+	for (const a of cast) {
+		const { berth: b } = a;
+		if (a.near.length) any = true;
+		// Back a little each time, as far as the others let them.
+		b.to.aside.copy(b.aside).multiplyScalar(Math.exp(-7 * dt));
+		b.to.nod.copy(b.nod).multiplyScalar(Math.exp(-7 * dt));
+	}
+	if (any)
+		for (let pass = 0; pass < 6; pass++) {
+			let worst = 0;
+			for (const [i, a] of cast.entries())
+				for (const o of a.near) {
+					if (!a.berth.posed || !o.berth.posed || cast.indexOf(o) <= i) continue;
+					const all = a.yields + o.yields;
+					if (!all) continue;
+					const [mine, theirs] = [a.yields / all, o.yields / all];
+					const [p, q] = [a.berth, o.berth];
+					// Where the solids of one are by now, from the other's point of view.
+					base.copy(a.group.position).sub(p.had.at).add(p.to.aside).sub(p.had.aside);
+					last.copy(o.group.position).sub(q.had.at).add(q.to.aside).sub(q.had.aside);
+					base.sub(last);
+					let deep = overlap(a.solids, o.solids, push, false, base) - BRUSH;
+					if (deep > 0) {
+						worst = Math.max(worst, deep);
+						p.to.aside.addScaledVector(push, deep * mine);
+						q.to.aside.addScaledVector(push, -deep * theirs);
+						base.addScaledVector(push, deep);
+					}
+					// On the way past each other, make the room before they get there.
+					if (a.meets !== o && o.meets !== a) {
+						rel.subVectors(a.velocity, o.velocity).setY(0);
+						last.copy(a.group.position).add(p.to.aside).sub(o.group.position).sub(q.to.aside).setY(0);
+						const pace = rel.lengthSq();
+						const when = pace > 0.5 ? -last.dot(rel) / pace : 0;
+						if (when > 0 && when < AHEAD) {
+							last.copy(base).addScaledVector(rel, when);
+							deep = overlap(a.solids, o.solids, push, false, last) - BRUSH;
+							// To the side, that is. Neither stops for it.
+							rel.divideScalar(Math.sqrt(pace));
+							push.addScaledVector(rel, -push.dot(rel));
+							if (deep > 0) {
+								// Right in line, either side will do.
+								if (push.length() < 0.3) push.set(rel.z, 0, -rel.x);
+								push.normalize();
+								worst = Math.max(worst, deep);
+								p.to.aside.addScaledVector(push, deep * mine);
+								q.to.aside.addScaledVector(push, -deep * theirs);
+								base.addScaledVector(push, deep);
+							}
+						}
+					}
+					// Heads start to part while the two are still closing in.
+					last.copy(p.to.nod).sub(p.had.nod).sub(q.to.nod).add(q.had.nod);
+					deep = overlap(a.solids, o.solids, push, true, base, last) - BRUSH;
+					if (deep <= 0) {
+						rel.subVectors(a.velocity, o.velocity).setY(0);
+						base.addScaledVector(rel, SOON);
+						deep = rel.lengthSq() > 0.25 ? overlap(a.solids, o.solids, push, true, base, last) - BRUSH : 0;
+					}
+					if (deep > 0) {
+						worst = Math.max(worst, deep);
+						for (const [who, by] of [
+							[p, deep * mine],
+							[q, -deep * theirs],
+						] as const) {
+							const { nod, aside } = who.to;
+							nod.addScaledVector(push, by);
+							// As far as a neck goes. The body has the rest.
+							const far = nod.length();
+							if (far > LEAN) {
+								aside.addScaledVector(nod, 1 - LEAN / far);
+								nod.multiplyScalar(LEAN / far);
+							}
+						}
+					}
+				}
+			if (worst < 1e-3) break;
+		}
+	for (const { berth: b } of cast) {
+		if (!b.posed) continue;
+		if (b.fresh) {
+			b.fresh = false;
+			b.jumped = b.to.aside.lengthSq() > 0;
+			b.aside.copy(b.to.aside);
+			b.nod.copy(b.to.nod);
+			b.pace.set(0, 0, 0);
+			continue;
+		}
+		if (dt <= 0) continue;
+		const k = 1 - Math.exp(-16 * dt);
+		push.copy(b.aside);
+		b.aside
+			.add(
+				point
+					.subVectors(b.to.aside, b.aside)
+					.multiplyScalar(k)
+					.clampLength(0, 2.2 * dt),
+			)
+			.clampLength(0, 0.6);
+		b.pace.subVectors(b.aside, push).divideScalar(dt);
+		b.nod.add(
+			point
+				.subVectors(b.to.nod, b.nod)
+				.multiplyScalar(k)
+				.clampLength(0, 0.6 * dt),
+		);
+	}
+}

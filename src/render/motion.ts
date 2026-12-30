@@ -412,13 +412,19 @@ export class Inertia {
 			this.before.copy(this.last);
 			this.step = dt;
 		}
-		this.remember(p);
+		this.last.copy(p);
 	}
 
 	/** A contact constraint also changes the starting pose of the next move. */
 	remember(p: Pose) {
 		this.last.copy(p);
+		// Room made for others is made again on top of the next move.
+		const { hips, turned } = this.apart;
+		for (let c = 0; c < 3; c++) (this.last.hips[c] as number) -= hips[c] as number;
+		for (const { bone, was } of turned) this.last.q.set(was, bone * 4);
 	}
+	/** What `Berth` has done to this pose: how far it moved the hips, and how the bones it turned were before. */
+	readonly apart = { hips: new Float32Array(3), turned: [] as { bone: number; was: Float32Array }[] };
 	/** The same for a few bones, when the rest has been moved for reasons of its own. */
 	rememberOnly(p: Pose, bones: readonly number[]) {
 		for (const b of bones) for (let c = b * 4; c < b * 4 + 4; c++) this.last.q[c] = p.q[c] as number;

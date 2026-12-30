@@ -6,6 +6,7 @@ import { type Player, type Sides, TEAMS, type TeamId } from "../data/teams.ts";
 import type { Limb } from "../physics/arena.ts";
 import type { Loader } from "./assets.ts";
 import { BatBlur } from "./batblur.ts";
+import { Berth } from "./berth.ts";
 import { BOWLS, BowlingController, type BowlingDeliveryOptions } from "./bowling.ts";
 import {
 	BUILDS,
@@ -103,6 +104,8 @@ const STRIDES = /^(walk|jog|sprint|bowl_run|bat_run|bat_walk|celebrate_run)$/;
 /** Fielders are down on the grass, sliding along it, or in their bowling stride in these. In all others they are on their feet. */
 const SPRAWLED =
 	/^(dive_|rope_dive|slide_|lie_|kneel_|gather_(dive|save|slide)_|catch_(leap|scoop|prone|slip|roll)|keep_take_|bowl_(fast|sling|medium|spin|offspin|legspin|follow))/;
+/** Two people carrying or being carried. They would come apart. */
+const HOISTED = /^(hug_lift|celebrate_lift)$/;
 /** Clips that take the ball in the bowling hand alone. */
 const ONE_HAND = /^(pickup_run|slide_stop|gather_(run|slide)_.*|catch_leap|rope_parry)$/;
 /** Clips in which the body turns as the feet go. */
@@ -1346,6 +1349,7 @@ export class Actor {
 		this.own.set(0, 0, 0);
 		this.under.weight = this.under.way = 0;
 		this.chaseTime = Infinity;
+		this.berth.reset();
 		this.feet.reset();
 		this.reaction.reset();
 	}
@@ -1662,6 +1666,10 @@ export class Actor {
 			this.reaction.apply(pose, this.kit.rig, at, this.lefty);
 		}
 		this.sidestep(dt);
+		const { berth } = this;
+		if (berth.jumped) this.feet.reset();
+		berth.shift(pose, this.group.position, this.heading, this.width, this.inertia.apart);
+		berth.lean(pose, this.kit.rig, this.heading, this.inertia.apart);
 		// Set the feet before a high catch adds its jump to the whole body.
 		const steps = this.steps && this.time < this.steps.until ? this.steps : undefined;
 		if (steps) {
@@ -1679,7 +1687,7 @@ export class Actor {
 					position,
 					this.heading,
 					this.width,
-					STRIDES.test(this.clip) ? this.velocity : v1.subVectors(this.velocity, this.own),
+					(STRIDES.test(this.clip) ? v1.copy(this.velocity) : v1.subVectors(this.velocity, this.own)).add(berth.pace),
 					dt,
 					STRIDES.test(this.clip) || this.under.weight > 0.5 || Math.hypot(this.own.x, this.own.z) > 1.5,
 				);
@@ -1772,6 +1780,16 @@ export class Actor {
 		this.inertia.rememberOnly(pose, kit.arms.fingers);
 	}
 
+	/** Room made for whoever is standing too close. */
+	readonly berth = new Berth();
+	/** How ready they are to go out of somebody's way. */
+	get yields() {
+		if (!this.afoot || HOISTED.test(this.clip)) return 0;
+		// Their feet have somewhere to be, or their hands are at the stumps.
+		return this.steps || this.clip === "keep_stump" ? 0.1 : 1;
+	}
+	/** Somebody they are on their way up to. */
+	meets?: Actor;
 	/** Whoever is close enough to touch. The stage keeps this up to date. */
 	near: readonly Actor[] = [];
 	private readonly order = made++;

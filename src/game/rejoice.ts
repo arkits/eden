@@ -163,8 +163,14 @@ export class Greeting {
 	step(at: Spot, free: boolean, dt: number, around: readonly Taken[]) {
 		const { host, guest, clip } = this;
 		if (this.done) return;
+		guest.actor.meets = host;
 		if (this.t === undefined) {
 			const spot = standWith(host, guest.actor, clip, at);
+			// Not up against their back until it is time.
+			if (clip === "hug_lift" && !free) {
+				spot.x -= Math.sin(spot.heading) * 0.35;
+				spot.z -= Math.cos(spot.heading) * 0.35;
+			}
 			// As near to the host as they are going to stand, and no nearer.
 			const { x, z } = host.group.position;
 			const clear = Math.min(APART, Math.hypot(spot.x - x, spot.z - z) - 0.1);
@@ -177,6 +183,7 @@ export class Greeting {
 		this.stand(left > 0 ? Math.min(1, dt / left) : 1);
 		if (this.t > host.infoOf(clip).duration - 0.3) {
 			this.done = true;
+			guest.actor.meets = undefined;
 			if (host.clip === this.hostClip) host.carryOn();
 			if (guest.actor.clip === clip) guest.actor.carryOn();
 		}
@@ -620,7 +627,7 @@ export class Trudge {
 }
 
 /** Metres from the middle of a huddle to each of them: shoulder to shoulder. */
-const huddleRadius = (many: number) => 0.27 / Math.sin(Math.PI / many);
+const huddleRadius = (many: number) => 0.3 / Math.sin(Math.PI / many);
 /** Into the ring with their arms round the two beside them. Each is placed further round to the right. */
 function link(side: Actor[], k: number, o: PlayOptions) {
 	const at = (i: number) => side[(i + side.length) % side.length] as Actor;
