@@ -1014,7 +1014,7 @@ export class Actor {
 	private wasAfoot = false;
 	private steps?: Footsteps;
 	/** How far through a step across they are, from 0 to 1, and which way along the clip's X. */
-	private readonly crab = { phase: 0, way: 1, moving: false };
+	private readonly crab = { phase: 0, way: 1, moving: false, by: 0 };
 	/** Which way the feet turn over: 1 forwards, -1 backwards, and in between while they change. */
 	private readonly gait = { to: 1, now: 1 };
 	/** Strides still to go to the one `hitStride` is after. */
@@ -1230,7 +1230,7 @@ export class Actor {
 			from = (this.under.time / this.infoOf(this.under.clip).duration) * info.duration;
 		this.chaseTime = Infinity;
 		this.ahead.set(0, 0, 0);
-		this.feet.follows = false;
+		this.feet.leave();
 		if (!(name === "catch_prone_hold" && /^dive_/.test(this.clip)) && !name.startsWith("gather_"))
 			this.reaction.reset();
 		const fade = this.motion ? (o.fade ?? 0.25) : 0;
@@ -1316,15 +1316,10 @@ export class Actor {
 	}
 	/** Move this many metres along the ground's X, with the feet stepping across under the body. */
 	sidle(by: number) {
-		const { crab } = this;
 		this.group.position.x += by;
-		const way = by * Math.cos(this.heading) > 0 ? 1 : -1;
-		// Turning back, the foot that was about to close up opens out again.
-		if (way !== crab.way) crab.phase = (1 - crab.phase) % 1;
-		crab.way = way;
-		crab.phase = (crab.phase + Math.abs(by) / CRAB) % 1;
-		crab.moving = true;
+		this.crab.by += by;
 	}
+
 	/** Step round on the spot rather than swivel. `by` is the angle still to turn. */
 	pivot(by: number) {
 		if (Math.abs(by) < 0.9 || !/^(ready|idle)/.test(this.clip)) return;
@@ -1637,12 +1632,13 @@ export class Actor {
 			BOWLS.test(this.clip) || (this.costume === "batter" && (info.contactPoint || DRAWN.test(this.clip)))
 				? this.kit.legs.footprints(this.pose, v1.copy(this.group.position).add(this.ahead), this.heading, this.width)
 				: undefined;
-		if (!this.drawn) this.feet.follows = false;
+		if (!this.drawn) this.feet.leave();
 		// Before the blend, which would otherwise not smooth these over from clip to clip.
 		this.character(this.pose, this.clip, this.time, this.options.delivery);
 		// A bowler runs through on the strides of the action itself.
 		if (this.drawn) this.under.weight = 0;
 		else if (this.afoot) this.legwork(info, before, dt);
+		this.crabwise(dt);
 		this.inertia.apply(this.pose, dt);
 		this.settle(dt);
 		if (!info.loop && this.time >= info.duration - 0.02 && !this.finished) {
@@ -2232,6 +2228,23 @@ export class Actor {
 		return 0;
 	}
 
+	/** How far `sidle` has taken them since the last frame, as steps. The last creep on to their spot is not worth one. */
+	private crabwise(dt: number) {
+		const { crab } = this;
+		if (!dt) return;
+		const { by } = crab;
+		crab.by = 0;
+		crab.moving = Math.abs(by) > 0.05 * dt;
+		if (!crab.moving) return;
+		// These steps start from where the clip has the feet, which is not always where they stand.
+		if (!crab.phase && this.feet.follows) this.inertia.again(0.16);
+		const way = by * Math.cos(this.heading) > 0 ? 1 : -1;
+		// Turning back, the foot that was about to close up opens out again.
+		if (way !== crab.way) crab.phase = (1 - crab.phase) % 1;
+		crab.way = way;
+		crab.phase = (crab.phase + Math.abs(by) / CRAB) % 1;
+	}
+
 	private sidestep(dt: number) {
 		const { crab } = this;
 		if (!crab.phase) return;
@@ -2242,8 +2255,9 @@ export class Actor {
 		// Standing still again, they finish the step they were on.
 		if (!crab.moving) crab.phase = crab.phase < 0.5 ? Math.max(0, crab.phase - dt * 3) : (crab.phase + dt * 3) % 1;
 		if (!crab.moving && crab.phase < dt * 3) crab.phase = 0;
-		crab.moving = false;
 		this.kit.legs.sidle(this.pose, crab.phase, crab.way, CRAB / this.width);
+		// A stroke begun half-way across starts from where the feet are.
+		this.inertia.rememberOnly(this.pose, this.kit.legs.bones);
 	}
 
 	/** Lift the shoulder girdle with the arms. The source signals leave the

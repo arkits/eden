@@ -379,6 +379,11 @@ export class Inertia {
 		this.pending = duration;
 	}
 
+	/** Blend in something else as well, and take no less time over what is still being blended. */
+	again(duration: number) {
+		this.pending = Math.max(this.pending, duration, this.duration - this.t);
+	}
+
 	/** Blend `p` in place. */
 	apply(p: Pose, dt: number) {
 		if (this.pending >= 0) {
@@ -786,6 +791,15 @@ export class Footing {
 	cut = false;
 	/** `Legs.follow` has been placing them. */
 	follows = false;
+	/** Leave off following. What is left over there is measured from the clip, and here from a pose that has it in already. */
+	leave() {
+		if (!this.follows) return;
+		this.follows = false;
+		for (const foot of this.feet) {
+			foot.off.set(0, 0, 0);
+			foot.turn = foot.up = 0;
+		}
+	}
 	reset() {
 		this.follows = false;
 		this.planted.fill(false);
@@ -1152,7 +1166,8 @@ export class Legs {
 				const far = Math.hypot(off.x, off.z);
 				foot.state = low && (down || far < NEAR / 2) ? "down" : "free";
 				const lift = foot.state === "free" ? clamp(0.7 * far, 0, SKIM) - Math.max(0, delta.y + off.y) : 0;
-				foot.up += (Math.max(0, lift) - foot.up) * (1 - Math.exp(-60 * dt));
+				// Quickly up, and put down rather than dropped.
+				foot.up += (Math.max(0, lift) - foot.up) * (1 - Math.exp(-(lift > foot.up ? 60 : 28) * dt));
 				const left = Math.exp(-13 * dt);
 				if (foot.state === "down") {
 					// One that has just come down stays where it is.

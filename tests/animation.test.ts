@@ -13,6 +13,7 @@ import { KeeperTake } from "../src/game/keeper.ts";
 import { ASIDE, BackingUp, DOWN, LivePlay } from "../src/game/liveplay.ts";
 import { moved } from "../src/game/pairs.ts";
 import { Greeting, Rejoicing, Walker } from "../src/game/rejoice.ts";
+import { Shuffle } from "../src/game/shuffle.ts";
 import type { Stage } from "../src/game/stage.ts";
 import { overlap as inEach, makeRoom } from "../src/render/berth.ts";
 import { type BowlingDeliveryOptions, bowlingClip, TAKE_OFF } from "../src/render/bowling.ts";
@@ -5041,4 +5042,39 @@ it("stops a fielder who had just picked the ball up on the run when it goes dead
 	expect(speed).toBeLessThan(0.1);
 	expect(brake).toBeLessThan(1.5);
 	expect(a.clip).toBe("idle");
+});
+
+it("moves a batter across the crease and into the stroke without a flick of the knee", { timeout: 60_000 }, () => {
+	const found: string[] = [];
+	const shins = ["shin_L", "shin_R"].map((n) => names.indexOf(n));
+	for (const [n, p] of TEAMS.ind.players.slice(0, 5).entries())
+		for (const shot of ["leave", "drive_cover", "defend_back"])
+			for (const to of [-0.3, 0.12, 0.35]) {
+				const a = actor("batter", p);
+				a.place(-0.2, 9.06, Math.PI);
+				a.play("bat_stance", { fade: 0 });
+				const lift = new Backlift(a, p);
+				const shuffle = new Shuffle(a, 1);
+				const contact = info[shot].events.contact as number;
+				let was: number[] = [];
+				let last: number[] = [];
+				// Some set off as soon as they are up, and the last of them are still going across as the stroke begins.
+				const go = 1.25 + n * 0.12;
+				for (let t = 0; t < 2.6; t += 1 / 60) {
+					if (t < 1.9) {
+						lift.step(1.6 - t, 1 / 60);
+						if (t > go) shuffle.step(0, 1 / 60, to, 1);
+					} else if (a.clip !== shot && a.clip !== "bat_idle")
+						a.play(shot, { from: Math.max(0, contact - 0.3), fade: 0.13, next: "bat_idle" });
+					a.update(1 / 60);
+					const bend = shins.map((k) => 2 * Math.acos(Math.min(1, Math.abs(a.bones[k].quaternion.w))) * 60);
+					const rate = bend.map((b, k) => b - (was[k] ?? b));
+					const jerk = Math.max(...rate.map((r, k) => Math.abs(r - (last[k] ?? r))));
+					if (t > go - 0.1 && jerk > (a.clip === shot ? 23 : 11))
+						found.push(`${p.id} ${shot} ${to} ${a.clip} ${t.toFixed(2)}: ${jerk.toFixed(0)}`);
+					last = rate;
+					was = bend;
+				}
+			}
+	expect(found).toEqual([]);
 });
