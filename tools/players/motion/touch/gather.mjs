@@ -3,8 +3,11 @@
 // throw, wound up with both feet down. Drawn facing the target; the game brings the heading round.
 import { B, Body, Clip, clamp, ease, lerp, quat, vec, window } from "./body.mjs";
 import { ankleOver, BALL, clearTurf, follow, HEEL, look, sole } from "./moves.mjs";
+import { untwist } from "./twist.mjs";
 
 const FPS = 60;
+/** Frames in which the throwing arm rolls out into an overarm throw. */
+const ROLL = 13;
 
 /** The throw each goes into, and how far into it they are wound up. */
 const THROWS = {
@@ -158,6 +161,8 @@ function gather(clips, from, how) {
 		for (const side of ["R", "L"])
 			b.reach(`leg_${side}`, marks[i][side].to, { keep: true, rotation: marks[i][side].rotation });
 	});
+	// The overarm throw is half way through rolling the shoulder out as it takes over.
+	if (how !== "under") untwist(clip, "R", n - 1 - ROLL, n - 1);
 	return clearTurf(clip);
 }
 
