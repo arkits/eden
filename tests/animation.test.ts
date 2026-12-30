@@ -4352,3 +4352,21 @@ it("leans into a stare without turning away from the striker", () => {
 		expect(point("head", new THREE.Vector3(0, 0, 1)).z - point("head").z).toBeGreaterThan(0.98);
 	}
 });
+
+it("rests the hands on the hips without sawing at them", () => {
+	const { frame, point } = recorded("idle_2");
+	const n = Math.floor(info.idle_2.duration * 60);
+	for (const s of ["L", "R"]) {
+		let far = 0;
+		frame(0);
+		let was = point(`hand_${s}`).sub(point("hips"));
+		for (let i = 1; i < n; i++) {
+			frame(i);
+			const at = point(`hand_${s}`).sub(point("hips"));
+			expect(at.distanceTo(was) * 60, `${s} ${i}`).toBeLessThan(0.5);
+			far += at.distanceTo(was);
+			was = at;
+		}
+		expect(far / info.idle_2.duration, s).toBeLessThan(0.15);
+	}
+});

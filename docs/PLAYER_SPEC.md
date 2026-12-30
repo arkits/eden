@@ -198,6 +198,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    leave the batting strokes: it would move the hands, and so the bat, at contact.
    `node tools/players/motion/entrances.mjs` draws the opening pair walking out, then `clear.mjs bat_enter_whirl bat_enter_glove`. It
    uses the grips of `bat_walk` and `defend_front` in the same way.
+   `node tools/players/motion/akimbo.mjs` steadies the right hand of `idle_2` on the hip, mirrored from the left one half a loop
+   behind. It starts from the clip in the commit it names, so it can be run again at any time.
 8. `npm test -- tests/animation.test.ts` checks the packed clips and the live animation system. The tests exercise
    batting from both sides, footwork, bat and ball contact, pickup height, throws, appeals, celebrations and replay poses.
 
