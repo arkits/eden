@@ -772,8 +772,9 @@ class Foot {
 	up = 0;
 	/** How far `Legs.unstick` has it off the grass, and where the sole was before that. */
 	lift = 0;
+	raised = 0;
 	scraped = 0;
-	readonly sole: THREE.Vector3[] = [];
+	readonly sole: THREE.Vector3[][] = [[], []];
 	/** Where the clip has the foot this frame, and where it ends up. */
 	readonly clip = V();
 	way = 0;
@@ -824,6 +825,8 @@ export class Footing {
 	along = 0;
 	/** A foot that leaves the ground gathers speed first, for somebody whose run has just been taken over. */
 	gentle = false;
+	/** How far `Legs.unstick` has the whole body up. */
+	rise = 0;
 	/** Leave off following. What is left over there is measured from the clip, and here from a pose that has it in already. */
 	leave() {
 		if (!this.follows) return;
@@ -835,7 +838,11 @@ export class Footing {
 	}
 	/** After a cut nothing has scraped over the grass to where it is now. */
 	unscrape() {
-		for (const foot of this.feet) foot.lift = foot.scraped = foot.sole.length = 0;
+		this.rise = 0;
+		for (const foot of this.feet) {
+			foot.lift = foot.scraped = 0;
+			for (const sole of foot.sole) sole.length = 0;
+		}
 	}
 	/** Whether the marks are where the feet have just been, and not where they were before somebody was put here. */
 	known = false;
@@ -891,8 +898,10 @@ const HEEL = [
 ] as const;
 /** How far off the grass a boot is held that would scrape over it. */
 const HOVER = 0.03;
+/** How quickly the body comes up behind two feet that are both lifted. */
+const RISE = 35;
 /** How far it may be on its way over it before that starts, and by when it is done, in metres. */
-const SKID = [0.04, 0.08] as const;
+const SKID = [0.03, 0.06] as const;
 /** How far the toes bend up, in radians. */
 const FLEX = 0.95;
 const ground = (a: THREE.Vector3, b: THREE.Vector3) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -965,46 +974,119 @@ export class Legs {
 	 * Whatever has placed them, no boot scrapes over the grass. Where all of it that is down there moves, the foot is on
 	 * its way and is lifted clear until it stops. One point standing still is enough for a boot that turns or rolls.
 	 */
-	unstick(p: Pose, footing: Footing, position: THREE.Vector3, heading: number, width: number, dt: number, on: boolean) {
+	unstick(
+		p: Pose,
+		footing: Footing,
+		position: THREE.Vector3,
+		heading: number,
+		width: number,
+		dt: number,
+		wild = false,
+	) {
 		this.read(p);
-		const { bent, point, delta } = this;
+		const { bent, point, delta, turn } = this;
+		// Lying or sitting on the grass, the feet do go along with the body.
+		const on = smoothstep(0.3, 0.42, p.hips[1]);
 		const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
 		for (const [i, leg] of this.sides.entries()) {
 			const { bone, at, rim, heel } = this.toes[i] as (typeof this.toes)[number];
 			const foot = footing.feet[i] as Foot;
+			// The hard part of the sole can't bend out of the grass. A boot on its edge or its heel stands on that.
+			let behind = Infinity;
+			for (const h of heel) behind = Math.min(behind, leg.end.y + point.copy(h).applyQuaternion(leg.rotation).y);
+			let sunk = Math.max(0, -0.002 - behind);
+			// Nor can the toes, once they bend no further.
+			const ball = leg.end.y + point.copy(this.soles[i] as THREE.Vector3).applyQuaternion(leg.rotation).y;
+			sunk = on * Math.max(sunk, this.dips(p, i, leg.rotation, FLEX) - ball);
+			const joint = leg.end.y + sunk + point.copy(at).applyQuaternion(leg.rotation).y;
 			bent.fromArray(p.q, bone * 4).premultiply(leg.rotation);
-			let [low, slip, lowest] = [Infinity, Infinity, Infinity];
-			for (let k = 0; k < heel.length + rim.length; k++) {
-				if (k < heel.length) point.copy(heel[k] as THREE.Vector3).applyQuaternion(leg.rotation);
-				else {
-					point.copy(rim[k - heel.length] as THREE.Vector3).applyQuaternion(bent);
-					point.add(delta.copy(at).applyQuaternion(leg.rotation));
+			// Once with the toes as they are and once with them bent up out of the grass, whichever moves more. The first
+			// hang lower, so they are at the grass sooner.
+			let [low, slip] = [Infinity, 0];
+			for (const [n, up] of [0, this.bends(p, i, leg.rotation, joint + foot.lift)].entries()) {
+				const sole = foot.sole[n] as THREE.Vector3[];
+				bent
+					.fromArray(p.q, bone * 4)
+					.premultiply(turn.setFromAxisAngle(ACROSS, -up))
+					.premultiply(leg.rotation);
+				let [least, lowest, still] = [Infinity, Infinity, Infinity];
+				for (let k = 0; k < heel.length + rim.length; k++) {
+					if (k < heel.length) point.copy(heel[k] as THREE.Vector3).applyQuaternion(leg.rotation);
+					else {
+						point.copy(rim[k - heel.length] as THREE.Vector3).applyQuaternion(bent);
+						point.add(delta.copy(at).applyQuaternion(leg.rotation));
+					}
+					const { x, y: high, z } = point.add(leg.end);
+					const y = high + sunk;
+					point.set(position.x + width * (cos * x + sin * z), y, position.z + width * (cos * z - sin * x));
+					sole[k] ??= point.clone();
+					const was = sole[k] as THREE.Vector3;
+					const pace = dt > 0 ? ground(point, was) / dt : 0;
+					was.copy(point);
+					if (y < 0.015) still = Math.min(still, pace);
+					if (y < least) [least, lowest] = [y, pace];
 				}
-				const { x, y, z } = point.add(leg.end);
-				point.set(position.x + width * (cos * x + sin * z), y, position.z + width * (cos * z - sin * x));
-				foot.sole[k] ??= point.clone();
-				const was = foot.sole[k] as THREE.Vector3;
-				const pace = dt > 0 ? ground(point, was) / dt : 0;
-				was.copy(point);
-				if (y < 0.015) slip = Math.min(slip, pace);
-				if (y < low) [low, lowest] = [y, pace];
+				low = Math.min(low, least);
+				slip = Math.max(slip, still === Infinity ? lowest : still);
 			}
-			if (slip === Infinity) slip = lowest;
+			// Thrown about, or on the way over to where a stroke has it, a foot has no landing of its own to spoil.
+			// Nor has one that is up on the tip of the toe, and about to leave.
+			const tiptoe = smoothstep(0.045, 0.06, joint) * smoothstep(0.02, 0.035, behind + sunk);
+			const strict = wild ? 1 : tiptoe;
+			const quick = Math.max(
+				strict,
+				smoothstep(3, 5, slip),
+				footing.follows ? 1 - smoothstep(0.2, 0.35, footing.along) : 0,
+			);
 			// Any faster and they have been put there.
-			let moves = on && slip < 16 ? smoothstep(0.3, 0.9, slip) : 0;
+			let moves = slip < 16 ? on * smoothstep(lerp(0.3, 0.2, strict), lerp(0.9, 0.5, strict), slip) : 0;
 			// Drawn steps are carried clear already, and land as they should. It is only on the way over to them that it scrapes.
 			if (footing.follows)
 				moves *= Math.max(
 					smoothstep(0.01, 0.04, Math.hypot(foot.off.x, foot.off.z)),
 					1 - smoothstep(0.35, 0.5, footing.along),
+					tiptoe,
 				);
 			// A foot that is put down skims the grass for a moment first, and that is left as it is.
 			foot.scraped = moves && low < 0.015 ? foot.scraped + slip * dt : 0;
-			const sure = moves * smoothstep(SKID[0], SKID[1], foot.scraped + 0.02 * slip);
+			const sure = moves * Math.max(quick, smoothstep(SKID[0], SKID[1], foot.scraped + 0.02 * slip));
 			const want = sure * Math.max(0, HOVER - low);
-			foot.lift += (want - foot.lift) * (1 - Math.exp(-(want > foot.lift ? 60 : 16) * dt));
-			if (foot.lift > 1e-4) leg.move(p, delta.set(0, foot.lift, 0));
+			foot.lift += (want - foot.lift) * (1 - Math.exp(-(want > foot.lift ? lerp(60, 110, quick) : 16) * dt));
+			foot.raised = foot.lift + sunk;
 		}
+		// What both feet need comes from the whole body, so that a low crouch doesn't push the knees into the hands. The
+		// feet are out of the grass at once, but the body is no lighter than it was and comes up behind them.
+		const [left, right] = footing.feet as [Foot, Foot];
+		const need = Math.min(left.raised, right.raised);
+		footing.rise = Math.min(need, footing.rise + (need - footing.rise) * (1 - Math.exp(-RISE * dt)));
+		p.hips[1] += footing.rise;
+		this.read(p);
+		for (const [i, leg] of this.sides.entries()) {
+			const by = (footing.feet[i] as Foot).raised - footing.rise;
+			if (by > 1e-4) leg.move(p, delta.set(0, by, 0));
+		}
+	}
+
+	/** How far the toes of a boot turned like this bend up to lie flat on the grass, with their joint so high above it. */
+	private bends(p: Pose, side: number, rotation: THREE.Quaternion, joint: number) {
+		if (joint > 0.1) return 0;
+		const { bone, rim } = this.toes[side] as (typeof this.toes)[number];
+		const { bent, point, turn } = this;
+		let up = 0;
+		for (let k = 0; k < 4; k++) {
+			bent
+				.fromArray(p.q, bone * 4)
+				.premultiply(turn.setFromAxisAngle(ACROSS, -up))
+				.premultiply(rotation);
+			let more = 0;
+			for (const r of rim) {
+				const { x, y, z } = point.copy(r).applyQuaternion(bent);
+				if (joint + y < -0.001) more = Math.max(more, -(joint + y) / Math.max(0.03, Math.hypot(x, z)));
+			}
+			if (!more) break;
+			up = Math.min(FLEX, up + more);
+		}
+		return up;
 	}
 
 	/** The toes stay flat on the grass as the heel comes up, as far as they bend. A stiff boot would go into it. */
@@ -1012,23 +1094,9 @@ export class Legs {
 		this.read(p);
 		const { bent, point, turn } = this;
 		for (const [i, leg] of this.sides.entries()) {
-			const { bone, at, rim } = this.toes[i] as (typeof this.toes)[number];
+			const { bone, at } = this.toes[i] as (typeof this.toes)[number];
 			const joint = point.copy(at).applyQuaternion(leg.rotation).y + leg.end.y;
-			if (joint > 0.1) continue;
-			let up = 0;
-			for (let k = 0; k < 4; k++) {
-				bent
-					.fromArray(p.q, bone * 4)
-					.premultiply(turn.setFromAxisAngle(ACROSS, -up))
-					.premultiply(leg.rotation);
-				let more = 0;
-				for (const r of rim) {
-					const { x, y, z } = point.copy(r).applyQuaternion(bent);
-					if (joint + y < -0.001) more = Math.max(more, -(joint + y) / Math.max(0.03, Math.hypot(x, z)));
-				}
-				if (!more) break;
-				up = Math.min(FLEX, up + more);
-			}
+			const up = this.bends(p, i, leg.rotation, joint);
 			if (up)
 				bent
 					.fromArray(p.q, bone * 4)

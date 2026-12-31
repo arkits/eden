@@ -112,6 +112,10 @@ const STRIDES = /^(walk|jog|sprint|bowl_run|bat_run|bat_walk|celebrate_run)$/;
 /** Fielders are down on the grass or sliding along it in these. In all others they are on their feet. */
 const SPRAWLED =
 	/^(dive_|rope_dive|slide_|lie_|kneel_|gather_(dive|save|slide)_|catch_(leap|scoop|prone|slip|roll)|keep_take_)/;
+/** Seconds into these over which they stop running and go down. Until then they are on their feet at full pace. */
+const RUNS_INTO: Record<string, readonly [number, number]> = { slide_stop: [0.14, 0.26] };
+/** Seconds they take to bring the legs from the run into the slide. */
+const GOING_DOWN = 0.26;
 /** Two people carrying or being carried. They would come apart. */
 const HOISTED = /^(hug_lift|celebrate_lift)$/;
 const both = (foot: [number, number], knee: [number, number]): Stance => ({ feet: [foot, foot], knees: [knee, knee] });
@@ -152,7 +156,7 @@ const GLANCE = 0.55;
 /** Clips in which the body turns as the feet go. */
 const TURNS = /^(appeal_turn|bat_turn)$/;
 /** Batters take the very steps these were drawn with, as in every stroke, unless something else is moving them. */
-const DRAWN = /^bat_(backup|run_in|turn|trigger|dejected.*|enter_.*)$/;
+const DRAWN = /^bat_(backup|run_in|slide|turn|trigger|dejected.*|enter_.*)$/;
 /** How far through its stride a run is when the turn for it comes out on the first step. */
 const OFF_THE_TURN = 0.34;
 /**
@@ -1701,6 +1705,12 @@ export class Actor {
 		if (this.drawn) this.under.weight = 0;
 		else if (this.afoot) this.legwork(info, before, dt);
 		this.crabwise(dt);
+		// Off their feet and on to the grass, from where the run has the legs.
+		if (this.wasAfoot && !this.afoot && RUNS_INTO[this.clip]) {
+			this.inertia.again(GOING_DOWN);
+			this.under.weight = 0;
+			this.own.set(0, 0, 0);
+		}
 		this.inertia.apply(this.pose, dt);
 		this.settle(dt);
 		if (!info.loop && this.time >= info.duration - 0.02 && !this.finished) {
@@ -1806,7 +1816,13 @@ export class Actor {
 	private get afoot() {
 		if (this.costume === "umpire" || this.costume === "batter")
 			return (AMBLES.test(this.clip) || !!this.drawn || this.shifted) && !this.crab.phase;
-		return !SPRAWLED.test(this.clip);
+		return !SPRAWLED.test(this.clip) || this.runsIn > 0;
+	}
+
+	/** How much they are still running, on the way into a clip that ends up on the grass. */
+	private get runsIn() {
+		const going = RUNS_INTO[this.clip];
+		return going ? 1 - smoothstep(going[0], going[1], this.time) : 0;
 	}
 
 	/**
@@ -1831,7 +1847,8 @@ export class Actor {
 			if (info.loop || ran > 0) this.last.fresh = ran >= 3 * dt && !info.loop;
 		}
 		v1.copy(velocity);
-		if (!striding) v1.sub(own);
+		const { runsIn } = this;
+		if (!striding && !runsIn) v1.sub(own);
 		const pace = Math.hypot(v1.x, v1.z);
 		let way = pace > 0.3 ? wrapAngle(Math.atan2(v1.x, v1.z) - heading) : 0;
 		if (striding) {
@@ -1847,9 +1864,11 @@ export class Actor {
 		// A clip that covers ground has strides of its own, and one with steps to take has those.
 		const to = this.options.steps
 			? 0
-			: smoothstep(0.9, 2.2, pace) *
-				(1 - smoothstep(0.95, 1.35, Math.abs(along))) *
-				(1 - smoothstep(0.8, 2, Math.hypot(own.x, own.z)));
+			: runsIn
+				? smoothstep(0.9, 2.2, pace) * runsIn
+				: smoothstep(0.9, 2.2, pace) *
+					(1 - smoothstep(0.95, 1.35, Math.abs(along))) *
+					(1 - smoothstep(0.8, 2, Math.hypot(own.x, own.z)));
 		if (!under.clip) {
 			// The step they were on, or a first one.
 			under.clip = pace > 4.2 ? "sprint" : "jog";
@@ -1992,7 +2011,7 @@ export class Actor {
 					position,
 					this.heading,
 					this.width,
-					(striding ? v1.copy(this.velocity) : v1.subVectors(this.velocity, this.own)).add(this.over),
+					(striding || this.runsIn ? v1.copy(this.velocity) : v1.subVectors(this.velocity, this.own)).add(this.over),
 					dt,
 					striding || this.under.weight > 0.5 || Math.hypot(this.own.x, this.own.z) > 1.5,
 					this.spin,
@@ -2034,9 +2053,9 @@ export class Actor {
 				this.kit.legs.ground(pose);
 			}
 		}
-		const up = !SPRAWLED.test(this.clip) && this.clip !== "bat_slide";
+		const wild = !afoot && SPRAWLED.test(this.clip);
 		if (snap) this.feet.unscrape();
-		this.kit.legs.unstick(pose, this.feet, this.group.position, this.heading, this.width, dt, up);
+		this.kit.legs.unstick(pose, this.feet, this.group.position, this.heading, this.width, dt, wild);
 		this.kit.legs.flex(pose);
 		this.embody(dt, breath);
 		this.express(dt);

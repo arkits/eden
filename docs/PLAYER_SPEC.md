@@ -118,17 +118,19 @@ Replays store the state of every shape. The farthest level of detail has only th
 
 A clip can't know how fast its player is going, who is standing next to them or where the ball will arrive. `Actor.settle` in
 `src/render/players.ts` answers for that after the clip is sampled, in this order. It applies to fielders and the
-keeper, and the feet also to umpires, and to batters in all they do but the dive for the crease and what is only seen after a cut.
+keeper, and the feet also to umpires, and to batters in all they do but what is only seen after a cut.
 
 - **Feet** (`Legs.tread` in `src/render/motion.ts`). A planted foot stays on its spot of turf whatever the body does. Once the
   body has left it behind, the foot lifts and steps to where it is needed next. On the run, a clip made for standing still, such
   as a catch, gets running legs beneath it until the player has stopped. So no clip can slide a player along, new ones
   included. Dives, slides and rolls are left out: there the body does slide.
+  - `RUNS_INTO` lists the clips that start at a run and end on the grass, such as `slide_stop`, and when they go down. Until
+    then the player keeps running at full pace. Without it they glide up to 1.5 m on still legs.
   - Turning on the spot, the foot on the inside goes first and lands ahead of the body, turned to where the body will be.
   - A foot in the middle of a stride is not down, however low the toe skims. It is carried clear of the grass.
   - At the end of a stride the heel comes up before the knee is straight, so the knee never locks and snaps.
   - The way a boot points is read across it. From heel to toe it flips over as the heel comes up.
-- **Drawn steps** (`Legs.follow`). Bowling actions, strokes, and a batter's backing up, last strides, turn, walk in and walk off
+- **Drawn steps** (`Legs.follow`). Bowling actions, strokes, and a batter's backing up, last strides, lunge for the crease (`bat_slide`), turn, walk in and walk off
   are drawn with their own footfalls, so the solver adds no steps to them. The boots go exactly where the clip by itself has them, whatever the
   player's own habits do to the hips and trunk. A foot that is down stays put, free to turn on the ball and lift the heel. One
   in the air catches up with the clip on a spring, and one that stands somewhere else when a clip takes over lifts and steps there.
@@ -146,9 +148,17 @@ keeper, and the feet also to umpires, and to batters in all they do but the dive
   - A non-striker who has backed up keeps that start, and the simulation catches up with them down the pitch.
 - **Scraping** (`Legs.unstick`). The last guard, whatever has placed the feet. It follows points all round both soles over the
   turf. A boot may turn on the ball or rock on the heel, as one point then stays still. When every point that is down moves, for
-  more than 4 to 8 cm in all, the foot is lifted `HOVER` clear until it stops. A landing that skids less than that is left alone, and
-  so are drawn steps that are where the clip has them. It is off for dives, rolls and slides, `bat_slide` among them. The
-  tests in `tests/animation.test.ts` follow the same points and allow 8 cm.
+  more than 3 to 6 cm in all, the foot is lifted `HOVER` clear until it stops. A landing that skids less than that is left alone, and
+  so are drawn steps that are where the clip has them.
+  - It is on in every clip. It lets go only as the hips come below 0.42 m, when the player lies or sits on the grass and the feet
+    do go along with the body. Don't switch it off by clip name: getting up from a dive needs it as much as a run does.
+  - It lifts at once, without waiting for those centimetres, in the clips of `SPRAWLED`, for a boot up on the tip of its toe, for one
+    that moves faster than 3 to 5 m/s, and on the way over to a drawn step.
+  - The soles are measured with the toes as the clip has them and again bent up out of the grass, and the worse one counts.
+  - A boot whose hard sole, or whose toes at their full bend, would be in the grass is lifted out of it.
+  - What both feet need comes from the whole body (`Footing.rise`), so that a low crouch doesn't push the knees into the hands.
+  - The tests in `tests/animation.test.ts` follow the same points through every clip there is, and allow a slide of 8 cm and 1 cm of
+    depth.
 - **Toes** (`Legs.flex`). Last of all, the toes of any boot that would go into the grass bend up to lie flat on it. The clips
   leave them nearly stiff. Where they can't bend far enough, a drawn step comes up on the toe. To check feet for slides, measure
   round the whole sole: the ball of the foot can be 5 cm up while the toe or the heel still scrapes.

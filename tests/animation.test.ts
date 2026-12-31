@@ -11,7 +11,7 @@ import { isSpin, type Player, TEAMS } from "../src/data/teams.ts";
 import { Backlift } from "../src/game/backlift.ts";
 import { Feet } from "../src/game/footwork.ts";
 import { KeeperTake } from "../src/game/keeper.ts";
-import { ASIDE, BackingUp, DOWN, LivePlay } from "../src/game/liveplay.ts";
+import { ASIDE, BackingUp, LivePlay } from "../src/game/liveplay.ts";
 import { moved } from "../src/game/pairs.ts";
 import { Greeting, Rejoicing, Trudge, Walker } from "../src/game/rejoice.ts";
 import { Shuffle } from "../src/game/shuffle.ts";
@@ -4615,7 +4615,8 @@ function slides(worst: Record<string, number>) {
 			const down = now.flatMap((at, i) =>
 				old && Math.max(at.y, old[i].y) < 0.012 ? [Math.hypot(at.x - old[i].x, at.z - old[i].z)] : [],
 			);
-			const lying = DOWN.test(a.clip) || /roll|prone/.test(a.clip);
+			// Whatever the clip is called, the feet only go along with a body that is down on the grass itself.
+			const lying = a.bones[names.indexOf("hips")].getWorldPosition(new THREE.Vector3()).y < 0.42;
 			for (const [how, moved] of [
 				["", slip],
 				[" scraping", down.length ? Math.min(...down) : 0],
@@ -4768,13 +4769,16 @@ it("steps the batters through stroke, backing up, run and turn, with no skating,
 				if (t > 0.1 && jerk > 32) found.push(`${seed} ${a.clip} ${a.time.toFixed(2)}: knee ${jerk.toFixed(0)} rad/s`);
 				last.set(a, { turned, rate });
 			}
+			for (const [id, a] of cast) {
+				a.update(1 / 60);
+				see(`${seed} ${id}`, a, 1 / 60);
+			}
 			// Off for the first run, whoever has backed up goes on from there.
 			if (off.clip === "bat_run" && play.running && !play.runs && !play.turningBack && off.velocity.z < -0.3)
 				found.push(`${seed} backwards at ${off.velocity.z.toFixed(1)} m/s`);
 		}
 	}
-	for (const [clip, d] of Object.entries(worst))
-		if (d > 0.08 && clip !== "bat_slide") found.push(`${clip} slides ${d.toFixed(2)}`);
+	for (const [clip, d] of Object.entries(worst)) if (d > 0.08) found.push(`${clip} slides ${d.toFixed(2)}`);
 	for (const clip of ["bat_backup", "bat_run", "bat_run_in", "bat_turn"]) expect(clips).toContain(clip);
 	expect(found).toEqual([]);
 });
@@ -5216,6 +5220,59 @@ it("lets a whole side celebrate a wicket without walking through each other", { 
 	// Nobody's own knees are pushed into each other to make room for a neighbour who isn't even close.
 	expect(knocked).toBe(0);
 	expect(Object.entries(slid).filter(([, d]) => d > 0.08)).toEqual([]);
+});
+
+it("never drags a boot over the grass or sinks it in, in any clip there is", { timeout: 60_000 }, () => {
+	const found: string[] = [];
+	for (const [clip, { loop, speed, contactPoint, duration }] of Object.entries(info)) {
+		const costume = /^bat_/.test(clip) || contactPoint ? "batter" : /^(keep|ump)_/.exec(clip) ? "keeper" : "fielder";
+		const a = actor(/^ump_/.test(clip) ? "umpire" : costume, players[costume === "keeper" ? 4 : 7]);
+		for (const fade of [0, 0.2]) {
+			a.place(0, 0, 0);
+			a.play(costume === "batter" ? "bat_idle" : "idle", { fade: 0 });
+			a.update(0);
+			const worst: Record<string, number> = {};
+			const see = slides(worst);
+			a.play(clip, { fade, next: costume === "batter" ? "bat_idle" : "idle" });
+			let deep = 0;
+			for (let t = 0; t < (loop ? 2 * duration : duration + 0.6); t += 1 / 60) {
+				if (loop && speed && a.clip === clip) a.group.position.z += (speed * a.stature) / 60;
+				a.update(1 / 60);
+				see(clip, a, 1 / 60);
+				if (a.bones[names.indexOf("hips")].getWorldPosition(new THREE.Vector3()).y < 0.42) continue;
+				for (const s of ["L", "R"]) deep = Math.max(deep, ...sole(a, s).map(({ y }) => -y));
+			}
+			const far = Math.max(...Object.values(worst));
+			if (far > 0.08) found.push(`${clip}, fade ${fade}: slides ${far.toFixed(2)}`);
+			if (deep > 0.01) found.push(`${clip}, fade ${fade}: ${deep.toFixed(3)} into the grass`);
+		}
+	}
+	expect(found).toEqual([]);
+});
+
+it("keeps a fielder running until they go down to slide", () => {
+	const a = actor("fielder", players[7]);
+	a.place(0, 0, 0);
+	a.play("sprint", { fade: 0 });
+	const step = () => {
+		a.group.position.z += 6.5 / 60;
+		a.update(1 / 60);
+		a.group.updateMatrixWorld(true);
+		const [l, r] = ["foot_L", "foot_R"].map((n) => a.bones[names.indexOf(n)].getWorldPosition(new THREE.Vector3()).z);
+		return l - r;
+	};
+	for (let i = 0; i < 40; i++) step();
+	const start = a.time;
+	const parted: number[] = [];
+	for (const wait of [0, 4, 8, 12]) {
+		a.play("sprint", { fade: 0, from: start });
+		for (let i = 0; i < 20 + wait; i++) step();
+		a.play("slide_stop", { fade: 0.16, travel: false });
+		const gaps = Array.from({ length: 17 }, step);
+		parted.push(Math.max(...gaps) - Math.min(...gaps));
+	}
+	// A foot goes past the other one by a good part of a stride, whichever they were on.
+	expect(Math.min(...parted)).toBeGreaterThan(0.95);
 });
 
 it("makes room at once after a cut, and goes back without a jerk or a slide", () => {
