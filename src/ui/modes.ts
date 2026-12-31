@@ -32,6 +32,7 @@ import {
 } from "../sim/tournament.ts";
 import { crest, fixture } from "./crest.ts";
 import { h } from "./dom.ts";
+import { art, drawing } from "./motionArt.ts";
 import { options, type Settings } from "./settings.ts";
 import { teamPicker } from "./teams.ts";
 
@@ -63,6 +64,12 @@ interface Host {
 export const picture = (id: string) => `/menu/${id}.webp`;
 export const groundPicture = (venue: VenueId, time: TimeOfDay) =>
 	picture(time === VENUES[venue].time ? venue : `${venue}-${time}`);
+/** A ground drawn in lines, over the photograph from the same place, which shows through on the one that is chosen. */
+export const view = (photo: string, lines: string) => [
+	h("img", { class: "real", src: photo, alt: "" }),
+	h("img", { class: "drawing", src: picture(`lines/${lines}`), alt: "" }),
+];
+const groundView = (venue: VenueId, time: TimeOfDay) => view(groundPicture(venue, time), venue);
 /** Draw an icon in a button, and name it for screen readers and the tooltip. */
 export const face = (el: HTMLElement, paths: string, label: string) => {
 	el.innerHTML = `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">${paths}</svg>`;
@@ -90,11 +97,11 @@ export function modeScreens({ settings: s, set, step, begin, home }: Host) {
 	const button = (label: string, go: () => void, cls = "") =>
 		h("button", { type: "button", class: `btn ${cls}`, onclick: go }, label);
 	const difficulty = () => options("Difficulty", DIFFICULTIES, s.difficulty, set("difficulty"));
-	const chosen = (venue: VenueId, time: TimeOfDay, title: string, note: string, image = groundPicture(venue, time)) =>
+	const chosen = (venue: VenueId, time: TimeOfDay, title: string, note: string, image = groundView(venue, time)) =>
 		h(
 			"div",
 			{ class: "tile chosen" },
-			h("img", { src: image, alt: "" }),
+			...image,
 			h("span", null, h("small", { class: "where" }, where(venue, time)), h("b", null, title), h("small", null, note)),
 		);
 
@@ -146,8 +153,8 @@ export function modeScreens({ settings: s, set, step, begin, home }: Host) {
 		return [
 			h(
 				"div",
-				{ class: `tile team-${x.human}` },
-				h("img", { src: groundPicture(x.venue, x.time), alt: "" }),
+				{ class: `tile chosen team-${x.human}` },
+				...groundView(x.venue, x.time),
 				h(
 					"span",
 					null,
@@ -216,7 +223,7 @@ export function modeScreens({ settings: s, set, step, begin, home }: Host) {
 						play(true);
 					},
 				},
-				h("img", { src: groundPicture(x.venue, x.time), alt: "" }),
+				...groundView(x.venue, x.time),
 				h("span", null, h("b", null, x.name), h("small", null, `${VENUES[x.venue].city}. ${challenge(x)}`)),
 				book.entries[x.id]?.medal && badge(book.entries[x.id]?.medal),
 			),
@@ -307,7 +314,6 @@ export function modeScreens({ settings: s, set, step, begin, home }: Host) {
 	const rules = (human: TeamId) => {
 		let size: TournamentSize = 6;
 		let overs = Math.min(s.overs, 20);
-		const venue = s.venue;
 		step(
 			"Championship Cup",
 			".play",
@@ -355,7 +361,12 @@ export function modeScreens({ settings: s, set, step, begin, home }: Host) {
 						"play",
 					),
 				),
-				chosen(venue, VENUES[venue].time, "Championship Cup", "A group, two semi-finals and a final"),
+				h(
+					"div",
+					{ class: "tile chosen drawn" },
+					art(drawing("cup")),
+					h("span", null, h("b", null, "Championship Cup"), h("small", null, "A group, two semi-finals and a final")),
+				),
 			),
 		);
 	};
@@ -443,7 +454,7 @@ export function modeScreens({ settings: s, set, step, begin, home }: Host) {
 						h(
 							"div",
 							{ class: "tile chosen" },
-							h("img", { src: groundPicture(next.venue, next.time), alt: "" }),
+							...groundView(next.venue, next.time),
 							h(
 								"span",
 								null,
@@ -490,7 +501,7 @@ export function modeScreens({ settings: s, set, step, begin, home }: Host) {
 		const time = s.time ?? VENUES[s.venue].time;
 		const preview = () =>
 			enclosed
-				? chosen(s.venue, time, "Practice nets", "Lane 02 · Projected shot distances", picture("nets"))
+				? chosen(s.venue, time, "Practice nets", "Lane 02 · Projected shot distances", view(picture("nets"), "nets"))
 				: chosen(s.venue, time, VENUES[s.venue].name, "An open net in the middle, with no fielders");
 		let card = preview();
 		step(

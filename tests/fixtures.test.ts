@@ -33,6 +33,7 @@ describe("fixtures", () => {
 	it("ships both pictures and the complete ground for each stadium", () => {
 		for (const { id, time } of grounds) {
 			expect(existsSync(`public/menu/${id}.webp`)).toBe(true);
+			expect(existsSync(`public/menu/lines/${id}.webp`)).toBe(true);
 			const alternate = time === "day" ? "night" : "day";
 			expect(existsSync(`public/menu/${id}-${alternate}.webp`)).toBe(true);
 			for (const file of ["stadium.glb", "stadium.json", "seats.bin", "trees.json"])

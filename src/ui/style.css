@@ -6,6 +6,10 @@
 	--mute: #a9b8ac;
 	--gold: #ffb42e;
 	--red: #ff4d3d;
+	/* The menus are drawn in lines: a thin rule round what is there, and this one, from cool to hot, for what is lit. */
+	--rule: #f4f1e633;
+	--hot: linear-gradient(90deg, #2a8a62, var(--gold) 55%, var(--red));
+	--wash: linear-gradient(0deg, #ffb42e00, #ffb42e1c);
 	--ind: #1453d6;
 	--ind-2: #ff8a1f;
 	--pak: #0a7a45;
@@ -1086,7 +1090,7 @@ kbd {
 	appearance: none;
 	margin: 0;
 	height: 32px;
-	background: linear-gradient(var(--ink-3), var(--ink-3)) center / 100% 6px no-repeat;
+	background: linear-gradient(var(--rule), var(--rule)) center / 100% 2px no-repeat;
 	cursor: pointer;
 }
 .film .track input::-webkit-slider-thumb {
@@ -1124,15 +1128,17 @@ kbd {
 	padding: calc(var(--u) * 0.5) calc(var(--u) * 1.2);
 	min-height: 34px;
 }
-.film .opts button:not([aria-pressed="true"], :hover) {
-	background: var(--ink-3);
+.film .opts button:not([aria-pressed]) {
+	color: var(--ivory);
+}
+.film .opts button:is(:hover, :focus-visible) {
+	color: var(--gold);
 }
 .film .play {
 	min-width: 4.6em;
 }
 .film .opts button.leave:not(#_) {
-	background: var(--gold);
-	color: var(--ink);
+	color: var(--gold);
 }
 
 /* Ball tracking */
@@ -1724,22 +1730,35 @@ kbd {
 	padding-left: calc(var(--u) * 6);
 }
 .card {
-	background: var(--ink);
+	position: relative;
+	background: #07130dfa;
 	width: min(100%, calc(var(--u) * 78));
 	max-height: 100%;
 	overflow: auto;
+}
+.card > header .btn:focus {
+	box-shadow: none;
 }
 .card.narrow {
 	width: min(100%, calc(var(--u) * 46));
 }
 .card > header {
-	background: var(--t, var(--ink-3));
-	border-left: calc(var(--u) * 0.9) solid var(--t2, var(--gold));
-	padding: calc(var(--u) * 1.2) calc(var(--u) * 2.2);
+	position: relative;
+	/* A side's own colours, or the usual ones. */
+	background: linear-gradient(0deg, transparent, color-mix(in srgb, var(--t, #14382a) 60%, transparent));
+	border-bottom: 1px solid var(--rule);
+	padding: calc(var(--u) * 1.5) calc(var(--u) * 2.2) calc(var(--u) * 1.1);
 	display: flex;
 	justify-content: space-between;
-	align-items: baseline;
+	align-items: center;
 	gap: calc(var(--u) * 2);
+}
+.card > header::before {
+	content: "";
+	position: absolute;
+	inset: 0 0 auto;
+	height: 3px;
+	background: linear-gradient(90deg, var(--t2, #2a8a62), var(--t, var(--gold)) 55%, var(--t, var(--red)));
 }
 .card h2 {
 	font-weight: 800;
@@ -1771,7 +1790,7 @@ kbd {
 .card td {
 	text-align: right;
 	padding: calc(var(--u) * 0.35) calc(var(--u) * 0.6);
-	border-top: 1px solid #ffffff14;
+	border-top: 1px solid #f4f1e61f;
 }
 .card :is(td, th):first-child {
 	text-align: left;
@@ -1785,20 +1804,39 @@ kbd {
 	font-weight: 800;
 }
 .btn {
-	background: var(--gold);
-	color: var(--ink);
+	position: relative;
+	background: linear-gradient(0deg, #ffb42e33, #ffb42e14);
+	box-shadow: inset 0 0 0 1px var(--gold);
+	color: var(--gold);
 	font-weight: 800;
 	font-size: calc(var(--u) * 2.3);
 	padding: calc(var(--u) * 1) calc(var(--u) * 2.6);
 	min-height: 40px;
-	transition: transform 0.12s;
+	transition: 0.12s;
+	transition-property: background-color, color, box-shadow;
 }
 .btn:hover {
-	transform: translateX(4px);
+	background: var(--gold);
+	color: var(--ink);
+}
+/* The one that a press would choose. */
+.btn:focus {
+	background: var(--gold);
+	color: var(--ink);
+	outline: none;
+	box-shadow:
+		inset 0 0 0 1px var(--gold),
+		0 0 calc(var(--u) * 2.4) #ffb42e40;
 }
 .btn.quiet {
-	background: var(--ink-3);
+	background: none;
+	box-shadow: inset 0 0 0 1px var(--rule);
 	color: var(--ivory);
+}
+.btn.quiet:is(:hover, :focus) {
+	background: var(--wash);
+	box-shadow: inset 0 0 0 1px var(--gold);
+	color: var(--gold);
 }
 .btns {
 	display: flex;
@@ -1807,19 +1845,22 @@ kbd {
 }
 .pick {
 	display: grid;
-	gap: 3px;
 }
 .pick button {
+	position: relative;
 	display: grid;
 	grid-template-columns: 1fr auto auto;
 	gap: calc(var(--u) * 2);
 	align-items: baseline;
 	text-align: left;
-	background: var(--ink-2);
-	padding: calc(var(--u) * 0.9) calc(var(--u) * 1.4);
+	border-bottom: 1px solid var(--rule);
+	padding: calc(var(--u) * 0.9) calc(var(--u) * 0.8);
 	font-weight: 700;
 	font-size: calc(var(--u) * 2.1);
 	min-height: 38px;
+}
+.pick button:last-child {
+	border: 0;
 }
 .pick button small {
 	color: var(--mute);
@@ -1827,11 +1868,31 @@ kbd {
 	font-size: 0.82em;
 }
 .pick button:is(:hover, :focus-visible) {
-	background: var(--ivory);
-	color: var(--ink);
+	background: var(--wash);
+	color: var(--gold);
+	outline: none;
+}
+/* The hot rule, along the bottom of a row or under a word. */
+:is(.pick, .picks, .opts, .tabs, .stops) button::after {
+	content: "";
+	position: absolute;
+	inset: auto 0 -1px;
+	height: 3px;
+	background: var(--hot);
+	transform: scaleX(0);
+	transform-origin: 0 50%;
+	transition: transform 0.25s var(--ease);
+	pointer-events: none;
+}
+.pick button:is(:hover, :focus-visible)::after,
+.picks button[aria-current="true"]::after,
+.opts button[aria-pressed="true"]::after,
+.tabs button[aria-selected="true"]::after,
+.stops button[aria-current="true"]::after {
+	transform: none;
 }
 .pick button:is(:hover, :focus-visible) small {
-	color: #44564a;
+	color: var(--ivory);
 }
 .lede {
 	font-size: calc(var(--u) * 2.1);
@@ -1881,7 +1942,7 @@ kbd {
 	width: max(44px, calc(var(--u) * 4.4));
 	padding: 0;
 	aspect-ratio: 1;
-	background: var(--ink-3);
+	border: 1px solid var(--rule);
 	color: var(--ivory);
 }
 .title .icon + .icon {
@@ -1891,8 +1952,8 @@ kbd {
 	width: 50%;
 }
 .title .icon:focus {
-	background: var(--gold);
-	color: var(--ink);
+	border-color: var(--gold);
+	color: var(--gold);
 	outline: none;
 }
 
@@ -1901,8 +1962,6 @@ kbd {
  * of them is always lit, whichever way the player is steering.
  */
 .title.main {
-	--hot: linear-gradient(90deg, #2a8a62, var(--gold) 55%, var(--red));
-	--rule: #f4f1e633;
 	/* The ground is behind this, in lines. See src/render/wire.ts. */
 	background:
 		linear-gradient(0deg, #07130df2 0, #07130dd6 48%, #07130dae 64%, #07130d66 100%),
@@ -1942,21 +2001,6 @@ kbd {
 	min-height: 0;
 	padding: 0;
 	overflow: visible;
-	background: none;
-	border-top: 1px solid var(--rule);
-}
-.modes .tile::before {
-	content: "";
-	position: absolute;
-	inset: -2px 0 auto;
-	height: 3px;
-	background: var(--hot);
-	transform: scaleX(0);
-	transform-origin: 0 50%;
-	transition: transform 0.35s var(--ease);
-}
-.modes .tile:focus::before {
-	transform: none;
 }
 .modes .art {
 	display: block;
@@ -2010,7 +2054,6 @@ kbd {
 .modes .tile span {
 	gap: calc(var(--u) * 0.2);
 	background: none;
-	border: 0;
 	padding: calc(var(--u) * 0.8) 0 0;
 }
 .modes .tile b {
@@ -2027,8 +2070,7 @@ kbd {
 	color: var(--mute);
 }
 .modes .tile:focus {
-	outline: none;
-	background: linear-gradient(0deg, #ffb42e00, #ffb42e1c);
+	background: var(--wash);
 }
 .modes .tile:focus b {
 	color: var(--gold);
@@ -2087,15 +2129,6 @@ kbd {
 	color: var(--gold);
 	outline: none;
 }
-.main .icon {
-	background: none;
-	border: 1px solid var(--rule);
-}
-.main .icon:focus {
-	background: none;
-	border-color: var(--gold);
-	color: var(--gold);
-}
 
 /* Held upright: a single match across the top, then the cup beside two of the others, and the last two below. */
 @media (orientation: portrait) {
@@ -2147,7 +2180,8 @@ kbd {
 
 /* Setting up a match, one choice to a screen */
 .title.setup {
-	background: #07130df0;
+	/* The ground is behind this as well, but only just: there is more to read here. */
+	background: linear-gradient(0deg, #07130df2 0, #07130de6 60%, #07130dd1);
 }
 .setup .in {
 	max-width: none;
@@ -2208,6 +2242,8 @@ kbd {
 	top: 0;
 	bottom: 0;
 	z-index: 1;
+	/* The regions pass behind it. */
+	background: var(--ink);
 }
 .teams .picks button {
 	grid-template-columns: minmax(0, 1fr) auto;
@@ -2215,8 +2251,8 @@ kbd {
 	padding: 0 calc(var(--u) * 1.6);
 }
 .teams .picks [aria-current="true"]:not(#_) {
-	background: var(--gold);
-	color: var(--ink);
+	background: var(--wash), var(--ink);
+	color: var(--gold);
 }
 .teams .region {
 	margin-left: calc(var(--u) * 2.4);
@@ -2229,8 +2265,8 @@ kbd {
 	top: -3px;
 	bottom: 50%;
 	width: calc(var(--u) * 1.4);
-	border: solid var(--ink-3);
-	border-width: 0 0 2px 2px;
+	border: solid var(--rule);
+	border-width: 0 0 1px 1px;
 }
 .teams .region + .region::before {
 	top: -50%;
@@ -2307,33 +2343,59 @@ kbd {
 /* Every name plate is as tall as the tallest in the group, so that the crests line up too. Measured in teams.ts. */
 .choices .tile span {
 	min-height: var(--plate, auto);
+	padding-top: calc(var(--u) * 0.6);
+	background: none;
 }
-/* The team's own colours, cut on the slant, with its crest as large as fits above the name. */
+/* The team's own colours in a rule along the top, fading out below it, with rings of them round its crest. */
 .choices .tile {
-	--shade: color-mix(in srgb, var(--t), var(--ink) 38%);
-	background: linear-gradient(115deg, var(--t) 50%, var(--shade) 50.2%);
+	background: linear-gradient(180deg, color-mix(in srgb, var(--t) 42%, transparent), transparent 72%);
+}
+.choices .tile::before {
+	background: linear-gradient(90deg, var(--t2), color-mix(in srgb, var(--t), var(--t2) 25%));
+	transform: none;
+	transition: height 0.2s var(--ease);
+}
+.choices .tile :is(.crest, .art) {
+	--clear: calc(var(--u) * 1.4);
+	position: absolute;
+	inset: var(--clear) 0 auto;
+	width: 100%;
+	height: calc(100% - var(--plate, 0px) - var(--clear) * 2);
+	margin: 0;
+	transition: 0.25s var(--ease);
+	transition-property: scale, opacity;
 }
 .choices .tile .crest {
-	--clear: calc(var(--u) * 1.2);
-	inset: var(--clear) 0 auto;
-	height: calc(100% - var(--plate, 0px) - var(--clear) * 2);
 	/* So that a wide one stays inside the card as it grows. */
 	padding: 0 7%;
 	object-fit: contain;
 	object-position: center;
+	scale: 0.86;
 	filter: drop-shadow(0 calc(var(--u) * 0.3) calc(var(--u) * 0.6) #0007);
-	transition: scale 0.2s var(--ease);
 }
-.choices:is(.some, .many) .tile .crest {
-	--clear: calc(var(--u) * 0.7);
+.choices .tile .art {
+	opacity: 0;
+	scale: 1.1;
+}
+.choices .art svg {
+	width: 100%;
+	height: 100%;
+}
+.choices:is(.some, .many) .tile :is(.crest, .art) {
+	--clear: calc(var(--u) * 0.9);
+}
+.choices .tile:focus {
+	background: linear-gradient(180deg, color-mix(in srgb, var(--t) 85%, transparent), transparent 84%);
+}
+.choices .tile:focus::before {
+	height: 5px;
 }
 .choices .tile:focus .crest {
-	scale: 1.07;
+	scale: 0.74;
 }
-/* The chosen one shows its name on the second colour. */
-.choices .tile:focus span {
-	background: var(--t2);
-	color: var(--ink);
+.choices .tile:focus .art {
+	opacity: 0.8;
+	scale: 1.28;
 }
 .club-name {
 	display: inline-block;
@@ -2352,7 +2414,22 @@ kbd {
 	text-align: left;
 	/* Always leaves some of the picture showing. */
 	padding: calc(var(--u) * 11) 0 0;
-	background: var(--ink-2);
+	border-top: 1px solid var(--rule);
+}
+/* The rule along the top heats up on the one that is lit. */
+.tile::before {
+	content: "";
+	position: absolute;
+	z-index: 1;
+	inset: -1px 0 auto;
+	height: 3px;
+	background: var(--hot);
+	transform: scaleX(0);
+	transform-origin: 0 50%;
+	transition: transform 0.35s var(--ease);
+}
+.tile:is(:focus, .chosen)::before {
+	transform: none;
 }
 .tile > img {
 	position: absolute;
@@ -2361,16 +2438,30 @@ kbd {
 	height: 100%;
 	object-fit: cover;
 	object-position: 50% 30%;
-	filter: brightness(0.55) saturate(0.8);
-	transition: filter 0.2s;
+	transition: opacity 0.4s;
+}
+/* The photograph is dim behind the drawing of the same place, and only there for the one that is chosen. */
+.real {
+	opacity: 0;
+	/* In the green of the lines, so that all it adds is the light. */
+	filter: grayscale(1) sepia(1) hue-rotate(95deg) saturate(1.1) brightness(0.8);
+}
+.drawing {
+	opacity: 0.6;
+}
+:is(.tile:focus, .chosen) > .real {
+	opacity: 0.36;
+}
+:is(.tile:focus, .chosen) > .drawing {
+	opacity: 1;
 }
 .tile span {
 	position: relative;
 	display: grid;
 	align-content: start;
-	background: var(--t, var(--ink-3));
-	border-top: calc(var(--u) * 0.7) solid var(--t2, transparent);
-	padding: calc(var(--u) * 1.2) calc(var(--u) * 2) calc(var(--u) * 1.4);
+	/* Over the picture, which fades out behind the words. */
+	background: linear-gradient(0deg, #07130df2 55%, #07130d00);
+	padding: calc(var(--u) * 3.4) calc(var(--u) * 1.6) calc(var(--u) * 1.2);
 }
 .tile b {
 	font-weight: 800;
@@ -2387,11 +2478,7 @@ kbd {
 }
 .tile:focus,
 .watch:focus {
-	outline: calc(var(--u) * 0.5) solid var(--ivory);
-	outline-offset: 0;
-}
-:is(.tile:focus, .chosen) img {
-	filter: none;
+	outline: none;
 }
 
 /* Scenarios: the list on the left, the chosen one on the right. Each side scrolls by itself if it has to. */
@@ -2416,7 +2503,6 @@ kbd {
 .picks {
 	display: grid;
 	grid-auto-rows: minmax(max-content, 1fr);
-	gap: 3px;
 }
 .picks button {
 	position: relative;
@@ -2427,16 +2513,21 @@ kbd {
 	min-height: 52px;
 	padding: 0 calc(var(--u) * 1.4) 0 0;
 	text-align: left;
-	background: var(--ink-2);
+	border-top: 1px solid var(--rule);
+}
+/* The list clips whatever is outside. */
+.picks button::after {
+	bottom: 0;
 }
 .picks img {
+	grid-area: 1 / 1;
 	/* Takes the height of the row, and never sets it. */
 	width: 100%;
 	height: 0;
 	min-height: 100%;
 	object-fit: cover;
 	object-position: 50% 45%;
-	filter: brightness(0.7) saturate(0.8);
+	transition: opacity 0.3s;
 }
 .picks span {
 	display: grid;
@@ -2455,31 +2546,37 @@ kbd {
 	color: var(--mute);
 }
 .picks button:hover {
-	background: var(--ink-3);
+	background: #f4f1e60d;
 }
 .picks [aria-current="true"]:not(#_) {
-	background: var(--t);
+	background: var(--wash);
 }
-.picks [aria-current="true"] img {
-	filter: none;
+.picks [aria-current="true"] b {
+	color: var(--gold);
+}
+/* So small that the lines are thinner than a pixel. */
+.picks .drawing {
+	opacity: 0.8;
+	filter: brightness(1.5);
+}
+.picks [aria-current="true"] .real {
+	opacity: 0.36;
+}
+.picks [aria-current="true"] .drawing {
+	opacity: 1;
 }
 .picks [aria-current="true"] small {
-	color: inherit;
+	color: var(--ivory);
 }
-/* Drawn inside the row and over its picture, since the list clips whatever is outside. */
 .picks button:focus {
 	outline: none;
 }
-.picks button:focus::after {
-	content: "";
-	position: absolute;
-	inset: 0;
-	border: calc(var(--u) * 0.4) solid var(--ivory);
+.picks button:focus:not(#_) {
+	background: linear-gradient(0deg, #ffb42e0a, #ffb42e33);
 }
 .detail {
 	display: grid;
 	grid-template-rows: minmax(max-content, 1fr) auto auto;
-	background: var(--ink-2);
 }
 .detail .tile {
 	grid-template-rows: minmax(0, 1fr) auto;
@@ -2488,7 +2585,6 @@ kbd {
 }
 .detail .tile img {
 	object-position: 50% 45%;
-	filter: none;
 }
 .detail .tile span {
 	grid-row: 2;
@@ -2502,7 +2598,7 @@ kbd {
 	display: grid;
 	grid-template-columns: 1fr 1fr;
 	gap: calc(var(--u) * 3);
-	padding: calc(var(--u) * 2) calc(var(--u) * 2) calc(var(--u) * 1);
+	padding: calc(var(--u) * 1.4) calc(var(--u) * 1.6) calc(var(--u) * 1);
 }
 .facts > div {
 	display: grid;
@@ -2519,12 +2615,8 @@ kbd {
 	line-height: calc(var(--u) * 3.5);
 	color: var(--mute);
 }
-.facts .goals li {
-	background: var(--ink);
-}
 .scores {
 	display: grid;
-	gap: 3px;
 }
 .scores div {
 	display: grid;
@@ -2532,8 +2624,7 @@ kbd {
 	align-items: center;
 	gap: calc(var(--u) * 1.2);
 	min-height: calc(var(--u) * 3.8);
-	padding-right: calc(var(--u) * 1.2);
-	background: var(--ink);
+	border-top: 1px solid var(--rule);
 	font-weight: 600;
 	font-size: calc(var(--u) * 2);
 }
@@ -2551,7 +2642,7 @@ kbd {
 	text-align: right;
 }
 .scores .you {
-	background: var(--ink-3);
+	background: linear-gradient(90deg, color-mix(in srgb, var(--t) 60%, transparent), transparent 70%);
 }
 .go {
 	position: sticky;
@@ -2561,8 +2652,9 @@ kbd {
 	align-items: end;
 	justify-content: space-between;
 	gap: calc(var(--u) * 1.2);
-	padding: calc(var(--u) * 1) calc(var(--u) * 2) calc(var(--u) * 2);
-	background: var(--ink-2);
+	padding: calc(var(--u) * 1) calc(var(--u) * 1.6) calc(var(--u) * 1.2);
+	border-top: 1px solid var(--rule);
+	background: var(--ink);
 }
 .go fieldset {
 	border: 0;
@@ -2574,36 +2666,29 @@ kbd {
 	color: var(--mute);
 	margin-bottom: calc(var(--u) * 0.5);
 }
-.go .opts button:not([aria-pressed="true"]) {
-	background: var(--ink-3);
-}
 .medal {
 	font-style: normal;
 	font-weight: 700;
 	font-size: calc(var(--u) * 1.8);
 	line-height: 1;
 	padding: calc(var(--u) * 0.5) calc(var(--u) * 1);
-	background: var(--ink);
+	box-shadow: inset 0 0 0 1px currentColor;
 	color: var(--mute);
 	white-space: nowrap;
 }
 .medal.bronze {
-	background: #c98a55;
-	color: var(--ink);
+	color: #e0a06c;
 }
 .medal.silver {
-	background: #d3dadd;
-	color: var(--ink);
+	color: #d3dadd;
 }
 .medal.gold {
-	background: var(--gold);
-	color: var(--ink);
+	color: var(--gold);
 }
 .goals {
 	list-style: none;
 	padding: 0;
 	display: grid;
-	gap: 3px;
 	max-width: calc(var(--u) * 60);
 }
 .goals li {
@@ -2611,26 +2696,28 @@ kbd {
 	grid-template-columns: calc(var(--u) * 8) 1fr;
 	align-items: center;
 	gap: calc(var(--u) * 1.4);
-	background: var(--ink-2);
+	padding-block: calc(var(--u) * 0.6);
+	border-top: 1px solid var(--rule);
 	font-weight: 600;
 	font-size: calc(var(--u) * 2);
 }
 .goals .medal {
-	align-self: stretch;
 	display: grid;
 	place-items: center;
-	padding-block: calc(var(--u) * 1);
+	padding-block: calc(var(--u) * 0.7);
 }
-/* Still to be won: the colour of the medal, but not the medal. */
-.goals li:not(.got) .medal {
-	background: var(--ink-3);
-	color: #d99a63;
+/* Won: solid. Still to be won: only the outline of it. */
+.goals .got .medal {
+	color: var(--ink);
 }
-.goals li:not(.got) .silver {
-	color: #d3dadd;
+.goals .got .bronze {
+	background: #c98a55;
 }
-.goals li:not(.got) .gold {
-	color: var(--gold);
+.goals .got .silver {
+	background: #d3dadd;
+}
+.goals .got .gold {
+	background: var(--gold);
 }
 
 /* The cup */
@@ -2646,8 +2733,7 @@ kbd {
 }
 .standings {
 	width: 100%;
-	border-collapse: separate;
-	border-spacing: 0 3px;
+	border-collapse: collapse;
 	font-weight: 600;
 	font-size: calc(var(--u) * 2.1);
 }
@@ -2655,11 +2741,11 @@ kbd {
 	font-weight: 600;
 	font-size: calc(var(--u) * 1.7);
 	color: var(--mute);
-	padding: 0 calc(var(--u) * 1);
+	padding: 0 calc(var(--u) * 1) calc(var(--u) * 0.5);
 	text-align: right;
 }
 .standings td {
-	background: var(--ink-2);
+	border-top: 1px solid var(--rule);
 	padding: calc(var(--u) * 0.9) calc(var(--u) * 1);
 	text-align: right;
 	white-space: nowrap;
@@ -2668,8 +2754,12 @@ kbd {
 	text-align: left;
 }
 .standings td:first-child {
-	background: var(--t);
-	border-right: calc(var(--u) * 0.5) solid var(--t2);
+	background: linear-gradient(
+		90deg,
+		var(--t2) calc(var(--u) * 0.5),
+		color-mix(in srgb, var(--t) 70%, transparent) 0,
+		transparent
+	);
 	width: calc(var(--u) * 4);
 	text-align: center;
 	font-weight: 800;
@@ -2684,12 +2774,18 @@ kbd {
 	font-weight: 800;
 	font-size: 1.15em;
 }
-.standings .you td:not(:first-child) {
-	background: var(--ink-3);
+.standings .you {
+	background: var(--wash);
+}
+.standings .you td:nth-child(2) {
+	color: var(--gold);
 }
 /* The last one through to the semi-finals. */
 .standings .cut td {
-	box-shadow: 0 3px 0 var(--gold);
+	border-bottom: 2px solid var(--gold);
+}
+.tie h4 {
+	margin-bottom: calc(var(--u) * 0.6);
 }
 .cup h4 {
 	font-weight: 600;
@@ -2706,15 +2802,14 @@ kbd {
 }
 .tie {
 	display: grid;
-	gap: 2px;
 }
 .tie div {
 	display: grid;
 	grid-template-columns: calc(var(--u) * 0.6) 1fr auto;
 	align-items: center;
 	gap: calc(var(--u) * 0.9);
-	background: var(--ink-2);
-	padding-right: calc(var(--u) * 1);
+	border-top: 1px solid var(--rule);
+	padding-right: calc(var(--u) * 0.6);
 	min-height: calc(var(--u) * 3.2);
 	font-weight: 600;
 	font-size: calc(var(--u) * 1.8);
@@ -2722,14 +2817,14 @@ kbd {
 }
 .tie i {
 	align-self: stretch;
-	background: var(--t2, var(--ink-3));
+	background: var(--t2, transparent);
 }
 .tie .won {
 	color: var(--ivory);
 	font-weight: 800;
 }
 .tie .you {
-	background: var(--ink-3);
+	background: linear-gradient(90deg, color-mix(in srgb, var(--t) 60%, transparent), transparent 80%);
 }
 .bracket {
 	display: grid;
@@ -2740,11 +2835,25 @@ kbd {
 	display: grid;
 	padding-top: calc(var(--u) * 12);
 }
+/* The cup itself, in place of a ground. */
+.drawn > .art {
+	position: absolute;
+	inset: calc(var(--u) * 2) 0 calc(var(--u) * 9);
+}
+.drawn > .art svg {
+	width: 100%;
+	height: 100%;
+}
+.drawn > span {
+	background: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+	:root:not(.calm) :is(.drawn, .choices .tile:focus) > .art svg > * {
+		animation: strobe 0.35s calc(var(--i, 0) * 20ms) backwards;
+	}
+}
 .cup .chosen b {
 	font-size: calc(var(--u) * 3.2);
-}
-.btn.play.quiet {
-	background: var(--ink-3);
 }
 
 /* Shown while a phone or tablet is upright. See sideways.ts. */
@@ -2920,23 +3029,32 @@ kbd {
 	padding: 0;
 	scroll-snap-align: center;
 	scroll-snap-stop: always;
-	filter: brightness(0.4) saturate(0.8);
-	transition: filter 0.25s;
+	opacity: 0.45;
+	transition: opacity 0.25s;
 }
 .slide[aria-current="true"] {
-	filter: none;
+	opacity: 1;
+}
+.slide[aria-current="true"]::before {
+	transform: none;
+}
+.slide[aria-current="true"] > .real {
+	opacity: 0.36;
+}
+.slide[aria-current="true"] > .drawing {
+	opacity: 1;
 }
 .slide img {
 	/* The box is the first grid row, above the text. */
 	grid-area: 1 / 1 / 2 / 2;
 	object-position: 50% 45%;
-	filter: none;
 }
 .slide span {
 	grid-row: 2;
 	grid-template-columns: 1fr auto;
 	column-gap: calc(var(--u) * 3);
-	border: 0;
+	padding: calc(var(--u) * 1.2) 0 calc(var(--u) * 0.6);
+	background: none;
 }
 .slide i {
 	grid-area: 1 / 2 / span 3 / 3;
@@ -2961,7 +3079,8 @@ kbd {
 	height: var(--size);
 	display: grid;
 	place-content: center;
-	background: var(--ink);
+	background: #07130dcc;
+	box-shadow: inset 0 0 0 1px var(--rule);
 }
 .arrow.next {
 	left: auto;
@@ -2979,8 +3098,8 @@ kbd {
 	transform: translateX(-20%) rotate(225deg);
 }
 .arrow:hover {
-	background: var(--gold);
-	color: var(--ink);
+	box-shadow: inset 0 0 0 1px var(--gold);
+	color: var(--gold);
 }
 .stops {
 	display: flex;
@@ -2988,6 +3107,7 @@ kbd {
 	padding-inline: var(--side);
 }
 .stops button {
+	position: relative;
 	min-height: 40px;
 	padding: 0 calc(var(--u) * 1.4);
 	font-weight: 700;
@@ -2999,19 +3119,36 @@ kbd {
 }
 .stops [aria-current="true"] {
 	color: var(--ivory);
-	box-shadow: inset 0 calc(var(--u) * -0.35) var(--gold);
 }
 .watch {
+	position: relative;
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
 	gap: 0 calc(var(--u) * 1.6);
-	background: var(--ink-3);
-	padding: calc(var(--u) * 1.1) calc(var(--u) * 2);
+	border-top: 1px solid var(--rule);
+	padding: calc(var(--u) * 1.1) 0;
 	min-height: 44px;
 	font-weight: 800;
 	font-size: calc(var(--u) * 2.8);
 	text-align: left;
+}
+.watch::before {
+	content: "";
+	position: absolute;
+	inset: -1px 0 auto;
+	height: 3px;
+	background: var(--hot);
+	transform: scaleX(0);
+	transform-origin: 0 50%;
+	transition: transform 0.35s var(--ease);
+}
+.watch:focus {
+	background: var(--wash);
+	color: var(--gold);
+}
+.watch:focus::before {
+	transform: none;
 }
 .watch small {
 	font-weight: 600;
@@ -3022,9 +3159,12 @@ kbd {
 	align-content: start;
 	gap: calc(var(--u) * 1.9);
 }
+.setup .opts {
+	max-width: max-content;
+}
 .setup .opts button {
 	font-size: calc(var(--u) * 2.6);
-	padding: calc(var(--u) * 1.1) calc(var(--u) * 2);
+	padding: calc(var(--u) * 0.9) calc(var(--u) * 1.8);
 }
 .setup .play {
 	justify-self: start;
@@ -3045,10 +3185,15 @@ kbd {
 	gap: calc(var(--u) * 1.6);
 	min-height: 44px;
 	padding: calc(var(--u) * 0.9) calc(var(--u) * 2);
-	background: var(--t);
-	border-left: calc(var(--u) * 0.7) solid var(--t2);
+	background: linear-gradient(90deg, color-mix(in srgb, var(--t) 85%, transparent), transparent);
+	border-left: calc(var(--u) * 0.5) solid var(--t2);
 	font-weight: 800;
 	font-size: calc(var(--u) * 2.8);
+}
+.change:focus {
+	outline: none;
+	color: var(--gold);
+	box-shadow: inset 0 0 0 1px var(--gold);
 }
 .change .crest {
 	align-self: center;
@@ -3066,21 +3211,30 @@ kbd {
 .opts {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 3px;
+	gap: 0 calc(var(--u) * 0.4);
+	box-shadow: inset 0 -1px var(--rule);
 }
 .opts button {
-	background: #10241ad9;
+	position: relative;
+	color: var(--mute);
 	font-weight: 700;
 	font-size: calc(var(--u) * 2.1);
-	padding: calc(var(--u) * 0.8) calc(var(--u) * 1.7);
+	padding: calc(var(--u) * 0.8) calc(var(--u) * 1.3);
 	min-height: 40px;
 }
+.opts button::after {
+	bottom: 0;
+}
 .opts button:hover {
-	background: var(--ink-3);
+	color: var(--ivory);
 }
 .opts button[aria-pressed="true"] {
-	background: var(--ivory);
-	color: var(--ink);
+	color: var(--ivory);
+}
+.opts button:focus-visible {
+	outline: none;
+	color: var(--gold);
+	background: linear-gradient(0deg, #ffb42e33, #ffb42e00);
 }
 .opts button small {
 	display: block;
@@ -3122,18 +3276,34 @@ kbd {
 	color: var(--gold);
 	margin-bottom: calc(var(--u) * -1.2);
 }
+.loading > :not(.drawing) {
+	position: relative;
+}
+/* The drawing comes in from the left as the ground loads, behind the words. */
+.loading .drawing {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	object-position: 50% 45%;
+	opacity: 0.75;
+	--edge: calc(var(--done, 0) * 112% - 12%);
+	mask:
+		linear-gradient(90deg, #000 var(--edge), transparent calc(var(--edge) + 12%)),
+		linear-gradient(0deg, #0003 12%, #000 55%);
+	mask-composite: intersect;
+}
 .loading .bar {
-	height: calc(var(--u) * 0.8);
-	background: var(--ink-3);
+	height: 3px;
+	background: var(--rule);
 }
 .loading .bar i {
 	display: block;
 	height: 100%;
-	width: 100%;
-	background: var(--gold);
-	transform-origin: left;
-	transform: scaleX(0);
-	transition: transform 0.25s;
+	background: var(--hot);
+	clip-path: inset(0 calc(100% - var(--done, 0) * 100%) 0 0);
+	transition: clip-path 0.25s;
 }
 
 /* Versus card */
@@ -3406,6 +3576,11 @@ kbd.face {
 	color: var(--mute);
 }
 
+/* Over the main menu, which has far more going on than the grass does. */
+.title ~ .panel {
+	background: #07130df0;
+}
+
 /* Settings and career */
 .settings {
 	min-height: min(100%, calc(var(--u) * 56));
@@ -3432,7 +3607,7 @@ kbd.face {
 }
 .tabs {
 	display: flex;
-	background: var(--ink-2);
+	box-shadow: inset 0 -1px var(--rule);
 }
 .tabs .keys {
 	display: none;
@@ -3443,15 +3618,27 @@ kbd.face {
 	padding: 0 calc(var(--u) * 1);
 }
 .tabs button {
+	position: relative;
 	flex: 1;
+	color: var(--mute);
 	font-weight: 700;
 	font-size: calc(var(--u) * 2.1);
 	padding: calc(var(--u) * 1) 0;
 	min-height: 40px;
 }
+.tabs button::after {
+	bottom: 0;
+}
+.tabs button:hover {
+	color: var(--ivory);
+}
 .tabs button[aria-selected="true"] {
-	background: var(--ivory);
-	color: var(--ink);
+	color: var(--ivory);
+}
+.tabs button:focus-visible {
+	outline: none;
+	color: var(--gold);
+	background: linear-gradient(0deg, #ffb42e33, #ffb42e00);
 }
 .slider {
 	display: grid;
@@ -3466,18 +3653,16 @@ kbd.face {
 }
 .binds {
 	display: grid;
-	gap: 3px;
 }
 .binds div {
 	display: grid;
 	grid-template-columns: 1fr calc(var(--u) * 14);
 	align-items: center;
-	background: var(--ink-2);
-	padding-left: calc(var(--u) * 1.2);
+	border-top: 1px solid var(--rule);
 	font-weight: 600;
 }
 .binds button {
-	background: var(--ink-3);
+	border-left: 1px solid var(--rule);
 	font-weight: 700;
 	min-height: 38px;
 }
@@ -3487,7 +3672,7 @@ kbd.face {
 }
 .stack {
 	display: grid;
-	gap: 4px;
+	gap: 6px;
 }
 .stack .btn {
 	text-align: left;
@@ -3501,10 +3686,9 @@ kbd.face {
 .totals {
 	display: grid;
 	grid-template-columns: repeat(6, 1fr);
-	gap: 3px;
 }
 .totals div {
-	background: var(--ink-2);
+	border-top: 1px solid var(--rule);
 	color: var(--mute);
 	font-weight: 600;
 	padding: calc(var(--u) * 0.8) calc(var(--u) * 1);
@@ -3522,13 +3706,14 @@ kbd.face {
 	padding: 0;
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 22), 1fr));
-	gap: 3px;
+	gap: 0 calc(var(--u) * 1.4);
 }
 .awards li {
 	display: flex;
 	align-items: center;
 	gap: calc(var(--u) * 1.1);
-	background: var(--ink-2);
+	padding-block: calc(var(--u) * 0.6);
+	border-top: 1px solid var(--rule);
 	line-height: 1.15;
 }
 .awards img {
@@ -3846,8 +4031,11 @@ kbd.face {
 	.cup .next {
 		order: -1;
 	}
+	.standings {
+		font-size: calc(var(--u) * 1.9);
+	}
 	.standings :is(th, td) {
-		padding-inline: calc(var(--u) * 0.6);
+		padding-inline: calc(var(--u) * 0.45);
 	}
 	.standings td:nth-child(2) {
 		width: auto;
@@ -3949,6 +4137,9 @@ kbd.face {
 	}
 	.facts > div {
 		gap: 6px;
+	}
+	.goals li {
+		padding-block: 2px;
 	}
 	.go {
 		align-items: center;
@@ -4134,8 +4325,9 @@ kbd.face {
 	display: grid;
 	grid-template-columns: auto 1fr;
 	gap: 0.4em 0.9em;
-	padding: 0.8em;
-	background: var(--ink-2);
+	padding: 0.8em 0;
+	border: solid var(--rule);
+	border-width: 1px 0;
 }
 .syllabus b,
 .tutorial .outcome {
@@ -4508,27 +4700,14 @@ html.photo #stage canvas {
 	padding: calc(var(--u) * 0.7) calc(var(--u) * 1.5);
 	min-height: 34px;
 }
-.photo .btn:hover {
-	transform: none;
-	filter: brightness(1.15);
-}
 .photo .btn:disabled {
 	opacity: 0.4;
 	cursor: default;
-	filter: none;
 }
 .photo .opts button {
-	background: var(--ink-2);
 	font-size: calc(var(--u) * 1.8);
 	padding: calc(var(--u) * 0.6) calc(var(--u) * 1.2);
 	min-height: 34px;
-}
-.photo .opts button:hover {
-	background: var(--ink-3);
-}
-.photo .opts button[aria-pressed="true"] {
-	background: var(--ivory);
-	color: var(--ink);
 }
 .photo .parts {
 	display: grid;
@@ -4568,8 +4747,8 @@ html.photo #stage canvas {
 }
 .photo select,
 .photo input[type="number"] {
-	background: var(--ink-2);
-	border: 1px solid #ffffff2e;
+	background: #0b1c14;
+	border: 1px solid var(--rule);
 	border-radius: 0;
 	min-height: 34px;
 	font-weight: 600;
@@ -4651,7 +4830,7 @@ html.photo #stage canvas {
 }
 .photo .whom button {
 	width: 38px;
-	background: var(--ink-2);
+	box-shadow: inset 0 0 0 1px var(--rule);
 	font-size: 1.4em;
 }
 .photo .whom .field {
@@ -4664,17 +4843,16 @@ html.photo #stage canvas {
 	list-style: none;
 	padding: 0;
 	display: grid;
-	gap: 3px;
 }
 .photo .cast li {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto auto;
-	background: var(--ink-2);
+	border-top: 1px solid var(--rule);
 	border-left: 3px solid transparent;
 }
 .photo .cast li.on {
-	border-color: var(--gold);
-	background: var(--ink-3);
+	border-left-color: var(--gold);
+	background: var(--wash);
 }
 .photo .cast button {
 	min-height: 40px;
@@ -4697,10 +4875,7 @@ html.photo #stage canvas {
 	display: grid;
 	gap: calc(var(--u) * 0.8);
 	padding: calc(var(--u) * 1.2) calc(var(--u) * 2.2) max(calc(var(--u) * 1.4), env(safe-area-inset-bottom));
-	background: var(--ink-2);
-}
-.photo footer .btn.quiet {
-	background: var(--ink-3);
+	border-top: 1px solid var(--rule);
 }
 .photo footer .btns > .btn {
 	flex: 1;

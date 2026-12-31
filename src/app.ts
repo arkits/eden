@@ -33,7 +33,7 @@ import { boot } from "./ui/boot.ts";
 import { h } from "./ui/dom.ts";
 import { fullButton, onFullChoice } from "./ui/fullscreen.ts";
 import { Hud } from "./ui/hud.ts";
-import type { Destination } from "./ui/modes.ts";
+import { type Destination, picture } from "./ui/modes.ts";
 import { Monitor } from "./ui/monitor.ts";
 import { moveMenu } from "./ui/nav.ts";
 import { NetsHud } from "./ui/nets.ts";
@@ -393,19 +393,20 @@ class App {
 	/** Shown on the way to a different ground. The first one of all loads behind the start screen. */
 	private travel(venue: VenueId, time: TimeOfDay) {
 		const { name, city, blurb } = VENUES[venue];
-		const bar = h("i");
 		const el = h(
 			"div",
 			{ class: "loading", role: "status" },
+			// The drawing of the ground comes in from the left as the real one loads.
+			h("img", { class: "drawing", src: picture(`lines/${venue}`), alt: "" }),
 			h("p", { class: "where" }, `${city}, ${time}`),
 			h("h2", null, name),
 			h("p", { class: "lede" }, blurb),
-			h("div", { class: "bar" }, bar),
+			h("div", { class: "bar" }, h("i")),
 		);
 		this.ui.append(el);
 		return {
 			progress(f: number) {
-				bar.style.transform = `scaleX(${f})`;
+				el.style.setProperty("--done", String(f));
 			},
 			done() {
 				el.classList.add("done");

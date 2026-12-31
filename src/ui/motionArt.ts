@@ -4,6 +4,8 @@
  * is as `--o`, so that the style sheet can play them.
  */
 
+import { h } from "./dom.ts";
+
 type Tint = (t: number) => string;
 const n = (v: number) => +v.toFixed(1);
 const each = (count: number, draw: (i: number, t: number) => string) =>
@@ -167,12 +169,19 @@ const DRAWINGS = {
 export type Drawing = keyof typeof DRAWINGS;
 export const drawing = (id: Drawing) => DRAWINGS[id]();
 
+/** A drawing in a box of its own, for the style sheet to place. */
+export function art(picture: string) {
+	const e = h("i", { class: "art", "aria-hidden": "true" });
+	e.innerHTML = picture;
+	return e;
+}
+
 /** The ground turning around its pitch, from the colour of one side to that of the other. */
-export function turning(first: string, second: string) {
+export function turning(first: string, second: string, pitch = true) {
 	const between = ramp(first, IVORY, second);
 	return svg(
 		"-305 -305 610 610",
 		each(30, (i, t) => `<ellipse rx="300" ry="120" transform="rotate(${i * 6})" ${line(between(t), 2.4, 0.75, i)}/>`) +
-			`<rect x="-15" y="-52" width="30" height="104" fill="${IVORY}"/>`,
+			(pitch ? `<rect x="-15" y="-52" width="30" height="104" fill="${IVORY}"/>` : ""),
 	);
 }

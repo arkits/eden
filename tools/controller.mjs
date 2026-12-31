@@ -111,7 +111,7 @@ await reach("5", "up");
 await reach("Night", "up");
 await reach("Day", "left");
 await press("a");
-expect((await page.locator(".chosen img").getAttribute("src")) === "/menu/marine-day.webp", "day preview");
+expect((await page.locator(".chosen .real").getAttribute("src")) === "/menu/marine-day.webp", "day preview");
 await reach("5", "down");
 await reach("2", "left");
 await press("a");

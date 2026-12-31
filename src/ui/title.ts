@@ -9,8 +9,18 @@ import { carousel } from "./carousel.ts";
 import { crest, fixture } from "./crest.ts";
 import { h } from "./dom.ts";
 import { fullButton } from "./fullscreen.ts";
-import { type Child, type Destination, face, groundPicture, modeScreens, picture, point, type Start } from "./modes.ts";
-import { type Drawing, drawing, turning } from "./motionArt.ts";
+import {
+	type Child,
+	type Destination,
+	face,
+	groundPicture,
+	modeScreens,
+	picture,
+	point,
+	type Start,
+	view,
+} from "./modes.ts";
+import { art, type Drawing, drawing, turning } from "./motionArt.ts";
 import { key, padBar } from "./prompts.ts";
 import { options, type Settings, type SettingsHooks, saveSettings, settingsScreen } from "./settings.ts";
 import { teamPicker } from "./teams.ts";
@@ -74,17 +84,16 @@ export function titleScreen(
 		const main = (at?: string) => {
 			const earned = Object.keys(career.profile.earned).length;
 			/** Something to play, with a picture of it. */
-			const tile = (label: string, art: string, go: () => void, note?: string) => {
-				const image = h("i", { class: "art", "aria-hidden": "true" });
-				image.innerHTML = art;
+			const tile = (label: string, image: string, go: () => void, note?: string) => {
 				return h(
 					"button",
 					{ type: "button", class: "tile", "data-id": label, onclick: go, onpointerenter: point },
-					image,
+					art(image),
 					h("span", null, h("b", null, label), note && h("small", null, note)),
 				);
 			};
-			const mode = (label: string, art: Drawing, go: () => void, note?: string) => tile(label, drawing(art), go, note);
+			const mode = (label: string, what: Drawing, go: () => void, note?: string) =>
+				tile(label, drawing(what), go, note);
 			/** Everything else, in a row of words below. */
 			const item = (label: string, go: () => void, note?: string) =>
 				h(
@@ -228,7 +237,7 @@ export function titleScreen(
 						id: v.id,
 						tab: v.id === "gully" ? v.name : v.city,
 						body: [
-							h("img", { src: picture(v.id), alt: "" }),
+							...view(picture(v.id), v.id),
 							h(
 								"span",
 								null,
@@ -252,7 +261,7 @@ export function titleScreen(
 		const match = () => {
 			const venue = VENUES[s.venue];
 			const time = s.time ?? venue.time;
-			const photo = h("img", { src: groundPicture(s.venue, time), alt: "" });
+			const [photo, lines] = view(groundPicture(s.venue, time), s.venue) as [HTMLImageElement, HTMLImageElement];
 			const where = h("small", { class: "where" }, `${venue.city}, ${time}`);
 			step(
 				"Match settings",
@@ -307,6 +316,7 @@ export function titleScreen(
 						"div",
 						{ class: "tile chosen" },
 						photo,
+						lines,
 						h(
 							"span",
 							null,
@@ -323,7 +333,8 @@ export function titleScreen(
 		if (open) modes.open(open);
 		else main();
 		// So the pictures are there when the menus that use them open.
-		for (const id of Object.keys(VENUES)) new Image().src = picture(id);
+		for (const id of Object.keys(VENUES))
+			for (const src of [picture(id), picture(`lines/${id}`)]) new Image().src = src;
 		for (const id of Object.keys(TEAMS)) crest(id as TeamId);
 	});
 }
