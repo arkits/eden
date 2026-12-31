@@ -151,11 +151,24 @@ export class Body {
 export const limbOf = (limb) => LIMBS[limb];
 
 export class Clip {
+	/** `frames` may also be what makes them, for when they are first asked for: all of them at once take gigabytes. */
 	constructor(name, info, fps, frames) {
 		this.name = name;
 		this.info = info;
 		this.fps = fps;
-		this.frames = frames;
+		if (typeof frames === "function") this.read = frames;
+		else this.made = frames;
+	}
+	get frames() {
+		this.made ??= this.read();
+		return this.made;
+	}
+	set frames(frames) {
+		this.made = frames;
+	}
+	/** Go back to the frames it was read with. */
+	forget() {
+		if (this.read) this.made = undefined;
 	}
 	clone(name = this.name) {
 		return new Clip(

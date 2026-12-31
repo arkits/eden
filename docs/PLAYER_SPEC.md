@@ -277,6 +277,8 @@ The scripts are in `tools/players/motion`. They read and write `~/.cache/eden-mo
    round its own length in one frame. It starts from the clips in the commit it names. Then run `clear.mjs` on the clips it lists.
    `node tools/players/motion/gathers.mjs` draws the clips under "From the pick-up to the throw", then `clear.mjs` on all of
    them (`gather_*`). They start and end in other clips, so this comes last, and again after any change to those.
+   `node tools/players/motion/apart.mjs` comes after everything else. See
+   [Keeping bodies out of themselves](#keeping-bodies-out-of-themselves).
    `node tools/players/motion/hold.mjs` turns the bat round in the clips under "Holding the bat between balls", then
    `clear.mjs bat_fifty bat_bowled bat_leap`. It touches no fielding clip, so its place in the order only matters after `necks.mjs`.
    `node tools/players/motion/walkoffs.mjs` draws the walks back after getting out, then
@@ -562,6 +564,26 @@ down (`into` in `anims.json`). `events.grab` is when the ball was taken, on the 
 - `node tools/players/studio/fielding.mjs <out.jpg> <port> <x,y,z off the bat> [seed] [attack|defend] [frames]` makes a film strip
   of any ball, played by the game's own code. A test holds the mean acceleration of the head, hands and feet down at 30, 60
   and 120 fps.
+
+### Keeping bodies out of themselves
+
+`tools/players/motion/apart.mjs` moves the legs, arms, gloves and pads of a player out of each other and out of the clothes
+in the installed clips. Without a name it goes through every clip, which takes about half an hour. `--measure` only prints the clips
+in which something is more than 8 mm inside something else. `--dir=out/` reads and writes another folder.
+
+- It measures the finished meshes on the two broadest builds, in the gear of everybody who uses the clip. It looks at the clip
+  as it was drawn, and as `Actor` plays it, since the game has its own say in where the feet go.
+- `touch/legs.mjs` does the legs. A foot on the ground stays where it is put, only a little farther out, and the knees
+  do the rest. A leg that used to go right through the other goes round it, on the side that takes the least. For the three spin
+  actions, the sling and the switch hit, `ROUND` says which way a leg swings past.
+- `touch/arms.mjs` does the hands and forearms. In a stroke both gloves and the bat move as one, and by no more than a third as
+  much while the bat meets the ball. Hands with a ball to catch, pick up or let go stay where they are at that moment. Two arms may
+  press into each other by 14 mm. `BUSY` lists the clips in which one hand is meant to be on the other arm. `SWING` takes the
+  throwing arm round the outside of the knee in the underarm throws.
+- `tests/clipping.test.ts` looks at every clip four times a second. Wrists that cross on the handle in the sweep, the scoop and
+  the lofted strokes still press into each other by up to 4 cm.
+- After a change to a pick-up or a throw the clips between the two have to follow. In this order: `apart.mjs` on what
+  changed, `gathers.mjs`, then `apart.mjs "^gather_"`, which holds both ends of those clips still.
 
 ### Touch-ups without a bake
 

@@ -1419,7 +1419,8 @@ it("braces the throwing elbow through the hold", () => {
 	for (const i of [52, 63, 74]) {
 		stretch.frame(i);
 		expect(stretch.point("hand_R").x).toBeGreaterThan(0.2);
-		expect(stretch.point("middle_01_L").distanceTo(stretch.point("forearm_R"))).toBeLessThan(0.15);
+		// The hand lies on the outside of the elbow, not in it.
+		expect(stretch.point("middle_01_L").distanceTo(stretch.point("forearm_R"))).toBeLessThan(0.165);
 	}
 });
 
@@ -1961,7 +1962,7 @@ it.each<[string, Plant[]]>([
 	[
 		"switch_hit",
 		[
-			["R", 0.23, 1],
+			["R", 0.25, 1],
 			["L", 1.75, 2.2],
 		],
 	],

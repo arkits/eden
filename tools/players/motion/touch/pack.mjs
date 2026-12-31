@@ -48,13 +48,19 @@ export async function load(revision, file = committed(revision)) {
 		const fps = Math.round((n - 1) / longest.getScalar(n - 1));
 		const node = grid.get(a.getName());
 		const c = info[a.getName()] ?? node.info;
-		const v = [];
-		const frames = Array.from({ length: n }, (_, i) => {
+		// The accessors are let go of when another clip is stored under this name.
+		const tables = channels.map(({ bone, turns, out }) => {
+			const size = out.getElementSize();
+			const table = new Float32Array(out.getCount() * size);
+			for (let i = 0; i < out.getCount(); i++) table.set(out.getElement(i, []), i * size);
+			return { bone, turns, size, table, last: out.getCount() - 1 };
+		});
+		const pose = (_, i) => {
 			const body = new Body();
-			for (const { bone, turns, out } of channels) {
-				out.getElement(Math.min(i, out.getCount() - 1), v);
-				if (turns) body.q[bone].fromArray(v).normalize();
-				else body.o[bone].fromArray(v);
+			for (const { bone, turns, size, table, last } of tables) {
+				const at = Math.min(i, last) * size;
+				if (turns) body.q[bone].fromArray(table, at).normalize();
+				else body.o[bone].fromArray(table, at);
 			}
 			if (node) {
 				const [x, z] = between(node.xz, i / fps / node.step);
@@ -62,8 +68,8 @@ export async function load(revision, file = committed(revision)) {
 				body.o[B.hips].setX(0).setZ(0);
 			} else if (!c.loop) body.root.fromArray(c.rootMotion[i], 1);
 			return body.solve();
-		});
-		clips.set(a.getName(), new Clip(a.getName(), c, fps, frames));
+		};
+		clips.set(a.getName(), new Clip(a.getName(), c, fps, () => Array.from({ length: n }, pose)));
 	}
 	return { doc, info, clips };
 }
