@@ -1707,7 +1707,7 @@ kbd {
 	}
 	.oval {
 		width: auto;
-		height: 62vh;
+		height: 62dvh;
 	}
 }
 
@@ -1717,7 +1717,8 @@ kbd {
 	inset: 0;
 	display: grid;
 	place-items: center;
-	padding: calc(var(--u) * 2);
+	padding: max(calc(var(--u) * 2), env(safe-area-inset-top)) max(calc(var(--u) * 2), env(safe-area-inset-right))
+		max(calc(var(--u) * 2), env(safe-area-inset-bottom)) max(calc(var(--u) * 2), env(safe-area-inset-left));
 	background: #07130d99;
 	pointer-events: auto;
 	overflow: auto;
@@ -1727,7 +1728,7 @@ kbd {
 .panel.side {
 	background: linear-gradient(90deg, #07130de6 0 34%, transparent 62%);
 	place-items: center start;
-	padding-left: calc(var(--u) * 6);
+	padding-left: max(calc(var(--u) * 6), env(safe-area-inset-left));
 }
 .card {
 	position: relative;
@@ -1902,8 +1903,11 @@ kbd {
 
 /* Title and set-up */
 .title {
-	/* Shrink to fit short windows, so the whole menu shows without scrolling. */
-	--u: calc(max(5.6px, min(clamp(9px, 0.52vw + 0.36vh, 17px), (100vh - var(--bar, 0px)) * 0.0104)) * var(--scale, 1));
+	/*
+	 * Shrink to fit short windows, so the whole menu shows without scrolling. In dvh, since vh on a phone counts the
+	 * height behind the browser's own bar as well.
+	 */
+	--u: calc(max(5.6px, min(clamp(9px, 0.52vw + 0.36vh, 17px), (100dvh - var(--bar, 0px)) * 0.0104)) * var(--scale, 1));
 	position: absolute;
 	inset: 0;
 	pointer-events: auto;
@@ -1913,8 +1917,11 @@ kbd {
 }
 .title .in {
 	min-height: 100%;
-	--side: calc(var(--u) * 7);
-	padding: calc(var(--u) * 5) var(--side);
+	--across: calc(var(--u) * 7);
+	--down: calc(var(--u) * 5);
+	/* Clear of the notch, on whichever side it is, and of the bar along the bottom of an iPhone. */
+	--side: max(var(--across), env(safe-area-inset-left), env(safe-area-inset-right));
+	padding: max(var(--down), env(safe-area-inset-top)) var(--side) max(var(--down), env(safe-area-inset-bottom));
 	display: grid;
 	align-content: space-between;
 	gap: calc(var(--u) * 3);
@@ -2146,7 +2153,7 @@ kbd {
 	.main .modes {
 		--gap: calc(var(--u) * 1.4);
 		grid-template-columns: repeat(2, minmax(0, 1fr));
-		grid-template-rows: auto repeat(3, minmax(calc(var(--u) * 11), 1fr));
+		grid-template-rows: auto repeat(3, minmax(calc(var(--u) * 10), 1fr));
 		max-height: none;
 	}
 	.modes > .single {
@@ -3958,8 +3965,8 @@ kbd.face {
 		bottom: calc(var(--u) * 38);
 	}
 	.title .in {
-		--side: 24px;
-		padding: 24px;
+		--across: 24px;
+		--down: 24px;
 	}
 	.tiles {
 		grid-template-columns: 1fr;
@@ -4096,8 +4103,8 @@ kbd.face {
 		--u: calc(7px * var(--scale, 1));
 	}
 	.title .in {
-		--side: 28px;
-		padding: 16px 28px;
+		--across: 28px;
+		--down: 16px;
 		gap: 10px;
 	}
 	.title h1 {
@@ -4188,6 +4195,8 @@ kbd.face {
 	}
 	.main .modes {
 		grid-area: 2 / 1 / auto / -1;
+		/* Lower, so that both rows still fit under the browser's bar. */
+		grid-template-rows: repeat(2, minmax(calc(var(--u) * 11), 1fr));
 	}
 	.main .foot {
 		grid-area: 1 / 2;
@@ -4210,6 +4219,7 @@ kbd.face {
 	}
 	.modes .single b {
 		font-size: 25px;
+		white-space: nowrap;
 	}
 	.modes .tile small,
 	.items small {
@@ -4887,7 +4897,7 @@ html.photo #stage canvas {
 @media (orientation: portrait) {
 	:root {
 		--desk: 0px;
-		--tray: 52vh;
+		--tray: 52dvh;
 	}
 	.photo .desk {
 		inset: auto 0 0;

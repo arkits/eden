@@ -53,7 +53,11 @@
     <style>
       /* The start screen is part of the page, so it shows before any of the game has arrived. */
       #boot {
-        --u: calc(max(5.6px, min(clamp(9px, 0.52vw + 0.36vh, 17px), 1.04vh)) * var(--scale, 1));
+        --u: calc(max(5.6px, min(clamp(9px, 0.52vw + 0.36vh, 17px), 1.04dvh)) * var(--scale, 1));
+        --across: calc(var(--u) * 7);
+        --down: calc(var(--u) * 5);
+        /* Clear of the notch and of the bar along the bottom of an iPhone, as on the title screen. */
+        --side: max(var(--across), env(safe-area-inset-left), env(safe-area-inset-right));
         position: fixed;
         inset: 0;
         z-index: 10;
@@ -69,8 +73,8 @@
       /* Exactly where the title screen has its name, so one fades into the other. */
       #boot .name {
         position: absolute;
-        left: calc(var(--u) * 7);
-        top: calc(var(--u) * 5);
+        left: var(--side);
+        top: max(var(--down), env(safe-area-inset-top));
         width: calc(var(--u) * 30);
       }
       #boot .name svg {
@@ -96,8 +100,8 @@
       }
       #boot .over {
         position: absolute;
-        left: calc(var(--u) * 7);
-        bottom: calc(var(--u) * 5);
+        left: var(--side);
+        bottom: max(var(--down), env(safe-area-inset-bottom));
         display: flex;
         align-items: center;
         gap: calc(var(--u) * 1.1);
@@ -136,27 +140,19 @@
       }
       /* The same changes the title screen makes on phones. */
       @media (max-width: 760px) {
-        #boot .name {
-          left: 24px;
-          top: 24px;
-        }
-        #boot .over {
-          left: 24px;
-          bottom: 24px;
+        #boot {
+          --across: 24px;
+          --down: 24px;
         }
       }
       @media (max-height: 520px) {
         #boot {
           --u: calc(7px * var(--scale, 1));
+          --across: 28px;
+          --down: 16px;
         }
         #boot .name {
-          left: 28px;
-          top: 16px;
           width: 130px;
-        }
-        #boot .over {
-          left: 28px;
-          bottom: 16px;
         }
       }
       @media (prefers-reduced-motion: reduce) {
