@@ -1977,9 +1977,7 @@ export class Actor {
 			const { position } = this.group;
 			const striding = STRIDES.test(this.clip);
 			if (this.drawn) {
-				// The back foot of a quick bowler is meant to drag. That of a batter comes up to the other one, in a step.
-				const clear = this.costume === "batter" ? CLEAR : 0;
-				this.kit.legs.follow(pose, this.feet, this.drawn, position, this.heading, this.width, dt, clear);
+				this.kit.legs.follow(pose, this.feet, this.drawn, position, this.heading, this.width, dt, CLEAR);
 			} else if (steps) this.kit.legs.stand(pose, this.feet, position, this.heading, this.width);
 			else
 				this.kit.legs.tread(
@@ -2029,6 +2027,7 @@ export class Actor {
 				this.kit.legs.ground(pose);
 			}
 		}
+		this.kit.legs.flex(pose);
 		this.embody(dt, breath);
 		this.express(dt);
 	}

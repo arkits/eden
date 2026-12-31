@@ -136,14 +136,17 @@ keeper, and the feet also to umpires, and to batters in all they do but the dive
     `Actor.ahead`. The feet then step to where the body will be.
   - `Actor.hitStride` adjusts a run by a few per cent a stride, so it arrives at the right point of one: `TAKE_OFF` for a bowling
     action, `LAST_STRIDES` for `bat_run_in`. Those last strides start at the pace the batter has.
-  - A batter's foot on its way across is carried at least `CLEAR` above the grass, however low it was drawn. The back foot of a
-    quick bowler does drag, as it should.
+  - A foot on its way across is carried at least `CLEAR` above the grass, however low it was drawn. That counts for the lowest
+    point of the boot: the toe of a quick bowler's back foot hangs up to 7 cm below the ball of it.
   - A batter sent across the crease, back into it or down the pitch before the ball (`Actor.sidle`) goes over to `Legs.tread`
     until the stroke, with the hips kept level. An umpire who sidles has steps of their own for it. The last creep on to the spot
     takes no step.
   - When a bowler goes into anything else while still running through, as in an appeal, `Actor.strideOf` finds the stride their
     legs are in, and the run goes on beneath it from there. They lose the pace over two or three strides.
   - A non-striker who has backed up keeps that start, and the simulation catches up with them down the pitch.
+- **Toes** (`Legs.flex`). Last of all, the toes of any boot that would go into the grass bend up to lie flat on it. The clips
+  leave them nearly stiff. Where they can't bend far enough, a drawn step comes up on the toe. To check feet for slides, measure
+  round the front of the sole as well: the ball of the foot can be 5 cm up while the toe still scrapes.
 - **Turning** (`Actor.face`, `faceBy`, `attend`). Nothing in the game sets `heading` a fixed step at a time, which looks
   like a turntable. `face` sets off and stops gently, `faceBy` has them round by a given moment, and `attend` is for a player
   who stands watching something: the head goes first, the body follows only when the neck can't cover it, and a big turn

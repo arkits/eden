@@ -845,6 +845,7 @@ export class Footing {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const ACROSS = new THREE.Vector3(1, 0, 0);
 const STILL = V();
 const LEVEL = R();
 /** Heights of the ball of the foot, in metres, below which it is on the ground and above which it has left it. */
@@ -852,12 +853,25 @@ const DOWN = 0.035;
 const OFF = 0.085;
 /** How high it is carried through a stride, clear of the grass. */
 const SKIM = 0.062;
-/** The same for a batter's drawn steps, which are kept as low as they can be without looking like a slide. */
+/** The same for the whole boot in drawn steps, which are kept as low as they can be without looking like a slide. */
 export const CLEAR = 0.045;
 /** How stiffly a foot is drawn to where the clip wants it. */
 const CATCH = 20;
 /** Metres between where a foot stands and where the next clip has it that are not worth a step. */
 const NEAR = 0.12;
+/** The front of the sole, all round, in metres from the joint of the toes: out to its own side, up, and ahead. */
+const TOES = [
+	[0.042, -0.017, 0.024],
+	[0.032, -0.013, 0.046],
+	[0, -0.028, 0.056],
+	[-0.039, -0.028, 0.056],
+	[-0.066, -0.013, 0.046],
+	[-0.055, -0.003, 0.071],
+	[-0.03, -0.003, 0.079],
+	[0.003, -0.003, 0.071],
+] as const;
+/** How far the toes bend up, in radians. */
+const FLEX = 0.95;
 const ground = (a: THREE.Vector3, b: THREE.Vector3) => Math.hypot(a.x - b.x, a.z - b.z);
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -882,12 +896,25 @@ export class Legs {
 	private readonly hips = V();
 	private readonly toe = V();
 	private readonly soles: THREE.Vector3[];
+	/** The joint of the toes on either foot: which bone it is, where it is from the ankle, and the sole ahead of it. */
+	private readonly toes: { bone: number; at: THREE.Vector3; rim: THREE.Vector3[] }[];
 	private readonly body = R();
 	private readonly facing = R();
 	private readonly delta = V();
+	private readonly bent = R();
+	private readonly turn = R();
+	private readonly point = V();
 
 	constructor(rig: Rig) {
 		this.rig = rig;
+		this.toes = ["L", "R"].map((s, i) => {
+			const bone = rig.names.indexOf(`toe_${s}`);
+			return {
+				bone,
+				at: rig.rest[bone] as THREE.Vector3,
+				rim: TOES.map(([x, y, z]) => new THREE.Vector3(i ? -x : x, y, z)),
+			};
+		});
 		this.sides = ["L", "R"].map((s) => new Chain(rig, s, ["thigh", "shin", "foot"]));
 		this.bones = ["L", "R"].flatMap((s) => ["thigh", "shin", "foot"].map((n) => rig.names.indexOf(`${n}_${s}`)));
 		this.soles = ["L", "R"].map((s) => {
@@ -895,6 +922,53 @@ export class Legs {
 			sole.y -= 0.026;
 			return sole;
 		});
+	}
+
+	/** How far the front of the sole reaches below the ball of the foot, for a boot turned like this and toes bent up by `up`. */
+	private dips(p: Pose, side: number, rotation: THREE.Quaternion, up = 0) {
+		const { bone, at, rim } = this.toes[side] as (typeof this.toes)[number];
+		const { bent, point, turn } = this;
+		bent
+			.fromArray(p.q, bone * 4)
+			.premultiply(turn.setFromAxisAngle(ACROSS, -up))
+			.premultiply(rotation);
+		const joint = point
+			.copy(at)
+			.sub(this.soles[side] as THREE.Vector3)
+			.applyQuaternion(rotation).y;
+		let low = 0;
+		for (const r of rim) low = Math.max(low, -joint - point.copy(r).applyQuaternion(bent).y);
+		return low;
+	}
+
+	/** The toes stay flat on the grass as the heel comes up, as far as they bend. A stiff boot would go into it. */
+	flex(p: Pose) {
+		this.read(p);
+		const { bent, point, turn } = this;
+		for (const [i, leg] of this.sides.entries()) {
+			const { bone, at, rim } = this.toes[i] as (typeof this.toes)[number];
+			const joint = point.copy(at).applyQuaternion(leg.rotation).y + leg.end.y;
+			if (joint > 0.1) continue;
+			let up = 0;
+			for (let k = 0; k < 4; k++) {
+				bent
+					.fromArray(p.q, bone * 4)
+					.premultiply(turn.setFromAxisAngle(ACROSS, -up))
+					.premultiply(leg.rotation);
+				let more = 0;
+				for (const r of rim) {
+					const { x, y, z } = point.copy(r).applyQuaternion(bent);
+					if (joint + y < -0.001) more = Math.max(more, -(joint + y) / Math.max(0.03, Math.hypot(x, z)));
+				}
+				if (!more) break;
+				up = Math.min(FLEX, up + more);
+			}
+			if (up)
+				bent
+					.fromArray(p.q, bone * 4)
+					.premultiply(turn.setFromAxisAngle(ACROSS, -up))
+					.toArray(p.q, bone * 4);
+		}
 	}
 
 	private read(p: Pose) {
@@ -1207,8 +1281,12 @@ export class Legs {
 				// Wherever the clip has it down already, it has to step across there first.
 				const far = Math.hypot(off.x, off.z);
 				foot.state = low && (down || far < NEAR / 2) ? "down" : "free";
-				const over = Math.max(clamp(0.7 * far, 0, SKIM), clear * smoothstep(0.4, 1.4, pace));
-				const lift = foot.state === "free" ? over - Math.max(0, delta.y + off.y) : 0;
+				const across = smoothstep(0.4, 1.4, pace);
+				const over = Math.max(clamp(0.7 * far, 0, SKIM), clear * across);
+				// Measured from the toe of the boot, which hangs down behind the body well below the ball of the foot.
+				const sole = Math.max(0, delta.y + off.y) - across * this.dips(p, i, foot.rotation);
+				// One that is down comes up on the toe, once that can't bend any further.
+				const lift = foot.state === "free" ? over - sole : this.dips(p, i, foot.rotation, FLEX);
 				// Quickly up, and put down rather than dropped.
 				foot.up += (Math.max(0, lift) - foot.up) * (1 - Math.exp(-(lift > foot.up ? 60 : 28) * dt));
 				const left = Math.exp(-13 * dt);

@@ -4446,6 +4446,44 @@ function slides(worst: Record<string, number>) {
 	};
 }
 
+/** Round the front of the sole, in metres from the joint of the toes: outwards, up and ahead. */
+const RIM = [
+	[0.042, -0.017, 0.024],
+	[0, -0.028, 0.056],
+	[-0.039, -0.028, 0.056],
+	[-0.066, -0.013, 0.046],
+	[-0.055, -0.003, 0.071],
+	[-0.03, -0.003, 0.079],
+	[0.003, -0.003, 0.071],
+] as const;
+
+/** How far the toe of a boot scrapes over the grass without a break, and how deep it goes into it, in metres. */
+function scrapes() {
+	const was = new Map<string, THREE.Vector3>();
+	const run = new Map<string, number>();
+	const worst = { far: 0, deep: 0 };
+	return Object.assign(worst, {
+		see(a: Actor, dt: number) {
+			a.group.updateMatrixWorld(true);
+			for (const s of ["L", "R"]) {
+				const toes = a.bones[names.indexOf(`toe_${s}`)];
+				let slip = Infinity;
+				for (const [i, [x, y, z]] of RIM.entries()) {
+					const at = toes.localToWorld(new THREE.Vector3(s === "L" ? x : -x, y, z));
+					const old = was.get(s + i);
+					worst.deep = Math.max(worst.deep, -at.y);
+					// One point of it standing still is enough for a boot that turns or rolls over there.
+					if (old && Math.max(at.y, old.y) < 0.012) slip = Math.min(slip, Math.hypot(at.x - old.x, at.z - old.z));
+					was.set(s + i, at);
+				}
+				const far = slip < Infinity && slip > 0.5 * dt ? (run.get(s) ?? 0) + slip : 0;
+				run.set(s, far);
+				worst.far = Math.max(worst.far, far);
+			}
+		},
+	});
+}
+
 it("carries every bowler through the run-up and action without a foot sliding or a knee jerking", {
 	timeout: 60_000,
 }, () => {
@@ -4469,20 +4507,24 @@ it("carries every bowler through the run-up and action without a foot sliding or
 		a.play(own, { fade: 0.12, speed: r.rate, lean: r.lean, delivery, next: "bowl_follow_idle" });
 		const worst: Record<string, number> = {};
 		const see = slides(worst);
+		const boots = scrapes();
 		const was = shins.map((k) => a.bones[k].quaternion.clone());
 		let pace = [0, 0];
 		for (let i = 0; i < 230; i++) {
 			a.update(1 / 60);
 			see(p.id, a, 1 / 60);
+			boots.see(a, 1 / 60);
 			const now = shins.map((k, s) => a.bones[k].quaternion.angleTo(was[s]) * 60);
 			const jerk = Math.max(...now.map((v, s) => Math.abs(v - pace[s])));
 			if (i > 1 && jerk > 32) found.push(`${p.id} ${own} knee ${jerk.toFixed(0)} rad/s at ${a.time.toFixed(2)}`);
 			for (const [s, k] of shins.entries()) was[s].copy(a.bones[k].quaternion);
 			pace = now;
 		}
-		// The toe of the back foot does drag through the grass as the front leg braces.
-		for (const [clip, d] of Object.entries(worst))
-			if (d > (clip === own ? 0.2 : 0.06)) found.push(`${p.id} ${clip} slides ${d.toFixed(2)}`);
+		for (const [clip, d] of Object.entries(worst)) if (d > 0.08) found.push(`${p.id} ${clip} slides ${d.toFixed(2)}`);
+		// The back foot hangs down behind as the front leg braces. All of the boot comes through over the grass, but for the
+		// two frames in which it leaves it.
+		if (boots.far > 0.12) found.push(`${p.id} ${own} scrapes ${boots.far.toFixed(2)}`);
+		if (boots.deep > 0.04) found.push(`${p.id} ${own} sinks in ${boots.deep.toFixed(3)}`);
 	}
 	expect(found).toEqual([]);
 });
