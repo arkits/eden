@@ -20,7 +20,7 @@ import { overlap as inEach, makeRoom } from "../src/render/berth.ts";
 import { type BowlingDeliveryOptions, bowlingClip, TAKE_OFF } from "../src/render/bowling.ts";
 import { BUILDS, bodySculpt, fitShirt, liftSleeves, sculpt } from "../src/render/build.ts";
 import { longSleeves, necktie } from "../src/render/dress.ts";
-import { Arms, type ClipInfo, Legs, Motion, Pose, rigOf, rootAt } from "../src/render/motion.ts";
+import { Arms, type ClipInfo, type Footing, Legs, Motion, Pose, rigOf, rootAt } from "../src/render/motion.ts";
 import { FLESH, Muscles, SHAPES } from "../src/render/muscle.ts";
 import { NeuralMotion } from "../src/render/neural.ts";
 import { personalityOf } from "../src/render/personality.ts";
@@ -133,6 +133,18 @@ it.each(["R", "L"])("never shows the face of a hanging bat between balls (%s)", 
 		}
 	}
 	expect(front).toEqual([]);
+});
+
+it("leaves the boots on the grass at a cut, which is no scrape over it", () => {
+	const a = actor("batter", players[1]);
+	a.play("bat_idle", { fade: 0 });
+	a.update(1 / 60);
+	a.play("bat_stance", { fade: 0 });
+	const { feet } = (a as unknown as { feet: Footing }).feet;
+	for (let i = 0; i < 10; i++) {
+		a.update(1 / 60);
+		expect(Math.max(...feet.map((f) => f.lift))).toBe(0);
+	}
 });
 
 /** The lowest point of the toe of a bat. */

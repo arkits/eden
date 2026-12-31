@@ -833,6 +833,10 @@ export class Footing {
 			foot.turn = foot.up = 0;
 		}
 	}
+	/** After a cut nothing has scraped over the grass to where it is now. */
+	unscrape() {
+		for (const foot of this.feet) foot.lift = foot.scraped = foot.sole.length = 0;
+	}
 	/** Whether the marks are where the feet have just been, and not where they were before somebody was put here. */
 	known = false;
 	reset() {

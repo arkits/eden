@@ -2000,6 +2000,7 @@ export class Actor {
 			// Whatever comes next starts from where the feet really are.
 			this.inertia.rememberOnly(pose, this.kit.legs.bones);
 		}
+		const { snap } = this;
 		this.contacts(dt);
 		if (shake && shake.weight > 0) {
 			v2.copy(shake.along).applyAxisAngle(UP, -this.heading);
@@ -2034,6 +2035,7 @@ export class Actor {
 			}
 		}
 		const up = !SPRAWLED.test(this.clip) && this.clip !== "bat_slide";
+		if (snap) this.feet.unscrape();
 		this.kit.legs.unstick(pose, this.feet, this.group.position, this.heading, this.width, dt, up);
 		this.kit.legs.flex(pose);
 		this.embody(dt, breath);
