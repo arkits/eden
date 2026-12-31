@@ -61,6 +61,7 @@ import { cloth, eye, type FoldBones, hair, lineBed, SHADOW_ONLY, skin, teamTint 
 import { Shape, Solid } from "./solids.ts";
 import { Tapping } from "./tapping.ts";
 import { canvas, canvasTexture } from "./textures.ts";
+import { type Moment, Tuck } from "./tuck.ts";
 
 export { type BlendWeights, type ClipInfo, contactAt, rootAt };
 export type Costume = "batter" | "fielder" | "keeper" | "umpire";
@@ -1170,6 +1171,12 @@ export class Actor {
 			this.costume === "batter" ? 1 : this.costume === "keeper" ? 2 : this.costume === "umpire" ? 3 : 0;
 		this.lifeModel = new LifeController(lifeRole, this.seed);
 		this.inertia = new Inertia(n);
+		this.plain = new Pose(n);
+		this.tuck = new Tuck(
+			kit.arms,
+			n,
+			this.costume === "batter" ? "pads" : this.costume === "keeper" ? "keeper" : "none",
+		);
 		this.at = Object.fromEntries(kit.rig.names.map((b, i) => [b, i]));
 		const axis = (a: string, b: string) => {
 			let v = V();
@@ -1652,7 +1659,8 @@ export class Actor {
 		const before = this.time;
 		if (!STRIDES.test(this.clip)) gait.to = gait.now = 1;
 		else gait.now = damp(gait.now, gait.to, 14, dt);
-		this.time = this.cue ?? this.time + dt * rate * gait.now;
+		this.rate = rate * gait.now;
+		this.time = this.cue ?? this.time + dt * this.rate;
 		this.cue = undefined;
 		if (info.loop) this.time = ((this.time % info.duration) + info.duration) % info.duration;
 		else this.time = Math.min(this.time, info.duration);
@@ -1691,6 +1699,7 @@ export class Actor {
 		}
 		this.group.rotation.y = this.heading;
 		this.sample(this.time, this.pose);
+		this.plain.copy(this.pose);
 		// The steps of an action are the ones it was drawn with, whatever the player's own habits do to the rest.
 		if (!WAITS.test(this.clip)) this.shifted = this.clip === "bat_walk";
 		this.drawn =
@@ -1711,7 +1720,7 @@ export class Actor {
 			this.under.weight = 0;
 			this.own.set(0, 0, 0);
 		}
-		this.inertia.apply(this.pose, dt);
+		if (this.inertia.apply(this.pose, dt)) this.foretell();
 		this.settle(dt);
 		if (!info.loop && this.time >= info.duration - 0.02 && !this.finished) {
 			this.finished = true;
@@ -1729,6 +1738,8 @@ export class Actor {
 		if (this.flips(this.clip)) mirror(out, this.kit.rig);
 	}
 
+	/** Seconds of the clip that go by in one, as of late. */
+	private rate = 1;
 	/** Where the clip by itself puts the boots, if they are to go nowhere else. */
 	private drawn?: Footprint[];
 	/** Sent across the crease, or back into it, with the bat already up. From there on they step as they have to. */
@@ -2054,9 +2065,23 @@ export class Actor {
 			}
 		}
 		const wild = !afoot && SPRAWLED.test(this.clip);
-		if (snap) this.feet.unscrape();
+		if (snap) {
+			this.feet.unscrape();
+			this.feet.spread.known = false;
+		}
+		this.kit.legs.apart(
+			pose,
+			this.plain,
+			this.feet,
+			this.group.position,
+			this.heading,
+			this.width,
+			dt,
+			this.costume === "batter" || this.costume === "keeper",
+		);
 		this.kit.legs.unstick(pose, this.feet, this.group.position, this.heading, this.width, dt, wild);
 		this.kit.legs.flex(pose);
+		this.tuck.apply(pose, dt, snap, this.moment(this.gripped, this.time), () => this.steady(this.plain));
 		this.embody(dt, breath);
 		this.express(dt);
 	}
@@ -2206,6 +2231,18 @@ export class Actor {
 		if (n) {
 			around.length = n;
 			met = Math.max(met, kit.arms.clear(pose, around, free, thick));
+			// Not into themselves for it.
+			if (met > 1e-3 && !this.gripped) {
+				this.solid ??= Shape.solids();
+				shape.read(pose, this.solid);
+				const own = this.solid.filter((s) => s.part === "trunk" || s.part === "leg");
+				if (thick) {
+					this.pads ??= Shape.pads();
+					shape.readPads(pose, this.pads);
+					own.push(...this.pads);
+				}
+				kit.arms.clear(pose, own, free, thick, true);
+			}
 		}
 		const { snap } = this;
 		this.snap = false;
@@ -2223,6 +2260,56 @@ export class Actor {
 				.normalize()
 				.toArray(pose.q, b * 4);
 		}
+	}
+
+	/** The clip in play by itself, before anything else is done to it. */
+	private readonly plain: Pose;
+	/** Room between the player's arms and their own body. */
+	private readonly tuck: Tuck;
+	/** What `tuck` is to know `later` seconds from now, with the bottom hand so far on its way to the handle. */
+	private moment(gripped: number, time: number, later = 0): Moment {
+		const { contactPoint, events } = this.infoOf(this.clip);
+		// A ball on its way into the hands has them, and so has one on the bat. A stroke is looked after by `Padding`, but
+		// for the way into it.
+		const met = contactPoint
+			? smoothstep(0.03, 0.12, Math.abs(time - (events.contact as number))) *
+				smoothstep(-0.12, 0, this.inertia.left - later)
+			: 1;
+		const held = met * (1 - this.taking);
+		const shaken = 1 - (this.options.shake?.weight ?? 0);
+		const settled = this.inertia.blends ? smoothstep(0, 0.3, later - this.inertia.left) : 1;
+		return {
+			free: [held, held * shaken],
+			close: smoothstep(0.7, 1, gripped),
+			lefty: this.lefty,
+			stroke: !!contactPoint,
+			swings: STRIDES.test(this.clip),
+			settled,
+		};
+	}
+	/** Look at the way into the clip that has just begun. */
+	private foretell() {
+		const { inertia, kit, lefty, clip } = this;
+		const { duration, loop } = this.infoOf(clip);
+		const gripping = this.gripping;
+		this.tuck.foresee(inertia.left, (t, out, plain) => {
+			const time = this.time + t * this.rate;
+			this.sample(loop ? wrap(time, duration) : Math.min(time, duration), plain);
+			out.copy(plain);
+			inertia.at(out, t);
+			const gripped = clamp(this.gripped + (gripping ? t : -t) / 0.3, 0, 1);
+			const close = smoothstep(0, 1, gripped);
+			if (close > 0) kit.arms.grip(out, lefty, 0, close);
+			this.steady(plain);
+			this.steady(out, smoothstep(0, 1, Math.min(1, this.tapped + t / TAKE_GUARD)), close);
+			return this.moment(gripped, time, t);
+		});
+	}
+	/** A batter who waits for the ball has the bat on the turf, and not where the clip has it. */
+	private steady(p: Pose, weight = 1, close = 1) {
+		const { tapping, clip } = this;
+		if (tapping && clip === "bat_stance") this.kit.arms.tap(p, this.lefty, tapping.lift, tapping.dip, weight, close);
+		return p;
 	}
 
 	/** Close enough in a huddle to put an arm round. */
@@ -2300,6 +2387,13 @@ export class Actor {
 		this.inertia.remember(this.pose);
 		if (tapping.struck) this.onTap?.(tapping.struck);
 	}
+	/** Whether the clip has both hands on the bat. */
+	private get gripping() {
+		return (
+			this.costume === "batter" &&
+			(!!this.infoOf(this.clip).contactPoint || /^(bat_idle|bat_stance|bat_trigger|bat_bowled)$/.test(this.clip))
+		);
+	}
 	private contacts(dt: number) {
 		this.taking = 0;
 		// Into the palm as it is caught, and out to the fingers again to be thrown.
@@ -2311,9 +2405,7 @@ export class Actor {
 		this.kit.arms.seated(this.socketBall.position);
 		const { kit, pose, time, options, lefty } = this;
 		const info = this.infoOf(this.clip);
-		const gripping =
-			this.costume === "batter" &&
-			(!!info.contactPoint || /^(bat_idle|bat_stance|bat_trigger|bat_bowled)$/.test(this.clip));
+		const { gripping } = this;
 		// It comes off the bat and goes back to it in the time an arm takes. Nothing has to be reached after a cut.
 		this.gripped = this.snap ? +gripping : clamp(this.gripped + (gripping ? dt : -dt) / 0.3, 0, 1);
 		const close = smoothstep(0, 1, this.gripped);

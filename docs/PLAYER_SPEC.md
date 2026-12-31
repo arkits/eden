@@ -585,6 +585,21 @@ in which something is more than 8 mm inside something else. `--dir=out/` reads a
 - After a change to a pick-up or a throw the clips between the two have to follow. In this order: `apart.mjs` on what
   changed, `gathers.mjs`, then `apart.mjs "^gather_"`, which holds both ends of those clips still.
 
+Clips that are clean by themselves still cross on the way from one into the next. `Actor` sees to that as it plays them:
+
+- `Tuck` (`src/render/tuck.ts`) comes last. As a blend begins it looks through it, 30 times a second and for up to 0.8 s, and
+  turns the arms out of the clothes, the pads and the legs in each look. If they get stuck on the wrong side of something, it
+  tries from the far end and round the outside as well, and takes the way with the least jumping. All that is spread
+  over time, less so where it would then fall short.
+- Every frame it compares the pose that came with the one it expected, since the feet stay where the ground has them, and
+  goes over the rest once more. An arm still held more than 25 mm deep by where it was taken before is let go of at once,
+  though not in a stroke. The first frame of a blend costs 1 to 3 ms, the others 0.2 to 0.3 ms.
+- An arm may be as deep in the body as the clip has it, and no deeper. So a hand that rests on a knee stays there.
+- `Legs.apart` keeps the legs out of each other, and `Legs.fold` stops a knee at 2.6 rad.
+- `tests/clipping.test.ts` plays nine of the common changes at three moments each and allows 25 mm, or 30 mm for the arms.
+  It also plays four chains in which a move cuts into the one before it, and allows 40 mm there.
+- What is left are single frames where one move cuts into the last before it is over, a dive or a sprint above all.
+
 ### Touch-ups without a bake
 
 `tools/players/motion/touchup.mjs` edits the packed clips directly, so a pose can be corrected or a clip added on a machine

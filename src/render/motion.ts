@@ -395,8 +395,18 @@ export class Inertia {
 		return { now: this.last, before: this.before, step: this.step };
 	}
 
-	/** Blend `p` in place. */
+	/** Whether there was a blend into what is in play, rather than a cut. */
+	get blends() {
+		return this.duration > 0;
+	}
+	/** Seconds of the blend that are left. Below zero it has been over for so long. */
+	get left() {
+		return this.duration - this.t;
+	}
+
+	/** Blend `p` in place. Returns whether that has only just begun. */
 	apply(p: Pose, dt: number) {
+		const begins = this.pending > 0;
 		if (this.pending >= 0) {
 			if (this.pending > 0) this.capture(p);
 			this.duration = this.pending;
@@ -404,31 +414,37 @@ export class Inertia {
 			this.pending = -1;
 		}
 		this.t += dt;
-		if (this.t < this.duration) {
-			const { q } = p;
-			for (let b = 0; b < this.x.length; b++) {
-				const a = quintic(this.x[b] as number, this.v[b] as number, this.duration, this.t, this.carry);
-				if (a === 0) continue;
-				const s = Math.sin(a / 2);
-				rotateBy(
-					q,
-					b * 4,
-					(this.axis[b * 3] as number) * s,
-					(this.axis[b * 3 + 1] as number) * s,
-					(this.axis[b * 3 + 2] as number) * s,
-					Math.cos(a / 2),
-				);
-			}
-			for (const [k, at] of p.positions.entries()) {
-				const a = quintic(this.dx[k] as number, this.dv[k] as number, this.duration, this.t);
-				for (let c = 0; c < 3; c++) (at[c] as number) += (this.dir[k * 3 + c] as number) * a;
-			}
-		}
+		this.at(p, 0);
 		if (dt > 0) {
 			this.before.copy(this.last);
 			this.step = dt;
 		}
 		this.last.copy(p);
+		return begins;
+	}
+
+	/** Blend in what there will be of it so many seconds from now. */
+	at(p: Pose, later: number) {
+		const t = this.t + later;
+		if (t >= this.duration) return;
+		const { q } = p;
+		for (let b = 0; b < this.x.length; b++) {
+			const a = quintic(this.x[b] as number, this.v[b] as number, this.duration, t, this.carry);
+			if (a === 0) continue;
+			const s = Math.sin(a / 2);
+			rotateBy(
+				q,
+				b * 4,
+				(this.axis[b * 3] as number) * s,
+				(this.axis[b * 3 + 1] as number) * s,
+				(this.axis[b * 3 + 2] as number) * s,
+				Math.cos(a / 2),
+			);
+		}
+		for (const [k, at] of p.positions.entries()) {
+			const a = quintic(this.dx[k] as number, this.dv[k] as number, this.duration, t);
+			for (let c = 0; c < 3; c++) (at[c] as number) += (this.dir[k * 3 + c] as number) * a;
+		}
 	}
 
 	/** A contact constraint also changes the starting pose of the next move. */
@@ -565,6 +581,7 @@ const V = () => new THREE.Vector3();
 const R = () => new THREE.Quaternion();
 
 const CROSS = V();
+const bentWay = V();
 
 /** Two rigid links. Keep the bend plane from the clip and preserve the world
  * rotation of the hand or boot when moving the wrist or ankle. */
@@ -576,12 +593,12 @@ class Chain {
 	private readonly a = R();
 	private readonly b = R();
 	private readonly upper: number;
-	private readonly lower: number;
+	readonly lower: number;
 	private readonly tip: number;
 	private readonly first: THREE.Vector3;
 	private readonly second: THREE.Vector3;
 	private readonly l1: number;
-	private readonly l2: number;
+	readonly l2: number;
 	private readonly knee: boolean;
 	private readonly elbow = V();
 	private readonly axis = V();
@@ -804,6 +821,42 @@ interface Beside {
 /** How far down the hips go for a foot that is further off, in metres. */
 export const SINK = 0.16;
 
+/** The stretches of the two legs that can meet, the left one's first. The insides of the thighs always do. */
+const CROSSINGS = [
+	["boot", "boot"],
+	["shin", "boot"],
+	["boot", "shin"],
+	["shin", "shin"],
+	["shin", "thigh"],
+	["thigh", "shin"],
+] as const;
+/** How thick each is at its two ends, in metres, in trousers and in pads. The thigh from half-way down to the knee. */
+const GIRTH = {
+	bare: { boot: [0.046, 0.046], shin: [0.074, 0.056], thigh: [0.09, 0.076] },
+	padded: { boot: [0.046, 0.046], shin: [0.094, 0.078], thigh: [0.09, 0.09] },
+} as const;
+/** The middle of a boot from the heel to the toes, in metres from the ankle. */
+const BOOT = [new THREE.Vector3(0, -0.062, -0.032), new THREE.Vector3(0, -0.066, 0.14)] as const;
+/** Metres a second a foot goes aside at most, and metres in all. */
+const ASIDE = { pace: 8, most: 0.24 };
+/** How far a knee folds, in radians. */
+const FOLDED = 2.6;
+/** How fast it comes back, and how fast a clip's own touch is forgotten, in metres a second. */
+const BACK = 9;
+export const FORGET = 0.15;
+
+/** The nearest two places of two lines: how far along each, from 0 to 1. */
+function nearest(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3): [number, number] {
+	const [u, v, w] = [N[0].subVectors(b, a), N[1].subVectors(d, c), N[2].subVectors(a, c)];
+	const [uu, uv, vv, uw, vw] = [u.dot(u), u.dot(v), v.dot(v), u.dot(w), v.dot(w)];
+	const den = uu * vv - uv * uv;
+	let s = den > 1e-9 ? clamp((uv * vw - vv * uw) / den, 0, 1) : 0.5;
+	const t = clamp((uv * s + vw) / vv, 0, 1);
+	s = clamp((uv * t - uw) / uu, 0, 1);
+	return [s, t];
+}
+const N = [V(), V(), V()] as const;
+
 /** Per-player foot contacts. A shared solver can pose every athlete. */
 export class Footing {
 	readonly marks = [V(), V()];
@@ -827,6 +880,17 @@ export class Footing {
 	gentle = false;
 	/** How far `Legs.unstick` has the whole body up. */
 	rise = 0;
+	/** What `Legs.apart` has done to keep one leg out of the other. */
+	readonly spread = {
+		/** Metres each foot is off to the side, in the world, and each knee, to the player's left. */
+		feet: [V(), V()],
+		knees: [0, 0],
+		/** Where the ball of each foot was, before any of this. */
+		was: [V(), V()],
+		known: false,
+		/** How deep each pair of `CROSSINGS` may be, because the clip has it so. */
+		allowed: new Float32Array(CROSSINGS.length),
+	};
 	/** Leave off following. What is left over there is measured from the clip, and here from a pose that has it in already. */
 	leave() {
 		if (!this.follows) return;
@@ -1088,6 +1152,180 @@ export class Legs {
 		}
 		return up;
 	}
+
+	/** Both legs as `CROSSINGS` names them, from the hip down, with the pose as last read. */
+	private readonly lines = [0, 1].map(() => ({
+		thigh: [V(), V()] as const,
+		shin: [V(), V()] as const,
+		boot: [V(), V()] as const,
+	}));
+	private outline() {
+		for (const [i, leg] of this.sides.entries()) {
+			const { thigh, shin, boot } = this.lines[i] as (typeof this.lines)[number];
+			leg.point(0.5, thigh[0]);
+			leg.point(1, thigh[1]);
+			shin[0].copy(thigh[1]);
+			shin[1].copy(leg.end);
+			for (const e of [0, 1] as const) boot[e].copy(BOOT[e]).applyQuaternion(leg.rotation).add(leg.end);
+		}
+	}
+	/** Of one crossing: how deep, how far along each of the two, and the way from the right one to the left. */
+	private meet(n: number, padded: boolean, way: THREE.Vector3) {
+		const [one, two] = CROSSINGS[n] as (typeof CROSSINGS)[number];
+		const girth = GIRTH[padded ? "padded" : "bare"];
+		const [a, b] = [
+			(this.lines[0] as (typeof this.lines)[number])[one],
+			(this.lines[1] as (typeof this.lines)[number])[two],
+		];
+		const [s, t] = nearest(a[0], a[1], b[0], b[1]);
+		way.lerpVectors(a[0], a[1], s).sub(this.point.lerpVectors(b[0], b[1], t));
+		const room = lerp(girth[one][0], girth[one][1], s) + lerp(girth[two][0], girth[two][1], t);
+		// How far down the shin and the foot: 0 at the knee, 1 from the ankle on.
+		const down = (part: string, u: number) => (part === "boot" ? 1 : part === "shin" ? u : 0);
+		return { deep: room - way.length(), room, s: down(one, s), t: down(two, t) };
+	}
+
+	/** A knee folds no further than knees do, or than `clip` has it. Past that the shin is in the hips. */
+	private fold(p: Pose, clip: Pose) {
+		for (const { lower } of this.sides) {
+			const far = 2 * Math.acos(Math.min(1, Math.abs(p.q[4 * lower + 3] as number)));
+			if (far <= FOLDED) continue;
+			const most = Math.max(FOLDED, 2 * Math.acos(Math.min(1, Math.abs(clip.q[4 * lower + 3] as number))));
+			if (far <= most) continue;
+			this.turn
+				.fromArray(p.q, 4 * lower)
+				.slerp(this.bent.identity(), 1 - most / far)
+				.toArray(p.q, 4 * lower);
+		}
+	}
+
+	/**
+	 * Keep one leg out of the other, no deeper than `clip` has them by itself. On the way from one move into the next a
+	 * foot is carried straight through the other leg, and here it goes round. Only a foot that is on its way anyhow
+	 * does: one on the ground stays where it is. A knee may turn out as well. After all that places the feet.
+	 */
+	apart(
+		p: Pose,
+		clip: Pose,
+		footing: Footing,
+		position: THREE.Vector3,
+		heading: number,
+		width: number,
+		dt: number,
+		padded: boolean,
+	) {
+		const { spread } = footing;
+		const { delta, toe } = this;
+		const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
+		this.fold(p, clip);
+		this.read(p);
+		/** How free each foot is to go somewhere else. */
+		const free = this.sides.map((leg, i) => {
+			toe
+				.copy(this.soles[i] as THREE.Vector3)
+				.applyQuaternion(leg.rotation)
+				.add(leg.end);
+			const high = smoothstep(0.045, 0.11, toe.y);
+			toe.set(position.x + width * (cos * toe.x + sin * toe.z), 0, position.z + width * (cos * toe.z - sin * toe.x));
+			const was = spread.was[i] as THREE.Vector3;
+			const pace = dt > 0 && spread.known ? ground(toe, was) / dt : 0;
+			// Any faster and they have been put there.
+			if (!spread.known || pace > 16) {
+				(spread.feet[i] as THREE.Vector3).set(0, 0, 0);
+				spread.knees[i] = 0;
+			}
+			was.copy(toe);
+			return Math.max(high, smoothstep(0.3, 1, pace));
+		}) as [number, number];
+		const cut = !spread.known;
+		spread.known = true;
+		const { allowed } = spread;
+		for (let n = 0; n < allowed.length; n++) allowed[n] = Math.max(0, (allowed[n] as number) - FORGET * dt);
+		for (const i of [0, 1] as const) {
+			(spread.feet[i] as THREE.Vector3).multiplyScalar(Math.exp(-BACK * dt * (free[i] as number)));
+			(spread.knees[i] as number) *= Math.exp(-BACK * dt);
+		}
+		// To the player's own left, over the ground. Somebody on their side has none.
+		const left = this.leftwards.set(1, 0, 0).applyQuaternion(this.body).setY(0);
+		if (left.length() < 0.5) return;
+		left.normalize();
+		const before = this.bones.map((b) => p.q.slice(4 * b, 4 * b + 4));
+		const started = spread.feet.map((v) => v.clone());
+		const place = () => {
+			for (const [k, b] of this.bones.entries()) p.q.set(before[k] as Float32Array, 4 * b);
+			this.read(p);
+			for (const [i, leg] of this.sides.entries()) {
+				const { x, z } = spread.feet[i] as THREE.Vector3;
+				if (x || z) leg.move(p, delta.set((cos * x - sin * z) / width, 0, (sin * x + cos * z) / width));
+				const by = spread.knees[i] as number;
+				if (Math.abs(by) < 1e-4) continue;
+				this.read(p);
+				leg.swivel(p, leg.point(1, delta).addScaledVector(left, by).sub(leg.start), 1);
+			}
+			this.read(p);
+			this.outline();
+		};
+		place();
+		let looked = false;
+		const crossed: boolean[] = [];
+		for (let pass = 0; pass < 6; pass++) {
+			let worst = 0;
+			const feet = [0, 0];
+			const knees = [0, 0];
+			for (let n = 0; n < CROSSINGS.length; n++) {
+				const way = this.way;
+				let { deep, room, s, t } = this.meet(n, padded, way);
+				if (deep <= (allowed[n] as number) + 1e-3) continue;
+				if (!looked) {
+					looked = true;
+					this.read(clip);
+					this.outline();
+					for (let k = 0; k < CROSSINGS.length; k++) {
+						allowed[k] = Math.max(allowed[k] as number, this.meet(k, padded, bentWay).deep);
+						crossed[k] = bentWay.dot(left) < -0.02;
+					}
+					this.read(p);
+					this.outline();
+					({ deep, room, s, t } = this.meet(n, padded, way));
+				}
+				room -= allowed[n] as number;
+				const by = room - way.length();
+				if (by <= 1e-3) continue;
+				worst = Math.max(worst, by);
+				const side = way.dot(left);
+				// Each on its own side, unless the clip crosses them.
+				const to = crossed[n] && side < 0 ? -1 : 1;
+				const far = Math.min(0.08, Math.sqrt(Math.max(0, side * side + room * room - way.lengthSq())) - side * to);
+				for (const [i, u] of [s, t].entries()) {
+					const out = i ? -to : to;
+					const [mine, theirs] = [free[i] as number, free[1 - i] as number];
+					const share = mine / Math.max(mine + theirs, 0.2);
+					const foot = far * share * out * smoothstep(0.1, 0.5, u);
+					const knee = far * (0.5 + 0.5 * (1 - theirs)) * out * (1 - u);
+					if (Math.abs(foot) > Math.abs(feet[i] as number)) feet[i] = foot;
+					if (Math.abs(knee) > Math.abs(knees[i] as number)) knees[i] = knee;
+				}
+			}
+			if (!worst) break;
+			for (const i of [0, 1] as const) {
+				const foot = spread.feet[i] as THREE.Vector3;
+				const by = (feet[i] as number) * width;
+				foot.x += by * (cos * left.x + sin * left.z);
+				foot.z += by * (cos * left.z - sin * left.x);
+				foot.clampLength(0, ASIDE.most);
+				const from = started[i] as THREE.Vector3;
+				if (!cut)
+					foot
+						.sub(from)
+						.clampLength(0, ASIDE.pace * dt)
+						.add(from);
+				spread.knees[i] = clamp((spread.knees[i] as number) + (knees[i] as number), -0.12, 0.12);
+			}
+			place();
+		}
+	}
+	private readonly leftwards = V();
+	private readonly way = V();
 
 	/** The toes stay flat on the grass as the heel comes up, as far as they bend. A stiff boot would go into it. */
 	flex(p: Pose) {
@@ -1570,6 +1808,11 @@ const REACH = [
 	})),
 	...HAND,
 ];
+/** The same with the thumb and the index finger, for a hand beside the player's own body: the knuckle and the tip of each. */
+const TOUCH = [...REACH, ...[0.024, 0.011, 0.018, 0.012].map((r) => ({ u: 2, r }))];
+
+/** How far from the wrist any of those points may be with a glove on, and then some. */
+const SPAN = 0.3;
 
 /** A bat as balls: how far down from the top of the handle, how far to either side, how far towards the face, and how big. */
 const BAT = [
@@ -1918,18 +2161,29 @@ export class Arms {
 		}
 	}
 
-	/** Points of a hand, in its own space: its heel, the knuckles of the middle and the little finger, and their tips. */
+	/**
+	 * Points of a hand, in its own space: its heel, the knuckles of the middle and the little finger, and their tips. Then
+	 * the knuckle and the tip of the index finger, and the same of the thumb.
+	 */
 	private feel(p: Pose, side: number, n: number, out: THREE.Vector3) {
 		const { rest } = this.rig;
 		const [middle, little] = this.outer[side] as [number[], number[]];
-		const line = (n === 2 || n === 4 ? little : middle) as [number, number, number];
+		const [index, , , , thumb] = (this.grips[side] as (typeof this.grips)[number]).digits as [
+			Digit,
+			Digit,
+			Digit,
+			Digit,
+			Digit,
+		];
+		const line = (n > 6 ? thumb : n > 4 ? index : n === 2 || n === 4 ? little : middle) as [number, number, number];
 		out.copy(rest[line[0]] as THREE.Vector3);
 		if (n === 0) out.multiplyScalar(0.4);
-		if (n < 3) return out;
+		if (n < 3 || n === 5) return out;
 		const { q, tip, bent } = this;
 		q.fromArray(p.q, line[0] * 4);
 		for (const b of line.slice(1)) {
 			out.add(tip.copy(rest[b] as THREE.Vector3).applyQuaternion(q));
+			if (n === 7) return out;
 			q.multiply(bent.fromArray(p.q, b * 4));
 		}
 		// The last joint is nearly as long as the one before it.
@@ -1941,17 +2195,66 @@ export class Arms {
 		);
 	}
 
+	/** How deep the arms are in the player's own body, thumbs and all, in metres. */
+	within(p: Pose, solids: readonly Solid[], thick: number) {
+		return this.inside(p, solids, true, thick, TOUCH);
+	}
+
 	/** How deep the arms are in `solids`, in metres. */
-	inside(p: Pose, solids: readonly Solid[], own = false) {
+	inside(p: Pose, solids: readonly Solid[], own = false, thick = 0, points = REACH) {
 		this.read(p);
 		let deep = 0;
-		for (const [k, arm] of this.arms.entries())
-			for (const [n, { u, r }] of REACH.entries()) {
+		for (const [k, arm] of this.arms.entries()) {
+			const near = own ? this.around(arm, solids) : solids;
+			if (!near.length) continue;
+			for (const [n, { u, r }] of points.entries()) {
 				if (own && u < 0.8) continue;
 				this.along(p, arm, k, n);
-				for (const s of solids) deep = Math.max(deep, s.depth(this.v, r, this.other));
+				for (const s of near)
+					deep = Math.max(deep, s.depth(this.v, r + (n >= REACH.length - HAND.length ? thick : 0), this.other));
 			}
+		}
 		return deep;
+	}
+
+	/** How much deeper than `allowed` the arms are in the player's own body at the worst of it, in metres. */
+	over(p: Pose, solids: readonly Solid[], thick: number, allowed: Float32Array, only?: number) {
+		this.read(p);
+		let deep = 0;
+		for (const [k, arm] of this.arms.entries()) {
+			if (only !== undefined && k !== only) continue;
+			for (const s of this.around(arm, solids)) {
+				const i = solids.indexOf(s);
+				for (const [n, { u, r }] of TOUCH.entries()) {
+					if (u < 0.8) continue;
+					this.along(p, arm, k, n);
+					const size = r + (n >= REACH.length - HAND.length ? thick : 0);
+					const may = allowed[this.place(k, n, i, solids.length)] as number;
+					deep = Math.max(deep, s.depth(this.v, size, this.other) - may);
+				}
+			}
+		}
+		return deep;
+	}
+
+	/** Move each hand off to its own side by about as much as it is in the way, and by `free` of that. */
+	outwards(p: Pose, solids: readonly Solid[], free: readonly [number, number], thick: number, allowed: Float32Array) {
+		for (const [k, arm] of this.arms.entries()) {
+			const deep = this.over(p, solids, thick, allowed, k);
+			if (deep < 1e-3) continue;
+			this.delta
+				.subVectors(arm.start, (this.arms[1 - k] as Chain).start)
+				.setLength(Math.min(0.24, 1.7 * deep) * (free[k] as number));
+			arm.move(p, this.delta);
+		}
+	}
+
+	/** Which of `solids` a forearm and its hand may be touching at all. */
+	private around(arm: Chain, solids: readonly Solid[]) {
+		const { v } = this;
+		const r = 0.5 * arm.l2 + SPAN;
+		arm.point(1.5, v);
+		return solids.filter((s) => s.within(v, r));
 	}
 
 	/** Point `n` of `REACH` on one arm, into `v`. */
@@ -1964,13 +2267,22 @@ export class Arms {
 	/**
 	 * Keep both arms out of `solids`, which are other people's bodies or the player's own. Elbows go round where they can,
 	 * and the hands move off by `free` of what they should. Hands that are close together, perhaps with something between
-	 * them, stay so. `thick` is what gloves add. Returns how deep the worst of it was.
+	 * them, stay so. `thick` is what gloves add. `allowed` is how deep each point may be in each solid, as `depths` has
+	 * it. Returns how deep the worst of it was.
 	 */
-	clear(p: Pose, solids: readonly Solid[], free: readonly [number, number], thick = 0, own = false) {
+	clear(
+		p: Pose,
+		solids: readonly Solid[],
+		free: readonly [number, number],
+		thick = 0,
+		own = false,
+		allowed?: Float32Array,
+	) {
 		const { v, delta, other, pushes } = this;
 		let worst = 0;
 		this.read(p);
 		// Whatever the arms could get to at all.
+		const points = allowed ? TOUCH : REACH;
 		const near = solids.filter((s) => this.arms.some((arm) => s.within(arm.start, 0.75)));
 		if (!near.length) return 0;
 		for (let pass = 0; pass < 8; pass++) {
@@ -1980,12 +2292,15 @@ export class Arms {
 				const push = pushes[k] as (typeof pushes)[number];
 				push.elbow.set(0, 0, 0);
 				push.hand.set(0, 0, 0);
-				for (const [n, { u, r }] of REACH.entries()) {
+				const by = own ? this.around(arm, near) : near;
+				if (!by.length) continue;
+				for (const [n, { u, r }] of points.entries()) {
 					// The upper arm hangs from the trunk.
 					if (own && u < 0.8) continue;
 					this.along(p, arm, k, n);
-					for (const s of near) {
-						const deep = s.depth(v, r + (n >= REACH.length - HAND.length ? thick : 0), other) - 0.004;
+					for (const s of by) {
+						let deep = s.depth(v, r + (n >= REACH.length - HAND.length ? thick : 0), other) - 0.004;
+						if (deep > 0 && allowed) deep -= allowed[this.place(k, n, solids.indexOf(s), solids.length)] as number;
 						if (deep <= 0) continue;
 						deepest = Math.max(deepest, deep);
 						// Whichever joint is nearer has the more of it to do.
@@ -2012,6 +2327,28 @@ export class Arms {
 			}
 		}
 		return worst;
+	}
+
+	private place(side: number, n: number, solid: number, solids: number) {
+		return (side * TOUCH.length + n) * solids + solid;
+	}
+	/** How many numbers `depths` writes. */
+	static room(solids: readonly Solid[]) {
+		return 2 * TOUCH.length * solids.length;
+	}
+	/** How deep each point of the arms is in each of `solids`, and `more`, into `out` where that is more than it says already. */
+	depths(p: Pose, solids: readonly Solid[], thick: number, out: Float32Array, more = 0) {
+		this.read(p);
+		for (const [k, arm] of this.arms.entries())
+			for (const [n, { u, r }] of TOUCH.entries()) {
+				if (u < 0.8) continue;
+				this.along(p, arm, k, n);
+				const size = r + (n >= REACH.length - HAND.length ? thick : 0);
+				for (const [i, s] of solids.entries()) {
+					const at = this.place(k, n, i, solids.length);
+					out[at] = Math.max(out[at] as number, more + s.depth(this.v, size, this.other));
+				}
+			}
 	}
 
 	private readonly pads = Shape.pads();
