@@ -13,7 +13,6 @@ import { damp, lerp, smoothstep } from "../core/math.ts";
 import { VENUES, type VenueId } from "../data/venues.ts";
 import { Ambient } from "./ambient.ts";
 import { texturesOf } from "./assets.ts";
-import { Cloud } from "./cloud.ts";
 import { discard } from "./discard.ts";
 import { Dissolve } from "./dissolve.ts";
 import { Focus } from "./focus.ts";
@@ -25,6 +24,7 @@ import { sky } from "./sky.ts";
 import type { Stadium } from "./stadium.ts";
 import { StandSun } from "./standSun.ts";
 import { TemporalScenePass } from "./temporal.ts";
+import { Wire } from "./wire.ts";
 
 /**
  * How dark each floodlight's shadow is at night, and how wide its soft edge. A ring of lamps under the
@@ -99,9 +99,7 @@ export class World {
 	private readonly composer: Pipeline;
 	private readonly picture: TemporalScenePass;
 	private readonly mixer = new Dissolve();
-	private readonly cloud = new Cloud(this.camera);
-	/** What smooths the outlines, and draws on to the canvas whenever the cloud does not. */
-	private readonly finish: EffectPass;
+	private wire?: Wire;
 	/** Contact shade fades out where it would be only a few pixels wide, as it flickers there. */
 	private readonly shade = new THREE.Fog(0, 1, 2);
 	private readonly dof?: { effect: Focus; pass: EffectPass };
@@ -188,15 +186,12 @@ export class World {
 			);
 		effects.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }), new BroadcastEffect(this.night));
 		this.composer.add(new EffectPass(this.camera, ...effects));
-		this.finish = new EffectPass(
-			this.camera,
-			new SMAAEffect({ preset: quality.name === "low" ? SMAAPreset.LOW : SMAAPreset.HIGH }),
+		this.composer.add(
+			new EffectPass(
+				this.camera,
+				new SMAAEffect({ preset: quality.name === "low" ? SMAAPreset.LOW : SMAAPreset.HIGH }),
+			),
 		);
-		this.composer.add(this.finish);
-		this.composer.add(this.cloud);
-		// Only one of the two is ever on.
-		this.finish.renderToScreen = true;
-		this.cloud.enabled = false;
 		this.resize();
 		addEventListener("resize", this.outgrow);
 	}
@@ -210,8 +205,14 @@ export class World {
 		this.outgrown = false;
 		const w = this.host.clientWidth || innerWidth;
 		const h = this.host.clientHeight || innerHeight;
-		this.renderer.setPixelRatio(this.resolution.scale);
-		this.composer.setSize(w, h);
+		if (this.wire) {
+			// Lines are one pixel wide, and cost so little that there is no need for fewer pixels to keep up.
+			this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+			this.renderer.setSize(w, h);
+		} else {
+			this.renderer.setPixelRatio(this.resolution.scale);
+			this.composer.setSize(w, h);
+		}
 		this.camera.aspect = w / h;
 		this.camera.updateProjectionMatrix();
 	}
@@ -424,12 +425,20 @@ export class World {
 		for (const { light } of lights) light.intensity *= this.floodlit / ground;
 	}
 
-	/** Draw the ground as a cloud of points, for behind the main menu. `waves` sends rings of heat out across it. */
-	points(on: boolean, waves = true) {
-		if (on && !this.cloud.enabled) this.cloud.restart();
-		this.cloud.enabled = on;
-		this.finish.enabled = !on;
-		this.cloud.waves = waves;
+	/** Draw only the outlines of what stands still in `still`, and of the players, for behind the main menu. */
+	wires(still?: THREE.Object3D[], waves = true) {
+		if (!still) {
+			if (!this.wire) return;
+			this.wire.dispose();
+			this.wire = undefined;
+			this.outgrown = true;
+			return;
+		}
+		if (!this.wire) {
+			this.wire = new Wire(this.scene, still, this.venue !== "gully");
+			this.outgrown = true;
+		}
+		this.wire.waves = waves;
 	}
 
 	/** Get everything in the scene ready to draw, hidden or not, and the effects that come and go. */
@@ -445,12 +454,6 @@ export class World {
 		this.setDof(new THREE.Vector3());
 		this.drawEverything();
 		this.setDof();
-		// The menu's points as well, and the way back from them.
-		const points = this.cloud.enabled;
-		for (const on of [!points, points]) {
-			this.points(on, this.cloud.waves);
-			this.composer.render(0);
-		}
 		this.mixer.hold(renderer, 1);
 		this.mixer.draw(renderer, 0);
 		this.mixer.drop();
@@ -494,6 +497,12 @@ export class World {
 	}
 
 	render(dt: number) {
+		if (this.wire) {
+			if (this.outgrown) this.resize();
+			this.wire.render(this.renderer, this.camera, dt);
+			this.mixer.draw(this.renderer, dt);
+			return;
+		}
 		const max = Math.min(devicePixelRatio, this.quality.maxDpr);
 		if (!this.held) {
 			if (this.resolution.step(dt, this.targetFps, max)) this.outgrown = true;
@@ -561,6 +570,7 @@ export class World {
 		this.reflection?.dispose();
 		this.standSun?.dispose();
 		this.mixer.dispose();
+		this.wire?.dispose();
 		this.composer.dispose();
 		this.scene.traverse((o) => {
 			// Shadow maps.

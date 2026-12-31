@@ -1903,9 +1903,10 @@ kbd {
 .title.main {
 	--hot: linear-gradient(90deg, #2a8a62, var(--gold) 55%, var(--red));
 	--rule: #f4f1e633;
-	/* The ground is behind this, in points. See src/render/cloud.ts. */
+	/* The ground is behind this, in lines. See src/render/wire.ts. */
 	background:
-		linear-gradient(0deg, #07130df2 0, #07130dc0 42%, #07130d00 68%), linear-gradient(90deg, #07130dcc 0, #07130d00 36%);
+		linear-gradient(0deg, #07130df2 0, #07130dd6 48%, #07130dae 64%, #07130d66 100%),
+		linear-gradient(90deg, #07130dcc 0, #07130d00 36%);
 }
 .main .in {
 	position: relative;
@@ -1977,13 +1978,13 @@ kbd {
 	opacity: 1;
 	filter: none;
 }
-/* All of them play through their steps as the menu opens, one after another, and the one that is lit goes on playing. */
+/* All of them play through their steps as the menu opens, one after another, and then only the one that is lit. */
 @media (prefers-reduced-motion: no-preference) {
 	:root:not(.calm) .opening .tile:not(:focus) .art svg > * {
 		animation: strobe 0.25s calc(var(--n, 0) * 130ms + var(--i, 0) * 14ms) backwards;
 	}
 	:root:not(.calm) .modes .tile:focus .art svg > * {
-		animation: strobes 4.2s calc(var(--i, 0) * 22ms) infinite backwards;
+		animation: strobe 0.35s calc(var(--i, 0) * 20ms) backwards;
 	}
 }
 .modes > .tile:nth-child(2) {
@@ -2004,17 +2005,6 @@ kbd {
 @keyframes strobe {
 	from {
 		opacity: 0;
-	}
-}
-@keyframes strobes {
-	from,
-	94%,
-	to {
-		opacity: 0;
-	}
-	5%,
-	86% {
-		opacity: var(--o, 1);
 	}
 }
 .modes .tile span {

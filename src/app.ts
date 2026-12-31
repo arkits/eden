@@ -214,7 +214,7 @@ class App {
 			void keepOffline(this.phone);
 			const start = await chosen;
 			this.atTitle = false;
-			this.stage?.world.points(false);
+			this.stage?.world.wires();
 			this.audio.unlock();
 			back = undefined;
 			if (start.mode === "scenario") back = await this.playScenario(start.id);
@@ -414,10 +414,11 @@ class App {
 		};
 	}
 
-	/** The ground behind the main menu, in points. */
+	/** The ground behind the main menu, drawn in lines. */
 	private backdrop() {
 		const still = !this.settings.flashes || matchMedia("(prefers-reduced-motion: reduce)").matches;
-		this.stage?.world.points(true, !still);
+		const { stage } = this;
+		stage?.world.wires([stage.stadium.group, stage.field.group], !still);
 	}
 
 	private idleCamera() {
