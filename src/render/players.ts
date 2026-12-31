@@ -2027,6 +2027,8 @@ export class Actor {
 				this.kit.legs.ground(pose);
 			}
 		}
+		const up = !SPRAWLED.test(this.clip) && this.clip !== "bat_slide";
+		this.kit.legs.unstick(pose, this.feet, this.group.position, this.heading, this.width, dt, up);
 		this.kit.legs.flex(pose);
 		this.embody(dt, breath);
 		this.express(dt);

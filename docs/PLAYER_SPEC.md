@@ -144,9 +144,14 @@ keeper, and the feet also to umpires, and to batters in all they do but the dive
   - When a bowler goes into anything else while still running through, as in an appeal, `Actor.strideOf` finds the stride their
     legs are in, and the run goes on beneath it from there. They lose the pace over two or three strides.
   - A non-striker who has backed up keeps that start, and the simulation catches up with them down the pitch.
+- **Scraping** (`Legs.unstick`). The last guard, whatever has placed the feet. It follows points all round both soles over the
+  turf. A boot may turn on the ball or rock on the heel, as one point then stays still. When every point that is down moves, for
+  more than 4 to 8 cm in all, the foot is lifted `HOVER` clear until it stops. A landing that skids less than that is left alone, and
+  so are drawn steps that are where the clip has them. It is off for dives, rolls and slides, `bat_slide` among them. The
+  tests in `tests/animation.test.ts` follow the same points and allow 8 cm.
 - **Toes** (`Legs.flex`). Last of all, the toes of any boot that would go into the grass bend up to lie flat on it. The clips
   leave them nearly stiff. Where they can't bend far enough, a drawn step comes up on the toe. To check feet for slides, measure
-  round the front of the sole as well: the ball of the foot can be 5 cm up while the toe still scrapes.
+  round the whole sole: the ball of the foot can be 5 cm up while the toe or the heel still scrapes.
 - **Turning** (`Actor.face`, `faceBy`, `attend`). Nothing in the game sets `heading` a fixed step at a time, which looks
   like a turntable. `face` sets off and stops gently, `faceBy` has them round by a given moment, and `attend` is for a player
   who stands watching something: the head goes first, the body follows only when the neck can't cover it, and a big turn

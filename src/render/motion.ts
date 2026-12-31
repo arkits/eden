@@ -770,6 +770,10 @@ class Foot {
 	swing = 0;
 	/** Radians the heel is up beyond where the clip has it. */
 	up = 0;
+	/** How far `Legs.unstick` has it off the grass, and where the sole was before that. */
+	lift = 0;
+	scraped = 0;
+	readonly sole: THREE.Vector3[] = [];
 	/** Where the clip has the foot this frame, and where it ends up. */
 	readonly clip = V();
 	way = 0;
@@ -815,8 +819,9 @@ export class Footing {
 	sink = SINK;
 	/** The pose may have changed at once: where it did, the feet go with it. */
 	cut = false;
-	/** `Legs.follow` has been placing them. */
+	/** `Legs.follow` has been placing them, and for how many seconds. */
 	follows = false;
+	along = 0;
 	/** A foot that leaves the ground gathers speed first, for somebody whose run has just been taken over. */
 	gentle = false;
 	/** Leave off following. What is left over there is measured from the clip, and here from a pose that has it in already. */
@@ -870,6 +875,20 @@ const TOES = [
 	[-0.03, -0.003, 0.079],
 	[0.003, -0.003, 0.071],
 ] as const;
+/** The rest of it, round the heel and just behind the ball of the foot, in metres from the ankle. */
+const HEEL = [
+	[0.041, -0.096, -0.055],
+	[-0.001, -0.094, -0.077],
+	[-0.039, -0.096, -0.055],
+	[-0.022, -0.107, -0.044],
+	[-0.033, -0.107, 0.114],
+	[0.047, -0.107, 0.114],
+	[0.06, -0.096, 0.114],
+] as const;
+/** How far off the grass a boot is held that would scrape over it. */
+const HOVER = 0.03;
+/** How far it may be on its way over it before that starts, and by when it is done, in metres. */
+const SKID = [0.04, 0.08] as const;
 /** How far the toes bend up, in radians. */
 const FLEX = 0.95;
 const ground = (a: THREE.Vector3, b: THREE.Vector3) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -897,7 +916,7 @@ export class Legs {
 	private readonly toe = V();
 	private readonly soles: THREE.Vector3[];
 	/** The joint of the toes on either foot: which bone it is, where it is from the ankle, and the sole ahead of it. */
-	private readonly toes: { bone: number; at: THREE.Vector3; rim: THREE.Vector3[] }[];
+	private readonly toes: { bone: number; at: THREE.Vector3; rim: THREE.Vector3[]; heel: THREE.Vector3[] }[];
 	private readonly body = R();
 	private readonly facing = R();
 	private readonly delta = V();
@@ -909,11 +928,8 @@ export class Legs {
 		this.rig = rig;
 		this.toes = ["L", "R"].map((s, i) => {
 			const bone = rig.names.indexOf(`toe_${s}`);
-			return {
-				bone,
-				at: rig.rest[bone] as THREE.Vector3,
-				rim: TOES.map(([x, y, z]) => new THREE.Vector3(i ? -x : x, y, z)),
-			};
+			const sided = ([x, y, z]: readonly [number, number, number]) => new THREE.Vector3(i ? -x : x, y, z);
+			return { bone, at: rig.rest[bone] as THREE.Vector3, rim: TOES.map(sided), heel: HEEL.map(sided) };
 		});
 		this.sides = ["L", "R"].map((s) => new Chain(rig, s, ["thigh", "shin", "foot"]));
 		this.bones = ["L", "R"].flatMap((s) => ["thigh", "shin", "foot"].map((n) => rig.names.indexOf(`${n}_${s}`)));
@@ -939,6 +955,52 @@ export class Legs {
 		let low = 0;
 		for (const r of rim) low = Math.max(low, -joint - point.copy(r).applyQuaternion(bent).y);
 		return low;
+	}
+
+	/**
+	 * Whatever has placed them, no boot scrapes over the grass. Where all of it that is down there moves, the foot is on
+	 * its way and is lifted clear until it stops. One point standing still is enough for a boot that turns or rolls.
+	 */
+	unstick(p: Pose, footing: Footing, position: THREE.Vector3, heading: number, width: number, dt: number, on: boolean) {
+		this.read(p);
+		const { bent, point, delta } = this;
+		const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
+		for (const [i, leg] of this.sides.entries()) {
+			const { bone, at, rim, heel } = this.toes[i] as (typeof this.toes)[number];
+			const foot = footing.feet[i] as Foot;
+			bent.fromArray(p.q, bone * 4).premultiply(leg.rotation);
+			let [low, slip, lowest] = [Infinity, Infinity, Infinity];
+			for (let k = 0; k < heel.length + rim.length; k++) {
+				if (k < heel.length) point.copy(heel[k] as THREE.Vector3).applyQuaternion(leg.rotation);
+				else {
+					point.copy(rim[k - heel.length] as THREE.Vector3).applyQuaternion(bent);
+					point.add(delta.copy(at).applyQuaternion(leg.rotation));
+				}
+				const { x, y, z } = point.add(leg.end);
+				point.set(position.x + width * (cos * x + sin * z), y, position.z + width * (cos * z - sin * x));
+				foot.sole[k] ??= point.clone();
+				const was = foot.sole[k] as THREE.Vector3;
+				const pace = dt > 0 ? ground(point, was) / dt : 0;
+				was.copy(point);
+				if (y < 0.015) slip = Math.min(slip, pace);
+				if (y < low) [low, lowest] = [y, pace];
+			}
+			if (slip === Infinity) slip = lowest;
+			// Any faster and they have been put there.
+			let moves = on && slip < 16 ? smoothstep(0.3, 0.9, slip) : 0;
+			// Drawn steps are carried clear already, and land as they should. It is only on the way over to them that it scrapes.
+			if (footing.follows)
+				moves *= Math.max(
+					smoothstep(0.01, 0.04, Math.hypot(foot.off.x, foot.off.z)),
+					1 - smoothstep(0.35, 0.5, footing.along),
+				);
+			// A foot that is put down skims the grass for a moment first, and that is left as it is.
+			foot.scraped = moves && low < 0.015 ? foot.scraped + slip * dt : 0;
+			const sure = moves * smoothstep(SKID[0], SKID[1], foot.scraped + 0.02 * slip);
+			const want = sure * Math.max(0, HOVER - low);
+			foot.lift += (want - foot.lift) * (1 - Math.exp(-(want > foot.lift ? 60 : 16) * dt));
+			if (foot.lift > 1e-4) leg.move(p, delta.set(0, foot.lift, 0));
+		}
 	}
 
 	/** The toes stay flat on the grass as the heel comes up, as far as they bend. A stiff boot would go into it. */
@@ -1320,6 +1382,7 @@ export class Legs {
 			leg.rotation.copy(foot.rotation).premultiply(this.body.copy(facing).invert());
 			leg.place(p, foot.to);
 		}
+		footing.along = footing.follows ? footing.along + dt : 0;
 		footing.follows = footing.known = true;
 	}
 

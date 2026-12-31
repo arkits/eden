@@ -4420,12 +4420,45 @@ it("leans into a stare without turning away from the striker", () => {
 	}
 });
 
+/** Round the front of the sole, in metres from the joint of the toes: outwards, up and ahead. */
+const RIM = [
+	[0.042, -0.017, 0.024],
+	[0, -0.028, 0.056],
+	[-0.039, -0.028, 0.056],
+	[-0.066, -0.013, 0.046],
+	[-0.055, -0.003, 0.071],
+	[-0.03, -0.003, 0.079],
+	[0.003, -0.003, 0.071],
+] as const;
+/** The same from the ankle, round the heel and just behind the ball of the foot. */
+const HEEL = [
+	[0.041, -0.096, -0.055],
+	[-0.001, -0.094, -0.077],
+	[-0.039, -0.096, -0.055],
+	[-0.022, -0.107, -0.044],
+	[-0.033, -0.107, 0.114],
+	[0.047, -0.107, 0.114],
+] as const;
+/** The sole of a boot, all round, in the world. */
+const sole = (a: Actor, s: string) =>
+	(
+		[
+			["toe", RIM],
+			["foot", HEEL],
+		] as const
+	).flatMap(([bone, points]) => {
+		const from = a.bones[names.indexOf(`${bone}_${s}`)];
+		return points.map(([x, y, z]) => from.localToWorld(new THREE.Vector3(s === "L" ? x : -x, y, z)));
+	});
+
 /**
  * How far any foot of these players slides along the grass without a break, in metres, and in which clip. A foot rolls
- * over the toe and off the heel, so it slides only if both ends do.
+ * over the toe and off the heel, so it slides only if both ends do. A boot that is off the ball of the foot can still
+ * scrape along on some part of the sole. It does if all of it that is down there moves.
  */
 function slides(worst: Record<string, number>) {
 	const was = new Map<string, THREE.Vector3>();
+	const soles = new Map<string, THREE.Vector3[]>();
 	const run = new Map<string, number>();
 	return (id: string, a: Actor, dt: number) => {
 		a.group.updateMatrixWorld(true);
@@ -4438,50 +4471,23 @@ function slides(worst: Record<string, number>) {
 				else slip = Math.min(slip, Math.hypot(at.x - old.x, at.z - old.z));
 				was.set(id + n, at);
 			}
-			const far =
-				slip > 0.5 * dt && !DOWN.test(a.clip) && !/roll|prone/.test(a.clip) ? (run.get(id + s) ?? 0) + slip : 0;
-			run.set(id + s, far);
-			worst[a.clip] = Math.max(worst[a.clip] ?? 0, far);
+			const now = sole(a, s);
+			const old = soles.get(id + s);
+			soles.set(id + s, now);
+			const down = now.flatMap((at, i) =>
+				old && Math.max(at.y, old[i].y) < 0.012 ? [Math.hypot(at.x - old[i].x, at.z - old[i].z)] : [],
+			);
+			const lying = DOWN.test(a.clip) || /roll|prone/.test(a.clip);
+			for (const [how, moved] of [
+				["", slip],
+				[" scraping", down.length ? Math.min(...down) : 0],
+			] as const) {
+				const far = moved > 0.5 * dt && !lying ? (run.get(id + s + how) ?? 0) + moved : 0;
+				run.set(id + s + how, far);
+				worst[a.clip] = Math.max(worst[a.clip] ?? 0, far);
+			}
 		}
 	};
-}
-
-/** Round the front of the sole, in metres from the joint of the toes: outwards, up and ahead. */
-const RIM = [
-	[0.042, -0.017, 0.024],
-	[0, -0.028, 0.056],
-	[-0.039, -0.028, 0.056],
-	[-0.066, -0.013, 0.046],
-	[-0.055, -0.003, 0.071],
-	[-0.03, -0.003, 0.079],
-	[0.003, -0.003, 0.071],
-] as const;
-
-/** How far the toe of a boot scrapes over the grass without a break, and how deep it goes into it, in metres. */
-function scrapes() {
-	const was = new Map<string, THREE.Vector3>();
-	const run = new Map<string, number>();
-	const worst = { far: 0, deep: 0 };
-	return Object.assign(worst, {
-		see(a: Actor, dt: number) {
-			a.group.updateMatrixWorld(true);
-			for (const s of ["L", "R"]) {
-				const toes = a.bones[names.indexOf(`toe_${s}`)];
-				let slip = Infinity;
-				for (const [i, [x, y, z]] of RIM.entries()) {
-					const at = toes.localToWorld(new THREE.Vector3(s === "L" ? x : -x, y, z));
-					const old = was.get(s + i);
-					worst.deep = Math.max(worst.deep, -at.y);
-					// One point of it standing still is enough for a boot that turns or rolls over there.
-					if (old && Math.max(at.y, old.y) < 0.012) slip = Math.min(slip, Math.hypot(at.x - old.x, at.z - old.z));
-					was.set(s + i, at);
-				}
-				const far = slip < Infinity && slip > 0.5 * dt ? (run.get(s) ?? 0) + slip : 0;
-				run.set(s, far);
-				worst.far = Math.max(worst.far, far);
-			}
-		},
-	});
 }
 
 it("carries every bowler through the run-up and action without a foot sliding or a knee jerking", {
@@ -4507,24 +4513,22 @@ it("carries every bowler through the run-up and action without a foot sliding or
 		a.play(own, { fade: 0.12, speed: r.rate, lean: r.lean, delivery, next: "bowl_follow_idle" });
 		const worst: Record<string, number> = {};
 		const see = slides(worst);
-		const boots = scrapes();
+		let deep = 0;
 		const was = shins.map((k) => a.bones[k].quaternion.clone());
 		let pace = [0, 0];
 		for (let i = 0; i < 230; i++) {
 			a.update(1 / 60);
 			see(p.id, a, 1 / 60);
-			boots.see(a, 1 / 60);
+			for (const s of ["L", "R"]) deep = Math.max(deep, ...sole(a, s).map(({ y }) => -y));
 			const now = shins.map((k, s) => a.bones[k].quaternion.angleTo(was[s]) * 60);
 			const jerk = Math.max(...now.map((v, s) => Math.abs(v - pace[s])));
 			if (i > 1 && jerk > 32) found.push(`${p.id} ${own} knee ${jerk.toFixed(0)} rad/s at ${a.time.toFixed(2)}`);
 			for (const [s, k] of shins.entries()) was[s].copy(a.bones[k].quaternion);
 			pace = now;
 		}
+		// The back foot hangs down behind as the front leg braces. All of the boot comes through over the grass.
 		for (const [clip, d] of Object.entries(worst)) if (d > 0.08) found.push(`${p.id} ${clip} slides ${d.toFixed(2)}`);
-		// The back foot hangs down behind as the front leg braces. All of the boot comes through over the grass, but for the
-		// two frames in which it leaves it.
-		if (boots.far > 0.12) found.push(`${p.id} ${own} scrapes ${boots.far.toFixed(2)}`);
-		if (boots.deep > 0.04) found.push(`${p.id} ${own} sinks in ${boots.deep.toFixed(3)}`);
+		if (deep > 0.04) found.push(`${p.id} ${own} sinks in ${deep.toFixed(3)}`);
 	}
 	expect(found).toEqual([]);
 });
@@ -4694,7 +4698,7 @@ it("never slides a fielder along on still legs, whatever is hit and whoever goes
 		);
 	}
 	expect(worst.catch_high).toBeDefined();
-	expect(Object.entries(worst).filter(([, d]) => d > 0.2)).toEqual([]);
+	expect(Object.entries(worst).filter(([, d]) => d > 0.08)).toEqual([]);
 });
 
 it("keeps the legs running under a catch taken at full speed, and brings them to a stop in steps", () => {
@@ -4987,7 +4991,7 @@ it("keeps legs and boots out of each other as people step into a hug or a lift",
 		}
 	expect(seconds).toEqual({});
 	expect(Math.max(...Object.values(worst))).toBeLessThan(0.02);
-	expect(Object.entries(slid).filter(([, d]) => d > 0.2)).toEqual([]);
+	expect(Object.entries(slid).filter(([, d]) => d > 0.08)).toEqual([]);
 });
 
 it("keeps legs and boots out of each other in a ring, and as the last two close it", () => {
@@ -5013,7 +5017,7 @@ it("keeps legs and boots out of each other in a ring, and as the last two close 
 		expect(side.every((a) => a.clip === "huddle")).toBe(true);
 	}
 	expect(seconds).toBe(0);
-	expect(Object.entries(slid).filter(([, d]) => d > 0.2)).toEqual([]);
+	expect(Object.entries(slid).filter(([, d]) => d > 0.08)).toEqual([]);
 });
 
 it("lets a whole side celebrate a wicket without walking through each other", { timeout: 120_000 }, () => {
