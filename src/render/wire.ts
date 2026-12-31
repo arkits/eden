@@ -377,7 +377,7 @@ export class Wire {
 		const was = renderer.getClearColor(new THREE.Color());
 		const alpha = renderer.getClearAlpha();
 		renderer.setRenderTarget(this.target);
-		renderer.setClearColor(new THREE.Color().setRGB(0.0273, 0.0745, 0.051, THREE.LinearSRGBColorSpace), 1);
+		renderer.setClearColor(new THREE.Color(...this.given.uInk.value.toArray()), 1);
 		renderer.clear();
 		renderer.autoClear = false;
 		renderer.render(this.scene, eye);

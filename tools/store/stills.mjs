@@ -1,12 +1,17 @@
 // Poses the game's own players and takes high resolution pictures for the store art.
-// node tools/store/stills.mjs <dev server url> <out dir> [scene ...] [--draft]
+// node tools/store/stills.mjs <dev server url> <out dir> [scene ...] [--draft] [--lines]
+//
+// --lines draws only the outlines, for public/menu/lines. The menus lay those over the photograph with the
+// same camera, so make both again if a camera changes.
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 import { GPU } from "../gpu.mjs";
+import { saveClear } from "./clear.mjs";
 
 const args = process.argv.slice(2);
 const draft = args.includes("--draft");
-const [url, out, ...only] = args.filter((a) => a !== "--draft");
+const lines = args.includes("--lines");
+const [url, out, ...only] = args.filter((a) => !a.startsWith("--"));
 mkdirSync(`${out}/menu`, { recursive: true });
 
 /**
@@ -139,7 +144,8 @@ for (const [name, s] of Object.entries(SCENES)) {
 	if (only.length && !only.includes(name)) continue;
 	const page = await browser.newPage({
 		viewport: { width: s.size?.[0] ?? 1920, height: s.size?.[1] ?? 1080 },
-		deviceScaleFactor: draft ? 0.5 : 2,
+		// Lines are always one pixel wide, so they are drawn at the size they are shown.
+		deviceScaleFactor: lines ? 1.15 : draft ? 0.5 : 2,
 	});
 	page.on("pageerror", (e) => console.log(e.message));
 	const q = draft ? "high" : "ultra";
@@ -191,20 +197,30 @@ for (const [name, s] of Object.entries(SCENES)) {
 					if (grain) grain.value = 0;
 				}
 			let n = 0;
+			if (s.lines) {
+				stage.world.wires([stage.stadium.group, stage.field.group], false);
+				const { given, pen, floor } = stage.world.wire;
+				given.uInk.value.setScalar(0);
+				given.uColour.value.set(0.36, 0.85, 0.62);
+				pen.uniforms.uStrength.value = 0.62;
+				floor.uniforms.uStrength.value = 0.3;
+			}
 			// Let the crowd get going and the effects settle.
 			const run = () => {
 				stage.stadium.update(0.05, 1);
 				stage.render(0, 0.03);
 				if (stage.world.dof) stage.world.dof.effect.bokehScale = s.bokeh;
-				if (++n < 70) requestAnimationFrame(run);
+				const { wire } = stage.world;
+				if (++n < 70 || wire?.todo.length || wire?.work || wire?.drawing.size) requestAnimationFrame(run);
 				else window.posed = true;
 			};
 			run();
 		},
-		{ ...s, bokeh: (s.bokeh ?? 5) * (draft ? 0.4 : 1) },
+		{ ...s, lines, bokeh: (s.bokeh ?? 5) * (draft ? 0.4 : 1) },
 	);
 	await page.waitForFunction(() => window.posed, null, { timeout: 180_000 });
-	await page.screenshot({ path: `${out}/${name}.png` });
+	if (lines) await saveClear(page, await page.screenshot(), `${out}/${name}.webp`);
+	else await page.screenshot({ path: `${out}/${name}.png` });
 	console.log(name);
 	await page.close();
 }
