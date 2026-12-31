@@ -63,8 +63,9 @@ points at the batter. For fielding, +Z is the direction faced.
 
 Clips (exact names):
 
-- Batting: `bat_stance` (loop, bat taps, breathing, head at the bowler), `bat_trigger` (backlift and
-  trigger step, ends in the pose every shot starts from), `drive_straight`, `drive_cover`, `drive_on`,
+- Batting: `bat_stance` (loop, breathing, head at the bowler; the game taps the bat on the turf over it,
+  see `tapping.ts`), `bat_trigger` (backlift and trigger step, ends in the pose every shot starts from),
+  `drive_straight`, `drive_cover`, `drive_on`,
   `cut`, `pull`, `hook`, `sweep`, `flick`, `loft_straight`, `loft_cover`, `slog_mid` (big slog over
   mid-wicket), `scoop` (on one knee, over the keeper), `ramp` (upright, over the slips), `reverse_sweep`,
   `switch_hit` (jumps round first), `defend_front`, `defend_back`, `late_cut`, `leave`, `bat_run` (loop, sprint carrying bat),

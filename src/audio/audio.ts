@@ -130,6 +130,14 @@ export function gloveShape(kmh: number) {
 	return { gain: 0.1 + 0.2 * k, slap: 900 + 700 * k, thump: 150 - 35 * k, seconds: 0.09 - 0.03 * k };
 }
 /**
+ * The toe of the bat on the turf as the batter waits, by how hard it comes down from 0 to 1. A stumps microphone hears a
+ * dull knock, most of it at 150-300 Hz and gone in 40 ms, with a faint click on top.
+ */
+export function tapShape(hard: number) {
+	const h = clamp(hard, 0, 1);
+	return { knock: 235, seconds: 0.11, gain: 0.08 + 0.2 * h, turf: 0.2 + 0.3 * h, click: 0.2 + 0.5 * h };
+}
+/**
  * What the bowler lets out at release. `kmh` is their usual pace and not that of this ball, or a slower one could be
  * heard coming. Spinners only breathe.
  */
@@ -306,6 +314,17 @@ export class AudioDesk {
 		const file = `sfx/${s.sample}_${this.take(s.sample, SFX[s.sample])}.mp3`;
 		void this.start(file, "sfx", s.gain * gain, { rate, through: filter });
 		this.knock(s.ring.frequency * (0.96 + Math.random() * 0.08), s.ring.seconds, s.ring.gain * gain);
+	}
+	/** The batter knocks the bat on the turf, waiting for the ball. */
+	batTap(hard: number) {
+		if (!this.ctx) return;
+		const s = tapShape(hard);
+		// No two land quite alike.
+		const vary = 0.93 + Math.random() * 0.14;
+		this.knock(s.knock * vary, s.seconds, s.gain);
+		this.knock(s.knock * 1.9 * vary, s.seconds * 0.7, s.gain * 0.75);
+		this.puff(this.filter("lowpass", 620 * vary), s.seconds, s.turf);
+		this.puff(this.filter("bandpass", 2100 * vary, 0.8), 0.03, s.click);
 	}
 	/** The stumps microphone picks up a clean take, `kmh` fast. */
 	glovePop(kmh: number) {

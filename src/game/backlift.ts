@@ -23,7 +23,7 @@ export class Backlift {
 	step(left: number, dt: number) {
 		const { actor } = this;
 		const { pickup, trigger, pump, beat } = this.style;
-		if (left > pickup) return;
+		if (left > pickup) return actor.awaits(left - pickup);
 		if (actor.clip === "bat_stance") actor.play(LIFT, { fade: 0.2 });
 		if (actor.clip !== LIFT) return;
 		const up = smoothstep(pickup, pickup - 0.5, left);

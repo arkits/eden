@@ -1067,6 +1067,7 @@ export class Director {
 		batActor.setSweat(clamp(strikerBalls / 45 + matchProg * 0.18, 0, 1));
 		batActor.place(-0.2 * side, STANCE_Z, Math.PI);
 		batActor.play("bat_stance", { fade: 0 });
+		batActor.onTap = preview ? undefined : (hard) => this.audio.batTap(hard);
 		const ns = stage.batter(nonStriker.id);
 		const nsBalls = i.batters.find((b) => b.player.id === nonStriker.id)?.balls ?? 0;
 		ns.setSweat(clamp(nsBalls / 45 + matchProg * 0.18, 0, 1));

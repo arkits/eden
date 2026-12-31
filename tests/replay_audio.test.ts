@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AudioDesk, batShape, crowdShape, gloveShape, gruntShape, matchTension } from "../src/audio/audio.ts";
+import { AudioDesk, batShape, crowdShape, gloveShape, gruntShape, matchTension, tapShape } from "../src/audio/audio.ts";
 import { VENUES, type VenueId } from "../src/data/venues.ts";
 import { CameraRig } from "../src/game/camera.ts";
 import {
@@ -495,6 +495,13 @@ describe("sound shaping", () => {
 				expect(s?.gain).toBeLessThanOrEqual(1);
 				expect(s?.ring.gain).toBeLessThan(0.3);
 			}
+	});
+	it("makes a tap of the bat on the turf a short, dull knock, louder the harder it lands", () => {
+		const [soft, hard] = [tapShape(0.4), tapShape(1)];
+		expect(hard.gain).toBeGreaterThan(soft.gain);
+		expect(hard.knock).toBeGreaterThan(150);
+		expect(hard.knock).toBeLessThan(300);
+		expect(hard.seconds).toBeLessThan(0.15);
 	});
 	it("takes a fast ball louder and shorter in the gloves", () => {
 		expect(gloveShape(145).gain).toBeGreaterThan(gloveShape(85).gain);

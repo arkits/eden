@@ -59,6 +59,7 @@ import type { Quality } from "./quality.ts";
 import { type BatImpactOptions, type DiveImpactOptions, ReactionController } from "./reaction.ts";
 import { cloth, eye, type FoldBones, hair, lineBed, SHADOW_ONLY, skin, teamTint } from "./shading.ts";
 import { Shape, Solid } from "./solids.ts";
+import { Tapping } from "./tapping.ts";
 import { canvas, canvasTexture } from "./textures.ts";
 
 export { type BlendWeights, type ClipInfo, contactAt, rootAt };
@@ -142,6 +143,8 @@ const LOOSE = /^(ready|idle|keep_crouch|ump_idle|turn_|run_stop|walk$|jog$|sprin
 const AMBLES = /^(ump_idle|turn_|run_stop|walk$|jog$|sprint$|bat_(idle|walk|run|bowled)$)/;
 /** Waiting for the ball. A batter who is sent across the crease or back into it meanwhile steps as they have to. */
 const WAITS = /^bat_(stance|trigger)$/;
+/** Seconds a batter takes to put the bat down on the turf as they take guard. */
+const TAKE_GUARD = 0.4;
 /** Ways of standing about. No two players are ever at the same point of one. */
 const LULLS = /^(ready|ready_2|idle|idle_2|idle_3|clap)$/;
 /** Radians the eyes and neck cover by themselves before anybody bothers to move their feet. */
@@ -1158,6 +1161,7 @@ export class Actor {
 		const n = kit.rig.names.length;
 		this.pose = new Pose(n);
 		this.personality = personalityOf(parts.player, this.seed);
+		if (this.costume === "batter") this.tapping = new Tapping(this.seed);
 		const lifeRole: LifeRole =
 			this.costume === "batter" ? 1 : this.costume === "keeper" ? 2 : this.costume === "umpire" ? 3 : 0;
 		this.lifeModel = new LifeController(lifeRole, this.seed);
@@ -1286,6 +1290,8 @@ export class Actor {
 		this.carried = undefined;
 		this.motion = motion;
 		this.clip = name;
+		// The next clip blends in from wherever the bat was.
+		this.tapped = 0;
 		this.time = from;
 		this.cue = undefined;
 		this.speed = o.speed ?? 1;
@@ -2252,6 +2258,27 @@ export class Actor {
 	private taking = 0;
 	/** How far the bottom hand has come to the handle of the bat, from 0 to 1. */
 	private gripped = 0;
+	/** The bat knocked on the turf as they wait for the ball, and how much of that there is in the pose, from 0 to 1. */
+	private readonly tapping?: Tapping;
+	private tapped = 0;
+	/** The toe of the bat has just come down on the turf, this hard from 0 to 1. */
+	onTap?: (hard: number) => void;
+	/** `seconds` until the bat comes up for the ball. The last tap is just before that. */
+	awaits(seconds: number) {
+		if (this.tapping) this.tapping.due = seconds;
+	}
+	/** Hold the bat on the turf, or let it go. After `Arms.grip`. */
+	private tap(dt: number, close: number) {
+		const { tapping } = this;
+		if (!tapping || this.clip !== "bat_stance") return;
+		if (this.snap) tapping.settle();
+		else if (!this.tapped) tapping.settle(TAKE_GUARD);
+		this.tapped = this.snap ? 1 : Math.min(1, this.tapped + dt / TAKE_GUARD);
+		tapping.step(dt, Math.hypot(this.velocity.x, this.velocity.z) > 0.15);
+		this.kit.arms.tap(this.pose, this.lefty, tapping.lift, tapping.dip, smoothstep(0, 1, this.tapped), close);
+		this.inertia.remember(this.pose);
+		if (tapping.struck) this.onTap?.(tapping.struck);
+	}
 	private contacts(dt: number) {
 		this.taking = 0;
 		// Into the palm as it is caught, and out to the fingers again to be thrown.
@@ -2273,6 +2300,7 @@ export class Actor {
 		if (gripping) {
 			const lift = this.reachBall(pose, time, !!this.drawn && this.afoot);
 			kit.arms.grip(pose, lefty, lift, close);
+			this.tap(dt, close);
 			// The bat stays with the ball while they meet, and the elbows and the head do what they can.
 			if (info.contactPoint) kit.arms.clearHelmet(pose, smoothstep(0.02, 0.1, Math.abs(time - info.events.contact)));
 			else if (this.clip === "bat_bowled") kit.arms.clearHelmet(pose, 1);

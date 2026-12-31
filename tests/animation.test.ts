@@ -6,7 +6,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { expect, it } from "vitest";
 import { Rng } from "../src/core/math.ts";
-import { approachSpeed, runUp, timeToRelease } from "../src/data/styles.ts";
+import { approachSpeed, battingStyle, runUp, timeToRelease } from "../src/data/styles.ts";
 import { isSpin, type Player, TEAMS } from "../src/data/teams.ts";
 import { Backlift } from "../src/game/backlift.ts";
 import { Feet } from "../src/game/footwork.ts";
@@ -133,6 +133,132 @@ it.each(["R", "L"])("never shows the face of a hanging bat between balls (%s)", 
 		}
 	}
 	expect(front).toEqual([]);
+});
+
+/** The lowest point of the toe of a bat. */
+function toeOf(a: Actor) {
+	const bat = a.group.getObjectByName("batGrip") as THREE.Object3D;
+	a.group.updateMatrixWorld(true);
+	const ends = [-0.05, 0.05].flatMap((x) =>
+		[
+			[0.85, -0.01],
+			[0.86, 0.008],
+			[0.85, 0.024],
+		].map(([y, z]) => bat.localToWorld(new THREE.Vector3(x, y, z))),
+	);
+	return ends.reduce((low, e) => (e.y < low.y ? e : low));
+}
+
+// The bat used to swing about in the air, never less than 20 cm off the turf.
+it("knocks the bat on the turf while waiting for the ball, and leaves it still there in between", () => {
+	for (const p of players) {
+		const a = actor("batter", p);
+		a.play("bat_idle", { fade: 0 });
+		a.update(1 / 60);
+		a.play("bat_stance", { fade: 0 });
+		const hits: number[] = [];
+		let i = 0;
+		a.onTap = () => hits.push(i);
+		const heights: number[] = [];
+		const at: THREE.Vector3[] = [];
+		for (; i < 1200; i++) {
+			a.update(1 / 60);
+			const toe = toeOf(a);
+			heights.push(toe.y);
+			at.push(toe);
+			expect(kit.arms.inPads((a as unknown as { pose: Pose }).pose, p.hand === "L"), p.name).toBeLessThan(0.012);
+		}
+		expect(hits.length, p.name).toBeGreaterThan(9);
+		for (const h of hits.slice(0, -1)) {
+			// It is heard when it gets there, and stays a moment.
+			expect(heights[h - 4], p.name).toBeGreaterThan(0.02);
+			for (let k = 1; k < 8; k++) expect(Math.abs(heights[h + k] as number), p.name).toBeLessThan(0.006);
+			expect((at[h + 2] as THREE.Vector3).distanceTo(at[h + 7] as THREE.Vector3), p.name).toBeLessThan(0.012);
+		}
+		expect(Math.min(...heights), p.name).toBeGreaterThan(-0.004);
+		expect(Math.max(...heights), p.name).toBeGreaterThan(0.15);
+		expect(Math.max(...heights), p.name).toBeLessThan(0.75);
+	}
+});
+
+it.each(["R", "L"])("taps in time with the run-up, and goes from the last one into the backlift (%s)", (hand) => {
+	const p = players.find((x) => x.hand === hand) as Player;
+	const { pickup } = battingStyle(p);
+	const a = actor("batter", p);
+	a.play("bat_idle", { fade: 0 });
+	a.update(1 / 60);
+	a.play("bat_stance", { fade: 0 });
+	const lift = new Backlift(a, p);
+	const hits: number[] = [];
+	let left = 6;
+	a.onTap = () => hits.push(left);
+	a.update(1 / 60);
+	let last = toeOf(a);
+	let quickest = 0;
+	for (; left > 0; left -= 1 / 60) {
+		lift.step(left, 1 / 60);
+		a.update(1 / 60);
+		const toe = toeOf(a);
+		quickest = Math.max(quickest, toe.distanceTo(last) * 60);
+		last = toe;
+		if (left < pickup) expect(a.clip).toBe("bat_trigger");
+	}
+	expect(hits.length).toBeGreaterThan(3);
+	const gaps = hits.slice(1).map((h, i) => (hits[i] as number) - h);
+	for (const g of gaps.slice(1)) expect(g).toBeGreaterThan(0.55);
+	for (const g of gaps.slice(1)) expect(g).toBeLessThan(1.6);
+	const wait = (hits.at(-1) as number) - pickup;
+	expect(wait).toBeGreaterThan(0.1);
+	expect(wait).toBeLessThan(0.25);
+	// No jump on the way, and up for the ball by the end.
+	expect(quickest).toBeLessThan(8);
+	expect(last.y).toBeGreaterThan(0.8);
+});
+
+// They turn it round in their hands on the way, as `bat_idle` has the back of it to the front. That is its quickest moment.
+it("puts the bat down on the turf as they take guard", () => {
+	for (const p of players) {
+		const a = actor("batter", p);
+		a.play("bat_idle", { fade: 0 });
+		for (let i = 0; i < 60; i++) a.update(1 / 60);
+		let last = toeOf(a);
+		a.play("bat_stance", { fade: 0.45 });
+		let heard = -1;
+		let i = 0;
+		a.onTap = () => {
+			if (heard < 0) heard = i;
+		};
+		for (; i < 60; i++) {
+			a.update(1 / 60);
+			const toe = toeOf(a);
+			expect(toe.distanceTo(last) * 60, `${p.name} at ${i}`).toBeLessThan(14);
+			expect(toe.y, `${p.name} at ${i}`).toBeGreaterThan(-0.03);
+			last = toe;
+		}
+		expect(heard, p.name).toBeGreaterThan(15);
+		expect(heard, p.name).toBeLessThan(45);
+	}
+});
+
+it("carries the bat over the turf while the player sends them across the crease", () => {
+	const a = actor("batter", players[0]);
+	const move = new Shuffle(a, 1);
+	a.play("bat_idle", { fade: 0 });
+	a.update(1 / 60);
+	a.play("bat_stance", { fade: 0 });
+	let hits = 0;
+	a.onTap = () => hits++;
+	for (let i = 0; i < 28; i++) {
+		move.step(1, 1 / 60);
+		a.update(1 / 60);
+		if (i > 18) expect(toeOf(a).y).toBeGreaterThan(0.012);
+	}
+	expect(hits).toBe(0);
+	for (let i = 0; i < 300; i++) {
+		move.step(0, 1 / 60);
+		a.update(1 / 60);
+	}
+	expect(hits).toBeGreaterThan(1);
 });
 
 it("brings every version of every stroke down with the face to the batter's legs", () => {

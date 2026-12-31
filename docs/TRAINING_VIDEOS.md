@@ -71,6 +71,15 @@ The way the bat hangs in `hold.mjs` in `tools/players/motion/touch/` was judged 
 | [Why Does Virat Kohli Tap His Bat? 😱 The Secret Revealed! 🏏 #shorts, CRIQZEN](https://www.youtube.com/watch?v=wm7gkUuO-vI)                                           | waiting between balls in the nets (0:10)            |
 | [How To Bat In Cricket With The CORRECT Grip, Backlift & Set-Up - Technical Foundations Of Batting, CRICKET LIFE STORIES](https://www.youtube.com/watch?v=UxX4IQL03UU) | the grip                                            |
 
+### Tapping the bat (watched and measured, not tracked)
+
+`src/render/tapping.ts` and `Arms.tap` were timed and posed from frames of these, and `tapShape` in `src/audio/audio.ts` from the sound of the first.
+
+| Title & link                                                                                                                        | Used for                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| [Test Match Theatre at Lord's: That Final Over In Full, England & Wales Cricket Board](https://www.youtube.com/watch?v=5iWbB8ghyNU) | the stump camera on Crawley's bat (1:51 to 1:54): how often, how high, where the toe lands, and the knock |
+| [How Virat Kohli plays spin at nets, Sandipan Banerjee](https://www.youtube.com/watch?v=mTGpI0A0XXw)                                | the bend from the waist with a tap, and the last one just before the bat goes up (0:19, 0:37)             |
+
 ### Walking off (watched, not tracked)
 
 What the batters do in `walkoffs.mjs` in `tools/players/motion/touch/` was posed by eye from frames of these. The walking itself is from the CMU library below. The second and third pan over

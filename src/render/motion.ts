@@ -1506,6 +1506,30 @@ const BAT = [
 		[-0.036, 0, 0.036].map((x) => ({ x, y, z: x ? 0.004 : -0.008, r: x ? 0.02 : 0.03 })),
 	),
 ];
+/** The end of the blade, where it can touch the turf. */
+const TOE_END = [-0.05, 0.05].flatMap((x) =>
+	[
+		[0.85, -0.01],
+		[0.86, 0.008],
+		[0.85, 0.024],
+	].map(([y, z]) => new THREE.Vector3(x * (y === 0.86 ? 0.88 : 1), y, z)),
+);
+/** A bat in the clip's own space, for a right-hander, with the top of the handle at `at`: which way it hangs, and its face looks. */
+function lying(at: Triple, along: Triple, face: Triple) {
+	const y = new THREE.Vector3(...along).normalize();
+	const z = new THREE.Vector3(...face);
+	z.addScaledVector(y, -z.dot(y)).normalize();
+	const turned = R().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V().crossVectors(y, z), y, z));
+	return { at: new THREE.Vector3(...at), turned };
+}
+type Triple = [number, number, number];
+/** The bat on the turf just outside the back foot, and at the top of a big tap: nearly level, out on the off side. */
+const TAP = {
+	down: lying([-0.22, 0.77, 0], [-0.32, -0.9, -0.25], [0, 0, 1]),
+	up: lying([-0.2, 0.79, 0.01], [-0.84, -0.22, -0.49], [0.2, -0.75, 0.6]),
+};
+/** Radians a batter bends down with a tap. */
+const STOOP = 0.15;
 /** How many of those are the handle. */
 const HANDLE = 4;
 /** From where a batting glove counts as one, along the arm, and how much thicker than the arm it is. */
@@ -1572,6 +1596,8 @@ export class Arms {
 		this.head = rig.names.indexOf("head");
 		this.spine = ["spine", "spine2", "chest"].map((n) => rig.names.indexOf(n));
 		this.arms = ["L", "R"].map((s) => new Chain(rig, s, ["upperarm", "forearm", "hand"]));
+		this.tapping = [...this.spine, this.neck, ...this.bones];
+		this.before = this.tapping.map(() => R());
 		this.socket = rig.rest[rig.names.indexOf("socket_ball")];
 		this.outer = ["L", "R"].map((s) =>
 			["middle", "pinky"].map((f) => [1, 2, 3].map((k) => rig.names.indexOf(`${f}_0${k}_${s}`))),
@@ -1653,6 +1679,92 @@ export class Arms {
 		}
 		top.move(p, delta);
 		bottom.move(p, delta.add(other));
+	}
+
+	/** Bend over to the off side from the waist, by an angle about the way the pitch runs, with the head kept as it was. */
+	private stoop(p: Pose, angle: number) {
+		const { q, bent, body } = this;
+		bent.setFromAxisAngle(this.v.set(0, 0, 1), angle / this.spine.length);
+		body.fromArray(p.q, 4 * this.rig.hips);
+		for (const b of this.spine) {
+			// Turned in the player's own space, whichever way the bone before it lies.
+			q.copy(body).invert().multiply(bent).multiply(body);
+			q.multiply(R().fromArray(p.q, 4 * b))
+				.normalize()
+				.toArray(p.q, 4 * b);
+			body.multiply(q.fromArray(p.q, 4 * b));
+		}
+		// `body` is the chest as it is now.
+		q.setFromAxisAngle(this.v, -angle).premultiply(this.under.copy(body).invert()).multiply(body);
+		q.multiply(R().fromArray(p.q, 4 * this.neck))
+			.normalize()
+			.toArray(p.q, 4 * this.neck);
+	}
+	private readonly under = R();
+	private readonly tapped = [R(), R(), R()];
+	/** The top of the handle: where it is, and where it is to go. */
+	private readonly handle = V();
+	private readonly wanted = V();
+	/** The bones a tap moves, and how they lay before it. */
+	private readonly tapping: number[];
+	private readonly before: THREE.Quaternion[];
+	private readonly slid = V();
+	/**
+	 * Stand the bat on the turf by the back foot, in both hands, as a batter does who waits for the ball. `lift` is how far
+	 * it has come up from there, out to the off side, from 0 to 1, `dip` how far they have gone down after it, and `weight`
+	 * how much of this there is to be. `close` is how far the bottom hand has come to the handle.
+	 */
+	tap(p: Pose, lefty: boolean, lift: number, dip: number, weight: number, close = 1) {
+		if (weight <= 0) return;
+		const side = lefty ? -1 : 1;
+		for (const [i, b] of this.tapping.entries()) this.before[i].fromArray(p.q, 4 * b);
+		const slid = this.slid.fromArray(p.bat);
+		this.stoop(p, side * STOOP * dip);
+		this.read(p);
+		const { delta, v, handle: grip, wanted } = this;
+		const [bat, to, up] = this.tapped as [THREE.Quaternion, THREE.Quaternion, THREE.Quaternion];
+		const top = this.arms[lefty ? 1 : 0] as Chain;
+		bat.fromArray(p.q, 4 * this.rig.bat).premultiply(top.rotation);
+		grip.fromArray(p.bat).applyQuaternion(top.rotation).add(top.end);
+		to.copy(TAP.down.turned).slerp(up.copy(TAP.up.turned), lift);
+		// The other way round for a left-hander, whose bat is the same on both sides.
+		to.set(to.x, to.y * side, to.z * side, to.w);
+		wanted.lerpVectors(TAP.down.at, TAP.up.at, lift);
+		wanted.x *= side;
+		// However it leans, it only just touches.
+		let low = Number.POSITIVE_INFINITY;
+		for (const corner of TOE_END) low = Math.min(low, v.copy(corner).applyQuaternion(to).y);
+		wanted.y = Math.max(wanted.y, 0.001 - low);
+		for (let pass = 0; ; pass++) {
+			const turn = bat.invert().premultiply(to);
+			for (const arm of this.arms) {
+				delta.subVectors(arm.end, grip).applyQuaternion(turn).add(wanted).sub(arm.end);
+				arm.rotation.premultiply(turn);
+				// However little the wrist itself moves, it has turned.
+				if (delta.lengthSq() < 1e-8) delta.set(0, 1e-4, 0);
+				arm.move(p, delta);
+			}
+			this.grip(p, lefty, 0);
+			this.read(p);
+			bat.fromArray(p.q, 4 * this.rig.bat).premultiply(top.rotation);
+			grip.fromArray(p.bat).applyQuaternion(top.rotation).add(top.end);
+			// Long legs and short arms: bend down some more.
+			const short = grip.y - wanted.y;
+			if (pass === 4 || short < 5e-4) break;
+			this.stoop(p, side * Math.min(0.12, short * 2.5));
+			this.read(p);
+			grip.fromArray(p.bat).applyQuaternion(top.rotation).add(top.end);
+			bat.fromArray(p.q, 4 * this.rig.bat).premultiply(top.rotation);
+		}
+		if (weight === 1 && close === 1) return;
+		// Worked out in full, with both hands on it, and only then gone some of the way to.
+		for (const [i, b] of this.tapping.entries())
+			this.q
+				.copy(this.before[i])
+				.slerp(up.fromArray(p.q, 4 * b), weight)
+				.toArray(p.q, 4 * b);
+		slid.lerp(grip.fromArray(p.bat), weight).toArray(p.bat);
+		this.grip(p, lefty, 0, close);
 	}
 
 	/** Where the balls of the helmet are, with the arms as last read. */

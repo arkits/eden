@@ -524,6 +524,17 @@ round inside the gloves on the way into `bat_idle`, and everything that starts o
 own frame +Z is the flat face and -Z the spine. When a turn of the hand comes near half way round, take it the same way
 round on every frame (`turns`), or the wrist flips.
 
+### Tapping the bat on the turf
+
+`bat_stance` holds the bat in the air. While it plays, `Tapping` (`src/render/tapping.ts`) keeps the time of the taps and
+`Arms.tap` (`src/render/motion.ts`) puts the toe on the turf beside the back boot, both hands on the handle, and bends the
+trunk until the arms reach. It is done at runtime so that the knock (`AudioDesk.batTap`) sounds on the frame the toe lands.
+
+- Between balls the batter taps a few times, then rests the toe on the turf. In the run-up `Backlift` says how long is left
+  (`Actor.awaits`), and the taps are spaced so that the last one lands just before the bat is picked up.
+- While the feet move, the toe is carried clear of the turf.
+- Photo mode plays the plain clip, so saved scenes keep their pose.
+
 ### From the pick-up to the throw
 
 A `gather_<pick-up>_<throw>` clip joins a pick-up, catch, slide or dive to `throw_over`, `throw_under` or `throw_turn`
