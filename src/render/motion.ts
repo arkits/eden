@@ -2082,6 +2082,18 @@ export class Arms {
 		this.grip(p, lefty, 0, close);
 	}
 
+	/** How high up the toe of the bat is, wherever the hands have it. */
+	toe(p: Pose, lefty: boolean) {
+		this.read(p);
+		const { q, v, handle } = this;
+		const top = this.arms[lefty ? 1 : 0] as Chain;
+		q.fromArray(p.q, 4 * this.rig.bat).premultiply(top.rotation);
+		handle.fromArray(p.bat).applyQuaternion(top.rotation).add(top.end);
+		let low = Number.POSITIVE_INFINITY;
+		for (const corner of TOE_END) low = Math.min(low, v.copy(corner).applyQuaternion(q).y);
+		return handle.y + low;
+	}
+
 	/** Where the balls of the helmet are, with the arms as last read. */
 	private helmet(p: Pose) {
 		const { rig, q, v, delta, balls } = this;

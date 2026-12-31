@@ -94,6 +94,7 @@ export class PhotoSet {
 			time: p.seconds,
 			flip: a.flips(p.clip),
 			lefty: a.lefty,
+			bat: p.bat,
 			grip: p.grip && p.bat,
 			ground: p.ground,
 			sliders: p.sliders,

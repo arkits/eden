@@ -52,6 +52,8 @@ Each of the `people` has:
 | `grip`                                   | The bottom hand goes with the bat                                                     |
 | `sliders`                                | What was added by hand, such as `"arm_L.elbow": 30`. Those left out are at 0          |
 
+A batter in `bat_stance` has the toe of the bat on the turf, as in a match. With `ground` on it stays there as the sliders bring them down.
+
 `L` and `R` are the player's own left and right. The sliders are listed in [`src/render/posing.ts`](../src/render/posing.ts), in the order they are applied.
 
 Reading a scene back ignores `about` and `resolved`. The second is there for anyone working from the file alone: where each joint ended up in the world, and how each bone is turned from its parent as a quaternion `[x, y, z, w]`.

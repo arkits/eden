@@ -59,7 +59,7 @@ import type { Quality } from "./quality.ts";
 import { type BatImpactOptions, type DiveImpactOptions, ReactionController } from "./reaction.ts";
 import { cloth, eye, type FoldBones, hair, lineBed, SHADOW_ONLY, skin, teamTint } from "./shading.ts";
 import { Shape, Solid } from "./solids.ts";
-import { Tapping } from "./tapping.ts";
+import { holdsBat, TAPS, Tapping } from "./tapping.ts";
 import { canvas, canvasTexture } from "./textures.ts";
 import { type Moment, Tuck } from "./tuck.ts";
 
@@ -2308,7 +2308,7 @@ export class Actor {
 	/** A batter who waits for the ball has the bat on the turf, and not where the clip has it. */
 	private steady(p: Pose, weight = 1, close = 1) {
 		const { tapping, clip } = this;
-		if (tapping && clip === "bat_stance") this.kit.arms.tap(p, this.lefty, tapping.lift, tapping.dip, weight, close);
+		if (tapping && clip === TAPS) this.kit.arms.tap(p, this.lefty, tapping.lift, tapping.dip, weight, close);
 		return p;
 	}
 
@@ -2378,7 +2378,7 @@ export class Actor {
 	/** Hold the bat on the turf, or let it go. After `Arms.grip`. */
 	private tap(dt: number, close: number) {
 		const { tapping } = this;
-		if (!tapping || this.clip !== "bat_stance") return;
+		if (!tapping || this.clip !== TAPS) return;
 		if (this.snap) tapping.settle();
 		else if (!this.tapped) tapping.settle(TAKE_GUARD);
 		this.tapped = this.snap ? 1 : Math.min(1, this.tapped + dt / TAKE_GUARD);
@@ -2389,10 +2389,7 @@ export class Actor {
 	}
 	/** Whether the clip has both hands on the bat. */
 	private get gripping() {
-		return (
-			this.costume === "batter" &&
-			(!!this.infoOf(this.clip).contactPoint || /^(bat_idle|bat_stance|bat_trigger|bat_bowled)$/.test(this.clip))
-		);
+		return this.costume === "batter" && holdsBat(this.clip, this.infoOf(this.clip));
 	}
 	private contacts(dt: number) {
 		this.taking = 0;

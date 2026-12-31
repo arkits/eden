@@ -25,6 +25,7 @@ import { FLESH, Muscles, SHAPES } from "../src/render/muscle.ts";
 import { NeuralMotion } from "../src/render/neural.ts";
 import { personalityOf } from "../src/render/personality.ts";
 import { Actor, type Costume, PlayerKit } from "../src/render/players.ts";
+import { Poser, type Sliders } from "../src/render/posing.ts";
 import { Recorder } from "../src/render/replay.ts";
 import { Solid } from "../src/render/solids.ts";
 import { CREASE_Z, STUMPS_Z } from "../src/sim/ballistics.ts";
@@ -190,6 +191,34 @@ it("knocks the bat on the turf while waiting for the ball, and leaves it still t
 		expect(Math.min(...heights), p.name).toBeGreaterThan(-0.004);
 		expect(Math.max(...heights), p.name).toBeGreaterThan(0.15);
 		expect(Math.max(...heights), p.name).toBeLessThan(0.75);
+	}
+});
+
+it("has the bat on the turf in photo mode too, at any moment of the stance", () => {
+	for (const p of players) {
+		const a = actor("batter", p);
+		const poser = new Poser(kit, a.bones);
+		const { lefty } = a;
+		const o = { clip: "bat_stance", flip: a.flips("bat_stance"), lefty, bat: true, ground: true, sliders: {} };
+		for (const grip of [true, false])
+			for (let time = 0; time < 2.9; time += 0.2) {
+				const pose = poser.pose({ ...o, grip, time });
+				a.strike(pose, { blink: 0, jawOpen: 0, smile: 0, effort: 0 });
+				expect(Math.abs(toeOf(a).y), p.name).toBeLessThan(0.006);
+				expect(kit.arms.inPads(pose, lefty), p.name).toBeLessThan(0.012);
+			}
+		// Nor do they push it in as they go down.
+		const down: Sliders[] = [
+			{ "body.crouch": 0.12 },
+			{ "body.crouch": 0.3 },
+			{ "torso.bend": 15 },
+			{ "arm_L.up": -0.1 },
+		];
+		for (const sliders of down)
+			for (const grip of [true, false]) {
+				a.strike(poser.pose({ ...o, sliders, grip, time: 0 }), { blink: 0, jawOpen: 0, smile: 0, effort: 0 });
+				expect(toeOf(a).y, `${p.name} ${JSON.stringify(sliders)}`).toBeGreaterThan(-0.006);
+			}
 	}
 });
 

@@ -545,7 +545,7 @@ trunk until the arms reach. It is done at runtime so that the knock (`AudioDesk.
 - Between balls the batter taps a few times, then rests the toe on the turf. In the run-up `Backlift` says how long is left
   (`Actor.awaits`), and the taps are spaced so that the last one lands just before the bat is picked up.
 - While the feet move, the toe is carried clear of the turf.
-- Photo mode plays the plain clip, so saved scenes keep their pose.
+- Photo mode has no clock, so `Poser.base` calls `Arms.tap` itself, with the bat at rest on the turf.
 
 ### From the pick-up to the throw
 

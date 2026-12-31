@@ -30,6 +30,7 @@ const ask = (sliders: Sliders, o: Partial<Asked> = {}): Asked => ({
 	time: 0,
 	flip: false,
 	lefty: false,
+	bat: false,
 	grip: false,
 	ground: false,
 	sliders,
@@ -44,8 +45,8 @@ const posed = (sliders: Sliders, o?: Partial<Asked>) => where(poser.pose(ask(sli
 
 describe("poses made by hand", () => {
 	it("leaves the clip alone with every slider at 0", () => {
-		for (const clip of ["ready", "drive_cover", "bowl_fast", ""]) {
-			const o = ask({ "arm_L.elbow": 0 }, { clip, time: 0.4 });
+		for (const clip of ["ready", "drive_cover", "bowl_fast", "bat_stance", ""]) {
+			const o = ask({ "arm_L.elbow": 0 }, { clip, time: 0.4, bat: clip === "bat_stance" });
 			expect([...poser.pose(o).q]).toEqual([...poser.base(o).q]);
 			expect([...poser.pose(o).hips]).toEqual([...poser.base(o).hips]);
 		}
@@ -119,7 +120,7 @@ describe("poses made by hand", () => {
 	});
 
 	it("keeps whatever is lowest on the ground, and both hands on the bat", () => {
-		const o = { clip: "bat_stance", ground: true, grip: true };
+		const o = { clip: "bat_stance", ground: true, bat: true, grip: true };
 		const low = poser.lowest(poser.pose(ask({}, o)));
 		const far = { "leg_L.swing": 60, "leg_L.knee": 90, "leg_R.knee": 100, "body.lean": 30, "arm_L.up": 0.2 };
 		const p = poser.pose(ask(far, o));

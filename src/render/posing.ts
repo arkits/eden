@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { clamp, DEG } from "../core/math.ts";
-import { type ClipInfo, mirror, Pose, type Rig } from "./motion.ts";
+import { mirror, Pose, type Rig } from "./motion.ts";
 import type { PlayerKit } from "./players.ts";
+import { TAPS } from "./tapping.ts";
 
 /**
  * Poses made by hand, for photo mode. One starts from a moment of a clip, and sliders turn the joints from there. All of
@@ -215,6 +216,8 @@ export interface From {
 	flip: boolean;
 	/** The bat hangs from the right hand. */
 	lefty: boolean;
+	/** They have a bat. */
+	bat: boolean;
 	/** Both hands on the handle, wherever the top one goes. */
 	grip: boolean;
 }
@@ -277,13 +280,8 @@ export class Poser {
 		for (const j of joints("thumb")) set("thumb", j, thumb);
 	}
 
-	/** Whether the hands of a batter are on the handle in this clip. */
-	static grips(clip: string, info?: ClipInfo) {
-		return !!info?.contactPoint || /^bat_(idle|stance|trigger|bowled)$/.test(clip);
-	}
-
 	/** The clip by itself. */
-	base({ clip, time, flip, lefty, grip }: From, out = new Pose(this.at.length)): Pose {
+	base({ clip, time, flip, lefty, bat, grip }: From, out = new Pose(this.at.length)): Pose {
 		const { motions, info, arms } = this.kit;
 		const motion = motions.get(clip);
 		if (!motion) {
@@ -303,6 +301,8 @@ export class Poser {
 			arms.grip(out, lefty, 0);
 			if (info[clip]?.contactPoint) arms.clearHelmet(out, 1);
 		}
+		// As in a match, at rest between two taps.
+		if (bat && clip === TAPS) arms.tap(out, lefty, 0, 1, 1);
 		return out;
 	}
 
@@ -333,6 +333,11 @@ export class Poser {
 		}
 		if (o.grip) this.kit.arms.grip(p, o.lefty, 0);
 		if (o.ground) (p.hips[1] as number) += low - this.lowest(p);
+		// They go down over a bat that is on the turf, and don't push it in.
+		if (o.ground && o.bat && o.clip === TAPS) {
+			const under = -this.kit.arms.toe(p, o.lefty);
+			if (under > 0) this.kit.arms.grip(p, o.lefty, under, o.grip ? 1 : 0);
+		}
 		return p;
 	}
 

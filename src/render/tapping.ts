@@ -1,4 +1,11 @@
 import { clamp, damp, Rng, smoothstep } from "../core/math.ts";
+import type { ClipInfo } from "./motion.ts";
+
+/** The clip of a batter who waits for the ball. It has the bat in the air, and `Arms.tap` puts it on the turf. */
+export const TAPS = "bat_stance";
+/** Whether both hands are on the bat in a clip. `Arms.grip` keeps them there. */
+export const holdsBat = (clip: string, info?: ClipInfo) =>
+	!!info?.contactPoint || /^bat_(idle|stance|trigger|bowled)$/.test(clip);
 
 /** Seconds from one tap to the next, and that the toe stays on the turf in between, by Zak Crawley at Lord's in 2025. */
 const GAP = [0.87, 1.13] as const;
